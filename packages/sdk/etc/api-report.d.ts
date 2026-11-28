@@ -8,8 +8,39 @@ export interface PairingAnswer {
     toString(): string;
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
+// file: anchored.d.ts
+import type { FirstDocument } from "./markdown.ts";
+export type RichTextVersion = string & {
+    readonly "nc.richTextVersion": true;
+};
+export interface RichTextReading {
+    readonly markdown: string;
+    readonly version: RichTextVersion;
+}
+export type AnchoredEdit = {
+    readonly quote: string;
+    readonly replacement: string;
+} | {
+    readonly after: string;
+    readonly insert: string;
+} | {
+    readonly append: string;
+};
+export interface RichTextEdit extends FirstDocument {
+    readonly "nc.richTextEdit": true;
+}
+export declare class Anchored {
+    readonly version: string;
+    readonly edits: readonly AnchoredEdit[];
+    constructor(version: string, edits: readonly AnchoredEdit[]);
+}
+export declare const edit: (version: RichTextVersion, edits: readonly AnchoredEdit[]) => RichTextEdit;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export declare const readRichTextOf: (ask: Ask, space: string, nameOf: (collection: object) => string, supported: () => boolean) => (collection: object, id: string, field: string) => Promise<RichTextReading>;
+export {};
 // file: db.d.ts
 import type { RecoveryCode } from "./account.ts";
+import type { RichTextReading } from "./anchored.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
@@ -97,6 +128,7 @@ export interface Space {
     };
     write(record: (tx: Tx) => void): Promise<Written>;
     richText(collection: AnyCollection, id: Id, field: string): Promise<import("./editor.ts").RichTextBinding>;
+    readRichText(collection: AnyCollection, id: Id, field: string): Promise<RichTextReading>;
     create<C extends AnyCollection>(collection: C, values: Values<C>): Promise<Written>;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): Promise<Written>;
     delete(collection: AnyCollection, id: Id): Promise<Written>;
@@ -300,6 +332,7 @@ export declare class NcError extends Error {
 // file: index.d.ts
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
+export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
@@ -362,6 +395,7 @@ export interface Members {
 export declare const invitation: (text: string) => Invitation;
 export {};
 // file: nc.d.ts
+import { edit } from "./anchored.ts";
 import type { Query } from "./db.ts";
 import { fromMarkdown } from "./markdown.ts";
 interface Value<T = unknown, D extends boolean = false> {
@@ -464,6 +498,7 @@ export declare const richText: ((options?: {
     };
 }) => RichText) & {
     fromMarkdown: typeof fromMarkdown;
+    edit: typeof edit;
 };
 export declare const stream: () => Field<never>;
 export declare const reach: (..._args: unknown[]) => Named;

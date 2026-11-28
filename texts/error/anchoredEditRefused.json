@@ -1,0 +1,7 @@
+{
+  "id": "error.anchoredEditRefused",
+  "kind": "error",
+  "code": "anchorNotFound | anchorAmbiguous | anchorInsideMarkup | versionExpired | editNotSupported | storageFailed",
+  "text": "the rich-text field {field} of {collection} is not edited: {reason}",
+  "when": "An agent's anchored edit, nc.richText.edit or RichTextEdit, that the core refuses; {reason} is the core's core.anchor* text, which names the edit and the number of matches, never the quote (RFC 0013, \"An agent: anchored edits\"; NOC-565). storageFailed when the agent's client id does not match the version, which the SDK does not let happen."
+}

@@ -28,7 +28,7 @@ fn a_read_gives_the_markdown_and_a_version() {
 }
 
 #[test]
-fn a_version_is_held_until_its_time_limit_passes() {
+fn a_version_is_held_until_its_time_limit_passes_after_its_last_use() {
     let mut field = field();
     let mut versions = Versions::new(LIMIT);
     let reading = versions.read(key(), &field.state, NOW);
@@ -42,11 +42,48 @@ fn a_version_is_held_until_its_time_limit_passes() {
         )
         .unwrap();
     field.agent(&written);
+    // The edit used the version: it is held for the limit from then on
+    // (Carsten, 2026-11-27, NOC-566), past the limit after the read.
+    let written = versions
+        .edit(
+            &reading.version,
+            &mut lease,
+            &[replace("Monday", "Tuesday")],
+            NOW + 2 * LIMIT - 2,
+        )
+        .unwrap();
+    field.agent(&written);
     assert_eq!(
         versions.edit(
             &reading.version,
             &mut lease,
-            &[replace("Monday", "Tuesday")],
+            &[replace("Tuesday", "Wednesday")],
+            NOW + 3 * LIMIT - 2
+        ),
+        Err(Error::VersionUnknown)
+    );
+}
+
+#[test]
+fn a_refused_edit_does_not_hold_the_version_longer() {
+    let field = field();
+    let mut versions = Versions::new(LIMIT);
+    let reading = versions.read(key(), &field.state, NOW);
+    let mut lease = lease();
+    assert_eq!(
+        versions.edit(
+            &reading.version,
+            &mut lease,
+            &[replace("Saturday", "Sunday")],
+            NOW + LIMIT - 1,
+        ),
+        Err(Error::AnchorNotFound { edit: 0 })
+    );
+    assert_eq!(
+        versions.edit(
+            &reading.version,
+            &mut lease,
+            &[replace("Friday", "Monday")],
             NOW + LIMIT
         ),
         Err(Error::VersionUnknown)

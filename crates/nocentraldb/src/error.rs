@@ -95,6 +95,32 @@ pub enum ErrorCode {
     /// content").
     #[cfg(ncdb_rich_text)]
     RichTextNotEmpty,
+    /// An anchored edit, [`crate::RichTextEdit`], whose quote does not
+    /// occur in the version read: the agent quotes the Markdown as it read
+    /// it (RFC 0013, "An agent: anchored edits").
+    #[cfg(ncdb_rich_text)]
+    AnchorNotFound,
+    /// An anchored edit whose quote occurs more than once in the version
+    /// read; the message names the number of matches, and the agent quotes
+    /// more.
+    #[cfg(ncdb_rich_text)]
+    AnchorAmbiguous,
+    /// An anchored edit whose quote occurs in the version read, but with an
+    /// end inside markup, such as between `**` and the text it makes bold:
+    /// the agent quotes the markup whole (Carsten, 2026-11-27, NOC-565).
+    #[cfg(ncdb_rich_text)]
+    AnchorInsideMarkup,
+    /// An anchored edit whose version the database no longer holds: it
+    /// holds one for 10 minutes from its last use, its read or an edit made
+    /// with it, and never across an open (Carsten, 2026-11-27, NOC-566).
+    /// The agent reads the field again.
+    #[cfg(ncdb_rich_text)]
+    VersionExpired,
+    /// An anchored edit that touches or writes a part the core does not
+    /// edit from Markdown yet, such as text inside an HTML tag, HTML in a
+    /// replacement, or a mention in the middle of a run of text.
+    #[cfg(ncdb_rich_text)]
+    EditNotSupported,
     /// A rich-text write by a member of another account than the space's
     /// creating account: until a dependency update, only that account's
     /// members write a space's rich text, and every member parks an update

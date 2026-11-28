@@ -66,7 +66,8 @@ pub(super) fn equal(
 /// "Days and points in time"). A rich-text field takes
 /// `{"$markdown": text}`, a first document from that Markdown (RFC 0013,
 /// "The first content"), which the core reads into a document as it does
-/// for `RichText::from_markdown`.
+/// for `RichText::from_markdown`, and `{"$edit": ...}`, an agent's
+/// anchored edits as `super::rich_text::edit` reads them.
 fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<Field, Failed> {
     let kind = model.field(collection, name);
     match (kind, value) {
@@ -76,6 +77,9 @@ fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<F
                 (map.len(), map.get(&Key::Text("$markdown".into())))
             {
                 return Ok(crate::RichText::from_markdown(markdown.as_str()));
+            }
+            if let (1, Some(edit)) = (map.len(), map.get(&Key::Text("$edit".into()))) {
+                return super::rich_text::edit(edit);
             }
         }
         (Some(ModelField::Ref(_)), _) => return as_reference(value),
@@ -246,9 +250,10 @@ fn value_of(field: &Field) -> Value {
         // "Reading"); one nothing was written to reads unset, as above.
         #[cfg(ncdb_rich_text)]
         Repr::RichTextRead(read) => Value::Text(read.markdown().to_owned()),
-        // Nor a first document from Markdown, which only a write holds.
+        // Nor a first document from Markdown or an anchored edit, which
+        // only a write holds.
         #[cfg(ncdb_rich_text)]
-        Repr::Markdown(_) => Value::Null,
+        Repr::Markdown(_) | Repr::Anchored(_) => Value::Null,
     }
 }
 

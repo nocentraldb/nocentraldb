@@ -108,7 +108,9 @@
 //! failed (`asks.rs`).
 //!
 //! `open` also answers `"richText"`: whether this core holds rich text,
-//! which only a build with the compiler cfg `ncdb_rich_text` does.
+//! which only a build with the compiler cfg `ncdb_rich_text` does. With
+//! it, `richText.read` reads a field for an agent's anchored edits, which
+//! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
 //! For RFC 0015's `db.account.identity` (NOC-469), `open` and
 //! `account.completePairing` also answer `"identity"`: the account's
@@ -409,6 +411,8 @@ impl Bridge {
             "richText.write" => self.rich_text.write(&db, args).await,
             #[cfg(ncdb_rich_text)]
             "richText.close" => self.rich_text.close(&db, args),
+            #[cfg(ncdb_rich_text)]
+            "richText.read" => rich_text::read(&db, args).await,
             "get" => {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let collection = text(args, "collection")?;

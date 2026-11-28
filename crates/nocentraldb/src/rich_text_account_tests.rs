@@ -138,3 +138,45 @@ fn a_move_of_a_written_rich_text_field_into_a_space_of_another_creating_account_
     let still = now(from.get("tasks", task)).unwrap();
     assert!(still.is_some(), "nothing moved");
 }
+
+#[test]
+fn an_anchored_edit_by_a_member_of_another_account_is_refused_before_it_takes_a_lease() {
+    // NOC-464: the member reads the field, but its edit is refused before
+    // the agent's lease of the field is taken or its version used.
+    let admin = of_account(1, &creating());
+    let member = of_account(2, &another());
+    let (space, on_member) = shared(&admin, &member);
+    let task = task(&admin, &member, &space);
+    now(space.update(
+        "tasks",
+        task,
+        [("body", RichText::from_markdown("Ship it."))],
+    ))
+    .unwrap();
+    copy(&admin, &member, &space);
+
+    // A client id of the field the member's view holds, free again.
+    let lease = |db: &Db| {
+        let mut inner = db.lock();
+        let who = inner.member.key().id();
+        let lease = inner
+            .view
+            .lease_rich_text(who, space.id().0, "tasks", task.0, "body")
+            .unwrap();
+        inner.view.release_rich_text(&lease, lease.clock).unwrap();
+        lease.client
+    };
+    let free = lease(&member);
+
+    let body = now(on_member.read_rich_text("tasks", task, "body")).unwrap();
+    assert_eq!(body.markdown(), "Ship it.");
+    let edit = crate::RichTextEdit::at(body.version()).replace("Ship it.", "Shipped.");
+    let refused = now(on_member.update("tasks", task, [("body", Value::from(edit))])).unwrap_err();
+
+    assert_eq!(refused.code(), ErrorCode::RichTextOtherAccount);
+    assert_eq!(
+        lease(&member),
+        free,
+        "the refused edit took the free client id"
+    );
+}

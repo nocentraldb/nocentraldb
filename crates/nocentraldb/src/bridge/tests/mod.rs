@@ -27,6 +27,8 @@ mod reports;
 #[cfg(ncdb_rich_text)]
 mod rich_text;
 #[cfg(ncdb_rich_text)]
+mod rich_text_edit;
+#[cfg(ncdb_rich_text)]
 mod rich_text_read;
 mod spaces;
 mod split;

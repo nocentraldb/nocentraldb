@@ -9,6 +9,7 @@
 import { accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
+import { readRichTextOf } from "./anchored.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
 import {
   type Change,
@@ -478,6 +479,7 @@ export const connect = async (
           return () => changeListeners.delete(l);
         },
       ),
+      readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {

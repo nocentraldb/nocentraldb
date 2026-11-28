@@ -5,6 +5,13 @@ export function name(): string {
 
 /** The account's recovery code (RFC 0009, "Accounts and devices"; NOC-316). */
 export type { RecoveryCode } from "./account.ts";
+/** An agent's anchored edits of a rich-text field: the read with a version, the edits and the value they make (RFC 0013, "An agent: anchored edits"; NOC-464). */
+export type {
+  AnchoredEdit,
+  RichTextEdit,
+  RichTextReading,
+  RichTextVersion,
+} from "./anchored.ts";
 /** The TypeScript types of a database, a space and a transaction (RFC 0009, "Public names"; Carsten, 2026-11-12, NOC-274). */
 /** The TypeScript types of a query and its page (RFC 0009, "Public names"; NOC-176 slice 2). */
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
