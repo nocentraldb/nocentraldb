@@ -440,7 +440,9 @@ impl Log {
     /// reads, verifies and opens none of those changes again (NOC-638).
     fn still_no_key(&self, id: ChangeId, checks: &impl Checks) -> bool {
         self.state(id) == Some(&State::Rejected(RejectReason::NoKey))
-            && self.fields(id).is_some_and(|fields| checks.still_no_key(&fields))
+            && self
+                .fields(id)
+                .is_some_and(|fields| checks.still_no_key(&fields))
     }
 }
 
