@@ -1,8 +1,9 @@
 //! An `ncdb:` link in a replacement that is no mention's form
 //! `[@](ncdb:<space id>/<object id>)` is refused with `InvalidValue`, as a
 //! first document from Markdown refuses it (NOC-536), so that a malformed
-//! mention is never written as a plain link. The scheme is read in any
-//! case, and a mention's link with a name as its text is refused too.
+//! mention is never written as a plain link. A mention's scheme reads in
+//! any case (NOC-612), and a mention's link with a name as its text is
+//! refused too.
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -21,7 +22,6 @@ fn malformed() -> Vec<String> {
         format!("[@](ncdb:/{ID})"),
         format!("[@](ncdb:{SPACE}/{})", ID.to_uppercase()),
         format!("[@](ncdb:{SPACE}/{ID}/more)"),
-        format!("[@](NCDB:{SPACE}/{ID})"),
         format!("[Ada](ncdb:{SPACE}/{ID})"),
     ]
 }
@@ -75,4 +75,22 @@ fn an_ncdb_link_the_document_holds_already_does_not_stop_an_edit() {
         edited(&mut field, &[replace("soon.", "today.")]),
         Ok(format!("See [the space]({href}) today."))
     );
+}
+
+#[test]
+fn a_replacement_reads_a_mention_whose_scheme_is_in_capitals() {
+    for scheme in ["NCDB", "Ncdb"] {
+        let mut field = Field::new(vec![p(vec![t("Ask about it.")])]);
+        assert_eq!(
+            edited(
+                &mut field,
+                &[replace(
+                    "about it.",
+                    &format!("about it. [@]({scheme}:{SPACE}/{ID})")
+                )]
+            ),
+            Ok(format!("Ask about it. [@](ncdb:{SPACE}/{ID})")),
+            "{scheme}"
+        );
+    }
 }
