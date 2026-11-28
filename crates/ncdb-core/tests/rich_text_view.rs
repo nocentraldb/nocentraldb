@@ -135,9 +135,15 @@ fn edits_of_two_members_fold_to_the_same_state_in_any_order() {
     let first = add_block(&a, "paragraph", "Hello");
     let b = doc(client(B));
     rich_text_support::apply(&b, &first);
-    let by_a = space.sealed(A, vec![body_op(A, &first)]);
-    let by_b = space.sealed(B, vec![body_op(B, &type_text(&b, 0, 5, " world"))]);
-    let by_a2 = space.sealed(A, vec![body_op(A, &delete_text(&a, 0, 0, 1))]);
+    // Bob had seen Alice's paragraph, so his clock stamps his change
+    // after it.
+    let by_a = space.sealed_at(A, 10 << 16, vec![body_op(A, &first)]);
+    let by_b = space.sealed_at(
+        B,
+        11 << 16,
+        vec![body_op(B, &type_text(&b, 0, 5, " world"))],
+    );
+    let by_a2 = space.sealed_at(A, 12 << 16, vec![body_op(A, &delete_text(&a, 0, 0, 1))]);
     let mut ends = Vec::new();
     for order in [[&by_a, &by_b, &by_a2], [&by_a2, &by_b, &by_a]] {
         let changes: Vec<&Change> = setup.iter().chain(order).collect();
