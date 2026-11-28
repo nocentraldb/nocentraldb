@@ -149,6 +149,7 @@ mod tests {
             O::UnknownOperation,
             O::UnknownArgument,
             O::MalformedArguments,
+            O::RichTextOtherAccount,
         ];
         let rejected = [
             R::UnknownAuthor,

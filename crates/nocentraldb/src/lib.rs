@@ -139,6 +139,8 @@ mod personal_write_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(all(test, ncdb_rich_text))]
+mod rich_text_account_tests;
+#[cfg(all(test, ncdb_rich_text))]
 mod rich_text_field_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_from_markdown_tests;
