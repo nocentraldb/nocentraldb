@@ -114,7 +114,6 @@ impl Space {
         #[cfg(ncdb_rich_text)]
         let mut leased = Vec::new();
         for object in &sources {
-            #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
             let mut carried = carried(&inner, object, &moved, (old, new))?;
             cleared_links += carried.cleared_links;
             #[cfg(ncdb_rich_text)]
@@ -138,19 +137,23 @@ impl Space {
                 carried.values.push((name, re_created.value.clone()));
                 leased.push(re_created);
             }
+            // A move back: the new space holds the object as a trace, whose
+            // move the create takes back, writing the difference to what it
+            // held then (RFC 0016, "Moving back, and moving again").
+            let back = crate::move_back::base(&inner, new.0, object)?;
+            if let Some(base) = &back {
+                let values = std::mem::take(&mut carried.values);
+                carried.values =
+                    crate::move_back::difference(&model, object.collection(), base, values);
+            }
             let values = carried
                 .values
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.clone()));
             create.create_at(object.collection(), object.id().0, values)?;
             create.moved_from(object.collection(), object.id().0, old.0);
-            // A move back: the new space holds the object as a trace, whose
-            // move the create takes back (RFC 0016, "Moving back, and
-            // moving again").
-            if Object::read(&inner, new.0, object.collection(), object.id().0)?
-                .is_some_and(|held| held.moved_to().is_some())
-            {
-                create.move_back(object.collection(), object.id().0);
+            if let Some(base) = back {
+                create.move_back(object.collection(), object.id().0, base);
             }
             conflicts.extend(conflicted(&inner, old.0, object)?);
         }
