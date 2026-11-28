@@ -1,10 +1,7 @@
 //! The structure check (RFC 0013, "Folding"): an update read against the
 //! field's document as the fold holds it at the update's place in stamp
-//! order. [`super::read`] reads an update alone; this check asks that
-//! everything an update names is in the document or the update itself, and
-//! that it names each place the way writers of Yjs updates do, so that the
-//! fold is deterministic and every reader of the document places each item
-//! alike:
+//! order. [`super::read`] reads an update alone; this check asks that the
+//! update fit the document at that place:
 //!
 //! - the update continues each of its clients where the document holds
 //!   it, without a gap or a skipped range, and deletes only ids the
@@ -17,9 +14,9 @@
 //!   parent under one key, or both in collected ranges, the content of a
 //!   deleted type; and when both lie in one item, the origin comes first.
 //!
-//! So nothing an update adds waits for something that has not arrived. The
-//! check reads only the document and the update, so every member that
-//! folds the same operations in stamp order refuses the same ones.
+//! An update that does not fit is refused. The check reads only the
+//! document and the update, so every member that folds the same
+//! operations in stamp order refuses the same ones.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -94,10 +91,10 @@ enum Parent {
 enum Place {
     /// In this parent, under this key.
     In(Parent, Option<Vec<u8>>),
-    /// In a collected range or a deleted type: content no reader shows.
+    /// In a collected range or in a deleted type.
     Collected,
-    /// It names an id that is not held, or names its place in a way no
-    /// writer does.
+    /// It does not fit: it names an id that is not held, or a place the
+    /// rules above refuse.
     Refused,
 }
 
@@ -165,9 +162,8 @@ impl Index {
         list.get(at).filter(|s| s.clock <= id.1)
     }
 
-    /// Where the item that holds `id` lies, following its origins. A loop,
-    /// not recursion: a chain of origins is as long as the text typed one
-    /// character after another.
+    /// Where the item that holds `id` lies, following its origins, in a
+    /// loop: a chain of origins can be as long as the text.
     fn place_of(&self, memo: &mut Memo, id: Id) -> Place {
         // Each step takes the place of the next one, or, for a parent
         // named by id, lies in that type once the type itself is placed.
@@ -195,8 +191,7 @@ impl Index {
                 }
                 (Some((Stated::Id(p), sub)), _, _) => match self.get(*p) {
                     None => break Place::Refused,
-                    // A deleted type keeps no content: what names it as a
-                    // parent is shown by no reader.
+                    // A deleted or collected parent counts as collected.
                     Some(h) if h.kind == GC || h.kind == DELETED => {
                         chain.push((key, None));
                         break Place::Collected;

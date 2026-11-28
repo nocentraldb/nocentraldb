@@ -1,10 +1,8 @@
 //! The core's structure check (RFC 0013, "Folding"): an update read against
 //! the field's document as the fold holds it at the update's place in stamp
-//! order. It refuses an update that names something the document does not
-//! hold yet, so that nothing waits as pending, and one that names its
-//! places in a way no writer of Yjs updates does, so that every reader of
-//! the document places each item alike. An update it refuses parks as
-//! "malformed arguments".
+//! order. An update that does not fit the document at its place is
+//! refused, and parks as "malformed arguments"; its honest counterpart
+//! fits.
 #![cfg(ncdb_rich_text)]
 
 mod rich_text_support;
