@@ -2,13 +2,14 @@
 // NOC-569), against a fake core that answers the worker bridge's protocol.
 // An edge's id derives from its ends, and the core derives it: the SDK
 // sends the create of an edge without an id, and `space.create` gives the
-// id the core answers in `ids`. `tx.create` returns an id at once, which
-// it cannot know for an edge, so inside `space.write` the create of an
-// edge is refused with `notSupported` until the owner decides what it
-// returns (NOC-620). Every other collection keeps its id drawn on the device.
-import { describe, expect, test } from "vitest";
+// id the core answers in `ids`. `tx.create` on an edge collection returns
+// `void`, and the id comes back in the write's `ids` too (Carsten,
+// 2026-11-28, NOC-620). Every other collection keeps its id drawn on the
+// device.
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
+import type { Space } from "../src/db.ts";
 import { nc } from "../src/index.ts";
 
 const model = nc.model({
@@ -81,15 +82,44 @@ describe("creating an edge", () => {
     ]);
   });
 
-  test("tx.create of an edge is refused with notSupported, and nothing is written", async () => {
+  test("tx.create of an edge records it without an id, returns nothing, and the write gives the id", async () => {
+    // NOC-620 (Carsten, 2026-11-28): the core derives an edge's id, so
+    // tx.create on an edge collection returns void, and the id comes back
+    // in the write's ids.
     const { fake, requests } = core();
     const space = await (await connect(fake, { model, lock })).spaces.create();
-    await expect(
-      space.write((tx) => {
-        tx.create(model.projectAreas, { project: PROJECT, area: AREA });
-      }),
-    ).rejects.toMatchObject({ code: "notSupported" });
-    expect(requests.some((r) => r.call === "write")).toBe(false);
+    let returned: unknown = "not called";
+    const written = await space.write((tx) => {
+      returned = tx.create(model.projectAreas, {
+        project: PROJECT,
+        area: AREA,
+      });
+      tx.create(model.projects, { name: "p" });
+    });
+    expect(returned).toBeUndefined();
+    expect(written.ids).toEqual([EDGE]);
+    const [edge, project] = ops(requests);
+    expect(edge).toEqual({
+      op: "create",
+      collection: "projectAreas",
+      values: {
+        project: { space: SPACE, id: PROJECT },
+        area: { space: SPACE, id: AREA },
+      },
+    });
+    expect(project?.id).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  test("tx.create returns void for an edge collection and an id for any other, for the type checker", () => {
+    type Tx = Parameters<Parameters<Space["write"]>[0]>[0];
+    expectTypeOf<ReturnType<typeof createEdge>>().toEqualTypeOf<void>();
+    expectTypeOf<ReturnType<typeof createProject>>().toEqualTypeOf<string>();
+    function createEdge(tx: Tx) {
+      return tx.create(model.projectAreas, { project: PROJECT, area: AREA });
+    }
+    function createProject(tx: Tx) {
+      return tx.create(model.projects, { name: "p" });
+    }
   });
 
   test("any other collection keeps its id drawn on the device", async () => {
