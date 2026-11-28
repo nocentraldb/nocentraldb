@@ -11,7 +11,10 @@
 //   publish = false keeps its path and gets no pin, so that cargo drops it
 //   from a published crate's dev-dependencies.
 // - every packages/*/package.json and apps/*/package.json: the value of its
-//   top-level "version", and no other byte of the file.
+//   top-level "version", and each pin of a workspace package in its
+//   dependencies, peerDependencies and optionalDependencies, such as
+//   @nocentraldb/tiptap's peer @nocentraldb/sdk (NOC-606), and no other
+//   byte of the file; a workspace: range stays.
 // - Cargo.lock, unless --no-lock: the version of every workspace member,
 //   rewritten directly, the way cargo update --workspace writes it. It needs
 //   no cargo, registry index or network, so it works in a fresh CI runner
@@ -29,6 +32,7 @@ import {
   publishes,
   writeLockVersions,
   writePackageVersion,
+  writeWorkspacePins,
   writeWorkspaceVersion,
 } from "./lib/manifests.mjs";
 import { parseVersion } from "./lib/semver.mjs";
@@ -104,9 +108,18 @@ const main = () => {
         ),
       ),
     ]);
-    for (const file of packageJsonFiles(".")) {
-      const text = readFileSync(file, "utf8");
-      writes.push([file, at(file, () => writePackageVersion(text, version))]);
+    const packages = packageJsonFiles(".").map((file) => [
+      file,
+      readFileSync(file, "utf8"),
+    ]);
+    const names = new Set(
+      packages.map(([file, text]) => at(file, () => JSON.parse(text).name)),
+    );
+    for (const [file, text] of packages) {
+      const written = at(file, () =>
+        writeWorkspacePins(writePackageVersion(text, version), names, version),
+      );
+      writes.push([file, written]);
     }
     const manifests = writes.length;
     if (lock && existsSync("Cargo.lock")) {

@@ -179,7 +179,9 @@ jobs:
     # The alpha's npm packages (NOC-281; docs/release-management.md,
     # "Alpha"). After the alpha job created the GitHub prerelease, every npm
     # package that publishable lets through goes to npm at the alpha's
-    # version under the dist-tag alpha, with provenance. npm authenticates
+    # version under the dist-tag alpha, with provenance: @nocentraldb/sdk,
+    # with rich text, and @nocentraldb/tiptap, which pnpm builds after it
+    # (NOC-606; Carsten, 2026-11-28, NOC-609, A). npm authenticates
     # through Trusted Publishing: it exchanges this job's OIDC token for a
     # short-lived publish token, so no npm token exists anywhere. This job
     # alone holds id-token: write, and it holds no contents: write. A
@@ -519,7 +521,8 @@ jobs:
     # The npm packages of a beta or a release are staged on npm (NOC-346,
     # NOC-374; docs/release-management.md, "Approving a staged version on
     # npm"), after the GitHub release exists: under the dist-tag beta for a
-    # beta, latest for a release. A staged version is public only once the
+    # beta, latest for a release; @nocentraldb/sdk and @nocentraldb/tiptap,
+    # as alpha-npm publishes them. A staged version is public only once the
     # owner approves it with 2FA; no token this job can hold approves it. npm
     # authenticates through Trusted Publishing, with this job's OIDC token;
     # no npm token exists. This job holds id-token: write and no contents:
