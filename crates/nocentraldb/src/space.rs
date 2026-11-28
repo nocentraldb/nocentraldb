@@ -328,6 +328,11 @@ pub(crate) fn write_change(
             Role::Writer,
             crate::texts::part::DOING_WRITE,
         )?;
+        // A member of another account writes no rich text, until a
+        // dependency update: refused before an edit takes the agent's
+        // lease or uses its version (RFC 0013, "A member of another
+        // account").
+        tx.refuse_anchored_if(crate::rich_text_account::other_account(inner, space))?;
         let mut made = Vec::new();
         let written = tx
             .resolve_anchored(&mut made, |collection, object, field, edit| {

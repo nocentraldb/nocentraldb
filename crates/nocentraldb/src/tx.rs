@@ -216,6 +216,33 @@ impl<'a> Transaction<'a> {
         })
     }
 
+    /// Refuses the transaction's first anchored edit with
+    /// `RichTextOtherAccount` when `other_account`, the member writing as
+    /// another account than the space's creating account.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn refuse_anchored_if(&self, other_account: bool) -> Result<(), Error> {
+        if !other_account {
+            return Ok(());
+        }
+        for record in &self.records {
+            let (Record::Create(collection, _, values, _) | Record::Update(collection, _, values)) =
+                record
+            else {
+                continue;
+            };
+            if let Some((name, _)) = values
+                .iter()
+                .find(|(_, value)| matches!(value.0, Repr::Anchored(_)))
+            {
+                return Err(Error::new(
+                    ErrorCode::RichTextOtherAccount,
+                    crate::texts::error::rich_text_other_account(name, collection),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Replaces each anchored edit recorded with the value `update` makes
     /// of it, given its collection, object and field, and adds each field
     /// it made one for to `made`, also when a later one fails.
