@@ -42,6 +42,10 @@ pub struct Transaction<'a> {
     /// What the view puts in front of the model's collection names: empty
     /// for the app's lock, `$` for the model the SDK ships (NOC-266).
     prefix: &'static str,
+    /// The field states each move back writes against, by object and field
+    /// name, in place of the trace's, which holds none
+    /// ([`Transaction::move_back`]).
+    bases: BTreeMap<(CoreObjectId, String), FieldState>,
 }
 
 impl std::fmt::Debug for Transaction<'_> {
@@ -60,8 +64,10 @@ enum Record {
     /// A delete (`true`) or a restore (`false`): delete (4) with that
     /// boolean (RFC 0004, "Creating and deleting an object").
     Delete(String, CoreObjectId, bool),
-    /// A move of the object to a space (RFC 0016, "Formats"): move (6).
-    Move(String, CoreObjectId, CoreSpaceId),
+    /// A move of the object to a space, or with `None` a move back that
+    /// sets the move to `null` (RFC 0016, "Formats", "Moving back, and
+    /// moving again"): move (6).
+    Move(String, CoreObjectId, Option<CoreSpaceId>),
     /// The space a created object came from: a set of `$movedFrom`.
     MovedFrom(String, CoreObjectId, CoreSpaceId),
 }
@@ -111,6 +117,7 @@ impl<'a> Transaction<'a> {
             model,
             records: Vec::new(),
             prefix: "",
+            bases: BTreeMap::new(),
         }
     }
 
@@ -228,8 +235,27 @@ impl<'a> Transaction<'a> {
     ) -> Result<(), Error> {
         self.fields(collection, [])?;
         self.records
-            .push(Record::Move(collection.to_owned(), id, to));
+            .push(Record::Move(collection.to_owned(), id, Some(to)));
         Ok(())
+    }
+
+    /// Records that the object `id` of `collection`, which this copy holds
+    /// as the trace of a move and which this transaction creates again,
+    /// moved back: its move is set to `null`, which replaces every move the
+    /// trace holds (RFC 0016, "Moving back, and moving again"). Its values
+    /// are written against `base`, the field states the copy held when the
+    /// object moved (`crate::move_back`).
+    pub(crate) fn move_back(
+        &mut self,
+        collection: &str,
+        id: CoreObjectId,
+        base: BTreeMap<String, FieldState>,
+    ) {
+        for (name, state) in base {
+            self.bases.insert((id, name), state);
+        }
+        self.records
+            .push(Record::Move(collection.to_owned(), id, None));
     }
 
     /// Records that the object `id` of `collection`, which this
@@ -283,6 +309,7 @@ impl<'a> Transaction<'a> {
         persons: &mut Persons<'_>,
     ) -> Result<(Vec<Operation>, Vec<ObjectId>), Error> {
         let prefix = self.prefix;
+        let mut bases = self.bases;
         let mut operations = Vec::new();
         let mut created: Vec<(CoreObjectId, String)> = Vec::new();
         let mut same_as: BTreeMap<CoreObjectId, [u8; 16]> = BTreeMap::new();
@@ -319,7 +346,9 @@ impl<'a> Transaction<'a> {
                     continue;
                 }
                 Record::Move(collection, id, to) => {
-                    held(view, space, &created, &collection, id, prefix)?;
+                    if to.is_some() {
+                        held(view, space, &created, &collection, id, prefix)?;
+                    }
                     // The move replaces every live move the copy holds:
                     // the winner and each conflict.
                     let replaces = match view
@@ -341,7 +370,10 @@ impl<'a> Transaction<'a> {
                         id: Site::ID,
                         author,
                         stamp: Site::STAMP,
-                        value: cbor::Value::Bytes(to.0.to_vec()),
+                        value: match to {
+                            Some(to) => cbor::Value::Bytes(to.0.to_vec()),
+                            None => cbor::Value::Null,
+                        },
                         replaces,
                     };
                     operations.push(field_op::move_object(id, &collection, &write));
@@ -421,14 +453,14 @@ impl<'a> Transaction<'a> {
                 .model
                 .field(collection, name)
                 .expect("a recorded field is in the model");
-            let state = match view
-                .get(space, &format!("{prefix}{collection}"), *object)
-                .map_err(storage)?
-                .and_then(|mut row| row.fields.remove(name))
-            {
-                Some(state) => state,
-                None => field.empty(),
+            let held = match bases.remove(&key) {
+                Some(base) => Some(base),
+                None => view
+                    .get(space, &format!("{prefix}{collection}"), *object)
+                    .map_err(storage)?
+                    .and_then(|mut row| row.fields.remove(name)),
             };
+            let state = held.unwrap_or_else(|| field.empty());
             let site = Site {
                 object: *object,
                 collection,

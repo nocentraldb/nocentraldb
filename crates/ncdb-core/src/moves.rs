@@ -16,11 +16,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::change::Operation;
 use crate::clock::Hlc;
-use crate::field_op::{self, MOVE};
+use crate::field_op::{self, Encoding, MOVE};
 use crate::ids::{ChangeId, MemberId, ObjectId, OperationId};
 use crate::log::{Frames, Log};
 use crate::object::{MOVED_FROM, Object};
 use crate::receive::Checks;
+use crate::view::model::{Field, FieldState, Model};
 
 /// One later edit: a folded operation of the old space on a moved object.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +57,99 @@ pub fn later_edits(
     checks: &impl Checks,
     frames: &mut impl Frames,
 ) -> BTreeMap<ObjectId, Vec<LaterEdit>> {
+    let (folded, dependencies) = folded(log, checks, frames);
+    let objects = objects_of(&folded);
+    let mut later: BTreeMap<ObjectId, Vec<LaterEdit>> = BTreeMap::new();
+    for (object, state) in &objects {
+        if state.moved_to().is_none() {
+            continue;
+        }
+        let winner = state.moving().value.expect("a moved object has a move").id;
+        let past = causal_past(winner.change, &dependencies);
+        let mut edits: Vec<LaterEdit> = folded
+            .iter()
+            .filter(|e| e.operation.object == *object && !past.contains(&e.id.change))
+            .filter(|e| !is_move(&e.operation))
+            .cloned()
+            .collect();
+        edits.sort_by_key(|e| (e.stamp, e.author, e.id));
+        if !edits.is_empty() {
+            later.insert(*object, edits);
+        }
+    }
+    later
+}
+
+/// The state of each field of `object` that the causal past of its
+/// winning move holds: what the copy read of the object when it moved
+/// (RFC 0016, "Moving back, and moving again"). A move back writes its
+/// values as the difference to these states, so it replaces what the
+/// move saw, and a later edit, outside that past, stays a concurrent
+/// write. Only basic values, links, references, sets and links of many
+/// that are not personal are among them; an object that is not moved has
+/// none. `model` gives each field's type.
+pub fn fields_before_move(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+    model: &Model,
+    object: ObjectId,
+) -> BTreeMap<String, FieldState> {
+    let (folded, dependencies) = folded(log, checks, frames);
+    let mut fields = BTreeMap::new();
+    let Some(state) = objects_of(&folded).remove(&object) else {
+        return fields;
+    };
+    if state.moved_to().is_none() {
+        return fields;
+    }
+    let winner = state.moving().value.expect("a moved object has a move").id;
+    let past = causal_past(winner.change, &dependencies);
+    for edit in &folded {
+        let operation = &edit.operation;
+        let Some(name) = operation.field.as_deref() else {
+            continue;
+        };
+        if operation.object != object
+            || !past.contains(&edit.id.change)
+            || model.person(&operation.collection, name).is_some()
+        {
+            continue;
+        }
+        let Some(field) = model.field(&operation.collection, name) else {
+            continue;
+        };
+        let state = fields
+            .entry(name.to_owned())
+            .or_insert_with(|| field.empty());
+        match (field, state) {
+            (Field::Basic(t), FieldState::Basic(s)) => apply(t, s, edit),
+            (Field::Link(t), FieldState::Basic(s)) => apply(t, s, edit),
+            (Field::Ref(t), FieldState::Basic(s)) => apply(t, s, edit),
+            (Field::Set(t), FieldState::Set(s)) => apply(t, s, edit),
+            (Field::Links(t), FieldState::Set(s)) => apply(t, s, edit),
+            _ => {}
+        }
+    }
+    fields
+}
+
+/// Merges `edit` into `state`; an operation that parks changes nothing.
+fn apply<T: Encoding>(field_type: &T, state: &mut T::State, edit: &LaterEdit) {
+    if let Ok(op) = field_type.decode(&edit.operation, edit.origin()) {
+        field_type.apply(state, &op);
+    }
+}
+
+/// Every operation of `log`'s folded changes that the fold did not park,
+/// with each change's dependencies. `checks` opens the changes, which
+/// `frames` gives when the log released them; a change that no longer
+/// opens counts for nothing.
+fn folded(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+) -> (Vec<LaterEdit>, BTreeMap<ChangeId, BTreeSet<ChangeId>>) {
     let mut dependencies: BTreeMap<ChangeId, BTreeSet<ChangeId>> = BTreeMap::new();
     let mut folded = Vec::new();
     for (id, parked) in log.folded_sealed() {
@@ -78,26 +172,7 @@ pub fn later_edits(
         }
         dependencies.insert(change.id(), payload.dependencies);
     }
-    let objects = objects_of(&folded);
-    let mut later: BTreeMap<ObjectId, Vec<LaterEdit>> = BTreeMap::new();
-    for (object, state) in &objects {
-        if state.moved_to().is_none() {
-            continue;
-        }
-        let winner = state.moving().value.expect("a moved object has a move").id;
-        let past = causal_past(winner.change, &dependencies);
-        let mut edits: Vec<LaterEdit> = folded
-            .iter()
-            .filter(|e| e.operation.object == *object && !past.contains(&e.id.change))
-            .filter(|e| !is_move(&e.operation))
-            .cloned()
-            .collect();
-        edits.sort_by_key(|e| (e.stamp, e.author, e.id));
-        if !edits.is_empty() {
-            later.insert(*object, edits);
-        }
-    }
-    later
+    (folded, dependencies)
 }
 
 /// Each object of `log`'s space that any folded move names, with what the

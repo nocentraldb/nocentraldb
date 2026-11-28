@@ -32,6 +32,7 @@ mod lost_answer;
 mod lost_device;
 mod members;
 mod merge;
+mod move_back;
 mod move_objects;
 mod moves;
 mod newest_model;

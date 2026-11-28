@@ -99,3 +99,29 @@ fn a_pending_move_whose_new_space_lacks_the_object_is_dropped() {
     assert_eq!(task.moved_to(), None, "nothing moved");
     assert!(lock(&db.inner).view.pending_moves().unwrap().is_empty());
 }
+
+#[test]
+fn a_pending_move_back_whose_old_space_got_no_create_is_dropped() {
+    // The space a move back goes to holds the object already, as a trace.
+    // A stop before its create leaves the trace; the next open must not
+    // read that as arrived and move the live object away too.
+    let dir = Dir::new();
+    let (db, personal, shared, t) = task(&dir);
+    {
+        let task = now(space(&db, personal).get("tasks", t)).unwrap().unwrap();
+        now(space(&db, personal).move_objects(&[task], &space(&db, shared))).unwrap();
+    }
+    lock(&db.inner)
+        .view
+        .record_pending_moves(shared.0, personal.0, &[("tasks".to_owned(), t.0)])
+        .unwrap();
+    drop(db);
+
+    let db = dir.open();
+    let live = now(space(&db, shared).get("tasks", t)).unwrap().unwrap();
+    assert_eq!(live.moved_to(), None, "nothing moved back");
+    assert_eq!(live.get::<&str>("title").unwrap(), Some("Share me"));
+    let trace = now(space(&db, personal).get("tasks", t)).unwrap().unwrap();
+    assert_eq!(trace.moved_to(), Some(shared));
+    assert!(lock(&db.inner).view.pending_moves().unwrap().is_empty());
+}

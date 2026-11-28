@@ -3,5 +3,5 @@
   "kind": "ts",
   "code": "notSupported",
   "text": "this build of the SDK's core does not hold rich text; the npm package's core holds it, built with the compiler cfg ncdb_rich_text",
-  "when": "space.richText, on a core built without the compiler cfg ncdb_rich_text, which the npm package's build sets (NOC-538, Q5; NOC-606)."
+  "when": "space.richText, and a create or an update that carries nc.richText.fromMarkdown (NOC-590 2a), on a core built without the compiler cfg ncdb_rich_text, which the npm package's build sets (NOC-538, Q5; NOC-606)."
 }
