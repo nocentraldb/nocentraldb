@@ -175,6 +175,37 @@ impl RichText {
             .extend(edit.clients.iter().map(|(c, n)| (*c, *n)));
     }
 
+    /// Records in `state` that `edit` parked on the field, when it is the
+    /// latest in stamp order to have parked.
+    pub fn note_parked(&self, state: &mut State, edit: &Edit) {
+        if state.parked.is_none_or(|parked| parked < edit.order()) {
+            state.parked = Some(edit.order());
+        }
+    }
+
+    /// Whether `edit` is earlier in stamp order than an operation the
+    /// state folded, holds as placeholders, or recorded as parked: then
+    /// the view folds the field again in stamp order (RFC 0013,
+    /// "Folding").
+    pub fn later_than(&self, state: &State, edit: &Edit) -> bool {
+        let order = edit.order();
+        state.parked.is_some_and(|parked| parked > order)
+            || state
+                .edits
+                .iter()
+                .chain(&state.placeholders)
+                .any(|(id, record)| *id != edit.id && record.order(*id) > order)
+    }
+
+    /// Whether `placeholder`, an operation of a rejected change, gives way
+    /// to one of `edits`, because one adds one of its ids: then it is not
+    /// placed (RFC 0013, "Un-folding a rejected change").
+    pub fn gives_way(&self, placeholder: &Edit, edits: &[Edit]) -> bool {
+        edits.iter().any(|edit| {
+            edit.id != placeholder.id && placeholder::overlap(edit.runs(), placeholder.runs())
+        })
+    }
+
     /// Applies `edit` to `state`, or says why it parks: an edit that is
     /// later than one giving its ids other content, or one Yrs refuses.
     /// An edit the state holds changes nothing. One that displaces others
