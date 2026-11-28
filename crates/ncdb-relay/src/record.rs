@@ -161,6 +161,8 @@ pub fn decode(record: &MemberRecord) -> Result<MemberRow, RecordError> {
         role: self::role(role)?,
         grants,
         revocations,
+        // The relay folds no rich text, so a record keeps no admissions.
+        admissions: Vec::new(),
     };
     if state.key.id() != record.member {
         return Err(RecordError);

@@ -24,7 +24,7 @@ use super::{Error, log_table, schema};
 use crate::field_op::Origin;
 use crate::ids::SpaceId;
 use crate::log::{Log, OperationParkReason, ParkedOperation, State};
-use crate::receive::{Checks, Fold, fold_one, understand};
+use crate::receive::{Checks, Fold, fold_checked};
 use crate::unfold::{fold_revived, leaves_placeholders, refold_displaced, refold_placed};
 
 /// What a model adds to the model the view's tables were folded by.
@@ -210,7 +210,8 @@ pub(super) fn fold_parked<C: Checks>(
                     author: change.header().author,
                     stamp: payload.clock,
                 };
-                let folded = understand(op, &fold).and_then(|()| fold_one(op, origin, &mut fold));
+                let other = space_checks.other_account(&change.header().into());
+                let folded = fold_checked(op, origin, other, &mut fold);
                 if let Err(reason) = folded {
                     still.push(ParkedOperation { position, reason });
                 }

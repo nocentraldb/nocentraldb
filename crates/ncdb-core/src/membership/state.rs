@@ -90,6 +90,21 @@ pub struct MemberState {
     pub grants: Vec<Grant>,
     /// Its accepted revocations, in the order.
     pub revocations: Vec<Revocation>,
+    /// Its accepted genesis and add entries, in the order, each with the
+    /// certificate it admitted the member with (RFC 0010, "What a member
+    /// certificate means for RFC 0008").
+    pub admissions: Vec<Admission>,
+}
+
+/// An accepted genesis or add entry of a member, with its certificate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admission {
+    /// The change that admits.
+    pub change: ChangeId,
+    /// From which generation its sealed changes count.
+    pub from_generation: u64,
+    /// The certificate it admits the member with.
+    pub certificate: Certificate,
 }
 
 impl MemberState {
@@ -172,8 +187,16 @@ impl Members {
                 role: None,
                 grants: Vec::new(),
                 revocations: Vec::new(),
+                admissions: Vec::new(),
             });
             state.certificate = certificate.clone();
+            if let Some(from_generation) = grant.from_generation {
+                state.admissions.push(Admission {
+                    change: grant.change,
+                    from_generation,
+                    certificate: certificate.clone(),
+                });
+            }
         }
         if let Some(state) = self.0.get_mut(&subject) {
             state.grants.push(grant);
