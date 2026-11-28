@@ -5,6 +5,9 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test as test;
+
 use super::{Corrupt, Record, State, codec, reference};
 use crate::clock::Hlc;
 use crate::ids::{ChangeId, MemberId, OperationId};
