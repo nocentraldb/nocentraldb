@@ -144,6 +144,14 @@ impl Space {
                 .map(|(name, value)| (name.as_str(), value.clone()));
             create.create_at(object.collection(), object.id().0, values)?;
             create.moved_from(object.collection(), object.id().0, old.0);
+            // A move back: the new space holds the object as a trace, whose
+            // move the create takes back (RFC 0016, "Moving back, and
+            // moving again").
+            if Object::read(&inner, new.0, object.collection(), object.id().0)?
+                .is_some_and(|held| held.moved_to().is_some())
+            {
+                create.move_back(object.collection(), object.id().0);
+            }
             conflicts.extend(conflicted(&inner, old.0, object)?);
         }
         let pending: Vec<(String, CoreObjectId)> = sources
@@ -202,7 +210,7 @@ fn finish(
 }
 
 /// Finishes the moves a stop cut off, when the database opens (RFC 0016,
-/// "The new space first"): an object the new space holds and the old one
+/// "The new space first"): an object the new space holds live and the old one
 /// holds live gets its move; any other pending record is dropped, since
 /// either the move was written, or the new space never got the object and
 /// nothing moved. A move this member may no longer write stays pending,
@@ -217,7 +225,9 @@ pub(crate) fn resume(inner: &mut Inner) -> Result<(), Error> {
         let (old, new, object) = (record.old_space, record.new_space, record.object);
         let held =
             |space: ncdb_core::ids::SpaceId| Object::read(inner, space, &record.collection, object);
-        let arrived = held(new)?.is_some();
+        // Arrived means held live: on a move back the new space held the
+        // object as a trace before its create (NOC-562).
+        let arrived = held(new)?.is_some_and(|o| o.moved_to().is_none());
         let live = held(old)?.is_some_and(|o| o.moved_to().is_none());
         if arrived && live {
             finish_now
