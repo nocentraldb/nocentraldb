@@ -24,4 +24,4 @@ const filings = await db.find(
 
 An edge's id derives from its ends, so creating it again finds the same edge: the write changes only the fields that differ, and restores the edge when it was deleted. Two devices that create one edge offline hold one edge after sync. An update of an end is refused with `notAllowed`; create the edge of the new pair instead. Nothing deletes an edge when an end is deleted, and the end's index keeps it.
 
-In TypeScript, create an edge with `space.create`, which gives its id in `ids`; `tx.create` of an edge inside `space.write` is refused with `notSupported` for now. In Rust, `tx.create` returns the edge's id. A later model may not turn a collection into an edge, an edge into a collection, or change an edge's ends.
+The core derives the id: in TypeScript, `tx.create` on an edge collection returns `void`, and the id comes back in the write's `ids`; in Rust, `tx.create` returns it. A later model may not turn a collection into an edge, an edge into a collection, or change an edge's ends.

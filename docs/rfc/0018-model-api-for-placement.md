@@ -231,6 +231,7 @@ A lock reader ignores keys it does not know ([RFC 0005, "Names"](0005-schema-and
 
 An edge's object id derives from its ends, so creating an edge that exists changes nothing. The id is the first 16 bytes of SHA-256 of the context string `"nocentraldb/edge"`, the collection's name, and each end's 32 bytes, the space id and the object id, in the order of `edge` in the lock. The account space derives its records' ids from what they record in the same way ([RFC 0010](0010-accounts.md)).
 
+- **The core derives the id**, so in TypeScript `tx.create` on an edge collection returns `void`, and the id comes back in the write's `ids`, as `space.create` gives it; Rust's `tx.create` returns it (2026-11-28, NOC-620; [decision](../../factory/decisions/2026-11-28-NOC-620-in-typescript-tx-create-on-an-edge-collection-returns-void-and-the-id-comes-back-in-the-write-s-ids.md)). A hashing library in the TypeScript SDK, or a SHA-256 written by hand, would let `tx.create` return the id at once, but was not taken: the SDK has no runtime dependency, and a hand-written primitive is what GENESIS.md rules out.
 - **Creating it again** finds the same id. The SDK writes only the fields that differ from what its copy reads, and restores the edge if its copy holds it deleted, as an app restores any object ([RFC 0004, "Creating and deleting an object"](0004-merge-rules-basic-types.md#creating-and-deleting-an-object)).
 - **Two devices that create it at once** write two creates of one id, which RFC 0004 already makes one object ([RFC 0004, "Two creates of one object id"](0004-merge-rules-basic-types.md#two-creates-of-one-object-id)); their fields merge by their types.
 - **A delete and a create at once** are a delete and a restore of one object, a basic value: the later stamp wins, and the other stays readable as a conflict.
@@ -386,3 +387,4 @@ It adds an index form and through fields to [RFC 0005](0005-schema-and-model-loc
 - 2026-11-27 · First published as a draft (NOC-551)
 - 2026-11-27 · Decided: the owner answered its open choices (NOC-552, #515)
 - 2026-11-28 · `nc.edge` is built, apart from "An end that moves" (NOC-569)
+- 2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, as the owner decided (NOC-620)

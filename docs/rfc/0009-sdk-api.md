@@ -126,7 +126,7 @@ The calls on `tx`, and the operations they become ([RFC 0004, "Operation numbers
 
 | Call | Operations in the change |
 | --- | --- |
-| `tx.create(collection, values)` | Create (0), then one operation per field in `values`. Returns the new object's id, 128 random bits drawn on the device ([RFC 0002, "Object ids"](0002-change-and-log-format.md#object-ids)). In an edge collection the id derives from the ends instead ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)): the create of an edge the copy holds writes no create (0), only the fields that differ from what the copy reads, after delete (4) with `false` when the copy holds it deleted, and its id is among the write's `ids`; a create without an end is `invalidValue`, naming the end. In TypeScript the core derives the id, so `project.create` gives it in `ids`, and `tx.create` of an edge inside `space.write` is `notSupported` for now, since it returns an id at once (NOC-620). |
+| `tx.create(collection, values)` | Create (0), then one operation per field in `values`. Returns the new object's id, 128 random bits drawn on the device ([RFC 0002, "Object ids"](0002-change-and-log-format.md#object-ids)). In an edge collection the id derives from the ends instead ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)): the create of an edge the copy holds writes no create (0), only the fields that differ from what the copy reads, after delete (4) with `false` when the copy holds it deleted, and its id is among the write's `ids`; a create without an end is `invalidValue`, naming the end. In TypeScript the core derives the id, so `tx.create` on an edge collection returns `void`, and the id comes back in the write's `ids` (2026-11-28, NOC-620); Rust's `tx.create` returns it. |
 | `tx.update(collection, id, values)` | One operation per field in `values`. An end of an edge is `notAllowed`, naming the end: an edge to another target is another edge. |
 | `tx.delete(collection, id)` | Delete (4) with `true`. |
 | `tx.restore(collection, id)` | Delete (4) with `false` ([RFC 0004, "Creating and deleting an object"](0004-merge-rules-basic-types.md#creating-and-deleting-an-object)). |
@@ -627,7 +627,7 @@ The SDK throws one error class, `nc.Error`, with a string `code`, the ids it con
 | `alreadyMember` | `members.add` | The invitation's member is a member of the space already. |
 | `cursorOfAnotherModel` | `db.find` | The cursor was made under another model or index. |
 | `moved` | writes | The object was moved to another space; names the new space, where the write goes instead ([Moving an object](#moving-an-object)). |
-| `notSupported` | `space.richText`, `tx.create` | `space.richText`: this build of the SDK's core does not hold rich text yet: no release carries it until its guard is complete ([RFC 0013](0013-rich-text.md#an-editor-the-binding); 2026-11-27, NOC-538). `tx.create` of an edge collection inside `space.write`, in TypeScript: it returns an id at once, which the core derives from the ends, so the app creates the edge with `project.create`, which gives the id in `ids`, until what `tx.create` returns for an edge is decided (NOC-620). |
+| `notSupported` | `space.richText` | This build of the SDK's core does not hold rich text yet: no release carries it until its guard is complete ([RFC 0013](0013-rich-text.md#an-editor-the-binding); 2026-11-27, NOC-538). |
 | `contentCheckMissing` | `ncEditor` of `@nocentraldb/tiptap`, `NcKeepUnknown` | The editor for a rich-text field leaves out `enableContentCheck`, without which it would delete what its schema does not know ([RFC 0013](0013-rich-text.md#an-editor-that-cannot-show-a-node); 2026-11-27, NOC-538). |
 | `vocabularyMismatch` | `ncEditor` of `@nocentraldb/tiptap`, `NcKeepUnknown` | The editor's nodes or marks differ from the field's vocabulary in the lock, in either direction; names the names on each side ([RFC 0013](0013-rich-text.md#an-editor-the-binding); 2026-11-27, NOC-553, NOC-538). |
 
@@ -925,6 +925,7 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - **2026-11-27 · An editor without the content check is `contentCheckMissing`, one that differs from the field's vocabulary `vocabularyMismatch`.** ([decision](../../factory/decisions/2026-11-27-NOC-538-an-editor-without-the-content-check-is-contentcheckmissing-and-one-that-differs-from-the-vocabulary-is-vocabularymismatch.md))
 - **2026-11-27 · `nc.ref` is the one function for a reference, and a reference into its own space resolves as a link does.** ([decision](../../factory/decisions/2026-11-27-NOC-552-nc-ref-is-the-one-function-for-a-reference-and-a-reference-into-its-own-space-resolves-as-a-link-does.md))
 - **2026-11-27 · The device that pairs reads an invitation's fingerprint with `db.account.pairingFingerprint(invitation)`.** ([decision](../../factory/decisions/2026-11-27-NOC-583-the-device-that-pairs-reads-an-invitations-fingerprint-with-db-account-pairingfingerprint.md))
+- **2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, and the id the core derives comes back in the write's `ids`.** ([decision](../../factory/decisions/2026-11-28-NOC-620-in-typescript-tx-create-on-an-edge-collection-returns-void-and-the-id-comes-back-in-the-write-s-ids.md))
 
 ## History
 
@@ -992,4 +993,4 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - 2026-11-27 · A move writes references among the moved objects with the new space (NOC-568)
 - 2026-11-27 · `Reference::from(&Object)` in Rust (NOC-573, NOC-568)
 - 2026-11-27 · `db.account.pairingFingerprint(invitation)` gives the fingerprint a person compares before pairing (NOC-582, NOC-583)
-- 2026-11-28 · An edge's create derives its id from its ends and finds an existing edge again, an update of an end is `notAllowed`, and TypeScript's `tx.create` of an edge is `notSupported` until NOC-620 (NOC-569)
+- 2026-11-28 · An edge's create derives its id from its ends and finds an existing edge again, an update of an end is `notAllowed`, and TypeScript's `tx.create` on an edge collection returns `void`, its id in the write's `ids` (NOC-569, NOC-620)
