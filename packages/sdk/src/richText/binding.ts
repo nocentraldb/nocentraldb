@@ -13,6 +13,12 @@
 //   2026-11-22, NOC-467).
 // - What the core folded is applied under the binding's own origin, which
 //   the binding never writes back and its UndoManager never takes back.
+//   The one exception is Yjs's formatting cleanup: when a pull leaves an
+//   empty pair of marks, Yjs deletes it in a transaction of its own,
+//   without an origin, while the pull is applied. The binding writes those
+//   deletions back, so every copy converges on the same formatting, and
+//   its UndoManager does not take them back (Carsten, 2026-11-28, NOC-617
+//   A).
 //   While an IME composition is open, it is applied at its end, and after
 //   at most MAX_HOLD_MS: TipTap ends a composition itself when it meets a
 //   node its schema lacks, before any rebuild can wait for compositionend
@@ -83,6 +89,8 @@ export const bind = (
   // Unknown names a local edit not yet written deleted (the guard).
   let deletes: string[] = [];
   let trips = 0;
+  // A pull is being applied: a transaction meanwhile is Yjs's formatting cleanup.
+  let applying = false;
   const reloadListeners = new Set<(doc: Y.Doc) => void>();
 
   let declared: KnownNames = { nodes: [], marks: [] };
@@ -115,7 +123,10 @@ export const bind = (
     // (TipTap's sync plugin key, with @nocentraldb/tiptap). It never tracks
     // FROM_CORE, so what another member wrote is never taken back.
     const origins = undoManager?.trackedOrigins ?? new Set([null]);
-    undoManager = new Y.UndoManager(root, { trackedOrigins: new Set(origins) });
+    undoManager = new Y.UndoManager(root, {
+      trackedOrigins: new Set(origins),
+      captureTransaction: () => !applying,
+    });
     root.observeDeep((events, tr) => {
       if (next !== doc || tr.origin === FROM_CORE || !options.known) return;
       // The editor's own names, its placeholders, count as known too.
@@ -167,7 +178,12 @@ export const bind = (
 
   const pull = async () => {
     const missing = await port.pull(Y.encodeStateVector(doc));
-    Y.applyUpdate(doc, missing, FROM_CORE);
+    applying = true;
+    try {
+      Y.applyUpdate(doc, missing, FROM_CORE);
+    } finally {
+      applying = false;
+    }
     checkVocabulary();
   };
   const pullWaiting = () => {

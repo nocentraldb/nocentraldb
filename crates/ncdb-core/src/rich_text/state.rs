@@ -30,6 +30,10 @@ pub struct State {
     /// What each rejected operation the state holds as placeholders added
     /// and deleted.
     pub(super) placeholders: BTreeMap<OperationId, Record>,
+    /// The stamp order of the latest operation that parked on the field,
+    /// so that an earlier one that arrives later folds the field again in
+    /// stamp order (RFC 0013, "Folding").
+    pub(super) parked: Option<(Hlc, MemberId, OperationId)>,
 }
 
 /// What the state keeps of one operation.
@@ -65,6 +69,7 @@ const DOCUMENT: u64 = 1;
 const EDITS: u64 = 2;
 const CLIENTS: u64 = 3;
 const PLACEHOLDERS: u64 = 4;
+const PARKED: u64 = 5;
 
 impl State {
     /// The document's whole state as a Yjs update, encoding v1, empty for a
@@ -82,9 +87,10 @@ impl State {
 
     /// The canonical CBOR: `{1: document, 2: [[[change, position], author,
     /// stamp, [[client, clock, len, digest]…], [[client, clock, len]…]]…],
-    /// 3: {client: nonce}, 4: [placeholders, as 2]}`, operations in id
-    /// order, and key 4 only when the state holds a placeholder. Not a
-    /// wire format.
+    /// 3: {client: nonce}, 4: [placeholders, as 2], 5: [[change, position],
+    /// author, stamp]}`, operations in id order, key 4 only when the state
+    /// holds a placeholder and key 5, the latest operation parked on the
+    /// field, only when one parked. Not a wire format.
     pub fn bytes(&self) -> Vec<u8> {
         let clients = self
             .clients
@@ -101,6 +107,19 @@ impl State {
             map.insert(
                 Key::Unsigned(PLACEHOLDERS),
                 records_value(&self.placeholders),
+            );
+        }
+        if let Some((stamp, author, id)) = self.parked {
+            map.insert(
+                Key::Unsigned(PARKED),
+                Value::Array(vec![
+                    Value::Array(vec![
+                        Value::Bytes(id.change.0.to_vec()),
+                        Value::Unsigned(id.position),
+                    ]),
+                    Value::Bytes(author.0.to_vec()),
+                    Value::Unsigned(stamp.0),
+                ]),
             );
         }
         cbor::encode(&Value::Map(map))
@@ -123,6 +142,10 @@ impl State {
             Some(Value::Array(placeholders)) if !placeholders.is_empty() => placeholders,
             Some(_) => return Err(Corrupt),
         };
+        let parked = match map.remove(&Key::Unsigned(PARKED)) {
+            None => None,
+            Some(value) => Some(parked(value)?),
+        };
         if !map.is_empty() {
             return Err(Corrupt);
         }
@@ -142,6 +165,7 @@ impl State {
                     _ => Err(Corrupt),
                 })
                 .collect::<Result<_, _>>()?,
+            parked,
         })
     }
 }
@@ -154,6 +178,7 @@ impl fmt::Debug for State {
             .field("edits", &self.edits.len())
             .field("clients", &self.clients.len())
             .field("placeholders", &self.placeholders.len())
+            .field("parked", &self.parked.is_some())
             .finish()
     }
 }
@@ -238,6 +263,33 @@ fn record(value: Value) -> Result<(OperationId, Record), Corrupt> {
             deletes: deletes.into_iter().map(range).collect::<Result<_, _>>()?,
         },
     ))
+}
+
+fn parked(value: Value) -> Result<(Hlc, MemberId, OperationId), Corrupt> {
+    let Value::Array(items) = value else {
+        return Err(Corrupt);
+    };
+    match <[Value; 3]>::try_from(items).map_err(|_| Corrupt)? {
+        [
+            Value::Array(id),
+            Value::Bytes(author),
+            Value::Unsigned(stamp),
+        ] => {
+            let id = match <[Value; 2]>::try_from(id).map_err(|_| Corrupt)? {
+                [Value::Bytes(change), Value::Unsigned(position)] => OperationId {
+                    change: ChangeId(change.try_into().map_err(|_| Corrupt)?),
+                    position,
+                },
+                _ => return Err(Corrupt),
+            };
+            Ok((
+                Hlc(stamp),
+                MemberId(author.try_into().map_err(|_| Corrupt)?),
+                id,
+            ))
+        }
+        _ => Err(Corrupt),
+    }
 }
 
 fn range(value: Value) -> Result<Range, Corrupt> {

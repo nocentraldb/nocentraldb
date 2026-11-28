@@ -347,19 +347,38 @@ fn refold(log: &mut Log, checks: &impl Checks, fold: &mut impl Fold, target: &Ta
         }
     }
     operations.sort_by_key(|(origin, _)| (origin.stamp, origin.author, origin.id));
+    // A rejected change's placeholders take its place in stamp order,
+    // unless an operation of the field adds one of their ids (RFC 0013,
+    // "Un-folding a rejected change").
+    let placed: Vec<(Origin, Operation)> = match keeps_placeholders(target, fold) {
+        true => placeholders(log, checks, fold, target)
+            .into_iter()
+            .filter(|(origin, operation)| !fold.gives_way((*origin, operation), &operations))
+            .collect(),
+        false => Vec::new(),
+    };
+    let mut steps: Vec<(&Origin, &Operation, bool)> = operations
+        .iter()
+        .map(|(origin, operation)| (origin, operation, false))
+        .chain(
+            placed
+                .iter()
+                .map(|(origin, operation)| (origin, operation, true)),
+        )
+        .collect();
+    steps.sort_by_key(|(origin, _, _)| (origin.stamp, origin.author, origin.id));
     fold.refolding(Some((*object, collection, field)));
     fold.clear_field(*object, collection, field);
     let mut parked_now: BTreeMap<ChangeId, BTreeMap<u64, OperationParkReason>> = BTreeMap::new();
-    for (origin, operation) in &operations {
+    for (origin, operation, placeholder) in steps {
+        if placeholder {
+            fold.place(*origin, operation);
+            continue;
+        }
         let result = understand(operation, fold).and_then(|()| fold_one(operation, *origin, fold));
         let positions = parked_now.entry(origin.id.change).or_default();
         if let Err(reason) = result {
             positions.insert(origin.id.position, reason);
-        }
-    }
-    if keeps_placeholders(target, fold) {
-        for (origin, operation) in placeholders(log, checks, fold, target) {
-            fold.place(origin, &operation);
         }
     }
     fold.refolding(None);
