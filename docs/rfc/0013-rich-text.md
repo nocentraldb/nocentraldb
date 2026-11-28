@@ -378,7 +378,7 @@ await notes.update(model.notes, noteId, {
 let body = note_space.read_rich_text("notes", note_id, "body").await?;
 note_space.update("notes", note_id, [(
     "body",
-    Value::from(RichTextEdit::at(&body.version)
+    Value::from(RichTextEdit::at(&body.version())
         .replace("We ship on **Friday**.", "We ship on **Monday**, after the review.")
         .insert_after("Outro.", "A closing line.")),
 )]).await?;
@@ -620,6 +620,7 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operation map carr
 - **2026-11-28 · A linked per-database account counts as another account wherever its old certificate admitted the member.** ([decision](../../factory/decisions/2026-11-28-NOC-608-a-linked-per-database-account-counts-as-another-account-wherever-its-old-certificate-admitted-the-member.md))
 - **2026-11-28 · `@nocentraldb/tiptap` is published together with rich text in the SDK package.** ([decision](../../factory/decisions/2026-11-28-NOC-609-nocentraldb-tiptap-is-published-together-with-rich-text-in-the-sdk-package.md))
 - **2026-11-28 · A rejected change of a member of another account leaves no placeholders, and control changes that change an author's verdict fold its rich-text fields again in stamp order.** ([decision](../../factory/decisions/2026-11-28-NOC-606-the-fold-judges-the-rule-for-authors-of-another-account-again-by-folding-their-rich-text-fields-again-in-stamp-order.md))
+- **2026-11-28 · The agent's read gives `RichTextReading` with `markdown()` and `version()` in Rust and `{ markdown, version }` in TypeScript, and `nc.richText.edit` gives a `RichTextEdit` that only a rich-text field takes.** ([decision](../../factory/decisions/2026-11-28-NOC-624-the-agents-rich-text-read-and-edit-take-these-public-names-and-shapes-in-both-sdks.md))
 
 ## History
 
@@ -638,4 +639,5 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operation map carr
 - 2026-11-28 · A rejected change's placeholders take its place in stamp order instead of coming after every other operation (NOC-616, NOC-611, #537)
 - 2026-11-28 · The binding writes back the deletions of empty mark pairs that Yjs's formatting cleanup makes on a pull, for the convergence of formatting (NOC-617, NOC-621)
 - 2026-11-28 · The rule for authors of another account gets its names, `richTextOtherAccount` for the error, the park reason and the binding's read-only reason; moves and copies are refused and linked accounts count as another account; the npm package ships rich text, with `@nocentraldb/tiptap` (NOC-608, NOC-625, NOC-609, NOC-606)
+- 2026-11-28 · The agent's read and edit get their public shapes; the Rust example reads `body.version()` (NOC-624, NOC-464)
 - 2026-11-28 · At the 2 s cap of a composition, a pulled change with a node or mark the editor lacks waits for `compositionend`, as the owner decided after the spike on NOC-555 (NOC-627, NOC-626)
