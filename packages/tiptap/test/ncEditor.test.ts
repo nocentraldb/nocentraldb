@@ -89,15 +89,7 @@ test("a new kind of node arriving rebuilds the editor, and onEditor gets the new
   const { body, editors } = mount(
     fakeBinding(vocabulary, (root) => root.insert(0, [paragraph("Hi")])),
   );
-  const callout = new Y.XmlElement("callout");
-  callout.insert(0, [paragraph("Later.")]);
-  const other = new Y.Doc();
-  Y.applyUpdate(other, Y.encodeStateAsUpdate(body.doc));
-  other.getXmlFragment("default").insert(1, [callout]);
-  Y.applyUpdate(
-    body.doc,
-    Y.encodeStateAsUpdate(other, Y.encodeStateVector(body.doc)),
-  );
+  calloutArrives(body.doc);
   await tick();
   await tick();
   expect(editors).toHaveLength(2);
@@ -147,7 +139,7 @@ test("an app callback that throws does not stop the rebuild, and its error is re
   vi.stubGlobal("reportError", (error: unknown) => reported.push(error));
   try {
     let built = 0;
-    const { body, editors } = mount(
+    const { body, editors, element } = mount(
       fakeBinding(vocabulary, (root) => root.insert(0, [paragraph("Hi")])),
       {
         onCreate: () => {
@@ -167,12 +159,14 @@ test("an app callback that throws does not stop the rebuild, and its error is re
     await tick();
     expect(editors).toHaveLength(2);
     expect((editors[0] as Editor).isDestroyed).toBe(true);
-    expect((editors[0] as Editor).view.dom.isConnected).toBe(false);
+    expect(element.querySelectorAll(".ProseMirror")).toHaveLength(1);
     const editor = editors[1] as Editor;
     expect(editor.isEditable).toBe(true);
     expect(editor.getText()).toContain("Later.");
     expect(reported).toContainEqual(new Error("onDestroy"));
   } finally {
+    // The last editor's onDestroy throws too, still into the stub.
+    for (const m of mounted.splice(0)) m.destroy();
     vi.unstubAllGlobals();
   }
 });
