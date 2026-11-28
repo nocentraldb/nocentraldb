@@ -90,13 +90,11 @@ pub struct MemberState {
     pub grants: Vec<Grant>,
     /// Its accepted revocations, in the order.
     pub revocations: Vec<Revocation>,
-    /// Its accepted genesis and add entries, in the order, each with the
-    /// certificate it admitted the member with (RFC 0010, "What a member
-    /// certificate means for RFC 0008").
-    pub admissions: Vec<Admission>,
 }
 
-/// An accepted genesis or add entry of a member, with its certificate.
+/// An accepted genesis or add entry of a member, with the certificate it
+/// admitted the member with (RFC 0010, "What a member certificate means for
+/// RFC 0008").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Admission {
     /// The change that admits.
@@ -170,7 +168,13 @@ pub struct Revocation {
 
 /// The members as the changes accepted so far make them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Members(pub(crate) BTreeMap<MemberId, MemberState>);
+pub(crate) struct Members(
+    pub(crate) BTreeMap<MemberId, MemberState>,
+    /// Each member's accepted genesis and add entries, in the order: what
+    /// the rule for authors of another account reads (RFC 0013). Kept
+    /// beside the states, so a member's state keeps its encoding.
+    pub(crate) BTreeMap<MemberId, Vec<Admission>>,
+);
 
 impl Members {
     /// Adds an accepted grant, and the member if it is new.
@@ -187,11 +191,10 @@ impl Members {
                 role: None,
                 grants: Vec::new(),
                 revocations: Vec::new(),
-                admissions: Vec::new(),
             });
             state.certificate = certificate.clone();
             if let Some(from_generation) = grant.from_generation {
-                state.admissions.push(Admission {
+                self.1.entry(subject).or_default().push(Admission {
                     change: grant.change,
                     from_generation,
                     certificate: certificate.clone(),

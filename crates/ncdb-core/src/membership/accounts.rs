@@ -44,9 +44,8 @@ impl Resolved {
     /// The certificate of the space's genesis: the creating account's.
     fn creating_certificate(&self) -> Option<&Certificate> {
         let genesis = self.genesis?;
-        self.members.0.values().find_map(|state| {
-            state
-                .admissions
+        self.members.1.values().find_map(|admissions| {
+            admissions
                 .iter()
                 .find(|admission| admission.change == genesis)
                 .map(|admission| &admission.certificate)
@@ -60,9 +59,12 @@ impl Resolved {
     /// rejected one.
     fn certificate_at(&self, author: MemberId, generation: u64) -> Option<&Certificate> {
         let state = self.members.0.get(&author)?;
-        let admitting = state
-            .admissions
-            .iter()
+        let admitting = self
+            .members
+            .1
+            .get(&author)
+            .into_iter()
+            .flatten()
             .rev()
             .find(|admission| self.descends(generation, admission.from_generation));
         Some(admitting.map_or(&state.certificate, |admission| &admission.certificate))
@@ -107,11 +109,10 @@ impl Resolved {
     pub(crate) fn admission_verdicts(&self) -> AdmissionVerdicts {
         let creating = self.creating_certificate();
         self.members
-            .0
+            .1
             .iter()
-            .map(|(member, state)| {
-                let verdicts = state
-                    .admissions
+            .map(|(member, admissions)| {
+                let verdicts = admissions
                     .iter()
                     .map(|admission| {
                         let other =

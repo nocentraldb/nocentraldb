@@ -244,6 +244,7 @@ export interface Vocabulary {
     readonly nodes: readonly string[];
     readonly marks: readonly string[];
 }
+export type ReadOnlyReason = "richTextOtherAccount";
 export type RichTextStatus = {
     readonly status: "shown";
 } | {
@@ -251,6 +252,7 @@ export type RichTextStatus = {
     readonly reason: string;
 } | {
     readonly status: "readOnly";
+    readonly reason?: ReadOnlyReason;
 };
 export interface RichTextBinding {
     readonly doc: Y.Doc;
@@ -300,7 +302,7 @@ export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
-export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
+export type { ReadOnlyReason, RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
