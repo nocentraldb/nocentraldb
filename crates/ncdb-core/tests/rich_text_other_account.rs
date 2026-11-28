@@ -130,16 +130,27 @@ fn folded() -> State {
 #[test]
 fn a_rich_text_update_by_a_member_of_another_account_parks_with_a_reason_of_its_own() {
     let (mut space, setup) = space();
-    let by_c = space.sealed(C, vec![body_op(C, &add_block(&doc(client(C)), "paragraph", "Hi"))]);
-    let by_b = space.sealed(B, vec![body_op(B, &add_block(&doc(client(B)), "paragraph", "Yo"))]);
+    let by_c = space.sealed(
+        C,
+        vec![body_op(C, &add_block(&doc(client(C)), "paragraph", "Hi"))],
+    );
+    let by_b = space.sealed(
+        B,
+        vec![body_op(B, &add_block(&doc(client(B)), "paragraph", "Yo"))],
+    );
     let changes: Vec<&Change> = setup.iter().chain([&by_c, &by_b]).collect();
     let view = view_of(space.space, B, &changes);
-    assert_eq!(view.state(space.space, by_c.id()), Some(parked_for_the_rule(0)));
+    assert_eq!(
+        view.state(space.space, by_c.id()),
+        Some(parked_for_the_rule(0))
+    );
     assert_eq!(view.state(space.space, by_b.id()), Some(folded()));
     assert_eq!(body(&view, space.space).1, "Yo");
     let counts = view.log(space.space).unwrap().state_counts();
     assert_eq!(
-        counts.parked_operations.get(&OperationParkReason::RichTextOtherAccount),
+        counts
+            .parked_operations
+            .get(&OperationParkReason::RichTextOtherAccount),
         Some(&1)
     );
 }
@@ -157,8 +168,14 @@ fn the_other_operations_of_the_change_fold() {
     );
     let changes: Vec<&Change> = setup.iter().chain([&by_c]).collect();
     let view = view_of(space.space, B, &changes);
-    assert_eq!(view.state(space.space, by_c.id()), Some(parked_for_the_rule(1)));
-    assert!(view.get(space.space, TASK, other).unwrap().is_some(), "the create folds");
+    assert_eq!(
+        view.state(space.space, by_c.id()),
+        Some(parked_for_the_rule(1))
+    );
+    assert!(
+        view.get(space.space, TASK, other).unwrap().is_some(),
+        "the create folds"
+    );
 }
 
 #[test]
@@ -170,8 +187,16 @@ fn two_members_park_the_same_changes_in_any_order_of_arrival() {
     rich_text_support::apply(&c, &first);
     let by_a = space.sealed_at(A, 10 << 16, vec![body_op(A, &first)]);
     // C had seen A's paragraph and types into it.
-    let by_c = space.sealed_at(C, 11 << 16, vec![body_op(C, &type_text(&c, 0, 5, " there"))]);
-    let by_c2 = space.sealed_at(C, 12 << 16, vec![body_op(C, &add_block(&c, "paragraph", "P"))]);
+    let by_c = space.sealed_at(
+        C,
+        11 << 16,
+        vec![body_op(C, &type_text(&c, 0, 5, " there"))],
+    );
+    let by_c2 = space.sealed_at(
+        C,
+        12 << 16,
+        vec![body_op(C, &add_block(&c, "paragraph", "P"))],
+    );
     let b = doc(client(B));
     rich_text_support::apply(&b, &first);
     let by_b = space.sealed_at(B, 13 << 16, vec![body_op(B, &type_text(&b, 0, 0, "Oh. "))]);
@@ -202,7 +227,10 @@ fn two_members_park_the_same_changes_in_any_order_of_arrival() {
             ends.push(body(&view, space.space));
         }
     }
-    assert!(ends.windows(2).all(|w| w[0] == w[1]), "every copy holds the same bytes");
+    assert!(
+        ends.windows(2).all(|w| w[0] == w[1]),
+        "every copy holds the same bytes"
+    );
     assert_eq!(ends[0].1, "Oh. Hello");
 }
 
@@ -229,13 +257,24 @@ fn an_account_key_whose_statement_names_the_creators_recovery_key_is_the_creatin
     let add_e = space.add_certified(A, E, Role::Writer, certified(E, &new_key, 8), &[&add_d]);
     let to_b = space.envelope(A, B, &[&add_e]);
     let create = space.sealed(A, vec![field_op::create(T, TASK)]);
-    let by_d = space.sealed(D, vec![body_op(D, &add_block(&doc(client(D)), "paragraph", "D"))]);
-    let by_e = space.sealed(E, vec![body_op(E, &add_block(&doc(client(E)), "paragraph", "E"))]);
+    let by_d = space.sealed(
+        D,
+        vec![body_op(D, &add_block(&doc(client(D)), "paragraph", "D"))],
+    );
+    let by_e = space.sealed(
+        E,
+        vec![body_op(E, &add_block(&doc(client(E)), "paragraph", "E"))],
+    );
     let add_b = space.add(A, B, Role::Reader, &[&genesis]);
-    let changes = [&genesis, &add_b, &add_d, &add_e, &to_b, &create, &by_d, &by_e];
+    let changes = [
+        &genesis, &add_b, &add_d, &add_e, &to_b, &create, &by_d, &by_e,
+    ];
     let view = view_of(space.space, B, &changes);
     assert_eq!(view.state(space.space, by_d.id()), Some(folded()));
-    assert_eq!(view.state(space.space, by_e.id()), Some(parked_for_the_rule(0)));
+    assert_eq!(
+        view.state(space.space, by_e.id()),
+        Some(parked_for_the_rule(0))
+    );
 }
 
 #[test]
@@ -248,7 +287,10 @@ fn the_account_is_read_from_the_add_that_admitted_the_author_under_the_changes_g
     let add_c = space.add(A, C, Role::Writer, &[&add_b]);
     let to_b = space.envelope(A, B, &[&add_c]);
     let create = space.sealed(A, vec![field_op::create(T, TASK)]);
-    let early = space.sealed(C, vec![body_op(C, &add_block(&doc(client(C)), "paragraph", "E"))]);
+    let early = space.sealed(
+        C,
+        vec![body_op(C, &add_block(&doc(client(C)), "paragraph", "E"))],
+    );
     let remove = space.remove(A, C, 1, &[&to_b]);
     let (rotate, next) = space.rotate(A, &[space.first_generation], &[&remove]);
     let to_b2 = space.envelope_at(A, B, next, &[&rotate]);
@@ -264,7 +306,10 @@ fn the_account_is_read_from_the_add_that_admitted_the_author_under_the_changes_g
     ];
     let view = view_of(space.space, B, &changes);
     assert_eq!(view.state(space.space, early.id()), Some(folded()));
-    assert_eq!(view.state(space.space, late.id()), Some(parked_for_the_rule(0)));
+    assert_eq!(
+        view.state(space.space, late.id()),
+        Some(parked_for_the_rule(0))
+    );
 }
 
 #[test]
@@ -275,7 +320,11 @@ fn once_the_rule_is_lifted_the_parked_updates_fold_as_if_on_arrival() {
     let c = doc(client(C));
     rich_text_support::apply(&c, &first);
     let by_a = space.sealed_at(A, 10 << 16, vec![body_op(A, &first)]);
-    let by_c = space.sealed_at(C, 11 << 16, vec![body_op(C, &type_text(&c, 0, 5, " there"))]);
+    let by_c = space.sealed_at(
+        C,
+        11 << 16,
+        vec![body_op(C, &type_text(&c, 0, 5, " there"))],
+    );
     let b = doc(client(B));
     rich_text_support::apply(&b, &first);
     let by_b = space.sealed_at(B, 12 << 16, vec![body_op(B, &type_text(&b, 0, 0, "Oh. "))]);
@@ -306,4 +355,43 @@ fn once_the_rule_is_lifted_the_parked_updates_fold_as_if_on_arrival() {
     assert_eq!(reopened.state(id, by_c.id()), Some(folded()));
     assert_eq!(body(&reopened, id), body(&fresh, id));
     assert_eq!(body(&fresh, id).1, "Oh. Hello there");
+}
+
+#[test]
+fn an_add_that_arrives_after_the_update_moves_its_verdict_alike_on_every_copy() {
+    // A adds C twice, concurrently: once under the creating account and
+    // once under another. Which add admits C's update depends on both, so
+    // a copy that folded the update before the second add arrived judges
+    // it again.
+    let mut space = Space::new(A);
+    let genesis = space.genesis.clone();
+    let add_b = space.add(A, B, Role::Writer, &[&genesis]);
+    let to_b = space.envelope(A, B, &[&add_b]);
+    let first = space.add(A, C, Role::Writer, &[&to_b]);
+    space.certify_by(C, space::other_account(1));
+    let second = space.add(A, C, Role::Writer, &[&to_b]);
+    let create = space.sealed(A, vec![field_op::create(T, TASK)]);
+    let by_a = space.sealed_at(
+        A,
+        10 << 16,
+        vec![body_op(A, &add_block(&doc(client(A)), "paragraph", "A"))],
+    );
+    let by_c = space.sealed_at(
+        C,
+        11 << 16,
+        vec![body_op(C, &add_block(&doc(client(C)), "paragraph", "C"))],
+    );
+    let base = [&genesis, &add_b, &to_b, &create, &by_a];
+    let orders: [Vec<&Change>; 3] = [
+        vec![&first, &second, &by_c],
+        vec![&first, &by_c, &second],
+        vec![&second, &by_c, &first],
+    ];
+    let mut ends = Vec::new();
+    for order in &orders {
+        let changes: Vec<&Change> = base.iter().copied().chain(order.iter().copied()).collect();
+        let view = view_of(space.space, B, &changes);
+        ends.push((view.state(space.space, by_c.id()), body(&view, space.space)));
+    }
+    assert!(ends.windows(2).all(|w| w[0] == w[1]), "{ends:?}");
 }
