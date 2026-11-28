@@ -45,6 +45,7 @@ mod clock;
 mod date;
 mod db;
 mod durability;
+mod edge;
 mod encode;
 mod erase;
 mod erasures;
@@ -124,6 +125,8 @@ mod agent_tests;
 mod clear_tests;
 #[cfg(test)]
 mod durability_tests;
+#[cfg(test)]
+mod edge_tests;
 #[cfg(test)]
 mod erasure_waiting_tests;
 #[cfg(test)]

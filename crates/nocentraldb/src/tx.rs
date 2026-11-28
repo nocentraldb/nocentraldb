@@ -42,6 +42,9 @@ pub struct Transaction<'a> {
     /// What the view puts in front of the model's collection names: empty
     /// for the app's lock, `$` for the model the SDK ships (NOC-266).
     prefix: &'static str,
+    /// The space written, which a bare object id in an edge's end names
+    /// (RFC 0018, R1); `None` where nothing creates an edge.
+    space: Option<CoreSpaceId>,
 }
 
 impl std::fmt::Debug for Transaction<'_> {
@@ -64,6 +67,10 @@ enum Record {
     Move(String, CoreObjectId, CoreSpaceId),
     /// The space a created object came from: a set of `$movedFrom`.
     MovedFrom(String, CoreObjectId, CoreSpaceId),
+    /// The create of an edge the copy or this transaction already holds:
+    /// no operation, but its id is among the ids the write created (RFC
+    /// 0018, R1, "Unique per pair").
+    Again(String, CoreObjectId),
 }
 
 /// What one field of one object becomes in the change.
@@ -111,6 +118,16 @@ impl<'a> Transaction<'a> {
             model,
             records: Vec::new(),
             prefix: "",
+            space: None,
+        }
+    }
+
+    /// This transaction, writing into `space`: a bare object id in an
+    /// edge's end names it.
+    pub(crate) fn in_space(self, space: CoreSpaceId) -> Transaction<'a> {
+        Transaction {
+            space: Some(space),
+            ..self
         }
     }
 
@@ -141,7 +158,13 @@ impl<'a> Transaction<'a> {
     }
 
     /// Records the creation of an object in `collection` with `values`,
-    /// and returns its new id: 128 random bits drawn on the device.
+    /// and returns its new id: 128 random bits drawn on the device. An
+    /// edge's id derives from its ends instead, so creating an edge that
+    /// exists finds it again: the write then writes only the fields that
+    /// differ from what the copy reads, and restores the edge when the copy
+    /// holds it deleted (RFC 0018, R1, "Unique per pair"). A create of an
+    /// edge that gives no reference or object id for an end is refused with
+    /// `InvalidValue`.
     pub fn create<'v>(
         &mut self,
         collection: &str,
@@ -159,23 +182,9 @@ impl<'a> Transaction<'a> {
         values: impl IntoIterator<Item = (&'v str, Value)>,
         options: Create,
     ) -> Result<ObjectId, Error> {
-        self.create_at_with(
-            collection,
-            ObjectId(CoreObjectId::random()),
-            values,
-            options,
-        )
-    }
-
-    fn create_at_with<'v>(
-        &mut self,
-        collection: &str,
-        id: ObjectId,
-        values: impl IntoIterator<Item = (&'v str, Value)>,
-        options: Create,
-    ) -> Result<ObjectId, Error> {
         let values = self.fields(collection, values)?;
-        let id = id.0;
+        let id = crate::edge::derive(self.model, collection, &values, self.space)?
+            .unwrap_or_else(CoreObjectId::random);
         let same_as = options.same_person_as.and_then(|object| object.person_id());
         self.records
             .push(Record::Create(collection.to_owned(), id, values, same_as));
@@ -192,8 +201,61 @@ impl<'a> Transaction<'a> {
         values: impl IntoIterator<Item = (&'v str, Value)>,
     ) -> Result<(), Error> {
         let values = self.fields(collection, values)?;
+        crate::edge::no_end(self.model, collection, &values)?;
         self.records
             .push(Record::Update(collection.to_owned(), id.0, values));
+        Ok(())
+    }
+
+    /// Turns each create of an edge that this transaction or the copy
+    /// already holds, as `read` reads it, into the writes of the fields
+    /// that differ, after a restore when the copy holds it deleted.
+    pub(crate) fn edges_again(
+        &mut self,
+        read: impl Fn(&str, CoreObjectId) -> Result<Option<Object>, Error>,
+    ) -> Result<(), Error> {
+        if self.model.edges.is_empty() {
+            return Ok(());
+        }
+        let mut records = Vec::with_capacity(self.records.len());
+        let mut seen: Vec<(String, CoreObjectId)> = Vec::new();
+        for record in std::mem::take(&mut self.records) {
+            let Record::Create(collection, id, values, person) = record else {
+                records.push(record);
+                continue;
+            };
+            if !self.model.edges.contains_key(&collection) {
+                records.push(Record::Create(collection, id, values, person));
+                continue;
+            }
+            let key = (collection.clone(), id);
+            let held = match seen.contains(&key) {
+                true => None,
+                false => read(&collection, id)?.filter(|o| o.collection() == collection),
+            };
+            match held {
+                None if !seen.contains(&key) => {
+                    seen.push(key);
+                    records.push(Record::Create(collection, id, values, person));
+                }
+                None => {
+                    let values = crate::edge::again_in_write(self.model, &collection, values);
+                    records.push(Record::Update(collection.clone(), id, values));
+                    records.push(Record::Again(collection, id));
+                }
+                Some(held) => {
+                    seen.push(key);
+                    let (deleted, values) =
+                        crate::edge::again(self.model, &collection, &held, values);
+                    if deleted {
+                        records.push(Record::Delete(collection.clone(), id, false));
+                    }
+                    records.push(Record::Update(collection.clone(), id, values));
+                    records.push(Record::Again(collection, id));
+                }
+            }
+        }
+        self.records = records;
         Ok(())
     }
 
@@ -345,6 +407,10 @@ impl<'a> Transaction<'a> {
                         replaces,
                     };
                     operations.push(field_op::move_object(id, &collection, &write));
+                    continue;
+                }
+                Record::Again(collection, id) => {
+                    created.push((id, collection));
                     continue;
                 }
                 Record::MovedFrom(collection, id, from) => {

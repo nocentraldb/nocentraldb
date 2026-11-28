@@ -38,6 +38,13 @@ pub(crate) fn no_such_field(collection: impl std::fmt::Display, name: impl std::
     format!("the collection {collection} has no field {name}")
 }
 
+/// `edgeEndNotGiven` (invalidValue): A create of an edge that leaves out an
+/// end, clears it, or gives it a value that is neither a reference nor an
+/// object id (RFC 0018, R1, "Unique per pair").
+pub(crate) fn edge_end_not_given(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("a create of the edge {collection} gives no reference for its end {end}; its id derives from both ends")
+}
+
 /// `noSuchSpace` (notFound): A call that names a space this database holds no
 /// copy of: Space::erasures, Members::list, and every write or read of a space.
 pub(crate) fn no_such_space(space: impl std::fmt::Display) -> String {
@@ -66,6 +73,12 @@ pub(crate) fn lock_refused(error: impl std::fmt::Display) -> String {
 /// (db.account.completePairing) on a database not opened for pairing.
 pub(crate) const NOT_WAITING_TO_BE_PAIRED: &str =
     "this database is not waiting to be paired";
+
+/// `edgeEndUpdated` (notAllowed): An update of an end of an edge (RFC 0018, R1,
+/// "Unique per pair": "Its ends do not change").
+pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
+}
 
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
