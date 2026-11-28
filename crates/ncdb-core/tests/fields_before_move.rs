@@ -51,14 +51,17 @@ fn write(value: Value) -> Write {
 }
 
 fn title(value: &str) -> Operation {
+    title_over(value, BTreeSet::new())
+}
+
+/// A title that replaces the writes `replaces`.
+fn title_over(value: &str, replaces: BTreeSet<OperationId>) -> Operation {
     let text = BasicValue { kind: Kind::Text };
-    field_op::encode(
-        &text,
-        &write(Value::Text(value.into())),
-        T,
-        COLLECTION,
-        FIELD,
-    )
+    let write = Write {
+        replaces,
+        ..write(Value::Text(value.into()))
+    };
+    field_op::encode(&text, &write, T, COLLECTION, FIELD)
 }
 
 fn move_to(space: SpaceId) -> Operation {
@@ -126,7 +129,13 @@ fn the_fields_before_the_move_hold_what_the_move_saw() {
         &[],
         vec![field_op::create(T, COLLECTION), title("a")],
     );
-    let edited = change(2, 1, 2, &[&created], vec![title("b")]);
+    let edited = change(
+        2,
+        1,
+        2,
+        &[&created],
+        vec![title_over("b", BTreeSet::from([id(&created, 1)]))],
+    );
     let moved = change(1, 2, 3, &[&edited], vec![move_to(NEW)]);
     assert_eq!(
         title_before_move(&[&created, &edited, &moved]),
