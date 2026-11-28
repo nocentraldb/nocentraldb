@@ -17,6 +17,8 @@ folds it, and the binding pulls it.
   (`BROWSERS=webkit OUT=x.json` narrows a run).
 - `typing.mjs`: Q1c with 20 tries per browser; writes `results-typing.json`.
 - `ime-control.mjs`: the synthetic IME with and without Ben's node.
+- `cap-order.mjs`: the event order when the 2 s cap runs out mid-composition (NOC-627); run `node cap-order.mjs` after `node build.mjs`.
+- `cap-what-ends.mjs`: which pulled change ends a composition at the cap: a new paragraph, a change in the same paragraph, or a callout (NOC-627); run `node cap-what-ends.mjs` after `node build.mjs`.
 
 Run it:
 
