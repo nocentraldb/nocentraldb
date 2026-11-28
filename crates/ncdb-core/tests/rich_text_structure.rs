@@ -163,3 +163,21 @@ fn the_check_reads_the_empty_field_as_a_document_that_holds_nothing() {
     assert!(fits(&[], &first));
     assert!(!fits(&[], &item(0, Some((BASE, 2)), None, &[])));
 }
+
+#[test]
+fn an_item_whose_origins_are_not_in_order_is_refused() {
+    // Both origins the same character, or the right one before the left
+    // one within the first paragraph's "abc".
+    assert!(!fits(
+        &base(),
+        &item(0, Some((BASE, 3)), Some((BASE, 3)), &[])
+    ));
+    assert!(!fits(
+        &base(),
+        &item(0, Some((BASE, 4)), Some((BASE, 2)), &[])
+    ));
+    assert!(fits(
+        &base(),
+        &item(0, Some((BASE, 2)), Some((BASE, 4)), &[])
+    ));
+}
