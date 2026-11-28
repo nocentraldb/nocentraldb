@@ -107,6 +107,7 @@ fn links(new: Read, held: &[String], edit: usize) -> Result<Vec<Block>, Error> {
 fn found(parts: &Parts, quote: &str, edit: usize) -> Result<Match, Error> {
     let mut matches = lookup::find(parts, quote);
     match matches.len() {
+        0 if lookup::occurs(parts, quote) => Err(Error::AnchorInsideMarkup { edit }),
         0 => Err(Error::AnchorNotFound { edit }),
         1 => Ok(matches.remove(0)),
         n => Err(Error::AnchorAmbiguous { edit, matches: n }),
