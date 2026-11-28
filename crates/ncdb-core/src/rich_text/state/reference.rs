@@ -20,7 +20,10 @@ pub(super) fn bytes(state: &State) -> Vec<u8> {
         .map(|(client, nonce)| (Key::Unsigned(*client), Value::Bytes(nonce.to_vec())))
         .collect();
     let mut map: BTreeMap<Key, Value> = [
-        (Key::Unsigned(DOCUMENT), Value::Bytes(state.document.clone())),
+        (
+            Key::Unsigned(DOCUMENT),
+            Value::Bytes(state.document.clone()),
+        ),
         (Key::Unsigned(EDITS), records_value(&state.edits)),
         (Key::Unsigned(CLIENTS), Value::Map(clients)),
     ]

@@ -76,9 +76,14 @@ fn session() -> Vec<Edit> {
                 len = 1;
                 add_block(&alice, "paragraph", "B")
             }
-            n if n % 23 == 0 && len > 6 => {
-                mark(&alice, block, len - 5, 4, "link", link("https://example.com/x"))
-            }
+            n if n % 23 == 0 && len > 6 => mark(
+                &alice,
+                block,
+                len - 5,
+                4,
+                "link",
+                link("https://example.com/x"),
+            ),
             n if n % 17 == 0 && len > 3 => {
                 len -= 2;
                 delete_text(&alice, block, len - 1, 2)

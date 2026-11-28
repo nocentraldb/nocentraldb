@@ -91,14 +91,22 @@ impl Numbers {
                 0 => self.records(3),
                 _ => BTreeMap::new(),
             },
-            parked: (self.below(2) == 0).then(|| (Hlc(self.number()), MemberId(self.bytes()), self.id())),
+            parked: (self.below(2) == 0)
+                .then(|| (Hlc(self.number()), MemberId(self.bytes()), self.id())),
         }
     }
 }
 
-fn same_reading(bytes: &[u8]) {
+/// Asserts that `bytes` read as before; returns whether they read as a
+/// state.
+fn same_reading(bytes: &[u8]) -> bool {
     let ours: Result<State, Corrupt> = codec::decode(bytes);
-    assert!(ours == reference::from_bytes(bytes), "{} bytes", bytes.len());
+    assert!(
+        ours == reference::from_bytes(bytes),
+        "{} bytes",
+        bytes.len()
+    );
+    ours.is_ok()
 }
 
 #[test]
@@ -108,7 +116,10 @@ fn every_state_is_written_as_the_general_encoder_wrote_it() {
         let state = numbers.state();
         assert_eq!(codec::encode(&state), reference::bytes(&state));
     }
-    assert_eq!(codec::encode(&State::default()), reference::bytes(&State::default()));
+    assert_eq!(
+        codec::encode(&State::default()),
+        reference::bytes(&State::default())
+    );
 }
 
 #[test]
@@ -124,6 +135,7 @@ fn the_core_s_own_bytes_read_back_as_their_state() {
 #[test]
 fn bytes_cut_short_changed_or_longer_read_as_they_read_before() {
     let mut numbers = Numbers(0xc0de);
+    let mut states = 0;
     for _ in 0..60 {
         let mut state = numbers.state();
         state.document.truncate(40);
@@ -135,7 +147,7 @@ fn bytes_cut_short_changed_or_longer_read_as_they_read_before() {
             for flip in [0x01, 0x02, 0x04, 0x08, 0x10, 0x18, 0x20, 0x40, 0x80, 0xff] {
                 let mut changed = bytes.clone();
                 changed[at] ^= flip;
-                same_reading(&changed);
+                states += usize::from(same_reading(&changed));
             }
             let mut shorter = bytes.clone();
             shorter.remove(at);
@@ -145,6 +157,8 @@ fn bytes_cut_short_changed_or_longer_read_as_they_read_before() {
             same_reading(&longer);
         }
     }
+    // Some changed bytes are states too: an id or a number changed.
+    assert!(states > 0);
 }
 
 /// Canonical CBOR that is no state the core writes, and bytes that are no
@@ -178,12 +192,20 @@ fn bytes_no_core_wrote_read_as_they_read_before() {
         // An empty key 4, an unknown key 6, and key 5 with a record.
         state(&[], &[0x04, 0x80], 4),
         state(&[], &[0x06, 0x00], 4),
-        state(&[], &[0x05].into_iter().chain(record(3)).collect::<Vec<_>>(), 4),
+        state(
+            &[],
+            &[0x05].into_iter().chain(record(3)).collect::<Vec<_>>(),
+            4,
+        ),
         // A text key, a negative integer, a non-minimal integer, an
         // indefinite array, a tag and a float.
         vec![0xa1, 0x61, 0x61, 0x00],
-        vec![0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa1, 0x20, 0x48, 0, 0, 0, 0, 0, 0, 0, 0],
-        vec![0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa1, 0x18, 0x01, 0x48, 0, 0, 0, 0, 0, 0, 0, 0],
+        vec![
+            0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa1, 0x20, 0x48, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        vec![
+            0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa1, 0x18, 0x01, 0x48, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
         vec![0xa3, 0x01, 0x40, 0x02, 0x9f, 0xff, 0x03, 0xa0],
         vec![0xa3, 0x01, 0xc0, 0x40, 0x02, 0x80, 0x03, 0xa0],
         vec![0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xf9, 0x00, 0x00],
@@ -191,9 +213,13 @@ fn bytes_no_core_wrote_read_as_they_read_before() {
         vec![0xa3, 0x02, 0x80, 0x01, 0x40, 0x03, 0xa0],
         vec![0xa3, 0x01, 0x40, 0x01, 0x40, 0x03, 0xa0],
         // Clients out of order.
-        vec![0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa2, 0x02, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x48, 0, 0, 0, 0, 0, 0, 0, 0],
+        vec![
+            0xa3, 0x01, 0x40, 0x02, 0x80, 0x03, 0xa2, 0x02, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 0x01,
+            0x48, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
     ];
-    for bytes in cases {
-        same_reading(&bytes);
-    }
+    let read: Vec<bool> = cases.iter().map(|bytes| same_reading(bytes)).collect();
+    // Operations in any id order, or one id twice, read as a state.
+    assert_eq!(read[..3], [true, true, true]);
+    assert!(read[3..].iter().all(|read| !read));
 }
