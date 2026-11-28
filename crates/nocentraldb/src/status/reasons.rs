@@ -54,6 +54,11 @@ pub enum ParkReason {
     /// An operation's arguments are malformed (RFC 0004, "Operations a
     /// member does not understand").
     MalformedArguments,
+    /// A rich-text update by a member of another account than the space's
+    /// creating account, which every member keeps and folds once a
+    /// dependency update lifts the rule (RFC 0013, "Authors of another
+    /// account, until a dependency update").
+    RichTextOtherAccount,
 }
 
 /// Why a change is rejected: kept, and not folded, until a control change
@@ -103,6 +108,7 @@ pub(crate) fn park_operation(reason: CoreOperationReason) -> Option<ParkReason> 
         CoreOperationReason::UnknownOperation => ParkReason::UnknownOperation,
         CoreOperationReason::UnknownArgument => ParkReason::UnknownArgument,
         CoreOperationReason::MalformedArguments => ParkReason::MalformedArguments,
+        CoreOperationReason::RichTextOtherAccount => ParkReason::RichTextOtherAccount,
         _ => return None,
     })
 }

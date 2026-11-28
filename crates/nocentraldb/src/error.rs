@@ -95,6 +95,16 @@ pub enum ErrorCode {
     /// content").
     #[cfg(ncdb_rich_text)]
     RichTextNotEmpty,
+    /// A rich-text write by a member of another account than the space's
+    /// creating account: until a dependency update, only that account's
+    /// members write a space's rich text, and every member parks an update
+    /// by another account (RFC 0013, "A member of another account").
+    /// Refused before anything is written; a move or copy of a written
+    /// rich-text field into a space whose creating account is not the
+    /// mover's is refused alike. It is no role: an admin cannot grant it,
+    /// and the rule ends with the update.
+    #[cfg(ncdb_rich_text)]
+    RichTextOtherAccount,
 }
 
 impl Error {

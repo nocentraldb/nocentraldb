@@ -68,6 +68,10 @@ mod relay;
 #[cfg(ncdb_rich_text)]
 #[cfg_attr(not(any(test, feature = "bridge")), allow(dead_code))]
 mod rich_text;
+// The refusal of a rich-text write by a member of another account than the
+// space's creating account, until a dependency update (NOC-606).
+#[cfg(ncdb_rich_text)]
+mod rich_text_account;
 // Re-creating a rich-text document in another space, for a move and an
 // ad-hoc copy (NOC-539).
 #[cfg(ncdb_rich_text)]

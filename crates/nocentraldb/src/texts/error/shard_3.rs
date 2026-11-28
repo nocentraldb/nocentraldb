@@ -8,6 +8,15 @@
 pub(crate) const OPTIONS_NO_PLACE: &str =
     "the options name no place for the database: call path(dir) or in_memory()";
 
+/// `richTextOtherAccount` (richTextOtherAccount): A rich-text write by a member
+/// of another account than the space's creating account: the binding's write,
+/// nc.richText.edit and nc.richText.fromMarkdown, RichTextEdit and
+/// RichText::from_markdown (RFC 0013, "A member of another account"; Carsten,
+/// 2026-11-28, NOC-608).
+pub(crate) fn rich_text_other_account(field: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("until a dependency update, only members of the account that created the space write its rich text, so the rich-text field {field} of {collection} is not written")
+}
+
 /// `pairingAnswerDoesNotHold` (invalidCertificate): Account::complete_pairing
 /// (db.account.completePairing) when the answer is not for this database or
 /// does not verify; the core's reason follows.
