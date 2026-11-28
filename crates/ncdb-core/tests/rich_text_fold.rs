@@ -279,6 +279,33 @@ fn an_edit_whose_dependencies_the_field_does_not_hold_parks() {
 }
 
 #[test]
+fn the_state_records_the_latest_operation_parked_on_it() {
+    let alice = Writer::new(ALICE);
+    let a1 = edit(
+        &alice.operation(&add_block(&alice.doc, "paragraph", "Hello")),
+        origin(1, ALICE, 10),
+    );
+    let a2 = edit(
+        &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
+        origin(2, ALICE, 11),
+    );
+    let mut state = State::default();
+    // Nothing is held yet: no operation is earlier than one the state holds.
+    assert!(!RichText.later_than(&state, &a1));
+    assert_eq!(RichText.try_apply(&mut state, &a2), Err(MalformedArguments));
+    RichText.note_parked(&mut state, &a2);
+    // The first edit is earlier than the parked one: the view folds the
+    // field again in stamp order.
+    assert!(RichText.later_than(&state, &a1));
+    assert_ne!(state.bytes(), State::default().bytes());
+    assert_eq!(State::from_bytes(&state.bytes()), Ok(state.clone()));
+    // A later parked operation replaces the record; an earlier one does not.
+    let mut again = state.clone();
+    RichText.note_parked(&mut again, &a1);
+    assert_eq!(again, state);
+}
+
+#[test]
 fn an_edit_the_structure_check_refuses_parks() {
     let alice = Writer::new(ALICE);
     let a1 = edit(
