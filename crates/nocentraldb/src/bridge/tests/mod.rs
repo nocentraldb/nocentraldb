@@ -12,6 +12,7 @@ mod ad_hoc;
 #[cfg(not(target_arch = "wasm32"))]
 mod admission;
 mod dates;
+mod edges;
 mod erase;
 mod erasures;
 mod fields;

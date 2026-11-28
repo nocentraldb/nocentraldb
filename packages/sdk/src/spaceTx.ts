@@ -3,10 +3,25 @@
 // bridge's `write`, in the order recorded.
 
 import type { Tx } from "./db.ts";
+import { collectionStates } from "./describeModel.ts";
+import { NcError } from "./error.ts";
+import * as texts from "./texts.ts";
 
 type AnyCollection = Parameters<Tx["delete"]>[0];
 
-/** The ops `record` records, with `nameOf` naming a collection, `values` turning written values into the bridge's and `randomId` drawing a new object's id. */
+/** Whether `collection` is an edge collection (RFC 0018, R1). */
+const isEdge = (collection: AnyCollection): boolean =>
+  collectionStates.get(collection)?.edge !== undefined;
+
+/** The op of `space.create` of an edge: without an id, which the core derives from the ends and answers in `ids` (RFC 0018, R1, "Unique per pair"). */
+export const edgeCreate = (
+  collection: AnyCollection,
+  name: string,
+  values: unknown,
+): Record<string, unknown>[] | undefined =>
+  isEdge(collection) ? [{ op: "create", collection: name, values }] : undefined;
+
+/** The ops `record` records, with `nameOf` naming a collection, `values` turning written values into the bridge's and `randomId` drawing a new object's id. `tx.create` of an edge is refused with `notSupported`: it returns an id at once, and an edge's id derives from its ends in the core (NOC-620). */
 export const recordOps = (
   record: (tx: Tx) => void,
   nameOf: (collection: AnyCollection) => string,
@@ -17,6 +32,9 @@ export const recordOps = (
   const tx: Tx = {
     create: (collection, written) => {
       const name = nameOf(collection);
+      if (isEdge(collection)) {
+        throw new NcError("notSupported", texts.edgeCreateInWrite(name));
+      }
       const created = randomId();
       ops.push({
         op: "create",
