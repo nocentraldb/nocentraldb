@@ -3,7 +3,7 @@
 // report shows them and nothing of the binding's internals.
 import type * as Y from "yjs";
 import type { KnownNames } from "./known.ts";
-import type { ReadOnlyReason } from "./readOnlyReason.ts";
+import type { ReadOnlyReason } from "./readonly.ts";
 
 /** A rich-text field's vocabulary from the lock (NOC-553): its nodes and marks, without ProseMirror's `doc` and `text`. */
 export interface Vocabulary {

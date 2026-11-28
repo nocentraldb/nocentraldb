@@ -28,7 +28,7 @@
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
-import type { ReadOnlyReason } from "../readOnlyReason.ts";
+import type { ReadOnlyReason } from "../readonly.ts";
 import { type Known, undeclared, unknownDeleted } from "./guard.ts";
 
 export type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
