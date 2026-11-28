@@ -250,18 +250,18 @@ pub(crate) fn update(
         Some(_) => {}
     }
     let lease = match inner.agent.leases.get(&key) {
-        Some(lease) => lease.clone(),
+        Some(lease) => *lease,
         None => {
             let member = inner.member.key().id();
             let lease = inner
                 .view
                 .lease_rich_text(member, space.0, collection, object.0, field)
                 .map_err(storage)?;
-            inner.agent.leases.insert(key.clone(), lease.clone());
+            inner.agent.leases.insert(key.clone(), lease);
             lease
         }
     };
-    let mut moved = lease.clone();
+    let mut moved = lease;
     let written = inner
         .agent
         .versions

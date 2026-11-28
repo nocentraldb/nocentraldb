@@ -211,7 +211,7 @@ fn the_three_cases_noc_614_leaves_open_are_edit_not_supported() {
     let refused = write(
         &space,
         ask,
-        RichTextEdit::at(body.version()).replace("Ask about", &format!("Ask {mention} about")),
+        RichTextEdit::at(body.version()).replace("Ask about", format!("Ask {mention} about")),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::EditNotSupported);
