@@ -109,7 +109,7 @@ fn space() -> (Space, Vec<Change>) {
     let carol = space.add(ALICE, CAROL, Role::Writer, &[&bob]);
     let erin = space.add(ALICE, ERIN, Role::Admin, &[&carol]);
     let envelope = space.envelope(ALICE, BOB, &[&erin]);
-    let create = space.sealed(ALICE, vec![field_op::create(T, TASK)]);
+    let create = space.sealed_at(ALICE, 101 << 16, vec![field_op::create(T, TASK)]);
     (space, vec![genesis, bob, carol, erin, envelope, create])
 }
 
@@ -121,6 +121,9 @@ fn view_of(space: SpaceId, changes: &[&Change]) -> View {
     }
     view
 }
+
+// Every sealed change below is stamped in the order the test writes it,
+// as the authors' clocks, which observe what they receive, would stamp it.
 
 /// The body's stored state bytes and its text.
 fn body(view: &View, space: SpaceId) -> (Vec<u8>, String) {
@@ -177,9 +180,9 @@ fn a_late_removal_leaves_the_removed_members_text_as_placeholders_next_to_which_
     apply(&bob_doc, &base);
     apply(&bob_doc, &carols);
     let bobs = type_text(&bob_doc, 0, 12, " Bob after Carol.");
-    let base = space.sealed(ALICE, vec![body_op(ALICE, &base)]);
-    let carols = space.sealed(CAROL, vec![body_op(CAROL, &carols)]);
-    let bobs = space.sealed(BOB, vec![body_op(BOB, &bobs)]);
+    let base = space.sealed_at(ALICE, 102 << 16, vec![body_op(ALICE, &base)]);
+    let carols = space.sealed_at(CAROL, 103 << 16, vec![body_op(CAROL, &carols)]);
+    let bobs = space.sealed_at(BOB, 104 << 16, vec![body_op(BOB, &bobs)]);
     // Alice removes Carol, having held none of Carol's changes.
     let removal = space.remove(ALICE, CAROL, 0, &[&setup[4]]);
     let orders = [
@@ -201,8 +204,8 @@ fn the_text_a_rejected_change_deleted_is_back() {
     let carol_doc = doc(client(CAROL));
     apply(&carol_doc, &base);
     let cut = delete_text(&carol_doc, 0, 0, 5);
-    let base = space.sealed(ALICE, vec![body_op(ALICE, &base)]);
-    let cut = space.sealed(CAROL, vec![body_op(CAROL, &cut)]);
+    let base = space.sealed_at(ALICE, 105 << 16, vec![body_op(ALICE, &base)]);
+    let cut = space.sealed_at(CAROL, 106 << 16, vec![body_op(CAROL, &cut)]);
     let removal = space.remove(ALICE, CAROL, 0, &[&setup[4]]);
     let orders = [vec![&base, &cut, &removal], vec![&removal, &cut, &base]];
     let ends = ends_of(&space, &setup, &orders, &[&cut]);
@@ -243,8 +246,8 @@ fn a_change_whose_rejection_is_itself_rejected_folds_again_whole() {
     let carol_doc = doc(client(CAROL));
     apply(&carol_doc, &base);
     let carols = type_text(&carol_doc, 0, 5, " Carol.");
-    let base = space.sealed(ALICE, vec![body_op(ALICE, &base)]);
-    let carols = space.sealed(CAROL, vec![body_op(CAROL, &carols)]);
+    let base = space.sealed_at(ALICE, 107 << 16, vec![body_op(ALICE, &base)]);
+    let carols = space.sealed_at(CAROL, 108 << 16, vec![body_op(CAROL, &carols)]);
     // Erin removes Carol; Alice, senior to Erin, concurrently removes Erin
     // with cutoff 0, which excludes Erin's removal of Carol.
     let by_erin = space.remove(ERIN, CAROL, 0, &[&setup[4]]);
@@ -276,9 +279,9 @@ fn a_field_the_model_adds_later_places_the_changes_rejected_before() {
     apply(&bob_doc, &base);
     apply(&bob_doc, &carols);
     let bobs = type_text(&bob_doc, 0, 12, " Bob after Carol.");
-    let base = space.sealed(ALICE, vec![body_op(ALICE, &base)]);
-    let carols = space.sealed(CAROL, vec![body_op(CAROL, &carols)]);
-    let bobs = space.sealed(BOB, vec![body_op(BOB, &bobs)]);
+    let base = space.sealed_at(ALICE, 109 << 16, vec![body_op(ALICE, &base)]);
+    let carols = space.sealed_at(CAROL, 110 << 16, vec![body_op(CAROL, &carols)]);
+    let bobs = space.sealed_at(BOB, 111 << 16, vec![body_op(BOB, &bobs)]);
     let removal = space.remove(ALICE, CAROL, 0, &[&setup[4]]);
     // Bob's view first folds by a model without the body, which parks the
     // body's operations; then the model adds the body.

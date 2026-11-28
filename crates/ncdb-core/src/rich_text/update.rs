@@ -30,6 +30,7 @@
 //! maps, and the digests are taken of an update so written.
 
 mod canonical;
+mod structure;
 
 use std::collections::BTreeSet;
 
@@ -100,6 +101,7 @@ pub(super) fn structs(bytes: &[u8]) -> Result<&[u8], Malformed> {
 }
 
 pub use canonical::canonical;
+pub use structure::fits;
 
 /// [`read`], and where the update's delete set starts.
 fn read_with_structs(bytes: &[u8]) -> Result<(Shape, usize), Malformed> {

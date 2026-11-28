@@ -7,7 +7,8 @@
 // it back; a read of the object gives the field's Markdown (NOC-589);
 // `nc.richText.fromMarkdown` writes the shared table's first documents
 // (NOC-578); the package's own core, without rich text, answers
-// `notSupported`. Run as sdk.e2e.test.mjs is: by the task
+// `notSupported`, to `space.richText` and to a write of a first document
+// (NOC-590 2a). Run as sdk.e2e.test.mjs is: by the task
 // `repo:sdk-browser`, not by `pnpm gates`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -272,4 +273,113 @@ test("the package's own core, without rich text, answers notSupported", async ()
   );
   assert.deepEqual(errors, []);
   assert.equal(code, "notSupported");
+});
+
+test("the package's own core, without rich text, refuses a first document with notSupported", async () => {
+  const { tab, errors } = await open(plainServer);
+  const code = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "plain-first" });
+      const space = await db.spaces.create();
+      try {
+        await space.create(model.tasks, {
+          title: "Note",
+          body: nc.richText.fromMarkdown("First."),
+        });
+        return "written";
+      } catch (error) {
+        return error instanceof nc.Error ? error.code : String(error);
+      } finally {
+        await db.close();
+      }
+    },
+    { lock, MODEL },
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(code, "notSupported");
+});
+
+// The binding writes back Yjs's formatting cleanup (NOC-617 A; NOC-621),
+// against the real core, which keeps marks as Yrs does. A writer deletes a
+// whole bold run and only its text, as Yrs's writers do. The open binding
+// pulls it, Yjs deletes the empty pair of marks, and the binding writes
+// that back. Another writer, which opened before the write-back arrived,
+// places text exactly between the two marks. The core and the open
+// binding then read the same: the text is plain in both.
+test("after text is placed between the marks of a deleted run, the core and an open binding read the same formatting", async () => {
+  const { tab, errors } = await open(richTextServer);
+  const marked = (() => {
+    const base = JSON.parse(JSON.stringify(lock));
+    base.collections.tasks.fields.body.vocabulary.marks = ["bold"];
+    return base;
+  })();
+  const result = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc, Y } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "cleanup" });
+      const space = await db.spaces.create();
+      const { ids } = await space.create(model.tasks, { title: "Note" });
+      const at = () => space.richText(model.tasks, ids[0], "body");
+      const text = (doc) => doc.getXmlFragment("default").get(0).get(0);
+      const items = (doc) => {
+        const found = [];
+        for (let item = text(doc)._start; item; item = item.right) {
+          found.push(item);
+        }
+        return found;
+      };
+      const first = await at();
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.insert(0, [new Y.XmlText()]);
+      first.doc.getXmlFragment("default").insert(0, [paragraph]);
+      text(first.doc).insert(0, "a ");
+      text(first.doc).insert(2, "bold", { bold: true });
+      text(first.doc).insert(6, " b", {});
+      await first.close();
+      const open = await at();
+      // The run's text goes, its marks stay.
+      const writer = await at();
+      writer.doc.transact((tr) => {
+        for (const item of items(writer.doc)) {
+          if (item.content.str === "bold") item.delete(tr);
+        }
+      });
+      await writer.close();
+      // Before the open binding's write-back arrives.
+      const placer = await at();
+      const marks = items(placer.doc).filter(
+        (item) => item.content instanceof Y.ContentFormat && !item.deleted,
+      );
+      const [start, end] = [marks[0], marks[marks.length - 1]];
+      placer.doc.transact((tr) => {
+        const doc = placer.doc;
+        new Y.Item(
+          Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID)),
+          start,
+          start.lastId,
+          end,
+          end.id,
+          text(doc),
+          null,
+          new Y.ContentString("Z"),
+        ).integrate(tr, 0);
+      });
+      await placer.close();
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const core = (await space.get(model.tasks, ids[0])).body;
+      const shown = text(open.doc).toString();
+      const marksBefore = marks.map((item) => item.content.value);
+      await open.close();
+      await db.close();
+      return { core, shown, marksBefore };
+    },
+    { lock: marked, MODEL: MODEL.replace("marks: []", 'marks: ["bold"]') },
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(result.marksBefore, [true, null]);
+  assert.equal(result.core, "a Z b");
+  assert.equal(result.shown, "a Z b");
 });

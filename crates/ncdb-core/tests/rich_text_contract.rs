@@ -76,7 +76,7 @@ fn c3_the_same_cases_end_in_the_same_state_bytes_on_every_target() {
     );
     assert_eq!(
         digest,
-        "9db184d19bd648c47690f542b422cf2f8ff0178803b0d123916af00daf3cc94b"
+        "b5e8abc6618af36fc34038be769ba74bb65a88a4cc470393f2c6f6967c9da2b3"
     );
 }
 

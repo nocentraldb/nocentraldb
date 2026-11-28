@@ -3,8 +3,9 @@
 //! earlier operation, as a late removal of its author rejects a change.
 //! A copy receives both in any order. An edit rejected before or after it
 //! arrives is placed as placeholders; the field folds again in stamp
-//! order, the edits first and the placeholders after, whenever a
-//! rejection, a placeholder or an edit displaces what the state holds.
+//! order, each rejected edit's placeholders at its place, whenever a
+//! rejection, a placeholder or an edit displaces what the state holds, and
+//! whenever an edit arrives earlier than one received before.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +15,17 @@ use proptest::prelude::*;
 
 use super::harness::{self, Body, NONCE, Raw, client, decode, edit, member_doc, operation_id};
 use ncdb_harness::{Author, Generator, Mergeable, Op, OpId, Outcome};
+
+/// Whether `edit` adds one of the ids `placeholder` adds.
+fn adds_one_of(edit: &Edit, placeholder: &Edit) -> bool {
+    edit.runs().iter().any(|a| {
+        placeholder.runs().iter().any(|b| {
+            a.range.client == b.range.client
+                && a.range.clock < b.range.end()
+                && b.range.clock < a.range.end()
+        })
+    })
+}
 
 /// One operation as the harness carries it: an edit, or the rejection of
 /// an earlier operation.
@@ -55,35 +67,35 @@ impl<const RULE: u8> Unfolding<RULE> {
             }
     }
 
-    /// Folds the field again from every edit received, in stamp order, the
-    /// rejected ones placed after the others.
+    /// Folds the field again from every edit received, in stamp order, each
+    /// rejected one placed as placeholders at its place in that order,
+    /// unless an edit that is folded adds one of its ids.
     fn refold(&mut self) {
         self.state = State::default();
         self.parked.clear();
-        let mut edits = Vec::new();
-        let mut placeholders = Vec::new();
+        let mut all = Vec::new();
         for (id, edit) in &self.received {
             match edit {
                 None => {
                     self.parked.insert(*id);
                 }
-                Some(edit) if self.rejected.contains(id) => {
-                    if self.placed(*id) {
-                        placeholders.push(edit);
-                    }
+                Some(edit) => all.push((*id, edit)),
+            }
+        }
+        all.sort_by_key(|(_, edit)| edit.order());
+        let folded: Vec<&Edit> = all
+            .iter()
+            .filter(|(id, _)| !self.rejected.contains(id))
+            .map(|(_, edit)| *edit)
+            .collect();
+        for (id, edit) in all {
+            if !self.rejected.contains(&id) {
+                if RichText.try_apply(&mut self.state, edit).is_err() {
+                    self.parked.insert(id);
                 }
-                Some(edit) => edits.push((*id, edit)),
+            } else if self.placed(id) && !folded.iter().any(|f| adds_one_of(f, edit)) {
+                RichText.place(&mut self.state, edit);
             }
-        }
-        edits.sort_by_key(|(_, edit)| edit.order());
-        placeholders.sort_by_key(|edit| edit.order());
-        for (id, edit) in edits {
-            if RichText.try_apply(&mut self.state, edit).is_err() {
-                self.parked.insert(id);
-            }
-        }
-        for edit in placeholders {
-            RichText.place(&mut self.state, edit);
         }
     }
 
@@ -122,10 +134,17 @@ impl<const RULE: u8> Mergeable for Unfolding<RULE> {
                     self.parked.insert(op.id);
                     return;
                 };
+                // The view folds the field again in stamp order when an
+                // operation arrives earlier than one it received, folded,
+                // parked or placed.
+                let earlier = self.received.iter().any(|(id, held)| {
+                    *id != op.id && held.as_ref().is_some_and(|h| h.order() > edit.order())
+                });
                 if self.rejected.contains(&op.id) {
                     if self.placed(op.id) {
                         match RichText.fit_placeholder(&self.state, &edit) {
                             Fit::Displaces(_) => self.refold(),
+                            _ if earlier => self.refold(),
                             _ => RichText.place(&mut self.state, &edit),
                         }
                     }
@@ -133,6 +152,7 @@ impl<const RULE: u8> Mergeable for Unfolding<RULE> {
                 }
                 match RichText.fit(&self.state, &edit) {
                     Fit::Displaces(_) => self.refold(),
+                    _ if earlier => self.refold(),
                     _ => {
                         if RichText.try_apply(&mut self.state, &edit).is_err() {
                             self.parked.insert(op.id);
