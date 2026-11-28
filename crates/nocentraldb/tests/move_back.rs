@@ -94,7 +94,10 @@ fn a_move_back_writes_the_values_the_space_it_comes_back_from_reads() {
     assert_eq!(project.moved_to(), None);
     assert_eq!(project.get::<&str>("name").unwrap(), Some("Launch"));
     for (collection, id) in both {
-        assert_eq!(read(&shared, collection, id).moved_to(), Some(personal.id()));
+        assert_eq!(
+            read(&shared, collection, id).moved_to(),
+            Some(personal.id())
+        );
     }
 }
 
