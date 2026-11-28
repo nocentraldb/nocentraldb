@@ -92,6 +92,19 @@ pub struct MemberState {
     pub revocations: Vec<Revocation>,
 }
 
+/// An accepted genesis or add entry of a member, with the certificate it
+/// admitted the member with (RFC 0010, "What a member certificate means for
+/// RFC 0008").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admission {
+    /// The change that admits.
+    pub change: ChangeId,
+    /// From which generation its sealed changes count.
+    pub from_generation: u64,
+    /// The certificate it admits the member with.
+    pub certificate: Certificate,
+}
+
 impl MemberState {
     /// RFC 0008's membership verdict for a sealed change of this member
     /// ("Sealed changes"), from its header's fields alone, a [`Header`](crate::change::Header)
@@ -155,7 +168,13 @@ pub struct Revocation {
 
 /// The members as the changes accepted so far make them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Members(pub(crate) BTreeMap<MemberId, MemberState>);
+pub(crate) struct Members(
+    pub(crate) BTreeMap<MemberId, MemberState>,
+    /// Each member's accepted genesis and add entries, in the order: what
+    /// the rule for authors of another account reads (RFC 0013). Kept
+    /// beside the states, so a member's state keeps its encoding.
+    pub(crate) BTreeMap<MemberId, Vec<Admission>>,
+);
 
 impl Members {
     /// Adds an accepted grant, and the member if it is new.
@@ -174,6 +193,13 @@ impl Members {
                 revocations: Vec::new(),
             });
             state.certificate = certificate.clone();
+            if let Some(from_generation) = grant.from_generation {
+                self.1.entry(subject).or_default().push(Admission {
+                    change: grant.change,
+                    from_generation,
+                    certificate: certificate.clone(),
+                });
+            }
         }
         if let Some(state) = self.0.get_mut(&subject) {
             state.grants.push(grant);

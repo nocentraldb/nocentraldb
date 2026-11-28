@@ -415,6 +415,43 @@ export function writePackageVersion(text, version) {
   throw new Error('no top-level "version" string');
 }
 
+/** The sections of a package.json whose pins of a workspace package take the release's version. */
+const PIN_SECTIONS = [
+  "dependencies",
+  "peerDependencies",
+  "optionalDependencies",
+];
+
+/**
+ * The package.json text with every pin of a package of `names`, the
+ * workspace's npm packages, in dependencies, peerDependencies and
+ * optionalDependencies replaced by `version`, and every other byte as it
+ * was. A range with a protocol, such as workspace:*, stays: pnpm links it
+ * and rewrites it when it packs. Throws on text that is not JSON.
+ */
+export function writeWorkspacePins(text, names, version) {
+  const parsed = JSON.parse(text);
+  let out = text;
+  for (const section of PIN_SECTIONS) {
+    const deps = parsed?.[section];
+    if (deps === null || typeof deps !== "object") continue;
+    for (const [name, range] of Object.entries(deps)) {
+      if (!names.has(name) || typeof range !== "string" || range.includes(":"))
+        continue;
+      const open = new RegExp(`"${section}"\\s*:\\s*\\{`).exec(out);
+      if (!open) continue;
+      const from = open.index + open[0].length;
+      const close = out.indexOf("}", from);
+      const body = out.slice(from, close);
+      const pin = new RegExp(
+        `(${JSON.stringify(name).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s*:\\s*)"[^"]*"`,
+      );
+      out = `${out.slice(0, from)}${body.replace(pin, `$1${JSON.stringify(version)}`)}${out.slice(close)}`;
+    }
+  }
+  return out;
+}
+
 const glob = (root, patterns) =>
   patterns.flatMap((p) => globSync(p, { cwd: root })).sort();
 

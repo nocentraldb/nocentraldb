@@ -272,6 +272,7 @@ export interface ViewStatus {
 // file: editor.d.ts
 import type * as Y from "yjs";
 import type { KnownNames } from "./known.ts";
+import type { ReadOnlyReason } from "./readonly.ts";
 export interface Vocabulary {
     readonly nodes: readonly string[];
     readonly marks: readonly string[];
@@ -283,6 +284,7 @@ export type RichTextStatus = {
     readonly reason: string;
 } | {
     readonly status: "readOnly";
+    readonly reason?: ReadOnlyReason;
 };
 export interface RichTextBinding {
     readonly doc: Y.Doc;
@@ -338,6 +340,7 @@ export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
 export * as nc from "./nc.ts";
+export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
 export type { SyncStatus } from "./sync.ts";
 export type PairingAnswer = import("./account.ts").PairingAnswer;
@@ -521,6 +524,8 @@ export { add, open, remove } from "./db.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
+// file: readonly.d.ts
+export type ReadOnlyReason = "richTextOtherAccount";
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

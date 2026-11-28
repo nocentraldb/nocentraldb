@@ -85,6 +85,11 @@ pub enum OperationParkReason {
     /// The operation's arguments are malformed (RFC 0004, "Operations a
     /// member does not understand").
     MalformedArguments,
+    /// A rich-text update by a member of another account than the space's
+    /// creating account, which the fold takes only once a dependency
+    /// update lifts the rule (RFC 0013, "Authors of another account, until
+    /// a dependency update").
+    RichTextOtherAccount,
 }
 
 /// Why a change is rejected: steps 3 to 5.
