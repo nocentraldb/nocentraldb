@@ -123,3 +123,43 @@ fn an_object_moved_back_moves_again_with_no_conflict_from_its_old_values() {
     assert_eq!(there.get::<&str>("title").unwrap(), Some("second"));
     assert_eq!(read(&personal, "tasks", t).moved_to(), Some(third.id()));
 }
+
+#[test]
+fn a_field_cleared_and_a_set_element_removed_in_the_space_it_comes_back_from_stay_so() {
+    // The old space's log still holds what it read before the first move;
+    // the move back writes the difference to it, so a value the object
+    // lost meanwhile does not come back.
+    let db = open();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let t = now(personal.create(
+        "tasks",
+        [
+            ("title", Value::from("first")),
+            ("status", Value::from("open")),
+            ("tags", Value::add(["docs", "release"])),
+        ],
+    ))
+    .unwrap()
+    .ids[0];
+    move_all(&personal, &shared, &[("tasks", t)]);
+    now(shared.update(
+        "tasks",
+        t,
+        [
+            ("status", Value::clear()),
+            ("tags", Value::remove(["docs"])),
+        ],
+    ))
+    .unwrap();
+
+    move_all(&shared, &personal, &[("tasks", t)]);
+
+    let task = read(&personal, "tasks", t);
+    assert_eq!(task.get::<&str>("title").unwrap(), Some("first"));
+    assert_eq!(task.get::<&str>("status").unwrap(), None, "stays cleared");
+    let tags = task.get::<&[Value]>("tags").unwrap().unwrap();
+    assert_eq!(tags, [Value::from("release")], "stays removed");
+    let moved = move_all(&personal, &shared, &[("tasks", t)]);
+    assert!(moved.conflicts.is_empty(), "{:?}", moved.conflicts);
+}

@@ -116,3 +116,42 @@ async fn a_member_that_sees_the_move_back_before_the_first_move_reads_the_same()
 
     on_b(&b, &p, task, is_live_with_second).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_made_in_the_old_space_after_the_first_move_stays_a_concurrent_conflict() {
+    // B retitles the task in P while it is offline and A moves it to S: a
+    // later edit, which A's move back did not see. It stays a conflict of
+    // the title in P, identifiable, and the next move names it.
+    let relay = LocalRelay::start().await;
+    let a = open(A, &relay.url()).await;
+    let b = open(B, &relay.url()).await;
+    let p = now(a.spaces().create()).unwrap();
+    let s = now(a.spaces().create()).unwrap();
+    add(&p, &b).await;
+    let task = now(p.create("tasks", [("title", Value::from("first"))]))
+        .unwrap()
+        .ids[0];
+    synced(&a).await;
+    let p_on_b = on_b(&b, &p, task, |o| o.moved_to().is_none()).await;
+
+    relay.proxy.cut();
+    move_task(&p, &s, task);
+    now(p_on_b.update("tasks", task, [("title", Value::from("offline"))])).unwrap();
+    relay.proxy.restore();
+    synced(&a).await;
+    synced(&b).await;
+    let log = relay.log(p.id().0).await;
+    eventually("A holds B's later edit", || {
+        let inner = crate::db::lock(&a.inner);
+        log.iter()
+            .all(|id| inner.view.relay_position(p.id().0, *id).is_some())
+    })
+    .await;
+    now(s.update("tasks", task, [("title", Value::from("second"))])).unwrap();
+    move_task(&s, &p, task);
+
+    let third = now(a.spaces().create()).unwrap();
+    let read = now(p.get("tasks", task)).unwrap().unwrap();
+    let moved = now(p.move_objects(&[read], &third)).unwrap();
+    assert_eq!(moved.conflicts, [(task, "title".to_owned())]);
+}
