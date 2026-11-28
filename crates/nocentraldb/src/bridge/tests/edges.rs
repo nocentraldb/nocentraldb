@@ -1,4 +1,4 @@
-//! An edge written through the bridge (RFC 0018, R1, "Unique per pair";
+//! An edge written through the bridge (RFC 0018, "Unique per pair";
 //! NOC-569): the TypeScript SDK sends the create of an edge without an id,
 //! and the core derives it from the ends, so a second create gives the
 //! same id; an update of an end is refused with `notAllowed`.

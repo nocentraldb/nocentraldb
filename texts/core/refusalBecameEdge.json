@@ -2,5 +2,5 @@
   "id": "core.refusalBecameEdge",
   "kind": "core",
   "text": "collection {collection}: turns into an edge.\nIts objects have random ids, which do not follow from their ends.\nAdd a new edge collection instead, and deprecate {collection}.",
-  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses the change against the previous lock, and in the error of opening with a lock the database refuses against the one it was last opened with: an existing collection becomes an edge collection (RFC 0018, R1, \"Unique per pair\")."
+  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses the change against the previous lock, and in the error of opening with a lock the database refuses against the one it was last opened with: an existing collection becomes an edge collection (RFC 0018, \"Unique per pair\")."
 }

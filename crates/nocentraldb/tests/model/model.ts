@@ -30,7 +30,7 @@ export const model = nc.model({
   ),
   projects: nc.collection({ name: nc.string() }),
   areas: nc.collection({ name: nc.string() }),
-  // An edge collection (RFC 0018, R1): one edge per project and area.
+  // An edge collection (RFC 0018, "`nc.edge`"): one edge per project and area.
   projectAreas: nc.edge(
     { project: "projects", area: "areas" },
     { note: nc.string() },

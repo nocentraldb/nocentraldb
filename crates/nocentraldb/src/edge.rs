@@ -1,4 +1,4 @@
-//! Edge collections in a write (RFC 0018, R1, "Unique per pair"): an edge's
+//! Edge collections in a write (RFC 0018, "Unique per pair"): an edge's
 //! object id derives from its ends, so creating an edge that exists finds
 //! the same object, and its ends never change.
 //!

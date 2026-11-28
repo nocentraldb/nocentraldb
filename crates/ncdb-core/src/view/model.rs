@@ -55,7 +55,7 @@ pub struct Model {
     /// by them alone.
     pub reserved: Option<Reserved>,
     /// The edge collections, each with its two end names in the order of
-    /// `edge` in the lock (RFC 0018, R1): the SDK derives an edge's id from
+    /// `edge` in the lock (RFC 0018, "`nc.edge`"): the SDK derives an edge's id from
     /// its ends and refuses an update of an end.
     pub edges: BTreeMap<String, [String; 2]>,
 }

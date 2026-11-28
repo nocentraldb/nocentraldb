@@ -48,7 +48,7 @@ pub struct DraftCollection {
     pub views: BTreeSet<String>,
     /// The indexes; their `since` is unused.
     pub indexes: BTreeMap<String, Index>,
-    /// For an edge collection, its two end names in order (RFC 0018, R1).
+    /// For an edge collection, its two end names in order (RFC 0018, "`nc.edge`").
     pub edge: Option<[String; 2]>,
 }
 

@@ -3,5 +3,5 @@
   "kind": "error",
   "code": "notAllowed",
   "text": "{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one",
-  "when": "An update of an end of an edge (RFC 0018, R1, \"Unique per pair\": \"Its ends do not change\")."
+  "when": "An update of an end of an edge (RFC 0018, \"Unique per pair\": \"Its ends do not change\")."
 }

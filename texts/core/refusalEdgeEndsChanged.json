@@ -2,5 +2,5 @@
   "id": "core.refusalEdgeEndsChanged",
   "kind": "core",
   "text": "edge {collection}: its ends change from {from} to {to}.\nIts edges' ids follow from its ends in this order.\nAdd a new edge collection instead, and deprecate {collection}.",
-  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses the change against the previous lock, and in the error of opening with a lock the database refuses against the one it was last opened with: an edge collection's ends change, change their order, or the collection is no longer an edge (RFC 0018, R1, \"Unique per pair\")."
+  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses the change against the previous lock, and in the error of opening with a lock the database refuses against the one it was last opened with: an edge collection's ends change, change their order, or the collection is no longer an edge (RFC 0018, \"Unique per pair\")."
 }

@@ -43,7 +43,7 @@ pub struct Transaction<'a> {
     /// for the app's lock, `$` for the model the SDK ships (NOC-266).
     prefix: &'static str,
     /// The space written, which a bare object id in an edge's end names
-    /// (RFC 0018, R1); `None` where nothing creates an edge.
+    /// (RFC 0018, "`nc.edge`"); `None` where nothing creates an edge.
     space: Option<CoreSpaceId>,
 }
 
@@ -162,7 +162,7 @@ impl<'a> Transaction<'a> {
     /// edge's id derives from its ends instead, so creating an edge that
     /// exists finds it again: the write then writes only the fields that
     /// differ from what the copy reads, and restores the edge when the copy
-    /// holds it deleted (RFC 0018, R1, "Unique per pair"). A create of an
+    /// holds it deleted (RFC 0018, "Unique per pair"). A create of an
     /// edge that gives no reference or object id for an end is refused with
     /// `InvalidValue`.
     pub fn create<'v>(

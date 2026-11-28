@@ -206,7 +206,7 @@ fn collection(map: &Map<String, Value>, path: &str) -> Result<Collection, LockEr
 }
 
 /// The `edge` of a collection: two end names, or none without the key
-/// (RFC 0018, R1).
+/// (RFC 0018, "`nc.edge`").
 pub(super) fn edge(map: &Map<String, Value>, path: &str) -> Result<Option<[String; 2]>, LockError> {
     let Some(value) = optional(map, "edge") else {
         return Ok(None);

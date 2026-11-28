@@ -1,4 +1,4 @@
-//! An edge collection in the lock (RFC 0018, R1, "The form"): a collection
+//! An edge collection in the lock (RFC 0018, "The form"): a collection
 //! with the key `edge`, its two end names in order. Each end is a reference
 //! field with an index `by` and the end's name, and a later lock may not
 //! turn a collection into an edge, an edge back into a collection, or change
@@ -161,7 +161,7 @@ fn each_end_has_its_index_by_its_name() {
 
 #[test]
 fn an_end_may_be_locked_as_a_link_when_it_is_a_person() {
-    // RFC 0018, R4: a reference that names the person of a personal field
+    // RFC 0018, "One function, two cases": a reference that names the person of a personal field
     // is locked as ncdb/link; an edge's end is such a reference.
     let lock = first(&schema(
         ENDS,

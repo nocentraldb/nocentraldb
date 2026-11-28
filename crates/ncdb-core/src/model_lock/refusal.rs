@@ -202,7 +202,7 @@ pub enum Refusal {
     },
     /// An end of an edge that is no field of the edge (`type_id` is
     /// `None`), or a field of a type other than a reference or a link
-    /// (RFC 0018, R1).
+    /// (RFC 0018, "`nc.edge`").
     EdgeEndNotReference {
         collection: String,
         end: String,

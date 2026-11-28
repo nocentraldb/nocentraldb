@@ -2,5 +2,5 @@
   "id": "ts.edgeEndsNotTwo",
   "kind": "ts",
   "text": "{collection}: an edge takes exactly two ends; this one names {count}.",
-  "when": "ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, R1, \"The form\")."
+  "when": "ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, \"The form\")."
 }

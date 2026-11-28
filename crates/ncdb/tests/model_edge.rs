@@ -1,4 +1,4 @@
-//! `ncdb model build` on `nc.edge` (RFC 0018, R1, "The form"), run as a
+//! `ncdb model build` on `nc.edge` (RFC 0018, "The form"), run as a
 //! developer runs it: on a TypeScript schema, through Node.js, in a project
 //! directory. The lock holds the edge as the RFC writes it, and a later
 //! schema that changes its ends is refused.

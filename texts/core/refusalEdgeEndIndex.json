@@ -2,5 +2,5 @@
   "id": "core.refusalEdgeEndIndex",
   "kind": "core",
   "text": "edge {collection}: has no index {index} on its end {end} alone, with equal 1.\nEvery end of an edge has its index, which ncdb model build adds.",
-  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses a model that breaks a rule on its own: an edge collection lacks the index of an end, or holds another index under its name (RFC 0018, R1). Opening with such a lock shows it after error.lockInvalid's colon."
+  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses a model that breaks a rule on its own: an edge collection lacks the index of an end, or holds another index under its name (RFC 0018, \"`nc.edge`\"). Opening with such a lock shows it after error.lockInvalid's colon."
 }

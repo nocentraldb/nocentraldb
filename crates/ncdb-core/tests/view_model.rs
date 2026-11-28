@@ -70,7 +70,7 @@ fn the_view_model_holds_the_model_id_version_collections_fields_and_indexes_of_t
         personal: Default::default(),
         // A model of a lock alone folds no shipped model (NOC-266).
         reserved: None,
-        // Nor has it an edge collection (RFC 0018, R1).
+        // Nor has it an edge collection (RFC 0018, "`nc.edge`").
         edges: Default::default(),
         indexes: vec![
             index("project", "byName", &[("name", Ascending)], 0),

@@ -2,5 +2,5 @@
   "id": "core.lockExpectedTwoEnds",
   "kind": "core",
   "text": "expected an array of two end names",
-  "when": "After the JSON path of the value at fault, when the lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening, error.lockRefused) or the schema's description (cli.descriptionUnreadable) cannot be read: an edge collection's `edge` is not a list of exactly two names (RFC 0018, R1)."
+  "when": "After the JSON path of the value at fault, when the lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening, error.lockRefused) or the schema's description (cli.descriptionUnreadable) cannot be read: an edge collection's `edge` is not a list of exactly two names (RFC 0018, \"`nc.edge`\")."
 }

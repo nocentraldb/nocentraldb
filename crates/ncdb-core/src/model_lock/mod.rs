@@ -116,7 +116,7 @@ pub struct Collection {
     /// The declared indexes, by name.
     pub indexes: BTreeMap<String, Index>,
     /// For an edge collection, its two end names in order: each a
-    /// reference field with an index `by` and its name (RFC 0018, R1).
+    /// reference field with an index `by` and its name (RFC 0018, "`nc.edge`").
     pub edge: Option<[String; 2]>,
 }
 

@@ -1,4 +1,4 @@
-//! What the create of an edge that exists writes (RFC 0018, R1, "Unique
+//! What the create of an edge that exists writes (RFC 0018, "Unique
 //! per pair"): no create, only the fields that differ from what the copy
 //! reads, and a restore when the copy holds it deleted. A second create of
 //! one edge in one write writes one create.

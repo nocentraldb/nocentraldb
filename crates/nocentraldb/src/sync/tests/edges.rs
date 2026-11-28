@@ -1,4 +1,4 @@
-//! Two devices that create one edge at once (RFC 0018, R1, "Unique per
+//! Two devices that create one edge at once (RFC 0018, "Unique per
 //! pair"; NOC-569): offline from each other, each creates the edge of one
 //! project and one area, with a note of its own. Both derive one id, so
 //! the relay carries two creates of one object, which RFC 0004 makes one

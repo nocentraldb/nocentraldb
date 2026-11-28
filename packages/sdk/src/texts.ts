@@ -71,7 +71,7 @@ export const indexNamesNoField = (collection: unknown, key: unknown): string =>
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
 
-/** `edgeEndsNotTwo`: ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, R1, "The form"). */
+/** `edgeEndsNotTwo`: ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, "The form"). */
 export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
   `${collection}: an edge takes exactly two ends; this one names ${count}.`;
 
@@ -79,14 +79,14 @@ export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
 export const setElementModified = (path: unknown): string =>
   `${path}: a set's element takes no modifiers; put them on the set.`;
 
-/** `edgeFieldTakesEndName`: ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, R1, "The form"). */
+/** `edgeFieldTakesEndName`: ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, "The form"). */
 export const edgeFieldTakesEndName = (collection: unknown, field: unknown): string =>
   `${collection}.${field}: the field takes the name of an end of the edge; name it otherwise.`;
 
 /** `notAnErasureRequest` (invalidValue): nc.erasureRequest, given a text that does not start with ncdb-erase-1: or is not unpadded base64url. */
 export const NOT_AN_ERASURE_REQUEST = "the text is not an erasure request, which is ncdb-erase-1: followed by unpadded base64url";
 
-/** `edgeIndexTakesEndIndexName`: ncdb model build, on a model whose nc.edge declares an index named by and the name of one of its ends, the name of the index the build adds for that end (RFC 0018, R1, "The form"). */
+/** `edgeIndexTakesEndIndexName`: ncdb model build, on a model whose nc.edge declares an index named by and the name of one of its ends, the name of the index the build adds for that end (RFC 0018, "The form"). */
 export const edgeIndexTakesEndIndexName = (collection: unknown, index: unknown, end: unknown): string =>
   `${collection}.${index}: the index takes the name of the index of the end ${end}, which the build adds; name it otherwise.`;
 
@@ -137,7 +137,7 @@ export const DATABASE_CLOSED = "the database is closed";
 export const reservedFieldType = (path: unknown, type: unknown): string =>
   `${path}: ${type} is reserved; its field type comes after 0.1 (RFC 0005).`;
 
-/** `edgeCreateInWrite` (notSupported): tx.create of an edge collection inside space.write, until the owner decides what tx.create returns for an edge (RFC 0018, R1; NOC-620). */
+/** `edgeCreateInWrite` (notSupported): tx.create of an edge collection inside space.write, until the owner decides what tx.create returns for an edge (RFC 0018, "`nc.edge`"; NOC-620). */
 export const edgeCreateInWrite = (collection: unknown): string =>
   `tx.create of the edge ${collection} is not supported yet: an edge's id derives from its ends in the core, so tx.create cannot return it; create the edge with space.create, which gives its id in ids`;
 

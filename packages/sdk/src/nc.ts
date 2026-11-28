@@ -263,7 +263,7 @@ const endIndex = (end: string): string =>
   `by${end.charAt(0).toUpperCase()}${end.slice(1)}`;
 
 /**
- * Declares an edge collection (RFC 0018, R1, "The form"): exactly two ends,
+ * Declares an edge collection (RFC 0018, "The form"): exactly two ends,
  * each an `nc.ref` field of its name, which may live in the edge's own space
  * or in another; `fields` and `options` as `nc.collection` takes them. The
  * build adds one index per end, `by` and the end's name with a capital first

@@ -1,4 +1,4 @@
-// nc.edge (RFC 0018, R1, "The form"; NOC-569): an edge collection is a
+// nc.edge (RFC 0018, "The form"; NOC-569): an edge collection is a
 // collection with two ends, each an nc.ref field of its name, optional
 // fields and options as nc.collection takes them, and one index per end,
 // `by` and the end's name, each nc.index({ where: [end] }). `ncdb model

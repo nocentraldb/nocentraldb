@@ -34,7 +34,7 @@ export type CollectionState = {
   computed: Record<string, object>;
   views: Record<string, object>;
   indexes: Record<string, object>;
-  /** For an edge collection (RFC 0018, R1): its end names in order, and what the build refuses in it, if anything. */
+  /** For an edge collection (RFC 0018, "`nc.edge`"): its end names in order, and what the build refuses in it, if anything. */
   edge?: { ends: string[]; refusal?: EdgeRefusal | undefined };
 };
 

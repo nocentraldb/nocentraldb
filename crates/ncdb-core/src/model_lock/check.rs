@@ -153,7 +153,7 @@ fn validate_collection(
 }
 
 /// The index of the end `end` of an edge: `by` and the end's name with a
-/// capital first letter (RFC 0018, R1, "The form").
+/// capital first letter (RFC 0018, "The form").
 pub fn end_index(end: &str) -> String {
     let mut chars = end.chars();
     let first = chars.next().map(|c| c.to_ascii_uppercase());

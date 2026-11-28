@@ -287,7 +287,7 @@ impl Space {
         let mut tx = Transaction::new(&model).in_space(self.id.0);
         record(&mut tx)?;
         let mut inner = lock(&self.inner);
-        // An edge's create finds the edge this copy holds (RFC 0018, R1).
+        // An edge's create finds the edge this copy holds (RFC 0018, "`nc.edge`").
         tx.edges_again(|collection, id| Object::read(&inner, self.id.0, collection, id))?;
         // Key 64: the lock this database was opened with wrote the change
         // (RFC 0002, "The writer's model").

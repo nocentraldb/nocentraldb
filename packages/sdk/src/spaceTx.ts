@@ -9,11 +9,11 @@ import * as texts from "./texts.ts";
 
 type AnyCollection = Parameters<Tx["delete"]>[0];
 
-/** Whether `collection` is an edge collection (RFC 0018, R1). */
+/** Whether `collection` is an edge collection (RFC 0018, "`nc.edge`"). */
 const isEdge = (collection: AnyCollection): boolean =>
   collectionStates.get(collection)?.edge !== undefined;
 
-/** The op of `space.create` of an edge: without an id, which the core derives from the ends and answers in `ids` (RFC 0018, R1, "Unique per pair"). */
+/** The op of `space.create` of an edge: without an id, which the core derives from the ends and answers in `ids` (RFC 0018, "Unique per pair"). */
 export const edgeCreate = (
   collection: AnyCollection,
   name: string,

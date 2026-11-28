@@ -1,4 +1,4 @@
-// Writing an edge in the TypeScript SDK (RFC 0018, R1, "Unique per pair";
+// Writing an edge in the TypeScript SDK (RFC 0018, "Unique per pair";
 // NOC-569), against a fake core that answers the worker bridge's protocol.
 // An edge's id derives from its ends, and the core derives it: the SDK
 // sends the create of an edge without an id, and `space.create` gives the

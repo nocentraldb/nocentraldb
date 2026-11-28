@@ -1,4 +1,4 @@
-//! An edge collection in the Rust SDK (RFC 0018, R1, "Unique per pair" and
+//! An edge collection in the Rust SDK (RFC 0018, "Unique per pair" and
 //! "An end that is deleted or missing"): a create derives the edge's id
 //! from its ends, so creating it again finds the same object and restores
 //! it when the copy holds it deleted; an update of an end is refused with
