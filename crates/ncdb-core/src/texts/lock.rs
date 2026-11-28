@@ -155,7 +155,7 @@ pub(crate) const NAME_KIND_FIELD: &str =
 /// collection names an end that is none of its fields (RFC 0018, "`nc.edge`").
 /// Opening with such a lock shows it after error.lockInvalid's colon.
 pub(crate) fn refusal_edge_end_missing(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
-    format!("edge {collection}: its end {end} is no field of {collection}.\u{a}Each end of an edge is a reference field.")
+    format!("edge {collection}: its end {end} is not a field of {collection}.\u{a}Each end of an edge is a reference field.")
 }
 
 /// `refusalIndexEqualTooLarge`: Under the lock's name, when `ncdb model build`
