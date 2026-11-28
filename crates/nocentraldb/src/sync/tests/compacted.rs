@@ -125,7 +125,9 @@ async fn nothing_of_the_compacted_space_is_folded_and_its_cursor_stays() {
         let inner = lock(&db.inner);
         let space = setup.compacted.space;
         assert_eq!(
-            inner.view.relay_position(space, setup.compacted.genesis.id()),
+            inner
+                .view
+                .relay_position(space, setup.compacted.genesis.id()),
             None
         );
         assert_eq!(crate::sync::apply::cursor(&inner, space), 0);

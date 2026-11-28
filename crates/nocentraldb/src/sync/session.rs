@@ -600,7 +600,8 @@ impl<T: Transport> Session<'_, T> {
                 // stops, and the session goes on with the others (NOC-630).
                 apply::COMPACTED => {
                     self.subscribed.remove(&space);
-                    self.subscriptions.retain(|_, subscribed| *subscribed != space);
+                    self.subscriptions
+                        .retain(|_, subscribed| *subscribed != space);
                     self.gaps.remove(&space);
                     with(self.db, |inner| apply::compacted(inner, space))
                 }

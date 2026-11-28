@@ -95,13 +95,7 @@ fn compacted(text: &str, space: SpaceId, kinds: &[&str]) -> Option<Option<u64>> 
 
 /// Passes messages both ways between `member` and `upstream` until either
 /// side closes, and answers the requests [`compacted`] picks itself.
-async fn link<M, U>(
-    member: M,
-    upstream: U,
-    space: SpaceId,
-    kinds: &[&str],
-    asked: Arc<AtomicUsize>,
-)
+async fn link<M, U>(member: M, upstream: U, space: SpaceId, kinds: &[&str], asked: Arc<AtomicUsize>)
 where
     M: StreamExt<Item = Result<Message, WsError>> + SinkExt<Message> + Unpin,
     U: StreamExt<Item = Result<Message, WsError>> + SinkExt<Message> + Unpin,
