@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { launch } from "./engine.mjs";
+import { engine, launch } from "./engine.mjs";
 import { bundleRebuild, REBUILD_BUNDLE } from "./tiptap/bundle.mjs";
 
 let browser;
@@ -77,6 +77,36 @@ test("an IME that commits in the same task as compositionend keeps its last text
     window.rebuild.ime.update("かな");
     window.rebuild.ime.end("かな");
   });
+  await rebuilt(tab);
+  await tab.keyboard.type("y");
+  await tab.waitForTimeout(50);
+  assert.equal(await tab.evaluate(() => window.s.first()), "Helloxかなy");
+  assert.deepEqual(errors, []);
+});
+
+// NOC-627: the real IME that Chromium's DevTools protocol drives; Firefox
+// and WebKit have none in Playwright, and a synthetic one does not end its
+// composition when the editor turns non-editable, as a real one does.
+test("a composition open past the 2 s cap is not ended by a node the editor lacks, and its text is not doubled", {
+  skip: engine !== "chromium" && "a real IME only in Chromium",
+}, async () => {
+  const { tab, errors } = await open();
+  await tab.keyboard.type("x");
+  const cdp = await tab.context().newCDPSession(tab);
+  await cdp.send("Input.imeSetComposition", {
+    text: "か",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  await tab.evaluate(() => window.s.ben());
+  await tab.waitForTimeout(2300);
+  assert.equal(await tab.evaluate(() => window.s.editors.length), 1);
+  await cdp.send("Input.imeSetComposition", {
+    text: "かな",
+    selectionStart: 2,
+    selectionEnd: 2,
+  });
+  await cdp.send("Input.insertText", { text: "かな" });
   await rebuilt(tab);
   await tab.keyboard.type("y");
   await tab.waitForTimeout(50);
