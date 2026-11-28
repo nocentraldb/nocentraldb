@@ -8,7 +8,7 @@ It builds on the pairing of [RFC 0010](0010-accounts.md) and the relay protocol 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0019 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft. The owner decides the RFC in its pull request. The fingerprint's words can be built on their own, before the mailbox.
+**Status.** Draft. Every choice it makes beyond the decided RFCs is decided as this text states it (NOC-596 to NOC-602, NOC-607, NOC-610); the owner decides the RFC in its pull request. The fingerprint's words can be built on their own, before the mailbox.
 
 **At 0.1.** Not built. Release 0.1 pairs with two codes only, an invitation and an answer that the app carries between the devices, and shows fingerprints as 60 digits only.
 
@@ -404,6 +404,7 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 - **2026-11-28 · The SDK pairs through the mailbox with requestPairing and pairingRequests, and shows the words as fingerprintWords and Fingerprint::words().** ([decision](../../factory/decisions/2026-11-28-NOC-601-the-sdk-pairs-through-the-mailbox-with-requestpairing-and-pairingrequests.md))
 - **2026-11-28 · One scan of the invitation, with the answer through the mailbox, is a third way to pair.** ([decision](../../factory/decisions/2026-11-28-NOC-607-one-scan-with-the-answer-through-the-mailbox-is-a-third-way-to-pair.md))
 - **2026-11-28 · A request without a scan is accepted only with two of the new device's fingerprint words typed back.** ([decision](../../factory/decisions/2026-11-28-NOC-607-a-request-without-a-scan-is-accepted-only-with-two-fingerprint-words-typed-back.md))
+- **2026-11-28 · The one-scan way pairs with waitForPairing on the new device and pairThroughRelay on the account's device.** ([decision](../../factory/decisions/2026-11-28-NOC-610-the-one-scan-way-pairs-with-waitforpairing-and-pairthroughrelay.md))
 
 ## History
 
@@ -416,3 +417,4 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 - 2026-11-28 · A request's lifetime and the mailbox's limits are decided (NOC-599, #534)
 - 2026-11-28 · The SDK's names are decided (NOC-601, #534)
 - 2026-11-28 · One scan with the answer through the mailbox, and two typed fingerprint words before accepting a request without a scan (NOC-607, #534)
+- 2026-11-28 · The names of the one-scan way's calls are decided (NOC-610, #534)
