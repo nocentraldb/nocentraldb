@@ -31,12 +31,13 @@ fn sync(inner: &mut Inner) -> &mut SyncState {
 /// The spaces the database syncs: those it created and those the relay
 /// said it belongs to, except those it may no longer read.
 pub(super) fn spaces(inner: &Inner) -> Vec<SpaceId> {
-    let stopped = inner.sync.as_ref().map(|s| &s.stopped);
+    let sync = inner.sync.as_ref();
     let mut spaces: Vec<SpaceId> = inner
         .spaces
         .keys()
         .copied()
-        .filter(|space| stopped.is_none_or(|s| !s.contains(space)))
+        .filter(|space| sync.is_none_or(|s| !s.stopped.contains(space)))
+        .filter(|space| sync.is_none_or(|s| !s.compacted.contains(space)))
         .collect();
     // The account space goes first, so its genesis reaches the relay
     // before any other: on a relay that lets an account it does not list
@@ -297,6 +298,20 @@ pub(super) fn stop(inner: &mut Inner, space: SpaceId, code: String) {
     }
     sync.live.remove(&space);
     sync.removed = Some(code);
+}
+
+/// The code of a relay that moved a range of a space into the archive
+/// (RFC 0007, "The errors").
+pub(super) const COMPACTED: &str = "compacted";
+
+/// Stops syncing `space` until the database is opened again: the relay
+/// answered `compacted`, and this SDK cannot fetch the archive. The cursor
+/// stays, its unconfirmed changes stay unconfirmed, and the sync status
+/// reports the code (NOC-630).
+pub(super) fn compacted(inner: &mut Inner, space: SpaceId) {
+    let sync = sync(inner);
+    sync.compacted.insert(space);
+    sync.live.remove(&space);
 }
 
 /// The stopped spaces whose unconfirmed changes wait to be pushed once
