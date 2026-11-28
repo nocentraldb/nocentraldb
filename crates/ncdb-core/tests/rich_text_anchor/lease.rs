@@ -72,11 +72,12 @@ fn copies_that_receive_the_edits_in_either_order_end_alike() {
     let second = agent
         .edit(&reading, &[replace("Outro.", "The end.")])
         .unwrap();
+    // The agent stamps its edits in the order it writes them.
     let (mut a, mut b) = (field(), field());
-    a.agent(&first);
-    a.agent(&second);
-    b.agent(&second);
-    b.agent(&first);
+    a.agent_at(&first, 10);
+    a.agent_at(&second, 11);
+    b.agent_at(&second, 11);
+    b.agent_at(&first, 10);
     assert_eq!(a.markdown(), "We ship on Monday.\n\nThe end.");
     assert_eq!(b.markdown(), a.markdown());
     assert_eq!(a.state.document(), b.state.document());

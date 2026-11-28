@@ -1,8 +1,10 @@
 //! The field type `ncdb/richText`, rule 1 (RFC 0013): operation 5 carries a
 //! Yjs update and the nonce of each client id it adds, the fold checks the
-//! client ids against the change's author, applies the update with Yrs in
-//! any order of arrival, keeps the state as canonical bytes, and gives each
-//! operation its outcome: applied, replaced or lost.
+//! client ids against the change's author and the update's structure against
+//! the field's document, applies the update with Yrs, keeps the state as
+//! canonical bytes, and gives each operation its outcome: applied, replaced
+//! or lost. Nothing waits as pending: an update that names what the field
+//! does not hold parks, and the view folds the field in stamp order.
 #![cfg(ncdb_rich_text)]
 
 mod rich_text_support;
@@ -228,7 +230,7 @@ fn an_unknown_must_understand_argument_parks_and_one_from_64_is_ignored() {
 }
 
 #[test]
-fn edits_fold_to_the_same_state_bytes_in_any_order() {
+fn concurrent_edits_fold_to_the_same_state_bytes_in_any_order() {
     let alice = Writer::new(ALICE);
     let bob = Writer::new(BOB);
     let a1 = edit(
@@ -243,29 +245,13 @@ fn edits_fold_to_the_same_state_bytes_in_any_order() {
         &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
         origin(3, ALICE, 12),
     );
+    // Bob's heading is concurrent with both of Alice's edits; Alice's
+    // second depends on her first.
     let one = fold(&[&a1, &b1, &a2]);
-    let other = fold(&[&a2, &b1, &a1]);
+    let other = fold(&[&b1, &a1, &a2]);
     assert_eq!(RichText.state_bytes(&one), RichText.state_bytes(&other));
     assert_eq!(RichText.read(&one), RichText.read(&other));
     assert!(RichText.read(&one).markdown.contains("Hello world"));
-}
-
-#[test]
-fn content_whose_dependencies_have_not_arrived_waits_and_then_shows() {
-    let alice = Writer::new(ALICE);
-    let a1 = edit(
-        &alice.operation(&add_block(&alice.doc, "paragraph", "Hello")),
-        origin(1, ALICE, 10),
-    );
-    let a2 = edit(
-        &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
-        origin(2, ALICE, 11),
-    );
-    let mut state = fold(&[&a2]);
-    assert!(!RichText.read(&state).markdown.contains("world"));
-    assert_eq!(RichText.outcome(&state, a2.id), Some(Outcome::Visible));
-    RichText.apply(&mut state, &a1);
-    assert!(RichText.read(&state).markdown.contains("Hello world"));
 }
 
 #[test]
