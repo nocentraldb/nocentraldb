@@ -14,7 +14,7 @@ import type { Durability, ViewStatus } from "./durability.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
-import type { RichTextEdit, RichTextReading } from "./richText/edit.ts";
+import type { RichTextReading } from "./richText/edit.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
 type AnyCollection = Parameters<typeof model>[0][string];
@@ -38,7 +38,7 @@ type Values<C> = C extends AnyCollection ? {
         {
             readonly "nc.richText": true;
         }
-    ] ? FirstDocument | RichTextEdit : Write<Infer<C>[K]>) | undefined;
+    ] ? FirstDocument : Write<Infer<C>[K]>) | undefined;
 } : never;
 type Read<C> = C extends AnyCollection ? Infer<C> & {
     readonly $id: Id;
@@ -492,6 +492,7 @@ export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
 // file: richText/edit.d.ts
+import type { FirstDocument } from "../markdown.ts";
 export type RichTextVersion = string & {
     readonly "nc.richTextVersion": true;
 };
@@ -508,7 +509,7 @@ export type AnchoredEdit = {
 } | {
     readonly append: string;
 };
-export interface RichTextEdit {
+export interface RichTextEdit extends FirstDocument {
     readonly "nc.richTextEdit": true;
 }
 export declare class Anchored {

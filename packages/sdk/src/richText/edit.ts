@@ -9,6 +9,7 @@
 // Node's type stripping, which supports only erasable syntax.
 
 import { NcError } from "../error.ts";
+import type { FirstDocument } from "../markdown.ts";
 import * as texts from "../texts.ts";
 
 /** A version of a rich-text field, as `readRichText` gives it: opaque, held by the database that read it for 10 minutes from its last use, its read or an edit made with it. */
@@ -28,8 +29,8 @@ export type AnchoredEdit =
   | { readonly after: string; readonly insert: string }
   | { readonly append: string };
 
-/** An agent's anchored edits at a version it read, which only a rich-text field takes. */
-export interface RichTextEdit {
+/** An agent's anchored edits at a version it read, which only a rich-text field takes. It is a kind of `FirstDocument`, the other value only a rich-text field takes, so that a field that takes one takes the other. */
+export interface RichTextEdit extends FirstDocument {
   readonly "nc.richTextEdit": true;
 }
 

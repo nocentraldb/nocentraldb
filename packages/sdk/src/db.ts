@@ -15,7 +15,7 @@ import { SetElements } from "./elements.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
-import type { RichTextEdit, RichTextReading } from "./richText/edit.ts";
+import type { RichTextReading } from "./richText/edit.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
 
@@ -43,14 +43,14 @@ type Write<T> = [T] extends [readonly (infer E)[] | undefined]
 /** The fields of the collection `C`, as its brand carries them. */
 type FieldsOf<C> = C extends { readonly "nc.collection": infer F } ? F : never;
 
-/** The values a create or an update writes, by field name; `undefined` writes nothing. A rich-text field takes a first document, `nc.richText.fromMarkdown`, or an agent's anchored edits, `nc.richText.edit` (RFC 0013, "Writing"), any other field `Write` of what it reads as. */
+/** The values a create or an update writes, by field name; `undefined` writes nothing. A rich-text field takes a first document, `nc.richText.fromMarkdown`, or an agent's anchored edits, `nc.richText.edit`, whose type is a kind of `FirstDocument` (RFC 0013, "Writing"); any other field `Write` of what it reads as. */
 type Values<C> = C extends AnyCollection
   ? {
       [K in keyof Infer<C>]?:
         | ([FieldsOf<C>[K & keyof FieldsOf<C>]] extends [
             { readonly "nc.richText": true },
           ]
-            ? FirstDocument | RichTextEdit
+            ? FirstDocument
             : Write<Infer<C>[K]>)
         | undefined;
     }
