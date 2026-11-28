@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNotAnAnchoredEdit",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "an anchored edit is a version of 32 hex digits and a list of edits, each a quote and a replacement, an after and an insert, or an append",
+  "when": "The bridge, on a request from the TypeScript SDK: a write of $edit that nc.richText.edit did not make (NOC-464)."
+}
