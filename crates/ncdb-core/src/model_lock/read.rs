@@ -201,7 +201,21 @@ fn collection(map: &Map<String, Value>, path: &str) -> Result<Collection, LockEr
             None => BTreeMap::new(),
             Some(value) => entries(value, &join(path, "indexes"), index)?,
         },
+        edge: edge(map, path)?,
     })
+}
+
+/// The `edge` of a collection: two end names, or none without the key
+/// (RFC 0018, R1).
+pub(super) fn edge(map: &Map<String, Value>, path: &str) -> Result<Option<[String; 2]>, LockError> {
+    let Some(value) = optional(map, "edge") else {
+        return Ok(None);
+    };
+    let at = join(path, "edge");
+    let ends: [String; 2] = strings(value, &at)?
+        .try_into()
+        .map_err(|_| error(&at, texts::LOCK_EXPECTED_TWO_ENDS))?;
+    Ok(Some(ends))
 }
 
 fn field(map: &Map<String, Value>, path: &str) -> Result<Field, LockError> {

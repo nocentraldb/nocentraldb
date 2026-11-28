@@ -200,6 +200,33 @@ pub enum Refusal {
         equal: u64,
         fields: usize,
     },
+    /// An end of an edge that is no field of the edge (`type_id` is
+    /// `None`), or a field of a type other than a reference or a link
+    /// (RFC 0018, R1).
+    EdgeEndNotReference {
+        collection: String,
+        end: String,
+        type_id: Option<String>,
+    },
+    /// An edge that names one end twice.
+    EdgeEndTwice { collection: String, end: String },
+    /// An end of an edge without its index `by` and the end's name, on the
+    /// end alone with `equal` 1 across the member's spaces.
+    EdgeEndIndex {
+        collection: String,
+        end: String,
+        index: String,
+    },
+    /// A collection of the previous lock that the next one makes an edge.
+    BecameEdge { collection: String },
+    /// An edge whose ends change, change order, or go: `from` and `to` are
+    /// the ends joined with `, `, and `to` is empty when the next lock
+    /// makes it a plain collection.
+    EdgeEndsChanged {
+        collection: String,
+        from: String,
+        to: String,
+    },
 }
 
 impl Refusal {
@@ -351,6 +378,35 @@ impl Refusal {
                 equal,
                 fields,
             } => texts::refusal_index_equal_too_large(collection, index, equal, fields),
+            EdgeEndNotReference {
+                collection,
+                end,
+                type_id: None,
+            } => texts::refusal_edge_end_missing(collection, end),
+            EdgeEndNotReference {
+                collection,
+                end,
+                type_id: Some(type_id),
+            } => texts::refusal_edge_end_not_reference(collection, end, type_id),
+            EdgeEndTwice { collection, end } => texts::refusal_edge_end_twice(collection, end),
+            EdgeEndIndex {
+                collection,
+                end,
+                index,
+            } => texts::refusal_edge_end_index(collection, end, index),
+            BecameEdge { collection } => texts::refusal_became_edge(collection),
+            EdgeEndsChanged {
+                collection,
+                from,
+                to,
+            } => texts::refusal_edge_ends_changed(
+                collection,
+                from,
+                match to.as_str() {
+                    "" => texts::REFUSAL_NO_ENDS,
+                    to => to,
+                },
+            ),
         };
         text.lines().map(String::from).collect()
     }

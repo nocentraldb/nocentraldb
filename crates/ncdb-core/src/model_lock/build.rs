@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 use crate::texts;
 
 use super::read::{
-    direction, entries, error, field_core, join, object, parse, plugins, required, scope, string,
-    whole,
+    direction, edge, entries, error, field_core, join, object, parse, plugins, required, scope,
+    string, whole,
 };
 use super::{
     Collection, Deprecation, Field, Index, IndexField, Kind, LockError, ModelId, ModelInfo,
@@ -48,6 +48,8 @@ pub struct DraftCollection {
     pub views: BTreeSet<String>,
     /// The indexes; their `since` is unused.
     pub indexes: BTreeMap<String, Index>,
+    /// For an edge collection, its two end names in order (RFC 0018, R1).
+    pub edge: Option<[String; 2]>,
 }
 
 impl Draft {
@@ -117,6 +119,7 @@ fn draft_collection(map: &Map<String, Value>, path: &str) -> Result<DraftCollect
         computed: names("computed")?,
         views: names("views")?,
         indexes,
+        edge: edge(map, path)?,
     })
 }
 
@@ -269,6 +272,7 @@ fn collection(draft: &DraftCollection, old: Option<&Collection>, version: u64) -
         computed: named(&draft.computed, old.map(|o| &o.computed)),
         views: named(&draft.views, old.map(|o| &o.views)),
         indexes,
+        edge: draft.edge.clone(),
     }
 }
 

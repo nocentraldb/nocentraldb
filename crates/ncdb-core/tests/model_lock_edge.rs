@@ -265,6 +265,9 @@ fn every_refusal_reads_as_lines() {
     for refusal in refusals {
         let lines = refusal.lines();
         assert!(lines.len() >= 2, "{refusal:?} says what and why: {lines:?}");
-        assert!(lines[0].starts_with("e") || lines[0].contains(" e"), "{lines:?}");
+        assert!(
+            lines[0].starts_with("e") || lines[0].contains(" e"),
+            "{lines:?}"
+        );
     }
 }
