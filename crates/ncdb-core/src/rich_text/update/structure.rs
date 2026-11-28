@@ -15,7 +15,7 @@
 //!   that is deleted or collected;
 //! - an item's origin and right origin, when it names both, lie in one
 //!   parent under one key, or both in collected ranges, the content of a
-//!   deleted type.
+//!   deleted type; and when both lie in one item, the origin comes first.
 //!
 //! So nothing an update adds waits for something that has not arrived. The
 //! check reads only the document and the update, so every member that
@@ -68,6 +68,14 @@ fn neighbours_agree(index: &Index, memo: &mut Memo, s: &Struct) -> bool {
     let (Some(origin), Some(right)) = (s.origin, s.right) else {
         return true;
     };
+    // Within one item, ids run left to right.
+    let same_item = origin.0 == right.0
+        && index
+            .get(origin)
+            .is_some_and(|o| right.1 >= o.clock && right.1 < o.clock + o.len);
+    if same_item && right.1 <= origin.1 {
+        return false;
+    }
     match (index.place_of(memo, origin), index.place_of(memo, right)) {
         (Place::Refused, _) | (_, Place::Refused) => false,
         (a, b) => a == b,
