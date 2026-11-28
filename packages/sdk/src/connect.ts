@@ -9,6 +9,7 @@
 import { accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
+import { readRichTextOf } from "./anchored.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
 import {
   type Change,
@@ -30,7 +31,6 @@ import { membersOf, ownInvitation } from "./membership.ts";
 import { Cursor, queryState } from "./query.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
-import { readRichTextOf } from "./richText/edit.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { recordOps } from "./spaceTx.ts";

@@ -8,9 +8,9 @@
 // a parameter property: `ncdb model build` runs the SDK's source under
 // Node's type stripping, which supports only erasable syntax.
 
-import { NcError } from "../error.ts";
-import type { FirstDocument } from "../markdown.ts";
-import * as texts from "../texts.ts";
+import { NcError } from "./error.ts";
+import type { FirstDocument } from "./markdown.ts";
+import * as texts from "./texts.ts";
 
 /** A version of a rich-text field, as `readRichText` gives it: opaque, held by the database that read it for 10 minutes from its last use, its read or an edit made with it. */
 export type RichTextVersion = string & { readonly "nc.richTextVersion": true };

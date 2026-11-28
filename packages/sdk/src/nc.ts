@@ -13,10 +13,10 @@
 // whether it is deprecated, and a collection's carry its fields, which is
 // what `Infer` reads.
 
+import { edit } from "./anchored.ts";
 import type { Query } from "./db.ts";
 import { fromMarkdown } from "./markdown.ts";
 import { makeQuery } from "./query.ts";
-import { edit } from "./richText/edit.ts";
 import * as texts from "./texts.ts";
 
 /** What every field of the model carries: what it reads as (`T`), and whether it is deprecated (`D`). */

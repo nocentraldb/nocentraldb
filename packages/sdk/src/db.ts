@@ -9,13 +9,13 @@
 // 2026-11-12, NOC-274).
 
 import type { RecoveryCode } from "./account.ts";
+import type { RichTextReading } from "./anchored.ts";
 import { connectWorker } from "./connect.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import { SetElements } from "./elements.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
-import type { RichTextReading } from "./richText/edit.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
 

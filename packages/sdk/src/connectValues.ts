@@ -10,11 +10,11 @@
 // agent: anchored edits").
 // Internal, split from connect.ts.
 
+import { Anchored } from "./anchored.ts";
 import { fromCore, toCore } from "./dates.ts";
 import { SetElements } from "./elements.ts";
 import { NcError } from "./error.ts";
 import { Markdown } from "./markdown.ts";
-import { Anchored } from "./richText/edit.ts";
 import * as texts from "./texts.ts";
 
 /** The model's collections as `nc.model` describes them: each field's type, and a set's element type. */
