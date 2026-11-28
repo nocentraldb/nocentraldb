@@ -16,8 +16,6 @@ export type {
   RichTextStatus,
   Vocabulary,
 } from "./editor.ts";
-/** Why a rich-text binding is read-only for a member whose role writes: `richTextOtherAccount`, until a dependency update (RFC 0013, "A member of another account"; NOC-606). */
-export type { ReadOnlyReason } from "./editor.ts";
 /** An erasure request, its sign-offs and what `db.erase` did (RFC 0009, "Erasing a person"; NOC-406). */
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */
@@ -26,6 +24,8 @@ export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
 /** The schema functions of RFC 0005: `nc.model`, `nc.collection`, the field types and `nc.index`, and the types `nc.Infer` and `nc.Unknown`. */
 export * as nc from "./nc.ts";
+/** Why a rich-text binding is read-only for a member whose role writes: `richTextOtherAccount`, until a dependency update (RFC 0013, "A member of another account"; NOC-606). */
+export type { ReadOnlyReason } from "./readOnlyReason.ts";
 /** A space's status (RFC 0009, "Sync and status"; NOC-176 slice 4). */
 export type { SpaceStatus } from "./status.ts";
 /** The sync report (RFC 0009, "Sync and status"; NOC-176 slice 4). */

@@ -3,20 +3,13 @@
 // report shows them and nothing of the binding's internals.
 import type * as Y from "yjs";
 import type { KnownNames } from "./known.ts";
+import type { ReadOnlyReason } from "./readOnlyReason.ts";
 
 /** A rich-text field's vocabulary from the lock (NOC-553): its nodes and marks, without ProseMirror's `doc` and `text`. */
 export interface Vocabulary {
   readonly nodes: readonly string[];
   readonly marks: readonly string[];
 }
-
-/**
- * Why a binding is read-only although the member's role writes:
- * `richTextOtherAccount`, a member of another account than the space's
- * creating account, whose rich-text writes the SDK refuses until a
- * dependency update (RFC 0013, "A member of another account").
- */
-export type ReadOnlyReason = "richTextOtherAccount";
 
 /**
  * Whether the editor shows the whole field and may change it (NOC-538,
