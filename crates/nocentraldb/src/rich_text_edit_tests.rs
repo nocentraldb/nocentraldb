@@ -284,7 +284,7 @@ fn a_read_of_a_field_that_is_not_rich_text_or_of_no_object_is_refused() {
         ErrorCode::InvalidValue
     );
     assert_eq!(
-        now(space.read_rich_text("tasks", ObjectId([7; 16]), "body"))
+        now(space.read_rich_text("tasks", ObjectId(ncdb_core::ids::ObjectId([7; 16])), "body"))
             .unwrap_err()
             .code(),
         ErrorCode::NotFound

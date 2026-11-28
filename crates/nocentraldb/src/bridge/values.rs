@@ -246,9 +246,10 @@ fn value_of(field: &Field) -> Value {
         // "Reading"); one nothing was written to reads unset, as above.
         #[cfg(ncdb_rich_text)]
         Repr::RichTextRead(read) => Value::Text(read.markdown().to_owned()),
-        // Nor a first document from Markdown, which only a write holds.
+        // Nor a first document from Markdown or an anchored edit, which
+        // only a write holds.
         #[cfg(ncdb_rich_text)]
-        Repr::Markdown(_) => Value::Null,
+        Repr::Markdown(_) | Repr::Anchored(_) => Value::Null,
     }
 }
 

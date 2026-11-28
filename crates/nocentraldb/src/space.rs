@@ -311,6 +311,56 @@ impl Space {
 pub(crate) fn write_change(
     inner: &mut Inner,
     space: CoreSpaceId,
+    #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))] mut tx: Transaction<'_>,
+    writer: WriterModel,
+    allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+) -> Result<Written, Error> {
+    // An agent's anchored edits become rich-text updates under its leases
+    // once the member may write, and a write that fails after that gives
+    // the leases up, as the cache holds their edits as written.
+    #[cfg(ncdb_rich_text)]
+    if tx.anchored() {
+        allowed(inner)?;
+        let member = inner.member.key().id();
+        holds(
+            inner.spaces[&space].checks.resolved(),
+            member,
+            Role::Writer,
+            crate::texts::part::DOING_WRITE,
+        )?;
+        let mut made = Vec::new();
+        let written = tx
+            .resolve_anchored(&mut made, |collection, object, field, edit| {
+                crate::rich_text_agent::update(
+                    inner,
+                    SpaceId(space),
+                    collection,
+                    ObjectId(object),
+                    field,
+                    edit,
+                )
+            })
+            .and_then(|()| write_made(inner, space, tx, writer, |_| Ok(())));
+        if written.is_err() {
+            for (collection, object, field) in made {
+                crate::rich_text_agent::forget(
+                    inner,
+                    SpaceId(space),
+                    &collection,
+                    ObjectId(object),
+                    &field,
+                );
+            }
+        }
+        return written;
+    }
+    write_made(inner, space, tx, writer, allowed)
+}
+
+/// [`write_change`] once its values are made.
+fn write_made(
+    inner: &mut Inner,
+    space: CoreSpaceId,
     tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
@@ -458,6 +508,25 @@ impl Space {
             ));
         }
         Object::read(&inner, self.id.0, collection, id.0)
+    }
+
+    /// Reads the rich-text field `field` of the object `id` of `collection`
+    /// as Markdown, with the version an agent's [`crate::RichTextEdit`]
+    /// names (RFC 0013, "An agent: anchored edits"). The database holds
+    /// the version in memory for 10 minutes from its last use, this read
+    /// or an edit made with it, and never across an open. A field nothing
+    /// was written to reads as empty Markdown. A field that is not rich
+    /// text is `InvalidValue`; an object, field or collection the copy does
+    /// not hold is `NotFound`. Any member that reads the space reads it.
+    #[cfg(ncdb_rich_text)]
+    pub async fn read_rich_text(
+        &self,
+        collection: &str,
+        id: ObjectId,
+        field: &str,
+    ) -> Result<crate::RichTextReading, Error> {
+        let mut inner = lock(&self.inner);
+        crate::rich_text_agent::read(&mut inner, self.id, collection, id, field)
     }
 }
 

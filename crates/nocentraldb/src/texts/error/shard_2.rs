@@ -3,6 +3,13 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
+/// nc.richText.edit or RichTextEdit, written into another field or object than
+/// the one its version was read from (NOC-464).
+pub(crate) fn rich_text_version_of_another_field(field: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("the version was read from another field than the rich-text field {field} of {collection}")
+}
+
 /// `certificateDoesNotHold` (invalidCertificate): Members::add and
 /// Account::pair (members.add, db.account.pair) when the invitation's
 /// certificate does not verify, or certifies another member.

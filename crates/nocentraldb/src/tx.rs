@@ -197,6 +197,48 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
+    /// Whether the transaction records an agent's anchored edit of a
+    /// rich-text field (RFC 0013, "An agent: anchored edits").
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn anchored(&self) -> bool {
+        self.records.iter().any(|record| match record {
+            Record::Create(_, _, values, _) | Record::Update(_, _, values) => values
+                .iter()
+                .any(|(_, value)| matches!(value.0, Repr::Anchored(_))),
+            _ => false,
+        })
+    }
+
+    /// Replaces each anchored edit recorded with the value `update` makes
+    /// of it, given its collection, object and field, and adds each field
+    /// it made one for to `made`, also when a later one fails.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn resolve_anchored(
+        &mut self,
+        made: &mut Vec<(String, CoreObjectId, String)>,
+        mut update: impl FnMut(
+            &str,
+            CoreObjectId,
+            &str,
+            &crate::rich_text_agent::RichTextEdit,
+        ) -> Result<Value, Error>,
+    ) -> Result<(), Error> {
+        for record in &mut self.records {
+            let (Record::Create(collection, id, values, _) | Record::Update(collection, id, values)) =
+                record
+            else {
+                continue;
+            };
+            for (name, value) in values.iter_mut() {
+                if let Repr::Anchored(edit) = &value.0 {
+                    *value = update(collection, *id, name, edit)?;
+                    made.push((collection.clone(), *id, name.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Records the deletion of the object `id` of `collection`, which
     /// fails as an update does when the copy holds no such object.
     pub fn delete(&mut self, collection: &str, id: ObjectId) -> Result<(), Error> {

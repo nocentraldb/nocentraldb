@@ -72,6 +72,11 @@ mod rich_text;
 // ad-hoc copy (NOC-539).
 #[cfg(ncdb_rich_text)]
 mod rich_text_copy;
+// An agent's anchored edits of a rich-text field (RFC 0013, "An agent:
+// anchored edits"; NOC-464), built only with the compiler cfg
+// `ncdb_rich_text`.
+#[cfg(ncdb_rich_text)]
+mod rich_text_agent;
 // A rich-text field as the Rust SDK reads and writes it (RFC 0013, "The
 // Rust SDK"; NOC-463), built only with the compiler cfg `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -173,6 +178,8 @@ pub use ncdb_plugin::Data;
 pub use object::Object;
 pub use pairing::{Account, PairKind, Paired, PairingAnswer, RecoveryCode};
 pub use query::{Cursor, Page, Query};
+#[cfg(ncdb_rich_text)]
+pub use rich_text_agent::{RichTextEdit, RichTextReading, RichTextVersion};
 #[cfg(ncdb_rich_text)]
 pub use rich_text_field::RichText;
 pub use space::{Space, Spaces, Written};
