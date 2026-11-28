@@ -34,8 +34,8 @@ mod rights;
 mod state;
 mod statement;
 
-pub(crate) use accounts::changed as accounts_changed;
 pub use accounts::one_account;
+pub(crate) use accounts::{AdmissionVerdicts, changed as accounts_changed};
 pub use body::{
     ACCOUNT_KEY_STATEMENT, ACKNOWLEDGEMENT, Action, BodyError, ControlBody, ERASURE_DECISION,
     Entry, GENESIS, KEY_CHAIN, KEY_ENVELOPE, MEMBERSHIP, MembershipEntry, PERSON_KEY, Role, SHRED,

@@ -36,6 +36,10 @@ pub fn one_account(a: &Certificate, b: &Certificate) -> bool {
     matches!((recovery(a), recovery(b)), (Some(a), Some(b)) if a == b)
 }
 
+/// For each member, the from generation of each of its admissions and
+/// whether it names another account than the creating one.
+pub(crate) type AdmissionVerdicts = BTreeMap<MemberId, Vec<(u64, bool)>>;
+
 impl Resolved {
     /// The certificate of the space's genesis: the creating account's.
     fn creating_certificate(&self) -> Option<&Certificate> {
@@ -100,7 +104,7 @@ impl Resolved {
     /// For each member, its admissions and whether each names another
     /// account than the creating one: what the verdict of its changes
     /// reads, beside the generation graph.
-    pub(crate) fn admission_verdicts(&self) -> BTreeMap<MemberId, Vec<(u64, bool)>> {
+    pub(crate) fn admission_verdicts(&self) -> AdmissionVerdicts {
         let creating = self.creating_certificate();
         self.members
             .0
@@ -126,8 +130,8 @@ impl Resolved {
 /// generation graph changed (`graph`), they hold admissions of both
 /// accounts, whose cover moves with the graph.
 pub(crate) fn changed(
-    before: &BTreeMap<MemberId, Vec<(u64, bool)>>,
-    after: &BTreeMap<MemberId, Vec<(u64, bool)>>,
+    before: &AdmissionVerdicts,
+    after: &AdmissionVerdicts,
     graph: bool,
 ) -> BTreeSet<MemberId> {
     let mixed = |verdicts: &Vec<(u64, bool)>| {

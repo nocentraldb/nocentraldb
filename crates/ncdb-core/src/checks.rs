@@ -113,7 +113,7 @@ pub struct SealChecks {
     /// [`Resolved::admission_verdicts`] of the last resolve, and the
     /// members whose verdicts it changed since the last
     /// [`Checks::take_accounts_changed`].
-    accounts: (BTreeMap<MemberId, Vec<(u64, bool)>>, BTreeSet<MemberId>),
+    accounts: (membership::AdmissionVerdicts, BTreeSet<MemberId>),
 }
 
 impl SealChecks {
