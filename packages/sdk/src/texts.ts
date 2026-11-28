@@ -137,10 +137,6 @@ export const DATABASE_CLOSED = "the database is closed";
 export const reservedFieldType = (path: unknown, type: unknown): string =>
   `${path}: ${type} is reserved; its field type comes after 0.1 (RFC 0005).`;
 
-/** `edgeCreateInWrite` (notSupported): tx.create of an edge collection inside space.write, until the owner decides what tx.create returns for an edge (RFC 0018, "`nc.edge`"; NOC-620). */
-export const edgeCreateInWrite = (collection: unknown): string =>
-  `tx.create of the edge ${collection} is not supported yet: an edge's id derives from its ends in the core, so tx.create cannot return it; create the edge with space.create, which gives its id in ids`;
-
 /** `richTextNotSupported` (notSupported): space.richText, on a core built without rich text, which every release is until the guard of NOC-468 is complete (NOC-538, Q5). */
 export const RICH_TEXT_NOT_SUPPORTED = "this build of the SDK's core does not hold rich text yet; no release carries it until its guard is complete";
 

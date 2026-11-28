@@ -32,7 +32,7 @@ import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
-import { edgeCreate, recordOps } from "./spaceTx.ts";
+import { recordOps } from "./spaceTx.ts";
 import type { SpaceStatus } from "./status.ts";
 import { guardLoss } from "./storageLost.ts";
 import type { SyncStatus } from "./sync.ts";
@@ -456,21 +456,11 @@ export const connect = async (
         ),
       );
     };
-    const create = async (
-      collection: Parameters<Tx["create"]>[0],
-      written: Record<string, unknown>,
-    ): Promise<Written> => {
-      if (closed) throw new NcError("closed", texts.DATABASE_CLOSED);
-      const name = nameOf(collection);
-      const edge = edgeCreate(collection, name, values(name, written, id));
-      return edge === undefined
-        ? write((tx) => void tx.create(collection, written as never))
-        : send(edge);
-    };
     return {
       id,
       write,
-      create: (collection, written) => create(collection, written),
+      create: (collection, written) =>
+        write((tx) => void tx.create(collection, written)),
       update: (collection, object, written) =>
         write((tx) => tx.update(collection, object, written)),
       delete: (collection, object) =>

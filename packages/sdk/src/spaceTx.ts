@@ -4,8 +4,6 @@
 
 import type { Tx } from "./db.ts";
 import { collectionStates } from "./describeModel.ts";
-import { NcError } from "./error.ts";
-import * as texts from "./texts.ts";
 
 type AnyCollection = Parameters<Tx["delete"]>[0];
 
@@ -13,15 +11,7 @@ type AnyCollection = Parameters<Tx["delete"]>[0];
 const isEdge = (collection: AnyCollection): boolean =>
   collectionStates.get(collection)?.edge !== undefined;
 
-/** The op of `space.create` of an edge: without an id, which the core derives from the ends and answers in `ids` (RFC 0018, "Unique per pair"). */
-export const edgeCreate = (
-  collection: AnyCollection,
-  name: string,
-  values: unknown,
-): Record<string, unknown>[] | undefined =>
-  isEdge(collection) ? [{ op: "create", collection: name, values }] : undefined;
-
-/** The ops `record` records, with `nameOf` naming a collection, `values` turning written values into the bridge's and `randomId` drawing a new object's id. `tx.create` of an edge is refused with `notSupported`: it returns an id at once, and an edge's id derives from its ends in the core (NOC-620). */
+/** The ops `record` records, with `nameOf` naming a collection, `values` turning written values into the bridge's and `randomId` drawing a new object's id. An edge's create goes without an id: the core derives it from the ends and answers it in `ids`, and `tx.create` returns `void` (RFC 0018, "Unique per pair"; NOC-620). */
 export const recordOps = (
   record: (tx: Tx) => void,
   nameOf: (collection: AnyCollection) => string,
@@ -30,10 +20,15 @@ export const recordOps = (
 ): Record<string, unknown>[] => {
   const ops: Record<string, unknown>[] = [];
   const tx: Tx = {
-    create: (collection, written) => {
+    create: ((collection: AnyCollection, written: Record<string, unknown>) => {
       const name = nameOf(collection);
       if (isEdge(collection)) {
-        throw new NcError("notSupported", texts.edgeCreateInWrite(name));
+        ops.push({
+          op: "create",
+          collection: name,
+          values: values(name, written),
+        });
+        return undefined;
       }
       const created = randomId();
       ops.push({
@@ -43,7 +38,7 @@ export const recordOps = (
         values: values(name, written),
       });
       return created;
-    },
+    }) as Tx["create"],
     update: (collection, object, written) => {
       const name = nameOf(collection);
       ops.push({

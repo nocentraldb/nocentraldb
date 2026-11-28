@@ -1,7 +1,0 @@
-{
-  "id": "ts.edgeCreateInWrite",
-  "kind": "ts",
-  "code": "notSupported",
-  "text": "tx.create of the edge {collection} is not supported yet: an edge's id derives from its ends in the core, so tx.create cannot return it; create the edge with space.create, which gives its id in ids",
-  "when": "tx.create of an edge collection inside space.write, until the owner decides what tx.create returns for an edge (RFC 0018, \"`nc.edge`\"; NOC-620)."
-}

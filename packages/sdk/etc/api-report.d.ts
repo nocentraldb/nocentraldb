@@ -66,12 +66,15 @@ interface Change {
     readonly ids: readonly Id[];
     readonly origin: "local" | "remote";
 }
+type Created<C> = C extends {
+    readonly "nc.edge": true;
+} ? void : Id;
 interface Written {
     readonly change: string;
     readonly ids: readonly Id[];
 }
 export interface Tx {
-    create<C extends AnyCollection>(collection: C, values: Values<C>): Id;
+    create<C extends AnyCollection>(collection: C, values: Values<C>): Created<C>;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): void;
     delete(collection: AnyCollection, id: Id): void;
     restore(collection: AnyCollection, id: Id): void;
@@ -382,13 +385,14 @@ interface RichText<D extends boolean = false> extends Value<string, D> {
     deprecated(reason: string): RichText<true>;
 }
 type Fields = Record<string, Value<unknown, boolean>>;
-interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes> {
+interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes, E extends boolean = boolean> {
     readonly "nc.collection": F;
     readonly "nc.deprecated": D;
+    readonly "nc.edge": E;
     readonly indexes: {
         readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
     };
-    deprecated(reason: string): Collection<F, true, I>;
+    deprecated(reason: string): Collection<F, true, I, E>;
 }
 type Indexes = Record<string, Index>;
 type Readable<F extends Fields> = {
@@ -442,7 +446,7 @@ export declare function collection<F extends Fields, const I extends Indexes = R
     computed?: Record<string, Named>;
     views?: Record<string, Named>;
     indexes?: I;
-}): Collection<F, false, I>;
+}): Collection<F, false, I, false>;
 type Ends = Record<string, string | readonly string[]>;
 type EndFields<E extends Ends> = {
     [K in keyof E]: Ref;
@@ -454,7 +458,7 @@ export declare function edge<const E extends Ends, F extends Fields = Record<nev
     computed?: Record<string, Named>;
     views?: Record<string, Named>;
     indexes?: I;
-}): Collection<EndFields<E> & F, false, EndIndexes<E> & I>;
+}): Collection<EndFields<E> & F, false, EndIndexes<E> & I, true>;
 export declare const string: () => Field<string>;
 export declare const int: () => Field<number>;
 export declare const float: () => Field<number>;

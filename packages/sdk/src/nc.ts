@@ -64,20 +64,22 @@ interface RichText<D extends boolean = false> extends Value<string, D> {
 /** The fields of a collection, by name. */
 type Fields = Record<string, Value<unknown, boolean>>;
 
-/** A collection of the model with the fields `F` and the indexes `I`, deprecated when `D` is true: its fields, and the places for computed fields, views and indexes. */
+/** A collection of the model with the fields `F` and the indexes `I`, deprecated when `D` is true and an edge collection when `E` is: its fields, and the places for computed fields, views and indexes. `tx.create` on an edge returns `void`, since the core derives its id (Carsten, 2026-11-28, NOC-620). */
 interface Collection<
   F extends Fields = Fields,
   D extends boolean = false,
   I extends Indexes = Indexes,
+  E extends boolean = boolean,
 > {
   readonly "nc.collection": F;
   readonly "nc.deprecated": D;
+  readonly "nc.edge": E;
   /** A query of every declared index, by name (RFC 0009, "Queries and indexes"). */
   readonly indexes: {
     readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
   };
   /** Hides the collection from the app, and keeps it in the model and the data. */
-  deprecated(reason: string): Collection<F, true, I>;
+  deprecated(reason: string): Collection<F, true, I, E>;
 }
 
 /** The declared indexes of a collection, by name. */
@@ -238,7 +240,7 @@ export function collection<
     views?: Record<string, Named>;
     indexes?: I;
   } = {},
-): Collection<F, false, I> {
+): Collection<F, false, I, false> {
   return makeCollection({
     fields: { ...fields },
     computed: { ...options.computed },
@@ -269,7 +271,9 @@ const endIndex = (end: string): string =>
  * build adds one index per end, `by` and the end's name with a capital first
  * letter, such as `byProject`, each `nc.index({ where: [end] })`. An edge's id
  * derives from its ends, so one pair holds one edge in a space, and its ends
- * never change: an update of an end is refused with `notAllowed`.
+ * never change: an update of an end is refused with `notAllowed`. The core
+ * derives the id, so `tx.create` on an edge returns `void`, and the id comes
+ * back in the write's `ids`.
  */
 export function edge<
   const E extends Ends,
@@ -283,7 +287,7 @@ export function edge<
     views?: Record<string, Named>;
     indexes?: I;
   } = {},
-): Collection<EndFields<E> & F, false, EndIndexes<E> & I> {
+): Collection<EndFields<E> & F, false, EndIndexes<E> & I, true> {
   const names = Object.keys(ends);
   const declared = { ...fields };
   const own = { ...options.indexes };
@@ -303,7 +307,7 @@ export function edge<
         : taken !== undefined
           ? ({ kind: "index", index: endIndex(taken), end: taken } as const)
           : undefined;
-  return makeCollection({
+  return makeCollection<EndFields<E> & F, false, EndIndexes<E> & I, true>({
     fields: { ...endFields, ...declared },
     computed: { ...options.computed },
     views: { ...options.views },
@@ -313,9 +317,14 @@ export function edge<
 }
 
 /** The collection with this state; `deprecated` returns a new collection. */
-const makeCollection = <F extends Fields, D extends boolean, I extends Indexes>(
+const makeCollection = <
+  F extends Fields,
+  D extends boolean,
+  I extends Indexes,
+  E extends boolean = false,
+>(
   state: CollectionState,
-): Collection<F, D, I> => {
+): Collection<F, D, I, E> => {
   const made: Record<string, unknown> = {
     deprecated: (reason: string) =>
       makeCollection({ ...state, deprecated: reason }),
@@ -324,7 +333,7 @@ const makeCollection = <F extends Fields, D extends boolean, I extends Indexes>(
     Object.keys(state.indexes).map((name) => [name, makeQuery(made, name)]),
   );
   collectionStates.set(made, state);
-  return made as unknown as Collection<F, D, I>;
+  return made as unknown as Collection<F, D, I, E>;
 };
 
 /** A string, basic value. */
