@@ -2,7 +2,7 @@
 // model.lock.json from it; `crates/ncdb/tests/fixtures.rs` checks that the
 // lock is still what the build writes. `open` runs in one space (RFC 0006,
 // "Declared indexes"); `byPriority` and `byStatusPriority` span every space of the
-// member.
+// member. `projectAreas` is an edge collection (NOC-569).
 import { nc } from "../../../../packages/sdk/src/index.ts";
 
 export const model = nc.model({
@@ -29,4 +29,10 @@ export const model = nc.model({
     },
   ),
   projects: nc.collection({ name: nc.string() }),
+  areas: nc.collection({ name: nc.string() }),
+  // An edge collection (RFC 0018, R1): one edge per project and area.
+  projectAreas: nc.edge(
+    { project: "projects", area: "areas" },
+    { note: nc.string() },
+  ),
 });
