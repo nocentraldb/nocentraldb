@@ -14,9 +14,19 @@
 // what `Infer` reads.
 
 import type { Query } from "./db.ts";
+import {
+  type CollectionState,
+  collectionStates,
+  describeModel,
+  type FieldState,
+  fieldStates,
+  type IndexState,
+  indexStates,
+  type NamedRefusal,
+  names,
+} from "./describeModel.ts";
 import { fromMarkdown } from "./markdown.ts";
 import { makeQuery } from "./query.ts";
-import * as texts from "./texts.ts";
 
 /** What every field of the model carries: what it reads as (`T`), and whether it is deprecated (`D`). */
 interface Value<T = unknown, D extends boolean = false> {
@@ -163,51 +173,6 @@ type Names<E extends readonly (string | { field: string })[]> = {
 /** The key under which `model` keeps the function that describes the model for `ncdb model build`. */
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 
-/** A field's type, as the lock names it. */
-type Spec =
-  | { kind: "basic"; type: string; options?: string[] }
-  | { kind: "set"; of: Field<unknown, boolean> }
-  | {
-      kind: "link";
-      type: "ncdb/link" | "ncdb/links" | "ncdb/ref";
-      targets: string[];
-    }
-  | { kind: "richText"; vocabulary?: Vocabulary }
-  | { kind: "reserved"; name: string };
-
-/** A rich-text field's vocabulary: the names of the nodes and the marks its editor uses (RFC 0013, "The field in the schema and the lock"). */
-type Vocabulary = { nodes: string[]; marks: string[] };
-
-/** A field's type with its modifiers. */
-type FieldState = {
-  spec: Spec;
-  person?: string;
-  description?: string;
-  deprecated?: string;
-};
-
-type CollectionState = {
-  deprecated?: string;
-  fields: Fields;
-  computed: Record<string, Named>;
-  views: Record<string, Named>;
-  indexes: Record<string, Index>;
-};
-
-type IndexState = {
-  fields: { field: string; direction: "asc" | "desc" }[];
-  equal: number;
-  scope?: "space";
-  /** For the named form: what the build refuses in it, if anything. */
-  named?: NamedRefusal | undefined;
-};
-
-/** A named index the build refuses: one without a field, one that names a field twice, or one with a field in both `where` and `orderBy`. */
-type NamedRefusal =
-  | { kind: "noField" }
-  | { kind: "twice"; field: string }
-  | { kind: "both"; field: string };
-
 /** An object id, as a link reads: its 16 bytes as 32 lowercase hex digits (RFC 0009, "Get by id"). */
 type ObjectId = string;
 
@@ -216,11 +181,6 @@ type SpaceId = string;
 
 /** A reference as the app reads it: the target's space id and object id, without its state (RFC 0009, "Get by id"). */
 type Target = { space: SpaceId; id: ObjectId };
-
-const fieldStates = new WeakMap<object, FieldState>();
-const collectionStates = new WeakMap<object, CollectionState>();
-const indexStates = new WeakMap<object, IndexState>();
-const names = new WeakSet<object>();
 
 /** The field with this state; each modifier returns a new field. */
 const field = <T>(state: FieldState): Field<T> => {
@@ -474,132 +434,6 @@ const refusal = (
   }
   const both = where.find((name) => ordered.includes(name));
   return both === undefined ? undefined : { kind: "both", field: both };
-};
-
-/** The model as `ncdb model build` reads it (the core's `Draft`). */
-const describeModel = (
-  collections: Record<string, Collection<Fields, boolean>>,
-) => {
-  const described: Record<string, unknown> = {};
-  for (const [name, declared] of Object.entries(collections)) {
-    const state = collectionStates.get(declared);
-    if (state === undefined) {
-      throw new Error(texts.notACollection(name));
-    }
-    described[name] = describeCollection(name, state);
-  }
-  return { collections: described, plugins: {} };
-};
-
-const describeCollection = (name: string, state: CollectionState) => {
-  const fields: Record<string, unknown> = {};
-  for (const [fieldName, declared] of Object.entries(state.fields)) {
-    fields[fieldName] = describeField(`${name}.${fieldName}`, declared);
-  }
-  const named = (
-    place: Record<string, Named>,
-    notOne: (collection: string, key: string) => string,
-  ) =>
-    Object.entries(place).map(([key, value]) => {
-      if (!names.has(value)) {
-        throw new Error(notOne(name, key));
-      }
-      return key;
-    });
-  const indexes: Record<string, IndexState> = {};
-  for (const [key, value] of Object.entries(state.indexes)) {
-    const declared = indexStates.get(value);
-    if (declared === undefined) {
-      throw new Error(texts.notAnIndex(name, key));
-    }
-    const { named, ...entry } = declared;
-    if (named !== undefined) {
-      throw new Error(refused(name, key, named));
-    }
-    indexes[key] = entry;
-  }
-  return {
-    ...(state.deprecated === undefined ? {} : { deprecated: state.deprecated }),
-    fields,
-    computed: named(state.computed, (collection, key) =>
-      texts.notAComputedField(collection, key),
-    ),
-    views: named(state.views, (collection, key) =>
-      texts.notAView(collection, key),
-    ),
-    indexes,
-  };
-};
-
-const refused = (
-  collection: string,
-  key: string,
-  named: NamedRefusal,
-): string => {
-  switch (named.kind) {
-    case "noField":
-      return texts.indexNamesNoField(collection, key);
-    case "twice":
-      return texts.indexNamesFieldTwice(collection, key, named.field);
-    case "both":
-      return texts.indexFieldInWhereAndOrderBy(collection, key, named.field);
-  }
-};
-
-const describeField = (
-  path: string,
-  declared: Value<unknown, boolean>,
-): Record<string, unknown> => {
-  const state = fieldStates.get(declared);
-  if (state === undefined) {
-    throw new Error(texts.notAField(path));
-  }
-  const { spec } = state;
-  const described: Record<string, unknown> = {
-    ...describeType(path, spec),
-    rule: 1,
-  };
-  if (state.person !== undefined) described.personal = { person: state.person };
-  if (state.description !== undefined)
-    described.description = state.description;
-  if (state.deprecated !== undefined) described.deprecated = state.deprecated;
-  return described;
-};
-
-const describeType = (path: string, spec: Spec): Record<string, unknown> => {
-  switch (spec.kind) {
-    case "basic":
-      return spec.options === undefined
-        ? { type: spec.type }
-        : { type: spec.type, options: spec.options };
-    case "link":
-      return { type: spec.type, targets: spec.targets };
-    case "richText":
-      return spec.vocabulary === undefined
-        ? { type: "ncdb/richText" }
-        : { type: "ncdb/richText", vocabulary: spec.vocabulary };
-    case "reserved":
-      throw new Error(texts.reservedFieldType(path, spec.name));
-    case "set": {
-      const element = fieldStates.get(spec.of);
-      if (
-        element === undefined ||
-        element.spec.kind !== "basic" ||
-        element.spec.type === "ncdb/date" ||
-        element.spec.type === "ncdb/timestamp"
-      ) {
-        throw new Error(texts.setElementNotBasic(path));
-      }
-      if (
-        element.person !== undefined ||
-        element.description !== undefined ||
-        element.deprecated !== undefined
-      ) {
-        throw new Error(texts.setElementModified(path));
-      }
-      return { type: "ncdb/set", of: describeType(path, element.spec) };
-    }
-  }
 };
 
 export { pairingAnswer } from "./account.ts";
