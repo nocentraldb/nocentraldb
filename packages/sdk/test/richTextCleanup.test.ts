@@ -105,6 +105,7 @@ const insertBetweenMarks = (doc: Y.Doc, words: string) => {
     (item) => item.content instanceof Y.ContentFormat,
   );
   const [start, end] = [marks[0], marks[marks.length - 1]];
+  if (!start || !end) throw new Error("the paragraph holds no marks");
   doc.transact((tr) => {
     const item = new Y.Item(
       Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID)),
