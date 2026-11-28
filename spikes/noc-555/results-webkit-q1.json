@@ -1,0 +1,331 @@
+{
+  "webkit": {
+    "version": "26.6",
+    "page": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": true,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      }
+    },
+    "patched": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": true,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      }
+    }
+  }
+}

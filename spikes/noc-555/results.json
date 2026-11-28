@@ -1,0 +1,1566 @@
+{
+  "chromium": {
+    "version": "158.0.8127.36",
+    "page": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": false,
+          "tries": [
+            {
+              "got": "abcdefgijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghiklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghjklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghiklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnpqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnoqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_cdp": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_cdp": {
+          "pass": false,
+          "got": "xかかなy",
+          "editorsWhileOpen": 2,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor",
+            "compositionstart",
+            "compositionend"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 1.6000000000931323,
+            "max": 2.199999999953434
+          },
+          "toNewEditor": {
+            "median": 12.300000000046566,
+            "max": 15.699999999953434
+          },
+          "toFrame": {
+            "median": 13.600000000093132,
+            "max": 31.799999999813735
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 2.5,
+            "max": 3.5999999998603016
+          },
+          "toNewEditor": {
+            "median": 16.5999999998603,
+            "max": 20
+          },
+          "toFrame": {
+            "median": 18.699999999953434,
+            "max": 27.299999999813735
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 9.800000000046566,
+            "max": 17.4000000001397
+          },
+          "toNewEditor": {
+            "median": 45.800000000046566,
+            "max": 65.89999999990687
+          },
+          "toFrame": {
+            "median": 50.5999999998603,
+            "max": 70.30000000004657
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 96,
+            "to": 100,
+            "anchor": 100,
+            "head": 96
+          },
+          "after": {
+            "from": 96,
+            "to": 100,
+            "anchor": 100,
+            "head": 96,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      },
+      "q4": {
+        "betweenDestroyAndOnEditor": [
+          "onDestroy",
+          "onTransaction (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onTransaction (app holds the destroyed editor)",
+          "onSelectionUpdate (app holds the destroyed editor)",
+          "focus",
+          "onTransaction (app holds the destroyed editor)",
+          "onFocus (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onEditor"
+        ],
+        "oldEditorUse": {
+          "getHTML": "throws TypeError: Cannot read properties of null (reading 'cached')",
+          "getText": "throws TypeError: Cannot read properties of null (reading 'nodes')",
+          "commands.insertContent": "throws TypeError: Cannot read properties of null (reading 'commands')",
+          "chain().focus().insertContent().run()": "returns false",
+          "isActive": "returns false",
+          "commands.undo": "throws TypeError: Cannot read properties of null (reading 'commands')",
+          "setEditable": "returns undefined",
+          "state.doc.textContent.length": "returns 1057",
+          "isDestroyed": true
+        },
+        "react": {
+          "strictModeMounts": 2,
+          "editorsHandedOver": 3,
+          "rendersWithADestroyedEditor": 0,
+          "renders": 6,
+          "currentEditorText": "xxxxxx",
+          "boldAppliedInNewEditor": true,
+          "staleHandler": [
+            {
+              "at": 1173.1999999999534,
+              "result": "threw TypeError: Cannot read properties of null (reading 'commands')"
+            }
+          ],
+          "f2InDoc": false,
+          "annaEqualsCore": true,
+          "calloutInCore": true,
+          "pageErrors": []
+        }
+      }
+    },
+    "patched": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": true,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_cdp": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_cdp": {
+          "pass": false,
+          "got": "xかかなy",
+          "editorsWhileOpen": 2,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor",
+            "compositionstart",
+            "compositionend"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 1.5999999998603016,
+            "max": 1.8000000000465661
+          },
+          "toNewEditor": {
+            "median": 11.799999999813735,
+            "max": 14.5
+          },
+          "toFrame": {
+            "median": 12.899999999906868,
+            "max": 15.899999999906868
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 3.800000000046566,
+            "max": 4.400000000139698
+          },
+          "toNewEditor": {
+            "median": 21.0999999998603,
+            "max": 23
+          },
+          "toFrame": {
+            "median": 23.5,
+            "max": 25.5
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 7.600000000093132,
+            "max": 12.699999999953434
+          },
+          "toNewEditor": {
+            "median": 39.700000000186265,
+            "max": 49
+          },
+          "toFrame": {
+            "median": 43.800000000046566,
+            "max": 52.800000000046566
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 96,
+            "to": 100,
+            "anchor": 100,
+            "head": 96
+          },
+          "after": {
+            "from": 96,
+            "to": 100,
+            "anchor": 100,
+            "head": 96,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      }
+    }
+  },
+  "firefox": {
+    "version": "155.0",
+    "page": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": true,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 2,
+            "max": 2
+          },
+          "toNewEditor": {
+            "median": 19,
+            "max": 23
+          },
+          "toFrame": {
+            "median": 22,
+            "max": 25
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 2,
+            "max": 3
+          },
+          "toNewEditor": {
+            "median": 22,
+            "max": 34
+          },
+          "toFrame": {
+            "median": 24,
+            "max": 37
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 4,
+            "max": 5
+          },
+          "toNewEditor": {
+            "median": 46,
+            "max": 66
+          },
+          "toFrame": {
+            "median": 48,
+            "max": 69
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95
+          },
+          "after": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      },
+      "q4": {
+        "betweenDestroyAndOnEditor": [
+          "onDestroy",
+          "onTransaction (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onTransaction (app holds the destroyed editor)",
+          "onSelectionUpdate (app holds the destroyed editor)",
+          "focus",
+          "onTransaction (app holds the destroyed editor)",
+          "onFocus (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onEditor"
+        ],
+        "oldEditorUse": {
+          "getHTML": "throws TypeError: can't access property \"cached\", schema is null",
+          "getText": "throws TypeError: can't access property \"nodes\", schema is null",
+          "commands.insertContent": "throws TypeError: can't access property \"commands\", this.commandManager is null",
+          "chain().focus().insertContent().run()": "returns false",
+          "isActive": "returns false",
+          "commands.undo": "throws TypeError: can't access property \"commands\", this.commandManager is null",
+          "setEditable": "returns undefined",
+          "state.doc.textContent.length": "returns 1057",
+          "isDestroyed": true
+        },
+        "react": {
+          "strictModeMounts": 2,
+          "editorsHandedOver": 3,
+          "rendersWithADestroyedEditor": 0,
+          "renders": 6,
+          "currentEditorText": "xxxxxx",
+          "boldAppliedInNewEditor": true,
+          "staleHandler": [
+            {
+              "at": 1244,
+              "result": "threw TypeError: can't access property \"commands\", this.commandManager is null"
+            }
+          ],
+          "f2InDoc": false,
+          "annaEqualsCore": true,
+          "calloutInCore": true,
+          "pageErrors": []
+        }
+      }
+    },
+    "patched": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": true,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 1,
+            "max": 2
+          },
+          "toNewEditor": {
+            "median": 17,
+            "max": 21
+          },
+          "toFrame": {
+            "median": 17,
+            "max": 22
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 2,
+            "max": 3
+          },
+          "toNewEditor": {
+            "median": 20,
+            "max": 26
+          },
+          "toFrame": {
+            "median": 20,
+            "max": 28
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 5,
+            "max": 6
+          },
+          "toNewEditor": {
+            "median": 46,
+            "max": 56
+          },
+          "toFrame": {
+            "median": 47,
+            "max": 57
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95
+          },
+          "after": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      }
+    }
+  },
+  "webkit": {
+    "version": "26.6",
+    "page": {
+      "q1": {
+        "typedJustBefore": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typedAfterAPauseWrote": {
+          "pass": true,
+          "writes": [
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": false
+            },
+            {
+              "clients": [
+                1001
+              ],
+              "afterRebuild": true
+            }
+          ]
+        },
+        "typingThroughTheRebuild": {
+          "pass": false,
+          "tries": [
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdeghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefgijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefhijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefgijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            },
+            {
+              "got": "abcdefghijklmnopqrstuvwxyz0123456789",
+              "rebuilt": true,
+              "annaEqualsCore": true,
+              "calloutInCore": true,
+              "onlyAnna": true
+            }
+          ]
+        },
+        "imeComposition_syntheticCommitThenEnd": {
+          "pass": true,
+          "got": "xかなy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeComposition_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "compositionend",
+            "contentError",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitThenEnd": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        },
+        "imeCompositionOver2s_syntheticCommitAndEndInOneTask": {
+          "pass": false,
+          "got": "xかy",
+          "editorsWhileOpen": 1,
+          "editors": 2,
+          "order": [
+            "compositionstart",
+            "benArrives",
+            "contentError",
+            "compositionend",
+            "onDestroy",
+            "onEditor"
+          ]
+        }
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 4,
+            "max": 4
+          },
+          "toNewEditor": {
+            "median": 25,
+            "max": 30
+          },
+          "toFrame": {
+            "median": 31,
+            "max": 32
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 5,
+            "max": 6
+          },
+          "toNewEditor": {
+            "median": 33,
+            "max": 40
+          },
+          "toFrame": {
+            "median": 41,
+            "max": 48
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 17,
+            "max": 27
+          },
+          "toNewEditor": {
+            "median": 65,
+            "max": 102
+          },
+          "toFrame": {
+            "median": 75,
+            "max": 107
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95
+          },
+          "after": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      },
+      "q4": {
+        "betweenDestroyAndOnEditor": [
+          "onDestroy",
+          "onTransaction (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onTransaction (app holds the destroyed editor)",
+          "onSelectionUpdate (app holds the destroyed editor)",
+          "focus",
+          "onTransaction (app holds the destroyed editor)",
+          "onFocus (app holds the destroyed editor)",
+          "onUpdate (app holds the destroyed editor)",
+          "onEditor"
+        ],
+        "oldEditorUse": {
+          "getHTML": "throws TypeError: null is not an object (evaluating 'schema.cached')",
+          "getText": "throws TypeError: null is not an object (evaluating 'schema.nodes')",
+          "commands.insertContent": "throws TypeError: null is not an object (evaluating 'this.commandManager.commands')",
+          "chain().focus().insertContent().run()": "returns false",
+          "isActive": "returns false",
+          "commands.undo": "throws TypeError: null is not an object (evaluating 'this.commandManager.commands')",
+          "setEditable": "returns undefined",
+          "state.doc.textContent.length": "returns 1057",
+          "isDestroyed": true
+        },
+        "react": {
+          "strictModeMounts": 2,
+          "editorsHandedOver": 3,
+          "rendersWithADestroyedEditor": 0,
+          "renders": 6,
+          "currentEditorText": "xxxxxx",
+          "boldAppliedInNewEditor": true,
+          "staleHandler": [
+            {
+              "at": 879,
+              "result": "threw TypeError: null is not an object (evaluating 'this.commandManager.commands')"
+            }
+          ],
+          "f2InDoc": false,
+          "annaEqualsCore": true,
+          "calloutInCore": true,
+          "pageErrors": []
+        }
+      }
+    },
+    "patched": {
+      "q1": {
+        "error": "Error: page.addScriptTag: Target page, context or browser has been closed\nBrowser logs:\n\n<launching> /opt/pw-browsers/webkit-2359/pw_run.sh --inspector-pipe --headless --no-startup-window\n<launched> pid=17915\n[pid=17915][err] \n[pid=17915][err] ** (MiniBrowser:17921): CRITICAL **: 14:29:18.497: WebKitWebView is-controlled-by-automation set but automation is not allowed in the context, falling back to default session.\n[pid=17915] <gracefully close start>\n[pid=17915] <forcefully close>\n[pid=17915] "
+      },
+      "q2": {
+        "1KB": {
+          "size": {
+            "text": 1077,
+            "state": 1392
+          },
+          "toContentError": {
+            "median": 3,
+            "max": 5
+          },
+          "toNewEditor": {
+            "median": 22,
+            "max": 34
+          },
+          "toFrame": {
+            "median": 24,
+            "max": 38
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "10KB": {
+          "size": {
+            "text": 10488,
+            "state": 13464
+          },
+          "toContentError": {
+            "median": 4,
+            "max": 5
+          },
+          "toNewEditor": {
+            "median": 26,
+            "max": 27
+          },
+          "toFrame": {
+            "median": 29,
+            "max": 52
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        },
+        "100KB": {
+          "size": {
+            "text": 104534,
+            "state": 136472
+          },
+          "toContentError": {
+            "median": 27,
+            "max": 33
+          },
+          "toNewEditor": {
+            "median": 80,
+            "max": 112
+          },
+          "toFrame": {
+            "median": 89,
+            "max": 118
+          },
+          "allEditableAndFocused": true,
+          "keyLandedEveryRun": true
+        }
+      },
+      "q3": {
+        "selection": {
+          "pass": true,
+          "before": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95
+          },
+          "after": {
+            "from": 95,
+            "to": 100,
+            "anchor": 100,
+            "head": 95,
+            "focused": true,
+            "domSelectionInEditor": true
+          }
+        },
+        "focus": {
+          "pass": true
+        },
+        "undo": {
+          "pass": true,
+          "afterTyping": "xxAAABBB",
+          "undo1": "xxxxxAAA",
+          "undo2": "xxxxxxxx",
+          "calloutKept": true
+        }
+      }
+    }
+  }
+}

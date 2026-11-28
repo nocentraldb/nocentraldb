@@ -1,0 +1,61 @@
+{
+  "chromium/page": {
+    "tries": 20,
+    "lostAKey": 20,
+    "missing": [
+      "g",
+      "h",
+      "h",
+      "j",
+      "k",
+      "l",
+      "j",
+      "j",
+      "n",
+      "m",
+      "e",
+      "h",
+      "g",
+      "i",
+      "j",
+      "k",
+      "l",
+      "n",
+      "o",
+      "r"
+    ]
+  },
+  "chromium/patched": {
+    "tries": 20,
+    "lostAKey": 0,
+    "missing": []
+  },
+  "firefox/page": {
+    "tries": 20,
+    "lostAKey": 5,
+    "missing": [
+      "d",
+      "e",
+      "f",
+      "g",
+      "e"
+    ]
+  },
+  "firefox/patched": {
+    "tries": 20,
+    "lostAKey": 0,
+    "missing": []
+  },
+  "webkit/page": {
+    "tries": 20,
+    "lostAKey": 1,
+    "missing": [
+      "i"
+    ]
+  },
+  "webkit/patched": {
+    "tries": 20,
+    "lostAKey": 0,
+    "missing": []
+  }
+}
