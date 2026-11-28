@@ -135,6 +135,9 @@ impl Checks for Counting {
     fn may_unfold(&self, fields: &HeaderFields) -> bool {
         self.inner.may_unfold(fields)
     }
+    fn still_no_key(&self, fields: &HeaderFields) -> bool {
+        self.inner.still_no_key(fields)
+    }
     fn space_model_id(&self) -> Option<[u8; 16]> {
         self.inner.space_model_id()
     }
@@ -266,7 +269,9 @@ fn folded() -> Option<State> {
 fn an_add_that_gives_no_key_verifies_no_change_that_waits_for_one_again() {
     let pool = pool();
     let mut copy = Copy::default();
+    // The genesis and Bob's add, which Dan's add depends on.
     copy.receive(pool.genesis.bytes());
+    copy.receive(pool.changes[1].bytes());
     for change in &pool.alice {
         copy.receive(change.bytes());
     }
