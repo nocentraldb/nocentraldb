@@ -12,6 +12,10 @@ use crate::db::Db;
 use crate::error::{Error, ErrorCode};
 use crate::rich_text::{self, Binding, RichTextUpdate};
 
+/// The reason a binding is read-only for a member of another account than
+/// the space's creating account: the name of `RichTextOtherAccount`.
+const READ_ONLY_OTHER_ACCOUNT: &str = "richTextOtherAccount";
+
 /// The bindings open in the worker, by handle.
 #[derive(Default)]
 pub(super) struct Bindings {
@@ -23,9 +27,11 @@ impl Bindings {
     /// `richText.open` `{"space": id, "collection": text, "id": id,
     /// "field": text}`: leases a client id for the field and answers
     /// `{"lease": n, "client": n, "clock": n, "writable": bool, "state":
-    /// bytes}`, the field's document as a Yjs update. An object the copy
-    /// does not hold is `notFound`, a field that is not rich text
-    /// `invalidValue`.
+    /// bytes}`, the field's document as a Yjs update, and `"readOnly":
+    /// "richTextOtherAccount"` when the member writes there as another
+    /// account than the space's creating account (RFC 0013, "A member of
+    /// another account"). An object the copy does not hold is `notFound`, a
+    /// field that is not rich text `invalidValue`.
     pub(super) fn open(&mut self, db: &Db, args: &Value) -> Result<Value, Failed> {
         let space = space_id(args)?;
         let (collection, field) = (text(args, "collection")?, text(args, "field")?);
@@ -36,13 +42,17 @@ impl Bindings {
         self.next += 1;
         let lease = opened.binding.lease;
         self.open.insert(self.next, opened.binding);
-        Ok(entries([
+        let mut answer = vec![
             ("lease", Value::Unsigned(self.next)),
             ("client", Value::Unsigned(lease.client)),
             ("clock", Value::Unsigned(lease.clock)),
             ("writable", Value::Bool(opened.writable)),
             ("state", Value::Bytes(opened.document)),
-        ]))
+        ];
+        if opened.other_account {
+            answer.push(("readOnly", Value::Text(READ_ONLY_OTHER_ACCOUNT.into())));
+        }
+        Ok(entries(answer))
     }
 
     /// `richText.pull` `{"lease": n, "stateVector": bytes}`: the part of

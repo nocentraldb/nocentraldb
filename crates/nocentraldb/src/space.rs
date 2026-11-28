@@ -333,6 +333,8 @@ pub(crate) fn write_change(
         Role::Writer,
         crate::texts::part::DOING_WRITE,
     )?;
+    #[cfg(ncdb_rich_text)]
+    crate::rich_text_account::refuse_writes(inner, space, &operations)?;
     // A change above the relay's limit is split between objects; an
     // object that does not fit into one change is refused before anything
     // is made (NOC-421).

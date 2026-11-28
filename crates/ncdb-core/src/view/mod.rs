@@ -24,6 +24,7 @@ mod fold;
 mod fold_statements;
 mod from_lock;
 mod joined;
+mod lift;
 mod log_table;
 mod logs;
 pub use log_table::StoredFrames;
@@ -304,6 +305,7 @@ impl View {
         // it ends wait for a later open.
         if rebuild.is_none() {
             upgrade::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
+            lift::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
         }
         query::check(&tx, &serving.indexes)?;
         let logs = log_table::load(&tx)?;

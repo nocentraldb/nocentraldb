@@ -16,8 +16,8 @@ tasks:
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
   # Rich text folds only with the compiler cfg `ncdb_rich_text`, which
-  # only these tasks set: the fold stays off in every published build until
-  # its guard is complete (NOC-468). Its code and tests are gated all the
+  # these tasks and the npm package's build set (packages/sdk/build.mjs;
+  # NOC-606). Its code and tests are gated all the
   # same: lint and the whole suite with the cfg, natively, and the
   # rich-text tests on wasm32 (C3). They build into a target directory of
   # their own, so the cfg does not rebuild the other tasks' builds.
