@@ -60,6 +60,11 @@ pub(crate) enum Repr {
     /// content (RFC 0013, "The first content").
     #[cfg(ncdb_rich_text)]
     Markdown(String),
+    /// An agent's anchored edits at a version it read (RFC 0013, "An
+    /// agent: anchored edits"), which the write turns into a rich-text
+    /// update before the change is made.
+    #[cfg(ncdb_rich_text)]
+    Anchored(Box<crate::rich_text_agent::RichTextEdit>),
 }
 
 impl Value {
@@ -257,7 +262,7 @@ impl Value {
             Repr::RichText(_) => return None,
             // A document is no single value of a change.
             #[cfg(ncdb_rich_text)]
-            Repr::RichTextRead(_) | Repr::Markdown(_) => return None,
+            Repr::RichTextRead(_) | Repr::Markdown(_) | Repr::Anchored(_) => return None,
         })
     }
 

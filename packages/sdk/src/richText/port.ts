@@ -21,12 +21,14 @@ export const openRichText = async (
   ask: Ask,
   target: RichTextTarget,
 ): Promise<{ opened: Opened; port: RichTextPort }> => {
-  const { lease, client, writable, state } = (await ask("richText.open", {
-    ...target,
-  })) as {
+  const { lease, client, writable, readOnly, state } = (await ask(
+    "richText.open",
+    { ...target },
+  )) as {
     lease: number;
     client: number;
     writable: boolean;
+    readOnly?: Opened["readOnly"];
     state: Uint8Array;
   };
   const port: RichTextPort = {
@@ -39,5 +41,9 @@ export const openRichText = async (
       await ask("richText.close", { lease });
     },
   };
-  return { opened: { client, state, writable }, port };
+  const opened: Opened = { client, state, writable };
+  return {
+    opened: readOnly === undefined ? opened : { ...opened, readOnly },
+    port,
+  };
 };

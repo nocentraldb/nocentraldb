@@ -24,6 +24,8 @@ use crate::object::Object;
 use crate::personal::Persons;
 use crate::value::{Repr, Value};
 
+mod edges;
+
 /// The options of [`Transaction::create_with`] (RFC 0009, "Personal
 /// fields").
 #[derive(Clone, Debug, Default)]
@@ -214,55 +216,72 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
-    /// Turns each create of an edge that this transaction or the copy
-    /// already holds, as `read` reads it, into the writes of the fields
-    /// that differ, after a restore when the copy holds it deleted.
-    pub(crate) fn edges_again(
-        &mut self,
-        read: impl Fn(&str, CoreObjectId) -> Result<Option<Object>, Error>,
-    ) -> Result<(), Error> {
-        if self.model.edges.is_empty() {
+    /// Whether the transaction records an agent's anchored edit of a
+    /// rich-text field (RFC 0013, "An agent: anchored edits").
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn anchored(&self) -> bool {
+        self.records.iter().any(|record| match record {
+            Record::Create(_, _, values, _) | Record::Update(_, _, values) => values
+                .iter()
+                .any(|(_, value)| matches!(value.0, Repr::Anchored(_))),
+            _ => false,
+        })
+    }
+
+    /// Refuses the transaction's first anchored edit with
+    /// `RichTextOtherAccount` when `other_account`, the member writing as
+    /// another account than the space's creating account.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn refuse_anchored_if(&self, other_account: bool) -> Result<(), Error> {
+        if !other_account {
             return Ok(());
         }
-        let mut records = Vec::with_capacity(self.records.len());
-        let mut seen: Vec<(String, CoreObjectId)> = Vec::new();
-        for record in std::mem::take(&mut self.records) {
-            let Record::Create(collection, id, values, person) = record else {
-                records.push(record);
+        for record in &self.records {
+            let (Record::Create(collection, _, values, _) | Record::Update(collection, _, values)) =
+                record
+            else {
                 continue;
             };
-            if !self.model.edges.contains_key(&collection) {
-                records.push(Record::Create(collection, id, values, person));
-                continue;
+            if let Some((name, _)) = values
+                .iter()
+                .find(|(_, value)| matches!(value.0, Repr::Anchored(_)))
+            {
+                return Err(Error::new(
+                    ErrorCode::RichTextOtherAccount,
+                    crate::texts::error::rich_text_other_account(name, collection),
+                ));
             }
-            let key = (collection.clone(), id);
-            let held = match seen.contains(&key) {
-                true => None,
-                false => read(&collection, id)?.filter(|o| o.collection() == collection),
+        }
+        Ok(())
+    }
+
+    /// Replaces each anchored edit recorded with the value `update` makes
+    /// of it, given its collection, object and field, and adds each field
+    /// it made one for to `made`, also when a later one fails.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn resolve_anchored(
+        &mut self,
+        made: &mut Vec<(String, CoreObjectId, String)>,
+        mut update: impl FnMut(
+            &str,
+            CoreObjectId,
+            &str,
+            &crate::rich_text_agent::RichTextEdit,
+        ) -> Result<Value, Error>,
+    ) -> Result<(), Error> {
+        for record in &mut self.records {
+            let (Record::Create(collection, id, values, _)
+            | Record::Update(collection, id, values)) = record
+            else {
+                continue;
             };
-            match held {
-                None if !seen.contains(&key) => {
-                    seen.push(key);
-                    records.push(Record::Create(collection, id, values, person));
-                }
-                None => {
-                    let values = crate::edge::again_in_write(self.model, &collection, values);
-                    records.push(Record::Update(collection.clone(), id, values));
-                    records.push(Record::Again(collection, id));
-                }
-                Some(held) => {
-                    seen.push(key);
-                    let (deleted, values) =
-                        crate::edge::again(self.model, &collection, &held, values);
-                    if deleted {
-                        records.push(Record::Delete(collection.clone(), id, false));
-                    }
-                    records.push(Record::Update(collection.clone(), id, values));
-                    records.push(Record::Again(collection, id));
+            for (name, value) in values.iter_mut() {
+                if let Repr::Anchored(edit) = &value.0 {
+                    *value = update(collection, *id, name, edit)?;
+                    made.push((collection.clone(), *id, name.clone()));
                 }
             }
         }
-        self.records = records;
         Ok(())
     }
 

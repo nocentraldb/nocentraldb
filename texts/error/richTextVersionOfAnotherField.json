@@ -1,0 +1,7 @@
+{
+  "id": "error.richTextVersionOfAnotherField",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the version was read from another field than the rich-text field {field} of {collection}",
+  "when": "An anchored edit, nc.richText.edit or RichTextEdit, written into another field or object than the one its version was read from (NOC-464)."
+}

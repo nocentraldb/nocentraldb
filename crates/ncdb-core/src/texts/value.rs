@@ -11,6 +11,14 @@ pub(crate) fn anchor_unsupported(edit: impl std::fmt::Display) -> String {
     format!("edit {edit}: the core does not make this edit")
 }
 
+/// `anchorInsideMarkup`: When edit {edit}'s quote occurs in the version read,
+/// but nowhere with both ends on text. An agent's anchored rich-text edit (RFC
+/// 0013, "An agent: anchored edits"); the SDKs name it anchorInsideMarkup
+/// (Carsten, 2026-11-27, NOC-565).
+pub(crate) fn anchor_inside_markup(edit: impl std::fmt::Display) -> String {
+    format!("edit {edit}: an end of the quote falls inside markup; quote the markup whole")
+}
+
 /// `pluginNamespaceTwice`: The whole error of opening with plugins
 /// (OpenOptions::plugin; invalidValue), when two plugins name one namespace.
 /// Rust only: TypeScript's nc.open takes no plugins.

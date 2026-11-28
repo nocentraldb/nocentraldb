@@ -12,6 +12,10 @@ use crate::db::Db;
 use crate::error::{Error, ErrorCode};
 use crate::rich_text::{self, Binding, RichTextUpdate};
 
+/// The reason a binding is read-only for a member of another account than
+/// the space's creating account: the name of `RichTextOtherAccount`.
+const READ_ONLY_OTHER_ACCOUNT: &str = "richTextOtherAccount";
+
 /// The bindings open in the worker, by handle.
 #[derive(Default)]
 pub(super) struct Bindings {
@@ -23,9 +27,11 @@ impl Bindings {
     /// `richText.open` `{"space": id, "collection": text, "id": id,
     /// "field": text}`: leases a client id for the field and answers
     /// `{"lease": n, "client": n, "clock": n, "writable": bool, "state":
-    /// bytes}`, the field's document as a Yjs update. An object the copy
-    /// does not hold is `notFound`, a field that is not rich text
-    /// `invalidValue`.
+    /// bytes}`, the field's document as a Yjs update, and `"readOnly":
+    /// "richTextOtherAccount"` when the member writes there as another
+    /// account than the space's creating account (RFC 0013, "A member of
+    /// another account"). An object the copy does not hold is `notFound`, a
+    /// field that is not rich text `invalidValue`.
     pub(super) fn open(&mut self, db: &Db, args: &Value) -> Result<Value, Failed> {
         let space = space_id(args)?;
         let (collection, field) = (text(args, "collection")?, text(args, "field")?);
@@ -36,13 +42,17 @@ impl Bindings {
         self.next += 1;
         let lease = opened.binding.lease;
         self.open.insert(self.next, opened.binding);
-        Ok(entries([
+        let mut answer = vec![
             ("lease", Value::Unsigned(self.next)),
             ("client", Value::Unsigned(lease.client)),
             ("clock", Value::Unsigned(lease.clock)),
             ("writable", Value::Bool(opened.writable)),
             ("state", Value::Bytes(opened.document)),
-        ]))
+        ];
+        if opened.other_account {
+            answer.push(("readOnly", Value::Text(READ_ONLY_OTHER_ACCOUNT.into())));
+        }
+        Ok(entries(answer))
     }
 
     /// `richText.pull` `{"lease": n, "stateVector": bytes}`: the part of
@@ -115,6 +125,83 @@ impl Bindings {
         let handle = lease(args)?;
         self.open.get(&handle).ok_or_else(|| no_binding(handle))
     }
+}
+
+/// `richText.read` `{"space": id, "collection": text, "id": id, "field":
+/// text}`: the field's Markdown with a version for an agent's anchored
+/// edits (RFC 0013, "An agent: anchored edits"; NOC-464), `{"markdown":
+/// text, "version": text}`, the version as 32 hex digits.
+pub(super) async fn read(db: &Db, args: &Value) -> Result<Value, Failed> {
+    let space = db.spaces().get(space_id(args)?).await?;
+    let (collection, field) = (text(args, "collection")?, text(args, "field")?);
+    let reading = space
+        .read_rich_text(collection, object_id(args, "id")?, field)
+        .await?;
+    let version: String = reading
+        .version()
+        .to_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(entries([
+        ("markdown", Value::Text(reading.markdown().to_owned())),
+        ("version", Value::Text(version)),
+    ]))
+}
+
+/// The value of `{"$edit": {"version": text, "edits": [edit]}}`: an
+/// agent's anchored edits at the version `richText.read` answered, each
+/// `{"quote": text, "replacement": text}`, `{"after": text, "insert":
+/// text}` or `{"append": text}`, as `RichTextEdit`'s `replace`,
+/// `insert_after` and `append`. Anything else is `invalidValue`.
+pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
+    let malformed = || invalid(crate::texts::bridge::NOT_AN_ANCHORED_EDIT);
+    let version = match get(edit, "version") {
+        Some(Value::Text(hex)) => version(hex).ok_or_else(malformed)?,
+        _ => return Err(malformed()),
+    };
+    let Some(Value::Array(edits)) = get(edit, "edits") else {
+        return Err(malformed());
+    };
+    let words = |entry: &Value, keys: &[&str]| -> Option<Vec<String>> {
+        let Value::Map(map) = entry else { return None };
+        if map.len() != keys.len() {
+            return None;
+        }
+        keys.iter()
+            .map(|key| match get(entry, key) {
+                Some(Value::Text(text)) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut made = crate::RichTextEdit::at(&version);
+    for entry in edits {
+        made = if let Some([quote, replacement]) =
+            words(entry, &["quote", "replacement"]).as_deref()
+        {
+            made.replace(quote, replacement)
+        } else if let Some([quote, insert]) = words(entry, &["after", "insert"]).as_deref() {
+            made.insert_after(quote, insert)
+        } else if let Some([markdown]) = words(entry, &["append"]).as_deref() {
+            made.append(markdown)
+        } else {
+            return Err(malformed());
+        };
+    }
+    Ok(made.into())
+}
+
+/// The version of 32 lowercase hex digits.
+fn version(hex: &str) -> Option<crate::RichTextVersion> {
+    if hex.len() != 32 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    let mut bytes = [0u8; 16];
+    for (k, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * k..2 * k + 2], 16).ok()?;
+    }
+    Some(crate::RichTextVersion::from_bytes(bytes))
 }
 
 /// The space must be one the member holds.

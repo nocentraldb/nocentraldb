@@ -28,6 +28,7 @@
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
+import type { ReadOnlyReason } from "../readonly.ts";
 import { type Known, undeclared, unknownDeleted } from "./guard.ts";
 
 export type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
@@ -56,6 +57,8 @@ export interface Opened {
   readonly client: number;
   readonly state: Uint8Array;
   readonly writable: boolean;
+  /** Why the binding is read-only when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
+  readonly readOnly?: ReadOnlyReason;
 }
 
 /** The binding as the SDK holds it: the public one, and what the SDK itself calls. */
@@ -65,6 +68,15 @@ export interface Binding extends RichTextBinding {
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
 }
+
+/** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
+const OTHER_ACCOUNT = "richTextOtherAccount";
+
+/** Whether the core refused a write for the rule for authors of another account. */
+const otherAccount = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: unknown }).code === OTHER_ACCOUNT;
 
 /** The origin under which the binding applies what the core folded. */
 const FROM_CORE = Symbol("nocentraldb: from the core");
@@ -147,9 +159,14 @@ export const bind = (
   let stopped = !opened.writable;
   // Writes go one at a time, in order.
   let writing: Promise<void> = Promise.resolve();
+  /** The read-only status, with the reason when the rule for authors of another account gives one. */
+  const readOnly = (reason = opened.readOnly): RichTextStatus =>
+    reason === undefined
+      ? { status: "readOnly" }
+      : { status: "readOnly", reason };
   let status: RichTextStatus = opened.writable
     ? { status: "shown" }
-    : { status: "readOnly" };
+    : readOnly();
   const listeners = new Set<(status: RichTextStatus) => void>();
   const report = (next: RichTextStatus) => {
     status = next;
@@ -254,7 +271,7 @@ export const bind = (
       } catch (error) {
         stopped = true;
         unwritten = [];
-        report({ status: "readOnly" });
+        report(readOnly(otherAccount(error) ? OTHER_ACCOUNT : opened.readOnly));
         refused(error);
         // The editor must not show text no change holds (RFC 0013, "A
         // reader"): the document is loaded again from the core.

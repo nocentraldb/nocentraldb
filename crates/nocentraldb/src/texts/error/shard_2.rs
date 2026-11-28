@@ -3,6 +3,13 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
+/// nc.richText.edit or RichTextEdit, written into another field or object than
+/// the one its version was read from (NOC-464).
+pub(crate) fn rich_text_version_of_another_field(field: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("the version was read from another field than the rich-text field {field} of {collection}")
+}
+
 /// `certificateDoesNotHold` (invalidCertificate): Members::add and
 /// Account::pair (members.add, db.account.pair) when the invitation's
 /// certificate does not verify, or certifies another member.
@@ -26,6 +33,14 @@ pub(crate) const NOT_AMEMBER: &str =
 /// database exists on OPFS but IndexedDB holds no keys for it.
 pub(crate) const INDEXED_DB_KEYS_MISSING: &str =
     "the database exists, but IndexedDB holds no keys for it; new keys would open none of its spaces";
+
+/// `moveRichTextOtherAccount` (richTextOtherAccount): Space::move_objects
+/// (space.move) and an ad-hoc copy, when an object with a written rich-text
+/// field goes into a space whose creating account is not the mover's (RFC 0013,
+/// "A member of another account"; Carsten, 2026-11-28, NOC-608, point 4).
+pub(crate) fn move_rich_text_other_account(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
+    format!("the object {id} has a written rich-text field {name}, and until a dependency update only members of the account that created a space write its rich text, so the object is not moved or copied into that space")
+}
 
 /// `takeBackNotAllowed` (notAllowed): Erasures::take_back by a member that is
 /// not an admin of the account that performed the erasure (NOC-325).

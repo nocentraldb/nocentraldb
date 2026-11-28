@@ -70,10 +70,19 @@ mod relay;
 #[cfg(ncdb_rich_text)]
 #[cfg_attr(not(any(test, feature = "bridge")), allow(dead_code))]
 mod rich_text;
+// The refusal of a rich-text write by a member of another account than the
+// space's creating account, until a dependency update (NOC-606).
+#[cfg(ncdb_rich_text)]
+mod rich_text_account;
 // Re-creating a rich-text document in another space, for a move and an
 // ad-hoc copy (NOC-539).
 #[cfg(ncdb_rich_text)]
 mod rich_text_copy;
+// An agent's anchored edits of a rich-text field (RFC 0013, "An agent:
+// anchored edits"; NOC-464), built only with the compiler cfg
+// `ncdb_rich_text`.
+#[cfg(ncdb_rich_text)]
+mod rich_text_agent;
 // A rich-text field as the Rust SDK reads and writes it (RFC 0013, "The
 // Rust SDK"; NOC-463), built only with the compiler cfg `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -143,6 +152,10 @@ mod personal_write_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(all(test, ncdb_rich_text))]
+mod rich_text_account_tests;
+#[cfg(all(test, ncdb_rich_text))]
+mod rich_text_edit_tests;
+#[cfg(all(test, ncdb_rich_text))]
 mod rich_text_field_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_from_markdown_tests;
@@ -175,6 +188,8 @@ pub use ncdb_plugin::Data;
 pub use object::Object;
 pub use pairing::{Account, PairKind, Paired, PairingAnswer, RecoveryCode};
 pub use query::{Cursor, Page, Query};
+#[cfg(ncdb_rich_text)]
+pub use rich_text_agent::{RichTextEdit, RichTextReading, RichTextVersion};
 #[cfg(ncdb_rich_text)]
 pub use rich_text_field::RichText;
 pub use space::{Space, Spaces, Written};

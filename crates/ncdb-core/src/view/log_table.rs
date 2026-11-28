@@ -45,7 +45,7 @@ const REJECT: [(RejectReason, &str); 5] = [
     (RejectReason::NoKey, "no_key"),
     (RejectReason::Undecryptable, "undecryptable"),
 ];
-const OPERATION: [(OperationParkReason, &str); 7] = [
+const OPERATION: [(OperationParkReason, &str); 8] = [
     (OperationParkReason::UnknownCollection, "unknown_collection"),
     (OperationParkReason::UnknownField, "unknown_field"),
     (OperationParkReason::UnknownType, "unknown_type"),
@@ -55,6 +55,10 @@ const OPERATION: [(OperationParkReason, &str); 7] = [
     (
         OperationParkReason::MalformedArguments,
         "malformed_arguments",
+    ),
+    (
+        OperationParkReason::RichTextOtherAccount,
+        "rich_text_other_account",
     ),
 ];
 

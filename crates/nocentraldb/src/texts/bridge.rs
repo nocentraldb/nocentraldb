@@ -71,6 +71,12 @@ pub(crate) const RECOVERY_ANSWERS: &str =
 pub(crate) const COPY_IS_ALIST: &str =
     "copy is a list of objects, each with space, collection and id";
 
+/// `bridgeNotAnAnchoredEdit` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write of $edit that nc.richText.edit did not make
+/// (NOC-464).
+pub(crate) const NOT_AN_ANCHORED_EDIT: &str =
+    "an anchored edit is a version of 32 hex digits and a list of edits, each a quote and a replacement, an after and an insert, or an append";
+
 /// `bridgeEqualIsAnArray` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: find given equal values that are not an array.
 pub(crate) const EQUAL_IS_AN_ARRAY: &str =

@@ -6,8 +6,9 @@
 // into it, and a binding opened after the database was opened again reads
 // it back; a read of the object gives the field's Markdown (NOC-589);
 // `nc.richText.fromMarkdown` writes the shared table's first documents
-// (NOC-578); the package's own core, without rich text, answers
-// `notSupported`. Run as sdk.e2e.test.mjs is: by the task
+// (NOC-578); the package's own core holds rich text, so `space.richText`
+// opens a binding on it and a first document is written (NOC-606; Carsten,
+// 2026-11-28, NOC-603). Run as sdk.e2e.test.mjs is: by the task
 // `repo:sdk-browser`, not by `pnpm gates`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -250,7 +251,7 @@ test("fromMarkdown into a field that holds content is refused with richTextNotEm
   assert.deepEqual(result, { code: "richTextNotEmpty", body: "First." });
 });
 
-test("the package's own core, without rich text, answers notSupported", async () => {
+test("the package's own core holds rich text: space.richText opens a binding", async () => {
   const { tab, errors } = await open(plainServer);
   const code = await tab.evaluate(
     async ({ lock, MODEL }) => {
@@ -260,8 +261,10 @@ test("the package's own core, without rich text, answers notSupported", async ()
       const space = await db.spaces.create();
       const { ids } = await space.create(model.tasks, { title: "Note" });
       try {
-        await space.richText(model.tasks, ids[0], "body");
-        return "opened";
+        const body = await space.richText(model.tasks, ids[0], "body");
+        const opened = body.writable ? "opened" : "read-only";
+        await body.close();
+        return opened;
       } catch (error) {
         return error instanceof nc.Error ? error.code : String(error);
       } finally {
@@ -271,7 +274,33 @@ test("the package's own core, without rich text, answers notSupported", async ()
     { lock, MODEL },
   );
   assert.deepEqual(errors, []);
-  assert.equal(code, "notSupported");
+  assert.equal(code, "opened");
+});
+
+test("the package's own core holds rich text: a first document is written", async () => {
+  const { tab, errors } = await open(plainServer);
+  const code = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "plain-first" });
+      const space = await db.spaces.create();
+      try {
+        await space.create(model.tasks, {
+          title: "Note",
+          body: nc.richText.fromMarkdown("First."),
+        });
+        return "written";
+      } catch (error) {
+        return error instanceof nc.Error ? error.code : String(error);
+      } finally {
+        await db.close();
+      }
+    },
+    { lock, MODEL },
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(code, "written");
 });
 
 // The binding writes back Yjs's formatting cleanup (NOC-617 A; NOC-621),
