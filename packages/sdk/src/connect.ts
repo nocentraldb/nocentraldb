@@ -30,6 +30,7 @@ import { membersOf, ownInvitation } from "./membership.ts";
 import { Cursor, queryState } from "./query.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
+import { readRichTextOf } from "./richText/edit.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { recordOps } from "./spaceTx.ts";
@@ -476,6 +477,7 @@ export const connect = async (
           return () => changeListeners.delete(l);
         },
       ),
+      readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {

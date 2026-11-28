@@ -24,6 +24,13 @@ export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
 /** The schema functions of RFC 0005: `nc.model`, `nc.collection`, the field types and `nc.index`, and the types `nc.Infer` and `nc.Unknown`. */
 export * as nc from "./nc.ts";
+/** An agent's anchored edits of a rich-text field: the read with a version, the edits and the value they make (RFC 0013, "An agent: anchored edits"; NOC-464). */
+export type {
+  AnchoredEdit,
+  RichTextEdit,
+  RichTextReading,
+  RichTextVersion,
+} from "./richText/edit.ts";
 /** A space's status (RFC 0009, "Sync and status"; NOC-176 slice 4). */
 export type { SpaceStatus } from "./status.ts";
 /** The sync report (RFC 0009, "Sync and status"; NOC-176 slice 4). */
