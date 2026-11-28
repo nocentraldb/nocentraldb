@@ -25,9 +25,20 @@ pub struct CompactingRelay {
 }
 
 impl CompactingRelay {
-    /// A proxy to the relay at `relay` that answers `compacted` for
-    /// `space`.
+    /// A proxy to the relay at `relay` that answers `compacted` to every
+    /// `pull` and `subscribe` of `space`.
     pub async fn start(relay: String, space: SpaceId) -> CompactingRelay {
+        CompactingRelay::answering(relay, space, &["pull", "subscribe"]).await
+    }
+
+    /// A proxy to the relay at `relay` that answers `compacted` to the
+    /// requests of `space` whose type is one of `kinds`, and passes the
+    /// others on.
+    pub async fn answering(
+        relay: String,
+        space: SpaceId,
+        kinds: &'static [&'static str],
+    ) -> CompactingRelay {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let addr = listener.local_addr().expect("an address");
         let connections = Arc::new(AtomicUsize::new(0));
@@ -44,7 +55,7 @@ impl CompactingRelay {
                     let Ok((upstream, _)) = tokio_tungstenite::connect_async(relay).await else {
                         return;
                     };
-                    link(member, upstream, space, asked).await;
+                    link(member, upstream, space, kinds, asked).await;
                 });
             }
         });
@@ -71,11 +82,11 @@ impl CompactingRelay {
     }
 }
 
-/// A request of the member that the proxy answers itself: a `pull` or
-/// `subscribe` of `space`, with its request id.
-fn compacted(text: &str, space: SpaceId) -> Option<Option<u64>> {
+/// A request of the member that the proxy answers itself: one of `space`
+/// whose type is one of `kinds`, with its request id.
+fn compacted(text: &str, space: SpaceId, kinds: &[&str]) -> Option<Option<u64>> {
     let value = cbor::decode(&ncdb_relay::wire::from_text(text)?).ok()?;
-    if !matches!(value, Value::Map(_)) || !matches!(kind(&value), "pull" | "subscribe") {
+    if !matches!(value, Value::Map(_)) || !kinds.contains(&kind(&value)) {
         return None;
     }
     let asked = get(&value, 3).map(bytes)?;
@@ -84,7 +95,13 @@ fn compacted(text: &str, space: SpaceId) -> Option<Option<u64>> {
 
 /// Passes messages both ways between `member` and `upstream` until either
 /// side closes, and answers the requests [`compacted`] picks itself.
-async fn link<M, U>(member: M, upstream: U, space: SpaceId, asked: Arc<AtomicUsize>)
+async fn link<M, U>(
+    member: M,
+    upstream: U,
+    space: SpaceId,
+    kinds: &[&str],
+    asked: Arc<AtomicUsize>,
+)
 where
     M: StreamExt<Item = Result<Message, WsError>> + SinkExt<Message> + Unpin,
     U: StreamExt<Item = Result<Message, WsError>> + SinkExt<Message> + Unpin,
@@ -96,7 +113,7 @@ where
             frame = from_member.next() => {
                 let Some(Ok(frame)) = frame else { return };
                 if let Message::Text(text) = &frame
-                    && let Some(req) = compacted(text, space)
+                    && let Some(req) = compacted(text, space, kinds)
                 {
                     asked.fetch_add(1, Ordering::SeqCst);
                     let error = message(

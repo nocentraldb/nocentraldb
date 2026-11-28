@@ -179,3 +179,29 @@ async fn the_database_does_not_ask_for_the_compacted_space_again() {
         assert_eq!(setup.proxy.connections(), 1, "connections");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscribe_answered_with_compacted_stops_only_that_space_too() {
+    let relay = LocalRelay::start().await;
+    let (compacted, _) = shared(&relay, 7).await;
+    let (mut fine, mut client) = shared(&relay, 8).await;
+    let proxy = CompactingRelay::answering(relay.url(), compacted.space, &["subscribe"]).await;
+    let db = open(ME, &proxy.url()).await;
+
+    eventually("the sync status reports compacted", || {
+        db.sync().current().error.as_deref() == Some("compacted")
+    })
+    .await;
+    // What the pull before the subscribe folded stays.
+    assert!(holds(&db, &compacted, FIRST));
+    let later = fine.sealed(ADMIN, vec![field_op::create(LATER, "tasks")]);
+    push(&mut client, &[&later]).await;
+    eventually("the live entry of the other space", || {
+        holds(&db, &fine, LATER)
+    })
+    .await;
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(proxy.asked(), 1, "subscribes to the compacted space");
+    assert_eq!(proxy.connections(), 1, "connections");
+    assert_eq!(db.sync().current().error.as_deref(), Some("compacted"));
+}
