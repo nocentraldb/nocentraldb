@@ -70,6 +70,22 @@ pub(super) fn rich_text(
     }
 }
 
+/// Whether `placeholder`, an operation of a rejected change, gives way to
+/// one of `operations` in its field: only a rich-text field keeps
+/// placeholders.
+pub(super) fn field_gives_way(
+    model: &super::model::Model,
+    placeholder: (Origin, &Operation),
+    operations: &[(Origin, Operation)],
+) -> bool {
+    let operation = placeholder.1;
+    let name = operation.field.as_deref().unwrap_or("");
+    match model.field(&operation.collection, name) {
+        Some(super::model::Field::RichText(t)) => gives_way(t, placeholder, operations),
+        _ => false,
+    }
+}
+
 /// Whether the rich-text operation `placeholder`, of a rejected change,
 /// gives way to one of `operations`, the field's other operations, because
 /// one adds one of its ids: then the refold does not place it.

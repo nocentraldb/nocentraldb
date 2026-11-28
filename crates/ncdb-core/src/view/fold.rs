@@ -19,7 +19,7 @@ use super::model::{Field, FieldState, Model, RESERVED, reserved_name};
 use super::plugin;
 use super::schema::{STAGING, column, objects_in, rows_in, states_in};
 use super::state::{self, ObjectState};
-use super::trace::out_of_indexes;
+use super::trace::{Flags, out_of_indexes};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::change::{Change, Operation};
@@ -438,24 +438,6 @@ impl<'a> SqlFold<'a> {
     }
 }
 
-/// What the fold asks of an object's state for every operation.
-#[derive(Clone, Copy, Default)]
-struct Flags {
-    /// The object moved to another space: it is a trace.
-    moved: bool,
-    /// The object is out of the declared indexes: deleted or moved.
-    out: bool,
-}
-
-impl Flags {
-    fn of(state: &ObjectState) -> Flags {
-        Flags {
-            moved: state.object().moved_to().is_some(),
-            out: out_of_indexes(state),
-        }
-    }
-}
-
 /// The merge state of a field, empty when nobody wrote it.
 pub(super) fn load(
     statements: &Statements<'_>,
@@ -661,15 +643,12 @@ impl Fold for SqlFold<'_> {
         operations: &[(Origin, Operation)],
     ) -> bool {
         #[cfg(ncdb_rich_text)]
+        return super::rich_text_fold::field_gives_way(self.model, placeholder, operations);
+        #[cfg(not(ncdb_rich_text))]
         {
-            let operation = placeholder.1;
-            let name = operation.field.as_deref().unwrap_or("");
-            if let Some(Field::RichText(t)) = self.model.field(&operation.collection, name) {
-                return super::rich_text_fold::gives_way(t, placeholder, operations);
-            }
+            let _ = (placeholder, operations);
+            false
         }
-        let _ = (placeholder, operations);
-        false
     }
 
     fn take_refolds(&mut self) -> Vec<(ObjectId, String, String)> {
