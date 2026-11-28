@@ -11,10 +11,15 @@ import { nc } from "../src/index.ts";
 /** The key under which nc.model hides the description `ncdb model build` reads. */
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 
-const draft = (model: object): { collections: Record<string, unknown> } =>
-  (model as Record<symbol, () => { collections: Record<string, unknown> }>)[
+type Described = { collections: Record<string, unknown> };
+
+const draft = (model: object): Described => {
+  const describe = (model as Record<symbol, (() => Described) | undefined>)[
     DESCRIBE
-  ]();
+  ];
+  if (describe === undefined) throw new Error("not a model");
+  return describe();
+};
 
 const nodes = {
   projects: nc.collection({ name: nc.string() }),

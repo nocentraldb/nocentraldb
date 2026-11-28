@@ -247,6 +247,71 @@ export function collection<
   });
 }
 
+/** The ends of an edge: two names, each with a collection or a list of collections, as `nc.ref` takes them. */
+type Ends = Record<string, string | readonly string[]>;
+
+/** The end fields of an edge with the ends `E`: each an `nc.ref` field of its name. */
+type EndFields<E extends Ends> = { [K in keyof E]: Ref };
+
+/** The end indexes of an edge with the ends `E`: `by` and each end's name with a capital first letter, each `nc.index({ where: [end] })`. */
+type EndIndexes<E extends Ends> = {
+  [K in keyof E & string as `by${Capitalize<K>}`]: Index<[K], 1>;
+};
+
+/** The name of the index of the end `end`: `by` and the end's name with a capital first letter. */
+const endIndex = (end: string): string =>
+  `by${end.charAt(0).toUpperCase()}${end.slice(1)}`;
+
+/**
+ * Declares an edge collection (RFC 0018, R1, "The form"): exactly two ends,
+ * each an `nc.ref` field of its name, which may live in the edge's own space
+ * or in another; `fields` and `options` as `nc.collection` takes them. The
+ * build adds one index per end, `by` and the end's name with a capital first
+ * letter, such as `byProject`, each `nc.index({ where: [end] })`. An edge's id
+ * derives from its ends, so one pair holds one edge in a space, and its ends
+ * never change: an update of an end is refused with `notAllowed`.
+ */
+export function edge<
+  const E extends Ends,
+  F extends Fields = Record<never, never>,
+  const I extends Indexes = Record<never, never>,
+>(
+  ends: E,
+  fields?: F,
+  options: {
+    computed?: Record<string, Named>;
+    views?: Record<string, Named>;
+    indexes?: I;
+  } = {},
+): Collection<EndFields<E> & F, false, EndIndexes<E> & I> {
+  const names = Object.keys(ends);
+  const declared = { ...fields };
+  const own = { ...options.indexes };
+  const endFields = Object.fromEntries(
+    names.map((end) => [end, ref(ends[end] as string | readonly string[])]),
+  );
+  const endIndexes = Object.fromEntries(
+    names.map((end) => [endIndex(end), index({ where: [end] })]),
+  );
+  const field = names.find((end) => Object.hasOwn(declared, end));
+  const taken = names.find((end) => Object.hasOwn(own, endIndex(end)));
+  const refusal =
+    names.length !== 2
+      ? ({ kind: "ends", count: names.length } as const)
+      : field !== undefined
+        ? ({ kind: "field", field } as const)
+        : taken !== undefined
+          ? ({ kind: "index", index: endIndex(taken), end: taken } as const)
+          : undefined;
+  return makeCollection({
+    fields: { ...endFields, ...declared },
+    computed: { ...options.computed },
+    views: { ...options.views },
+    indexes: { ...endIndexes, ...own },
+    edge: { ends: names, refusal },
+  });
+}
+
 /** The collection with this state; `deprecated` returns a new collection. */
 const makeCollection = <F extends Fields, D extends boolean, I extends Indexes>(
   state: CollectionState,

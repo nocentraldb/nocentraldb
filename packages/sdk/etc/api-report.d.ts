@@ -443,6 +443,18 @@ export declare function collection<F extends Fields, const I extends Indexes = R
     views?: Record<string, Named>;
     indexes?: I;
 }): Collection<F, false, I>;
+type Ends = Record<string, string | readonly string[]>;
+type EndFields<E extends Ends> = {
+    [K in keyof E]: Ref;
+};
+type EndIndexes<E extends Ends> = {
+    [K in keyof E & string as `by${Capitalize<K>}`]: Index<[K], 1>;
+};
+export declare function edge<const E extends Ends, F extends Fields = Record<never, never>, const I extends Indexes = Record<never, never>>(ends: E, fields?: F, options?: {
+    computed?: Record<string, Named>;
+    views?: Record<string, Named>;
+    indexes?: I;
+}): Collection<EndFields<E> & F, false, EndIndexes<E> & I>;
 export declare const string: () => Field<string>;
 export declare const int: () => Field<number>;
 export declare const float: () => Field<number>;

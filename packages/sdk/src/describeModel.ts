@@ -34,7 +34,15 @@ export type CollectionState = {
   computed: Record<string, object>;
   views: Record<string, object>;
   indexes: Record<string, object>;
+  /** For an edge collection (RFC 0018, R1): its end names in order, and what the build refuses in it, if anything. */
+  edge?: { ends: string[]; refusal?: EdgeRefusal | undefined };
 };
+
+/** An edge the build refuses: one without exactly two ends, one with a field that takes an end's name, or one with an index that takes an end index's name. */
+export type EdgeRefusal =
+  | { kind: "ends"; count: number }
+  | { kind: "field"; field: string }
+  | { kind: "index"; index: string; end: string };
 
 export type IndexState = {
   fields: { field: string; direction: "asc" | "desc" }[];
@@ -69,6 +77,10 @@ export const describeModel = (collections: Record<string, object>) => {
 };
 
 const describeCollection = (name: string, state: CollectionState) => {
+  const refusal = state.edge?.refusal;
+  if (refusal !== undefined) {
+    throw new Error(edgeRefused(name, refusal));
+  }
   const fields: Record<string, unknown> = {};
   for (const [fieldName, declared] of Object.entries(state.fields)) {
     fields[fieldName] = describeField(`${name}.${fieldName}`, declared);
@@ -97,6 +109,7 @@ const describeCollection = (name: string, state: CollectionState) => {
   }
   return {
     ...(state.deprecated === undefined ? {} : { deprecated: state.deprecated }),
+    ...(state.edge === undefined ? {} : { edge: state.edge.ends }),
     fields,
     computed: named(state.computed, (collection, key) =>
       texts.notAComputedField(collection, key),
@@ -106,6 +119,21 @@ const describeCollection = (name: string, state: CollectionState) => {
     ),
     indexes,
   };
+};
+
+const edgeRefused = (collection: string, refusal: EdgeRefusal): string => {
+  switch (refusal.kind) {
+    case "ends":
+      return texts.edgeEndsNotTwo(collection, refusal.count);
+    case "field":
+      return texts.edgeFieldTakesEndName(collection, refusal.field);
+    case "index":
+      return texts.edgeIndexTakesEndIndexName(
+        collection,
+        refusal.index,
+        refusal.end,
+      );
+  }
 };
 
 const refused = (
