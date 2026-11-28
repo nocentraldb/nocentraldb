@@ -1,7 +1,9 @@
-// End to end (NOC-626, from the spike on NOC-555): ncEditor's rebuild when
-// a node its editor lacks arrives, in the engine SDK_BROWSER_ENGINE names
-// (Chromium, Firefox or WebKit; CI runs all three), where the timing of
-// tasks, microtasks and ProseMirror's DOM reads is the browser's own. The
+// End to end (NOC-626, NOC-627, from the spike on NOC-555): ncEditor's
+// rebuild when a node its editor lacks arrives, and the binding's 2 s cap
+// on a composition, in the engine SDK_BROWSER_ENGINE names (Chromium,
+// Firefox or WebKit; CI runs all three), where the timing of tasks,
+// microtasks and ProseMirror's DOM reads is the browser's own. The test of
+// the cap needs a real IME and runs in Chromium only. The
 // page (tiptap/rebuild.mjs) runs the real binding and the real ncEditor
 // over a fake core, so it needs no build of the SDK. Run as sdk.e2e.test.mjs
 // is: by the task `repo:sdk-browser`, not by `pnpm gates`.
