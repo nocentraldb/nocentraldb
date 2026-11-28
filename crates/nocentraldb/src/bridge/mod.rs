@@ -124,6 +124,11 @@
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
 //! "notice": notice}], "askAdmins": [id], "notice": notice}`.
 //!
+//! The call of NOC-582, in `account.rs`: `account.pairingFingerprint`
+//! `{"invitation": text}` answers the invitation's fingerprint as text,
+//! the member's own while it waits to be paired (Carsten, 2026-11-27,
+//! NOC-583).
+//!
 //! With the compiler cfg `ncdb_rich_text` only (NOC-468), the calls of the
 //! rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -135,7 +140,10 @@
 //! answers `{"change": id}`; `richText.close` `{"lease": n}` gives the
 //! client id back with the clock it reached. `close` gives back every
 //! lease still open. A binding learns that a field may have changed from
-//! the `folded` event of its collection.
+//! the `folded` event of its collection. A read gives a rich-text field as
+//! its Markdown, a text, or `null` while nothing was written to it; a
+//! write of `{"$markdown": text}` to one writes a first document (RFC
+//! 0013, "Reading" and "The first content").
 //!
 //! A sync status is `{"connection": "connected" | "connecting" |
 //! "offline" | "paused" | "none", "unconfirmed": u64, "refused": u64,
@@ -321,6 +329,7 @@ impl Bridge {
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,
             "account.pair" => account::pair(&db, args).await,
+            "account.pairingFingerprint" => account::pairing_fingerprint(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "admission.answer" => match &self.events {
