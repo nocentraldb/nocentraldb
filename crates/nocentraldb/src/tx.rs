@@ -224,8 +224,8 @@ impl<'a> Transaction<'a> {
         ) -> Result<Value, Error>,
     ) -> Result<(), Error> {
         for record in &mut self.records {
-            let (Record::Create(collection, id, values, _) | Record::Update(collection, id, values)) =
-                record
+            let (Record::Create(collection, id, values, _)
+            | Record::Update(collection, id, values)) = record
             else {
                 continue;
             };

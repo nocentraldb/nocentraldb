@@ -128,7 +128,7 @@ pub(super) async fn read(db: &Db, args: &Value) -> Result<Value, Failed> {
         .read_rich_text(collection, object_id(args, "id")?, field)
         .await?;
     let version: String = reading
-        .version
+        .version()
         .to_bytes()
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -167,7 +167,9 @@ pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
     };
     let mut made = crate::RichTextEdit::at(&version);
     for entry in edits {
-        made = if let Some([quote, replacement]) = words(entry, &["quote", "replacement"]).as_deref() {
+        made = if let Some([quote, replacement]) =
+            words(entry, &["quote", "replacement"]).as_deref()
+        {
             made.replace(quote, replacement)
         } else if let Some([quote, insert]) = words(entry, &["after", "insert"]).as_deref() {
             made.insert_after(quote, insert)

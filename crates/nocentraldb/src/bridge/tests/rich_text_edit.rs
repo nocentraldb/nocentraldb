@@ -42,7 +42,10 @@ fn replace(quote: &str, replacement: &str) -> Value {
 fn update(space: &Value, id: &Value, values: Value) -> Value {
     map(&[
         ("space", space.clone()),
-        ("ops", Value::Array(vec![op("update", "tasks", Some(id), values)])),
+        (
+            "ops",
+            Value::Array(vec![op("update", "tasks", Some(id), values)]),
+        ),
     ])
 }
 
@@ -150,7 +153,10 @@ fn a_malformed_edit_is_invalid_value() {
             "invalidValue"
         );
     }
-    let values = map(&[("body", edit(&text("not hex"), vec![replace("Plan.", "Done.")]))]);
+    let values = map(&[(
+        "body",
+        edit(&text("not hex"), vec![replace("Plan.", "Done.")]),
+    )]);
     assert_eq!(
         code(&mut bridge, "write", update(&space, &id, values)),
         "invalidValue"

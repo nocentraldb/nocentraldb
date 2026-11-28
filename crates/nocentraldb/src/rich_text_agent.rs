@@ -100,8 +100,7 @@ impl fmt::Debug for RichTextVersion {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RichTextReading {
     markdown: String,
-    /// The version that [`RichTextEdit::at`] names.
-    pub version: RichTextVersion,
+    version: RichTextVersion,
 }
 
 impl RichTextReading {
@@ -301,6 +300,7 @@ fn refusal(collection: &str, field: &str, error: anchor::Error) -> Error {
     let code = match error {
         Core::AnchorNotFound { .. } => ErrorCode::AnchorNotFound,
         Core::AnchorAmbiguous { .. } => ErrorCode::AnchorAmbiguous,
+        Core::AnchorInsideMarkup { .. } => ErrorCode::AnchorInsideMarkup,
         Core::VersionUnknown => ErrorCode::VersionExpired,
         Core::Unsupported { .. } => ErrorCode::EditNotSupported,
         Core::InvalidValue { .. } => ErrorCode::InvalidValue,
@@ -340,10 +340,8 @@ fn state(
         .view
         .get(space.0, collection, object.0)
         .map_err(storage)?;
-    Ok(
-        match row.and_then(|mut row| row.fields.remove(field)) {
-            Some(FieldState::RichText(state)) => state,
-            _ => ncdb_core::rich_text::State::default(),
-        },
-    )
+    Ok(match row.and_then(|mut row| row.fields.remove(field)) {
+        Some(FieldState::RichText(state)) => state,
+        _ => ncdb_core::rich_text::State::default(),
+    })
 }

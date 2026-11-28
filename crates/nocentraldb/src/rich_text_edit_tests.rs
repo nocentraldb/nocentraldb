@@ -68,8 +68,8 @@ fn a_read_gives_the_markdown_and_a_version_and_prints_neither() {
     let one = now(space.read_rich_text("tasks", task, "body")).unwrap();
     let two = now(space.read_rich_text("tasks", task, "body")).unwrap();
     assert_eq!(one.markdown(), "We ship on **Friday**.");
-    assert_ne!(one.version, two.version);
-    let printed = format!("{one:?} {:?}", one.version);
+    assert_ne!(one.version(), two.version());
+    let printed = format!("{one:?} {:?}", one.version());
     assert!(!printed.contains("Friday"), "{printed}");
 }
 
@@ -81,8 +81,11 @@ fn a_replace_writes_the_replacement_where_the_quote_was() {
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version)
-            .replace("We ship on **Friday**.", "We ship on **Monday**, after the review.")
+        RichTextEdit::at(body.version())
+            .replace(
+                "We ship on **Friday**.",
+                "We ship on **Monday**, after the review.",
+            )
             .insert_after("Outro.", "A closing line."),
     )
     .unwrap();
@@ -101,7 +104,7 @@ fn an_insert_after_a_quote_adds_its_blocks_after_the_top_level_block_that_holds_
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version).insert_after("one", "Added."),
+        RichTextEdit::at(body.version()).insert_after("one", "Added."),
     )
     .unwrap();
     assert_eq!(markdown(&space, task), "- one\n- two\n\nAdded.\n\nAfter.");
@@ -112,7 +115,12 @@ fn an_append_adds_its_blocks_at_the_end() {
     let (_db, space, _) = space();
     let task = task(&space, "First.");
     let body = now(space.read_rich_text("tasks", task, "body")).unwrap();
-    write(&space, task, RichTextEdit::at(&body.version).append("Last.")).unwrap();
+    write(
+        &space,
+        task,
+        RichTextEdit::at(body.version()).append("Last."),
+    )
+    .unwrap();
     assert_eq!(markdown(&space, task), "First.\n\nLast.");
 }
 
@@ -124,13 +132,13 @@ fn two_writes_with_one_version_each_see_the_ones_before() {
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Friday", "Monday"),
+        RichTextEdit::at(body.version()).replace("Friday", "Monday"),
     )
     .unwrap();
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Monday", "Tuesday"),
+        RichTextEdit::at(body.version()).replace("Monday", "Tuesday"),
     )
     .unwrap();
     assert_eq!(markdown(&space, task), "We ship on Tuesday.");
@@ -144,7 +152,7 @@ fn a_quote_that_does_not_occur_is_anchor_not_found_and_the_error_holds_no_text()
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Saturday", "Sunday"),
+        RichTextEdit::at(body.version()).replace("Saturday", "Sunday"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::AnchorNotFound);
@@ -162,7 +170,7 @@ fn a_quote_that_occurs_twice_is_anchor_ambiguous() {
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Ship it.", "Done."),
+        RichTextEdit::at(body.version()).replace("Ship it.", "Done."),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::AnchorAmbiguous);
@@ -177,7 +185,7 @@ fn a_quote_whose_end_falls_inside_markup_is_anchor_inside_markup() {
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("on **Fri", "on **Mon"),
+        RichTextEdit::at(body.version()).replace("on **Fri", "on **Mon"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::AnchorInsideMarkup);
@@ -193,7 +201,7 @@ fn the_three_cases_noc_614_leaves_open_are_edit_not_supported() {
     let refused = write(
         &space,
         plain,
-        RichTextEdit::at(&body.version).replace("Plain.", "<b>Bold.</b>"),
+        RichTextEdit::at(body.version()).replace("Plain.", "<b>Bold.</b>"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::EditNotSupported);
@@ -203,7 +211,7 @@ fn the_three_cases_noc_614_leaves_open_are_edit_not_supported() {
     let refused = write(
         &space,
         ask,
-        RichTextEdit::at(&body.version).replace("Ask about", &format!("Ask {mention} about")),
+        RichTextEdit::at(body.version()).replace("Ask about", &format!("Ask {mention} about")),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::EditNotSupported);
@@ -219,7 +227,7 @@ fn a_version_is_held_for_ten_minutes_from_its_last_use() {
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Friday", "Monday"),
+        RichTextEdit::at(body.version()).replace("Friday", "Monday"),
     )
     .unwrap();
     // Ten minutes after the read, but not after the edit.
@@ -227,14 +235,14 @@ fn a_version_is_held_for_ten_minutes_from_its_last_use() {
     write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Monday", "Tuesday"),
+        RichTextEdit::at(body.version()).replace("Monday", "Tuesday"),
     )
     .unwrap();
     clock.fetch_add(TEN_MINUTES, Ordering::SeqCst);
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Tuesday", "Wednesday"),
+        RichTextEdit::at(body.version()).replace("Tuesday", "Wednesday"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::VersionExpired);
@@ -251,7 +259,7 @@ fn a_version_of_another_database_is_version_expired() {
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&body.version).replace("Friday", "Monday"),
+        RichTextEdit::at(body.version()).replace("Friday", "Monday"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::VersionExpired);
@@ -261,12 +269,17 @@ fn a_version_of_another_database_is_version_expired() {
 fn a_version_of_another_field_is_invalid_value() {
     let (_db, space, _) = space();
     let task = task(&space, "We ship on Friday.");
-    now(space.update("tasks", task, [("notes", RichText::from_markdown("Friday."))])).unwrap();
+    now(space.update(
+        "tasks",
+        task,
+        [("notes", RichText::from_markdown("Friday."))],
+    ))
+    .unwrap();
     let notes = now(space.read_rich_text("tasks", task, "notes")).unwrap();
     let refused = write(
         &space,
         task,
-        RichTextEdit::at(&notes.version).replace("Friday", "Monday"),
+        RichTextEdit::at(notes.version()).replace("Friday", "Monday"),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::InvalidValue);
@@ -299,7 +312,11 @@ fn a_field_nothing_was_written_to_reads_as_empty_and_takes_an_append() {
         .ids[0];
     let body = now(space.read_rich_text("tasks", task, "body")).unwrap();
     assert_eq!(body.markdown(), "");
-    write(&space, task, RichTextEdit::at(&body.version).append("First."))
-        .unwrap();
+    write(
+        &space,
+        task,
+        RichTextEdit::at(body.version()).append("First."),
+    )
+    .unwrap();
     assert_eq!(markdown(&space, task), "First.");
 }
