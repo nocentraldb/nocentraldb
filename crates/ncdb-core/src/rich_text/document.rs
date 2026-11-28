@@ -41,6 +41,11 @@ fn apply_to(doc: &Doc, update: &[u8]) -> Result<(), Refused> {
 
 /// The document's state after `update` is applied to `state`.
 pub(super) fn apply(state: &[u8], update: &[u8]) -> Result<Vec<u8>, Refused> {
+    // The structure check: nothing the update names may be missing, so
+    // nothing waits as pending (RFC 0013, "Folding").
+    if !update::fits(state, update) {
+        return Err(Refused);
+    }
     let (doc, _) = load(state)?;
     apply_to(&doc, update)?;
     let encoded = encode(&doc);

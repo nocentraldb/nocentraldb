@@ -1,8 +1,10 @@
 //! The field type `ncdb/richText`, rule 1 (RFC 0013): operation 5 carries a
 //! Yjs update and the nonce of each client id it adds, the fold checks the
-//! client ids against the change's author, applies the update with Yrs in
-//! any order of arrival, keeps the state as canonical bytes, and gives each
-//! operation its outcome: applied, replaced or lost.
+//! client ids against the change's author and the update's structure against
+//! the field's document, applies the update with Yrs, keeps the state as
+//! canonical bytes, and gives each operation its outcome: applied, replaced
+//! or lost. Nothing waits as pending: an update that names what the field
+//! does not hold parks, and the view folds the field in stamp order.
 #![cfg(ncdb_rich_text)]
 
 mod rich_text_support;
@@ -21,7 +23,7 @@ use ncdb_core::ids::{ChangeId, MemberId, ObjectId, OperationId};
 use ncdb_core::log::OperationParkReason::{MalformedArguments, UnknownArgument, UnknownOperation};
 use ncdb_core::rich_text::{Edit, Fit, RichText, State, client_id};
 use rich_text_support::{
-    add_block, apply, bold, delete_block, delete_text, doc, set_attribute, type_text,
+    Bytes, add_block, apply, bold, delete_block, delete_text, doc, set_attribute, type_text,
 };
 
 const OBJECT: ObjectId = ObjectId([1; 16]);
@@ -228,7 +230,7 @@ fn an_unknown_must_understand_argument_parks_and_one_from_64_is_ignored() {
 }
 
 #[test]
-fn edits_fold_to_the_same_state_bytes_in_any_order() {
+fn concurrent_edits_fold_to_the_same_state_bytes_in_any_order() {
     let alice = Writer::new(ALICE);
     let bob = Writer::new(BOB);
     let a1 = edit(
@@ -243,15 +245,17 @@ fn edits_fold_to_the_same_state_bytes_in_any_order() {
         &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
         origin(3, ALICE, 12),
     );
+    // Bob's heading is concurrent with both of Alice's edits; Alice's
+    // second depends on her first.
     let one = fold(&[&a1, &b1, &a2]);
-    let other = fold(&[&a2, &b1, &a1]);
+    let other = fold(&[&b1, &a1, &a2]);
     assert_eq!(RichText.state_bytes(&one), RichText.state_bytes(&other));
     assert_eq!(RichText.read(&one), RichText.read(&other));
     assert!(RichText.read(&one).markdown.contains("Hello world"));
 }
 
 #[test]
-fn content_whose_dependencies_have_not_arrived_waits_and_then_shows() {
+fn an_edit_whose_dependencies_the_field_does_not_hold_parks() {
     let alice = Writer::new(ALICE);
     let a1 = edit(
         &alice.operation(&add_block(&alice.doc, "paragraph", "Hello")),
@@ -261,11 +265,79 @@ fn content_whose_dependencies_have_not_arrived_waits_and_then_shows() {
         &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
         origin(2, ALICE, 11),
     );
-    let mut state = fold(&[&a2]);
-    assert!(!RichText.read(&state).markdown.contains("world"));
-    assert_eq!(RichText.outcome(&state, a2.id), Some(Outcome::Visible));
-    RichText.apply(&mut state, &a1);
+    let mut state = State::default();
+    assert_eq!(RichText.try_apply(&mut state, &a2), Err(MalformedArguments));
+    assert_eq!(state, State::default());
+    // Folded after the edit it depends on, as in stamp order, it fits.
+    RichText
+        .try_apply(&mut state, &a1)
+        .expect("the first edit folds");
+    RichText
+        .try_apply(&mut state, &a2)
+        .expect("the second edit folds");
     assert!(RichText.read(&state).markdown.contains("Hello world"));
+}
+
+#[test]
+fn the_state_records_the_latest_operation_parked_on_it() {
+    let alice = Writer::new(ALICE);
+    let a1 = edit(
+        &alice.operation(&add_block(&alice.doc, "paragraph", "Hello")),
+        origin(1, ALICE, 10),
+    );
+    let a2 = edit(
+        &alice.operation(&type_text(&alice.doc, 0, 5, " world")),
+        origin(2, ALICE, 11),
+    );
+    let mut state = State::default();
+    // Nothing is held yet: no operation is earlier than one the state holds.
+    assert!(!RichText.later_than(&state, &a1));
+    assert_eq!(RichText.try_apply(&mut state, &a2), Err(MalformedArguments));
+    RichText.note_parked(&mut state, &a2);
+    // The first edit is earlier than the parked one: the view folds the
+    // field again in stamp order.
+    assert!(RichText.later_than(&state, &a1));
+    assert_ne!(state.bytes(), State::default().bytes());
+    assert_eq!(State::from_bytes(&state.bytes()), Ok(state.clone()));
+    // A later parked operation replaces the record; an earlier one does not.
+    let mut again = state.clone();
+    RichText.note_parked(&mut again, &a1);
+    assert_eq!(again, state);
+}
+
+#[test]
+fn an_edit_the_structure_check_refuses_parks() {
+    let alice = Writer::new(ALICE);
+    let a1 = edit(
+        &alice.operation(&add_block(&alice.doc, "paragraph", "abc")),
+        origin(1, ALICE, 10),
+    );
+    let a2 = edit(
+        &alice.operation(&add_block(&alice.doc, "paragraph", "def")),
+        origin(2, ALICE, 11),
+    );
+    let mut state = fold(&[&a1, &a2]);
+    let before = state.clone();
+    // One character of Bob's, its origin in the first paragraph's text
+    // and its right origin in the second's.
+    let bob = Writer::new(BOB);
+    let a = alice.client();
+    let update = Bytes::default()
+        .uint(1)
+        .uint(1)
+        .uint(bob.client())
+        .uint(0)
+        .byte(4 | 0x80 | 0x40)
+        .uint(a)
+        .uint(2)
+        .uint(a)
+        .uint(8)
+        .string("x")
+        .uint(0)
+        .0;
+    let b1 = edit(&bob.operation(&update), origin(3, BOB, 12));
+    assert_eq!(RichText.try_apply(&mut state, &b1), Err(MalformedArguments));
+    assert_eq!(state, before);
 }
 
 #[test]

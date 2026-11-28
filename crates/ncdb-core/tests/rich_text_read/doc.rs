@@ -133,29 +133,46 @@ pub fn fold(updates: &[Vec<u8>]) -> State {
 }
 
 /// The state the core folds from `updates`, stamped in their order and
-/// arriving in `order`.
+/// arriving in `order`, as the view folds them: each as it arrives, and the
+/// field again in stamp order when one arrives earlier than one received
+/// before (RFC 0013, "Folding").
 pub fn fold_in(updates: &[Vec<u8>], order: &[usize]) -> State {
     let mut state = State::default();
+    let mut received: Vec<usize> = Vec::new();
     for &n in order {
-        let update = &updates[n];
-        let op = Op {
-            id: n as u32,
-            author: 0,
-            body: Body {
-                stamp: n as u64,
-                update: update.clone(),
-                clients: adds(update)
-                    .then(|| (client(0), NONCE))
-                    .into_iter()
-                    .collect(),
-            },
-        };
-        let edit = decode(&op).expect("the update decodes");
-        RichText
-            .try_apply(&mut state, &edit)
-            .expect("the update folds");
+        let earlier = received.iter().any(|&r| r > n);
+        received.push(n);
+        if earlier {
+            received.sort_unstable();
+            state = State::default();
+            for &r in &received {
+                let _ = RichText.try_apply(&mut state, &edit(updates, r));
+            }
+        } else {
+            // One that names what an earlier one still to arrive holds
+            // parks until the field folds again.
+            let _ = RichText.try_apply(&mut state, &edit(updates, n));
+        }
     }
     state
+}
+
+/// The edit of update `n`, an operation of member 0 stamped `n`.
+fn edit(updates: &[Vec<u8>], n: usize) -> ncdb_core::rich_text::Edit {
+    let update = &updates[n];
+    let op = Op {
+        id: n as u32,
+        author: 0,
+        body: Body {
+            stamp: n as u64,
+            update: update.clone(),
+            clients: adds(update)
+                .then(|| (client(0), NONCE))
+                .into_iter()
+                .collect(),
+        },
+    };
+    decode(&op).expect("the update decodes")
 }
 
 /// Whether `update` adds items, so that its operation lists its client.

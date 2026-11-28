@@ -244,6 +244,18 @@ pub trait Fold {
     /// fit, leaves the field as it was: the change stays rejected either
     /// way.
     fn place(&mut self, _origin: Origin, _operation: &Operation) {}
+    /// Whether `placeholder`, an operation of a rejected change in a field
+    /// that [`Fold::keeps_placeholders`], gives way to one of `operations`,
+    /// the field's others, because one adds one of its ids: a refold then
+    /// leaves it out (RFC 0013, "Un-folding a rejected change"). A fold
+    /// without placeholders says no.
+    fn gives_way(
+        &self,
+        _placeholder: (Origin, &Operation),
+        _operations: &[(Origin, Operation)],
+    ) -> bool {
+        false
+    }
     /// The change `id` of `space` as the store this fold folds into keeps
     /// its frame, for a log that released the change's bytes (NOC-452).
     /// A fold without such a store keeps the default, `None`: its log

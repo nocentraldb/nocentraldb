@@ -373,6 +373,22 @@ impl Space {
         )
     }
 
+    /// A sealed change by `author` under the first generation, stamped
+    /// `clock`: for changes whose author had seen others, whose stamp the
+    /// author's clock raised above theirs (RFC 0002, "The clock").
+    pub fn sealed_at(&mut self, author: Who, clock: u64, operations: Vec<Operation>) -> Change {
+        let sequence = self.next(author);
+        let payload = Payload::new(Hlc(clock), BTreeSet::new(), operations);
+        seal::seal(
+            &key(author),
+            &space_key(),
+            self.space,
+            sequence,
+            self.first_generation,
+            &payload,
+        )
+    }
+
     /// A sealed change by `author` under the first generation.
     pub fn sealed(&mut self, author: Who, operations: Vec<Operation>) -> Change {
         self.sealed_under(author, self.first_generation, operations)
