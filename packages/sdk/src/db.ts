@@ -107,9 +107,6 @@ interface Change {
   readonly origin: "local" | "remote";
 }
 
-/** What `tx.create` returns for the collection `C`: nothing for an edge, whose id the core derives, and the new object's id for any other. */
-type Created<C> = C extends { readonly "nc.edge": true } ? void : Id;
-
 /** What a write answers: its change id and the ids of the objects it created, in order. */
 interface Written {
   /** The change's id; for a write split into several changes, the last part's, which depends on every other part. */
@@ -120,7 +117,10 @@ interface Written {
 /** A transaction: the writes one `space.write` records and turns into one change (RFC 0009, "One write, one change"). */
 export interface Tx {
   /** Records the creation of an object and returns its new id, drawn on the device. On an edge collection it returns `void`: the core derives the edge's id from its ends, and the id comes back in the write's `ids` (RFC 0018, "Unique per pair"; Carsten, 2026-11-28, NOC-620). */
-  create<C extends AnyCollection>(collection: C, values: Values<C>): Created<C>;
+  create<C extends AnyCollection>(
+    collection: C,
+    values: Values<C>,
+  ): C extends { readonly "nc.edge": true } ? void : Id;
   /** Records a write of `values` to the object `id`. */
   update<C extends AnyCollection>(
     collection: C,

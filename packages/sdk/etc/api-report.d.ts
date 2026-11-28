@@ -66,15 +66,14 @@ interface Change {
     readonly ids: readonly Id[];
     readonly origin: "local" | "remote";
 }
-type Created<C> = C extends {
-    readonly "nc.edge": true;
-} ? void : Id;
 interface Written {
     readonly change: string;
     readonly ids: readonly Id[];
 }
 export interface Tx {
-    create<C extends AnyCollection>(collection: C, values: Values<C>): Created<C>;
+    create<C extends AnyCollection>(collection: C, values: Values<C>): C extends {
+        readonly "nc.edge": true;
+    } ? void : Id;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): void;
     delete(collection: AnyCollection, id: Id): void;
     restore(collection: AnyCollection, id: Id): void;
