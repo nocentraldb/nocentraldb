@@ -72,7 +72,7 @@ export interface Opened {
 
 /** The binding as the SDK holds it: the public one, and what the SDK itself calls. */
 export interface Binding extends RichTextBinding {
-  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s. */
+  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s when the editor can show what it adds. */
   folded(): Promise<void>;
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
