@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeOtherAdmission",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database {name} is open in this app with another admission: every page that opens it gives an admission function, or none does",
+  "when": "The Tauri plugin, on open of a database another page of the app holds open with an admission function where this page gives none, or the reverse."
+}

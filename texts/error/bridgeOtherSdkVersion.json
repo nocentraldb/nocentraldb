@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeOtherSdkVersion",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "this page runs @nocentraldb/sdk {page}, and the app runs tauri-plugin-nocentraldb {plugin}: update both to the same release",
+  "when": "The Tauri plugin, on open from a page whose @nocentraldb/sdk is of another release than the plugin, or that sends no version."
+}

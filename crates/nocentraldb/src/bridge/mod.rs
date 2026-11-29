@@ -181,6 +181,9 @@ mod events;
 mod find;
 mod members;
 mod moves;
+// The databases of a native host, such as the Tauri plugin (RFC 0020).
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod references;
 mod reports;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
@@ -194,6 +197,8 @@ mod write;
 
 pub use events::Events;
 use events::{space_list, space_status, sync_status};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::{Databases, VERSION};
 use values::read;
 use write::write;
 
@@ -210,9 +215,16 @@ use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::Role;
 use crate::query::Cursor;
 
-/// The worker's side of the bridge: at most one open database.
+/// One session of the bridge, the worker's side of one page: at most one
+/// open database, which a native host shares between sessions
+/// ([`Databases`]).
 pub struct Bridge {
     db: Option<Db>,
+    /// This session's number, by which the database's asks reach it.
+    session: u64,
+    /// Where a native session opens its database (RFC 0020).
+    #[cfg(not(target_arch = "wasm32"))]
+    home: Option<native::Home>,
     /// The fold events of the open database.
     events: Option<Events>,
     /// The cursors of the pages `find` answered, by the handle the SDK
@@ -262,11 +274,26 @@ impl Default for Bridge {
     }
 }
 
+/// A native session that ends without `close` ends as `close` ends it: a
+/// page that reloads or a window that closes (RFC 0020, "A session per
+/// page").
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        if self.home.is_some() {
+            self.close();
+        }
+    }
+}
+
 impl Bridge {
     /// A bridge with no database open.
     pub fn new() -> Bridge {
         Bridge {
             db: None,
+            session: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            home: None,
             events: None,
             cursors: BTreeMap::new(),
             next_cursor: 0,
@@ -353,6 +380,7 @@ impl Bridge {
             "account.removeMember" => account::remove_member(&db, args).await,
             "admission.answer" => match &self.events {
                 Some(events) => events.asks.answer(
+                    self.session,
                     args,
                     "admission",
                     crate::texts::bridge::ADMISSION_ANSWER_TAKES_AREQUEST,
@@ -361,6 +389,7 @@ impl Bridge {
             },
             "relay.answer" => match &self.events {
                 Some(events) => events.asks.answer(
+                    self.session,
                     args,
                     "relay",
                     crate::texts::bridge::RELAY_ANSWER_TAKES_AREQUEST,
@@ -451,12 +480,51 @@ impl Bridge {
             events.feed.close();
         }
         self.cursors.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        native::leave(self);
     }
 
     async fn open(&mut self, args: &Value) -> Result<Value, Failed> {
         if self.db.is_some() {
             return Err(invalid(crate::texts::bridge::OPEN_ALREADY));
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let (db, asks) = match self.home {
+            Some(_) => native::open(self, args).await?,
+            None => self.open_alone(args).await?,
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (db, asks) = self.open_alone(args).await?;
+        let (status, sync) = db.sync().watch();
+        let (durability, durability_watch) = db.durability_watch();
+        let (view, view_watch) = db.view().watch();
+        self.events = Some(Events {
+            feed: db.folds(),
+            sync: Arc::new(Mutex::new(sync)),
+            spaces: Arc::new(Mutex::new(BTreeMap::new())),
+            list: Arc::new(Mutex::new(None)),
+            durability: Arc::new(Mutex::new(durability_watch)),
+            view: Arc::new(Mutex::new(view_watch)),
+            asks,
+            session: self.session,
+        });
+        let identity = account::identity(&db);
+        self.db = Some(db);
+        Ok(entries([
+            ("identity", identity),
+            ("sync", sync_status(&status)),
+            ("durability", reports::durability(&durability)),
+            ("view", reports::view(&view)),
+            // Only a core built with the cfg `ncdb_rich_text` holds rich
+            // text (NOC-468); without it, `space.richText` is
+            // `notSupported` (NOC-538, Q5).
+            ("richText", Value::Bool(cfg!(ncdb_rich_text))),
+        ]))
+    }
+
+    /// Opens a database of this session alone: in memory, or in the
+    /// browser at a name on OPFS.
+    async fn open_alone(&mut self, args: &Value) -> Result<(Db, asks::Asks), Failed> {
         let mut options = OpenOptions::new(text(args, "lock")?);
         match (get(args, "inMemory"), get(args, "name")) {
             (Some(Value::Bool(true)), None) => options = options.in_memory(),
@@ -473,6 +541,7 @@ impl Bridge {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {
                 options.relay = Some(crate::relay::Relay::Given(asks.relay()));
+                asks.hold(self.session, asks::RELAY);
             }
             _ => {}
         }
@@ -484,32 +553,9 @@ impl Bridge {
         }
         if let Some(Value::Bool(true)) = get(args, "admission") {
             options.admission = Some(asks.fetch());
+            asks.hold(self.session, asks::ADMISSION);
         }
-        let db = Db::open(options).await?;
-        let (status, sync) = db.sync().watch();
-        let (durability, durability_watch) = db.durability_watch();
-        let (view, view_watch) = db.view().watch();
-        self.events = Some(Events {
-            feed: db.folds(),
-            sync: Arc::new(Mutex::new(sync)),
-            spaces: Arc::new(Mutex::new(BTreeMap::new())),
-            list: Arc::new(Mutex::new(None)),
-            durability: Arc::new(Mutex::new(durability_watch)),
-            view: Arc::new(Mutex::new(view_watch)),
-            asks,
-        });
-        let identity = account::identity(&db);
-        self.db = Some(db);
-        Ok(entries([
-            ("identity", identity),
-            ("sync", sync_status(&status)),
-            ("durability", reports::durability(&durability)),
-            ("view", reports::view(&view)),
-            // Only a core built with the cfg `ncdb_rich_text` holds rich
-            // text (NOC-468); without it, `space.richText` is
-            // `notSupported` (NOC-538, Q5).
-            ("richText", Value::Bool(cfg!(ncdb_rich_text))),
-        ]))
+        Ok((Db::open(options).await?, asks))
     }
 }
 
