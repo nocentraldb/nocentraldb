@@ -62,6 +62,7 @@ pub(crate) struct Opened {
 
 /// Leases a client id for `field` of the object `object` of `collection`
 /// in `space`, which the copy must hold, and reads the field's document.
+#[cfg(test)]
 pub(crate) fn open(
     inner: &mut Inner,
     space: SpaceId,
@@ -69,11 +70,25 @@ pub(crate) fn open(
     object: ObjectId,
     field: &str,
 ) -> Result<Opened, Error> {
+    open_preferring(inner, space, collection, object, field, None)
+}
+
+/// Opens as [`open`] does, leasing the client id `prefer` while no writer
+/// holds it: a binding opens again under its own client id once the tab
+/// that owns the database runs a new worker (NOC-647).
+pub(crate) fn open_preferring(
+    inner: &mut Inner,
+    space: SpaceId,
+    collection: &str,
+    object: ObjectId,
+    field: &str,
+    prefer: Option<u64>,
+) -> Result<Opened, Error> {
     let document = document(inner, space, collection, object, field)?;
     let member = inner.member.key().id();
     let lease = inner
         .view
-        .lease_rich_text(member, space.0, collection, object.0, field)
+        .lease_rich_text_preferring(member, space.0, collection, object.0, field, prefer)
         .map_err(storage)?;
     let other_account = crate::rich_text_account::other_account(inner, space.0);
     let writable = crate::space::writable(inner, space).is_ok()
