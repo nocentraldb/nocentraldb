@@ -140,7 +140,22 @@ Some changes carry no content: the control changes of RFC 0002 (kind 1), whose b
 
 When the relay, or another member directly, hands over a page of changes, the core folds the page in one transaction, which is much faster in SQLite than one transaction per change. The page is atomic as a whole: after a crash, either all of it or none of it is in the log and the view, and the relay position in `meta` moves with it. A change that stops at step 2 does not fail the page; it is kept as rejected or parked, as above.
 
-A large first sync is cut into pages of a bounded number of changes, so that readers are never blocked for long ([One writer, many readers](#one-writer-many-readers)).
+A large first sync is cut into pages of a bounded number of changes, so that readers are never blocked for long ([One writer, many readers](#one-writer-many-readers)). For a member that joins a space, that holds only because it reads the space's control changes first ([A space being joined](#a-space-being-joined)).
+
+### A space being joined
+
+A member joins a space when the relay names it in `welcome` or `added` and the copy holds no space key for it. The member's key envelope was written right after its add, so it sits at the head of the log, after the whole history. Pulled in position order alone, every sealed change before it would fail step 5 and wait as rejected with "no key", and the envelope's arrival would then free the whole backlog in one re-check, in one transaction ([Control changes and changes that wait for them](#control-changes-and-changes-that-wait-for-them)).
+
+So before its first pull of the space, the SDK reads the space's control changes through the relay's `keys` request: the genesis, the membership entries, the key chain entries and the key envelopes addressed to this member ([RFC 0007, "Keys and the person-key store"](0007-relay.md#keys-and-the-person-key-store)). It folds each answer like a page of a pull, in one transaction, through the same steps and the same checks, and the cursor stays at 0. Once the copy holds the genesis, the genesis or add that makes the envelope's author a member, and the envelope itself, it walks the key chain and opens the genesis's `model.id`, and the space **opens**. The pull then starts at 0 and brings these control changes again as duplicates, which the member recognises by their ids, and every sealed change passes step 5 as its page arrives. The view grows page by page, and readers read between pages, as for any member that is behind.
+
+**What an app sees while it joins.** Until the space opens, the copy holds no model of it: the genesis carries its `model.id` sealed, so it can be read only with a space key ([RFC 0008, "What it names"](0008-membership.md#what-it-names)). `db.spaces.list()` and `db.spaces.subscribe()` list the space and report it as joining, and `db.spaces.get` answers `notFound` for it until it opens ([RFC 0009, "Spaces"](0009-sdk-api.md#spaces)). With an answer to `keys`, this lasts as long as that request and its fold; without one, with no relay or with an older relay whose `keys` answer holds no membership entries, it lasts until the pull reaches the envelope. Once the space opens, its content is partial until the pull reaches the head: `space.status()` reports `initialSyncComplete: false` and how far it is `behind` ([RFC 0009, "Sync and status"](0009-sdk-api.md#sync-and-status)), and queries return what has been folded so far, in their declared order.
+
+**Why the early fold converges.** A change folded early passed its checks against the control changes the member held then. A control change the pull brings later, such as an account key statement entry that rejects an add, which `keys` does not return, un-folds what it rejects, as [Control changes and changes that wait for them](#control-changes-and-changes-that-wait-for-them) says. The end state depends only on the set of changes ([Why the order of arrival does not matter](#why-the-order-of-arrival-does-not-matter)).
+
+**What it does not do.**
+
+- It does not make the first sync shorter as a whole. Every change is still folded once; the work is spread over the pages instead of done at the end, which only spares the second scan of the backlog.
+- It does not help where an envelope reaches a member after a backlog of changes under its generation for another reason than a join, such as an envelope written late after a rotation, or a re-grant, nor a join without an answer to `keys`. The re-check then still folds that backlog in one transaction, as [RFC 0002, "Rejected changes"](0002-change-and-log-format.md#rejected-changes) requires: in the browser a read waits for the whole of it, not for one page, and on every target the app's own writes wait for it. Folding such a backlog in bounded batches is NOC-642.
 
 ### Why the order of arrival does not matter
 
@@ -463,6 +478,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that every member "
 - **2026-11-16 · A browser window without OPFS refuses to open with `storageUnavailable`.** ([decision](../../factory/decisions/2026-11-16-NOC-347-a-browser-window-without-opfs-refuses-to-open.md))
 - **2026-11-16 · RFC 0012 replaces the owning tab: every tab takes the database per transaction, after 0.1.** ([decision](../../factory/decisions/2026-11-16-NOC-357-browser-tabs-take-the-database-per-transaction.md); [decision](../../factory/decisions/2026-11-16-NOC-357-every-browser-tab-opens-the-database-itself-on-the-same-relay.md))
 - **2026-11-23 · A browser database whose files the browser dropped is refused with `storageLost`, until the app opens it with `ifStorageLost: "open-empty"`.** ([decision](../../factory/decisions/2026-11-23-NOC-445-a-browser-database-whose-files-were-dropped-is-refused-with-storagelost.md))
+- **2026-11-29 · A member that joins a space folds its control changes first, and the app sees the space as joining until it opens.** ([decision](../../factory/decisions/2026-11-29-NOC-637-a-new-member-reads-a-space-s-control-changes-first-and-db-spaces-reports-a-space-being-joined.md))
 - **2026-11-29 · A rich-text edit the core has not answered when its page hides waits in an outbox in `localStorage`, which the next open writes.** ([decision](../../factory/decisions/2026-11-29-NOC-651-an-unanswered-rich-text-edit-waits-in-a-plaintext-outbox-in-localstorage-until-the-next-open-writes-it.md))
 
 ## History
@@ -486,4 +502,5 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that every member "
 - 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
 - 2026-11-23 · nc.open reports a browser database whose files Chromium dropped in a private window with storageLost (NOC-445)
 - 2026-11-29 · Derive keeps the values of an index through a reference, and a row it fills counts as touched (NOC-570)
+- 2026-11-29 · A space being joined: the member folds the control changes `keys` returns before its first pull, each page then folds as it arrives, and what an app sees until the space opens (NOC-637, NOC-641)
 - 2026-11-29 · A rich-text binding keeps what is unanswered as its page hides in an outbox in `localStorage`; a new owner writes it first (NOC-651, NOC-655, #566)
