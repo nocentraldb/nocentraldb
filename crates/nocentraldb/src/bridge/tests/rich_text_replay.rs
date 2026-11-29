@@ -192,3 +192,28 @@ fn an_agents_first_edit_skips_the_client_ids_it_is_told_to_avoid() {
         "the agent took another id"
     );
 }
+
+#[test]
+fn open_answers_the_member_and_a_replay_of_another_members_entry_is_unreadable() {
+    let (mut bridge, space, id) = with_task();
+    let gone = open(&mut bridge, &space, &id, "body");
+    let member = match field(&gone, "member") {
+        Some(Value::Text(member)) => member.clone(),
+        other => panic!("member: {other:?}"),
+    };
+    assert_eq!(member.len(), 64);
+    let client = unsigned(&gone, "client");
+    let unwritten = type_paragraph(&doc(client), "Typed by another member");
+    close(&mut bridge, unsigned(&gone, "lease"));
+    let args = with(
+        target(&space, &id, "body"),
+        &[
+            ("client", Value::Unsigned(client)),
+            ("update", Value::Bytes(unwritten)),
+            ("member", Value::Text("ab".repeat(32))),
+        ],
+    );
+    let answer = ok(&mut bridge, "richText.replay", args);
+    assert_eq!(outcome(&answer), "unreadable");
+    assert_eq!(shown(&mut bridge, &space, &id), "");
+}
