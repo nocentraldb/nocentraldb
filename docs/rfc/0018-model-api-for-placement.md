@@ -8,7 +8,7 @@ It builds on the schema of [RFC 0005](0005-schema-and-model-lock.md), the links 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0018 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-11-27. [R3](#r3-named-equality-and-order-in-an-index), [R4](#r4-one-reference-type), [R1](#r1-ncedge), with `space.references`, and [R2](#r2-an-index-through-a-reference-with-fields-of-the-referenced-object) are built, R2 with `$targets` in TypeScript only (the Rust form is open, NOC-643). The [follow-up tickets](#follow-up-tickets) build each requirement on its own.
+**Status.** Decided, 2026-11-27. [R3](#r3-named-equality-and-order-in-an-index), [R4](#r4-one-reference-type), [R1](#r1-ncedge), with `space.references`, and [R2](#r2-an-index-through-a-reference-with-fields-of-the-referenced-object) are built, R2 with `$targets` in TypeScript and `Object::target` in Rust. The [follow-up tickets](#follow-up-tickets) build each requirement on its own.
 
 **At 0.1.** Not built. Release 0.1 has today's index form (`nc.index(fields, { equal })` and `.equal(...)`), `nc.link` and `nc.ref` as two field types, no edge collection and no index through a reference.
 
@@ -299,7 +299,7 @@ page.items[0].$targets.project;    // the project, as space.get reads it in its 
 - **The reference** is an `nc.ref` field of the collection, an edge's end or any other. The rule is the same for every collection; edges are where it is needed first.
 - **The field** must be declared, with one field type, in every collection the reference names, and that type must be one an index takes ([RFC 0005, "Indexes"](0005-schema-and-model-lock.md#indexes)). One step only: `project.area.name` is refused.
 - **The lock** writes the through field as its path, `{ "direction": "asc", "field": "project.state" }`. A field name never holds a dot, so a core that does not know through indexes refuses the lock with an unknown field, instead of reading the index on a field of its own collection.
-- **A query** fixes a through field in `where` with a value of the target's field type, as for any field. Each item is the referencing object, and `$targets` holds, per reference the index reads through, the target as `space.get` reads it in its own space.
+- **A query** fixes a through field in `where` with a value of the target's field type, as for any field. Each item is the referencing object, and `$targets` holds, per reference the index reads through, the target as `space.get` reads it in its own space. In Rust, which has no `$` names, `item.target("project")` gives it as an `Option<&Object>`: `None` for a reference the index does not read through, and for an object read by id or through another index; `Page` keeps its fields (2026-11-29, NOC-643; [decision](../../factory/decisions/2026-11-29-NOC-643-in-rust-object-target-gives-the-target-an-index-through-a-reference-reads-and-page-keeps-its-fields.md)).
 
 ### Which rows it holds
 
@@ -405,3 +405,4 @@ It adds an index form and through fields to [RFC 0005](0005-schema-and-model-loc
 - 2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, as the owner decided (NOC-620)
 - 2026-11-29 · An index through a reference is built, with `$targets` in TypeScript, and measured natively and in Chromium (NOC-570)
 - 2026-11-29 · "An end that moves" and `space.references` are built: an edge moved or copied with its ends takes the id they derive, and `follow` replaces an edge to follow its end, as the owner decided (NOC-622, NOC-623)
+- 2026-11-29 · In Rust, `Object::target` gives the targets that TypeScript reads as `$targets`, as the owner decided (NOC-643)
