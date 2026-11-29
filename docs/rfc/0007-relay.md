@@ -89,8 +89,8 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `subscribe` | member → relay | 2 req, 3 space, 4 epoch, 5 after |
 | `unsubscribe` | member → relay | 2 req, 3 space |
 | `added` | relay → member | 3 space |
-| `keys` | member → relay | 2 req, 3 space |
-| `keys` | relay → member | 2 req, 3 space, 4 envelopes, 5 chain |
+| `keys` | member → relay | 2 req, 3 space, 4 epoch, 5 after |
+| `keys` | relay → member | 2 req, 3 space, 4 envelopes, 5 chain, 6 members, 7 next |
 | `person-keys` | member → relay | 2 req, 3 space |
 | `person-keys` | relay → member | 2 req, 3 space, 4 records |
 | `put-person-keys` | member → relay | 2 req, 3 space, 4 records |
@@ -107,7 +107,7 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `limits` | 1 largest message, 2 changes per push, 3 largest frame | `challenge`, key 6 |
 | `upload reference` | 1 upload id | An element of `push`'s frames, in place of a frame's bytes |
 | `result` | 1 accepted position, 2 duplicate position, 3 rejected code | An element of `pushed`'s results; it holds exactly one of the three keys |
-| `entry` | 1 position, 2 accepted at, 3 frame or download | An element of `entries`' entries, and of `keys`' envelopes and chain; `error`'s removal, always with its frame |
+| `entry` | 1 position, 2 accepted at, 3 frame or download | An element of `entries`' entries, and of `keys`' envelopes, chain and members; `error`'s removal, always with its frame |
 | `download` | 1 url, 2 size | An entry's key 3, in place of a frame's bytes |
 | `record` | 1 person-key id, 2 generation, 3 writer member id, 4 wrapped, 5 signature | An element of `person-keys`' and `put-person-keys`' records |
 
@@ -180,7 +180,7 @@ entry = {position, accepted at, frame | {download: url, size}}
 
 The relay answers with the entries after the cursor, in position order, up to `limit` and up to the message size. Positions are dense, so the member sees at once whether the page is complete: the last entry's position is the next cursor, and the member pulls again until it reaches `head`. `accepted at` is the relay's clock when it appended the change; RFC 0002 uses it only as a diagnostic.
 
-A cursor is valid only in the epoch it was taken in. A `pull` or `subscribe` that names another epoch gets `epoch_changed`, never entries. A member that has never pulled a space starts at cursor 0. A member that joins a space pulls the whole log, as RFC 0003 requires, so that it can walk the key chain and decrypt the full history.
+A cursor is valid only in the epoch it was taken in. A `pull`, `subscribe` or `keys` that names another epoch gets `epoch_changed`, never entries. A member that has never pulled a space starts at cursor 0. A member that joins a space pulls the whole log, as RFC 0003 requires, so that it can walk the key chain and decrypt the full history. Before that first pull, it reads the space's control changes through `keys` ([Keys and the person-key store](#keys-and-the-person-key-store)), so that it can open each change of the pull as its page arrives, instead of only once the pull reaches its own key envelope at the head of the log (2026-11-29, NOC-637).
 
 ### Subscribe: follow a space live
 
@@ -200,12 +200,15 @@ A subscription lives as long as its connection. When the relay appends a members
 
 ### Keys and the person-key store
 
-Key envelopes and key chain entries are control changes, so they arrive with the log. Two requests let a member find its keys without reading the whole log first, and keep the person-key store that RFC 0003 puts on the relay:
+Key envelopes, key chain entries, the genesis and membership entries are control changes, so they arrive with the log. Two requests let a member read them, and its keys, without reading the whole log first, and keep the person-key store that RFC 0003 puts on the relay:
 
 ```text
-member → relay   keys              {req, space}
-relay  → member  keys              {req, space, envelopes: [entry], chain: [entry]}
-                                   the key envelopes addressed to this member id, and the key chain entries
+member → relay   keys              {req, space, epoch, after: position}
+relay  → member  keys              {req, space, envelopes: [entry], chain: [entry], members: [entry], next}
+                                   envelopes: the key envelopes addressed to this member id
+                                   chain:     the key chain entries
+                                   members:   the genesis and the membership entries
+                                   next:      the position to ask again after; absent when the answer is complete
 
 member → relay   person-keys       {req, space}
 relay  → member  person-keys       {req, space, records: [record, ...]}
@@ -214,6 +217,18 @@ relay  → member  ok                {req}
 
 record = {person-key id, generation, writer member id, wrapped, signature}
 ```
+
+**What `keys` returns.** The control changes of the space after `after`, in position order, whatever their verdict, sorted into three lists: the key envelopes addressed to the member that asks, every key chain entry, and every genesis and membership entry. An equivocated genesis comes with the genesis, so that the member picks the same one every member picks ([RFC 0008, "How the relay and members recognise it"](0008-membership.md#how-the-relay-and-members-recognise-it)). Each is an entry as a pull gives it, with its position, its time of acceptance and its frame, or a download for a frame that does not fit into the message. A member sends `keys` with `after` 0 before its first pull of a space it holds no space key for: a space that `welcome` or `added` names and that it is joining. The answer holds what the member needs to open its envelope and the changes after it: the envelope's author is known only from the genesis or a membership entry that adds it, that entry is valid only when its own author held the right to write it, back to the genesis ([RFC 0008, "Folding the membership state"](0008-membership.md#folding-the-membership-state)), and the authors of sealed changes are known from the same entries. The envelopes and the chain alone would open a space only where the creator wrote every envelope and every change.
+
+**Every membership entry, not a chosen few.** The relay returns every genesis and membership entry of the space, not the ones it judges the member needs: which entries make an envelope's author a member is what the member's fold decides, and a relay that chose them would decide part of a check the member must run itself. A space's membership entries are few beside its sealed changes: one add per member, plus each removal and change of role.
+
+**Pages.** An answer is one message, at most 23 KiB, like every message ([Transport and encoding](#transport-and-encoding)). The relay reads the log after `after` and stops when the next entry would not fit, or when it has read as much of the log as one answer may read, a bound each backend sets so that one answer stays within its time limits. `next` is then the last position it read, and the member asks again with `after` set to it, until an answer comes without `next`. An answer may hold no entry at all, when the relay read up to its bound without meeting a control change. `epoch` is the relay epoch the member's positions belong to, as for a pull: when the epoch changed between two answers, the relay answers `epoch_changed`, and the member starts again at 0 under the new epoch.
+
+**How the member checks it.** It takes every entry of the answer through RFC 0002's steps, as it takes the same changes from a pull: the frame decodes and is canonical, its signature verifies, the genesis derives the space id, and each membership entry is valid in its causal past ([RFC 0008, "Folding the membership state"](0008-membership.md#folding-the-membership-state)). It opens its envelope only if the envelope passes those checks, and walks the key chain from there. None of this rests on the relay: every entry is a signed control change that the member would accept or reject the same way from a pull, so a relay that alters one gets it rejected. A relay that leaves an entry out, or holds back the last page, only delays what the pull then brings: the pull reads the whole log in dense positions, so the member sees any entry the relay left out of `keys` when the pull reaches it. A relay that leaves out a removal can make the member fold the removed member's later changes for that while; they are un-folded when the pull brings the removal, as for any member that is behind ([RFC 0006, "Control changes and changes that wait for them"](0006-local-view.md#control-changes-and-changes-that-wait-for-them)). The relay can withhold changes or show members different subsets of a log in any case (GENESIS.md); `keys` gives it no other power.
+
+**What the member does with it.** It appends the entries to its log with their relay positions and folds them, one transaction per answer, as a page of a pull ([RFC 0006, "A space being joined"](0006-local-view.md#a-space-being-joined)). Its cursor does not move: the pull still starts at 0, and brings the same changes again, which the member recognises by their ids (RFC 0002). Then every page of the pull folds as it arrives. A member that gets an answer without key 6 is talking to an older relay, whose answer holds only the envelopes and the chain: it folds what came and pulls from 0, and the space opens only when the pull reaches its envelope.
+
+**What it does not return.** Account key statement entries, person-key entries, shred entries and erasure decisions come with the pull alone. An account key statement entry can reject an add whose certificate names a superseded account key ([RFC 0008, "Account key statement entry"](0008-membership.md#account-key-statement-entry)); until the pull brings it, the member folds that add, and the changes of its member, which are un-folded when the statement entry arrives. Every member that holds the same changes still ends in the same state (principle 2).
 
 The store follows [RFC 0003, "The person key"](0003-keys-and-cryptography.md#the-person-key). The relay cannot see inside a wrapped person key, so it relies on what sits outside the wrapping and on the log:
 
@@ -504,6 +519,7 @@ One conformance test suite, run against every backend, holds these rules, so a n
 | One space per unlisted account | A row of `guest_spaces`, keyed by the account's identity, inserted in the append's transaction after a check that none is there. | The same table, with the identity as its primary key, inserted in the append's transaction. | An item of `spaces` under the account's 32-byte identity, put with `attribute_not_exists` in the append's transaction. (2026-11-13, #288) |
 | Highest statement number per identity | A row of `statements`, raised with `MAX` in the append's transaction. | The same table, raised with `GREATEST` in the append's transaction. | An item of `spaces` under the identity and the byte `s`, updated in the append's transaction on the condition that the stored number is lower; when that condition fails, the transaction goes again without the update. (NOC-420) |
 | Admission per identity | A row of `admissions`, keyed by the identity; `admit` upserts it and keeps `created`, and the append's transaction raises `created` after a check that it is below `spaces`. | The same table; the append raises `created` with `UPDATE ... WHERE created < spaces` in its transaction. | An item of `spaces` under the identity and the byte `a`; `admit` is an `UpdateItem` that keeps `created`, and the append raises it on the condition that it is below `spaces`. (NOC-469) |
+| Control changes for `keys` | The space's range of the primary key, `kind` compared in each row; a row's frame is read only for a control change, except where it sits on the row's own page. | The same range, with `kind` in the `WHERE` clause. | A `Query` on the space from `after`, with a filter expression on `kind`: DynamoDB reads, and bills, every item of the range before the filter ([Joining a space](#joining-a-space)). |
 | Large frames | Kept inline. | Kept inline. | Frames above 8 KiB in S3, the entry points to them. |
 | Notifier | In process. | In process, plus `LISTEN`/`NOTIFY` across relay processes. | API Gateway's connection API. |
 
@@ -614,6 +630,15 @@ One change of about 1 KiB, appended alone, costs 8 write units: 2 for the `log` 
 
 Telling a connected member that it was added changes neither table below by more than its rounding. The global secondary index on member id in `connections` adds one write unit to each connection item written: cents a month for a small team, and about 5 USD for 1,000 agents that reconnect 1 million times a month with three subscriptions each. An `added` message is one API Gateway message per open connection of the added member, as rare as members being added.
 
+### Joining a space
+
+A member that joins reads the space's control changes through `keys`, then pulls the whole log ([Keys and the person-key store](#keys-and-the-person-key-store)). The pull costs what it always cost. `keys` adds a second read of the log's range, because no backend holds the control changes apart from the sealed ones:
+
+- **On SQLite**, `keys` walks the space's rows in position order and compares each row's kind. A frame that does not fit on its row's page is not read for a sealed change, but most changes are under 1 KiB and sit on their page, so a join reads about as much of the database file as its pull does, once more. On a self-hosted relay that costs time on the relay's disk and nothing else.
+- **On DynamoDB**, `keys` is a `Query` with a filter expression: DynamoDB reads every item of the range, bills it in read units, and only then drops the sealed ones. A consistent read costs one read unit per 4 KB read, so a join of a space of 100,000 changes of about 1 KiB reads about 110 MB twice, about 27,500 read units for `keys` and as many for the pull: about 0.0035 USD each at 0.125 USD per million. It reads at most 1 MB per `Query` page, so `keys` takes about 110 pages, spread over the answers the member asks for, each within the bound its Lambda invocation may read. A space of 3,000 changes costs a thirtieth of that.
+
+Joins are rare beside writes, so neither table below changes by more than its rounding. A control-only index, such as a partial index on SQLite or Postgres, or a global secondary index or a separate item collection on DynamoDB, would make `keys` read only the control changes; it is not part of the design.
+
 ### A small team
 
 Ten people with two devices each and ten agents, 30 members in 20 spaces of about 8 members each. Together they write 20,000 changes a day, 600,000 a month; each change reaches about 7 other members live.
@@ -665,7 +690,7 @@ At this scale, a long-running WebSocket server on ECS Fargate behind a load bala
 
 **On reconnect**, a member:
 
-1. Authenticates and, for every space, **pulls** from its last confirmed cursor up to the head (from 0, if the relay epoch changed), folding as it goes. It recognises changes it already holds, for example from another member directly, by their ids.
+1. Authenticates and, for every space, **pulls** from its last confirmed cursor up to the head (from 0, if the relay epoch changed), folding as it goes. For a space it joins and holds no space key for, it first reads the control changes through `keys`. It recognises changes it already holds, for example from another member directly, by their ids.
 2. **Pushes** every change in its log that has no relay position yet, in the order of its local log, in pushes of at most 32: its own changes and the ones it received directly from other members. Changes the relay already holds come back as `duplicate`, with their position.
 3. Records the relay position of every change, and **subscribes** from its new cursor.
 
@@ -705,7 +730,7 @@ This RFC agrees with GENESIS.md and RFC 0001. It makes them, and RFC 0002, more 
 | Question | This RFC's answer |
 | --- | --- |
 | How does a member talk to the relay? | One WebSocket connection, CBOR messages, authenticated by a challenge signed with its member key. |
-| What can it do? | Push changes, pull from a cursor, subscribe to a space, fetch its key envelopes, read and write the person-key store. |
+| What can it do? | Push changes, pull from a cursor, subscribe to a space, read a space's control changes and its own key envelopes before the log, read and write the person-key store. |
 | What does the relay check? | Canonical frames, signatures, membership of author and uploader, membership rules, duplicates. All with public data. |
 | What does it see? | Membership, who writes when and how much, who is online from where, who follows what, how many persons a space holds keys for. The server on AWS sees more, as its settings allow. No content. |
 | How do backends stay interchangeable? | All checks in one core; backends implement one storage interface and pass one conformance suite. |
@@ -736,6 +761,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-11-23 · A change at the 16 MiB limit fits in 256 MiB of core memory, natively and in a browser tab's WebAssembly memory; a phone was not measured.** ([decision](../../factory/decisions/2026-11-23-NOC-479-a-change-at-the-16-mib-limit-fits-in-256-mib-of-core-memory.md))
 - **2026-11-23 · The SDK splits a write above the largest frame between objects, and refuses one object above it.** ([decision](../../factory/decisions/2026-11-23-NOC-421-a-write-above-the-relay-change-limit-is-split-between-objects.md))
 - **2026-11-27 · A self-hosted `ncdb-relay` takes its admission keys with `--admission-key`, once per key.** ([decision](../../factory/decisions/2026-11-27-NOC-500-a-self-hosted-ncdb-relay-takes-admission-keys-with-admission-key.md))
+- **2026-11-29 · A member that joins a space reads its control changes first, through a `keys` request that also returns the genesis and the membership entries, in pages.** ([decision](../../factory/decisions/2026-11-29-NOC-637-a-new-member-reads-a-space-s-control-changes-first-and-db-spaces-reports-a-space-being-joined.md); [decision](../../factory/decisions/2026-11-29-NOC-641-keys-returns-every-genesis-and-membership-entry-in-pages-after-a-position-of-one-epoch.md))
 
 ## History
 
@@ -762,3 +788,4 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - 2026-11-23 · Large changes states the memory budget of a change at the 16 MiB limit, 256 MiB, which a release-only guard test holds (NOC-479)
 - 2026-11-23 · The SDK splits a write above the largest frame between objects and refuses one object above it, so its own writes no longer meet `too_large` (NOC-421, #468)
 - 2026-11-27 · Admit names `--admission-key`, with which a self-hosted `ncdb-relay` takes its admission keys (NOC-500)
+- 2026-11-29 · `keys` also returns the genesis and the membership entries, in pages, and a member that joins a space sends it before its first pull, so that it opens each change as it arrives; Joining a space states what that costs (NOC-637, NOC-641)

@@ -130,3 +130,61 @@ pub(crate) fn again_in_write(
         .filter(|(name, _)| !ends.contains(name))
         .collect()
 }
+
+/// The id the edge `object` takes in the new space of a move of the
+/// objects `moved` from `old` to `new` (Carsten, 2026-11-29, NOC-622 Q1 A):
+/// when the move writes an end with the new space, because its target in
+/// `old` moves along, the id those ends derive in `new`; otherwise, and for
+/// an object of any other collection, its own id. The trace in `old` keeps
+/// the old id.
+pub(crate) fn moved_id(
+    model: &Model,
+    object: &Object,
+    moved: &std::collections::BTreeSet<CoreObjectId>,
+    (old, new): (CoreSpaceId, CoreSpaceId),
+) -> CoreObjectId {
+    let own = object.id().0;
+    let Some(ends) = model.edges.get(object.collection()) else {
+        return own;
+    };
+    let mut rewritten = false;
+    let mut targets = Vec::with_capacity(2);
+    for end in ends {
+        let value = object.fields().get(end).and_then(Option::as_ref);
+        let Some(mut at) = value.and_then(|value| target(value, Some(old))) else {
+            return own;
+        };
+        if at.0 == old && moved.contains(&at.1) {
+            at.0 = new;
+            rewritten = true;
+        }
+        targets.push(at);
+    }
+    match rewritten {
+        true => id(object.collection(), [targets[0], targets[1]]),
+        false => own,
+    }
+}
+
+/// The ends of the copy of the edge `object` in the ad-hoc space `ad_hoc`,
+/// in the order of `edge` in the lock, where `copies` maps each copied
+/// source, by its space and id, to its copy: each end names its target's
+/// copy when the target was copied, and the source otherwise (Carsten,
+/// 2026-11-29, NOC-622 Q4 A, NOC-649 Q1 A). `None` when an end is not set,
+/// and for an object of any other collection: such a copy keeps a fresh
+/// id.
+pub(crate) fn copied_ends(
+    model: &Model,
+    object: &Object,
+    copies: &std::collections::BTreeMap<(CoreSpaceId, CoreObjectId), CoreObjectId>,
+    ad_hoc: CoreSpaceId,
+) -> Option<[(CoreSpaceId, CoreObjectId); 2]> {
+    let ends = model.edges.get(object.collection())?;
+    let space = object.space().0;
+    let copied = |end: &String| {
+        let value = object.fields().get(end)?.as_ref()?;
+        let source = target(value, Some(space))?;
+        Some(copies.get(&source).map_or(source, |copy| (ad_hoc, *copy)))
+    };
+    Some([copied(&ends[0])?, copied(&ends[1])?])
+}

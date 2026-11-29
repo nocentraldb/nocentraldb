@@ -78,4 +78,32 @@ impl View {
         };
         Ok(Some(Row { object, fields }))
     }
+
+    /// The ids of the objects of `collection` in `space` for which the view
+    /// holds a state of the field `field`, in id order: the objects a
+    /// reference field may name a target in, for a scan of a space's
+    /// references (RFC 0018, "An end that moves").
+    pub fn ids_with_field(
+        &self,
+        space: SpaceId,
+        collection: &str,
+        field: &str,
+    ) -> Result<Vec<ObjectId>, Error> {
+        if !self.model.collections.contains_key(collection) {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT object_id FROM {} WHERE space_id = ?1 AND field = ?2 ORDER BY object_id",
+            states(collection)
+        ))?;
+        let rows = statement.query_map(params![space.0, field], |r| r.get::<_, Vec<u8>>(0))?;
+        rows.map(|row| {
+            let bytes = row?;
+            let id: [u8; 16] = bytes
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_OBJECT_ID))?;
+            Ok(ObjectId(id))
+        })
+        .collect()
+    }
 }

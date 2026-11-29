@@ -15,7 +15,10 @@
 // it already took, tells the others, and releases the lock. A tab waits for
 // the lock only while its page is visible or it has calls to send, so the
 // visible tab takes over. A call that reaches a tab that no longer owns the
-// database is declined, never run, and goes to the next owner.
+// database is declined, never run, and goes to the next owner. What the
+// page writes as it is hidden, through a hide hook, is written before the
+// database is given up: a page that goes away for good runs no next owner
+// (NOC-648).
 //
 // What this module gives `connect` is a `Core` like the worker's: the
 // bridge's bytes pass through unchanged. Internal: the package's entry
@@ -464,12 +467,34 @@ export const tabCore = async (
     post({ kind: "who" });
     queue();
   }
+  // What the page writes as it is hidden, such as a rich-text binding's
+  // unwritten edits (NOC-648).
+  const hooks = new Set<() => Promise<unknown>>();
+
+  /** Hidden: the database is given up, or this tab stops waiting for it. */
+  const leave = () => {
+    if (closed || visible()) return;
+    if (worker !== undefined) giveUp();
+    else unqueueIfIdle();
+  };
+
+  /** The page is hidden: the hooks write first, and the database is given up once their calls are answered, so their calls reach this tab's worker or the owner's, not a later owner a page that goes away never runs (NOC-648). With no hook, it is given up at once. */
+  const hide = () => {
+    if (hooks.size === 0) return leave();
+    const writes = [...hooks].map((hook) => {
+      try {
+        return hook();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    });
+    void Promise.allSettled(writes).then(leave);
+  };
+
   platform.page?.onVisibility((now) => {
     if (closed) return;
-    if (!now) {
-      if (worker !== undefined) giveUp();
-      else unqueueIfIdle();
-    } else queue();
+    if (!now) hide();
+    else queue();
   });
 
   const shutDown = () => {
@@ -520,5 +545,9 @@ export const tabCore = async (
     },
     terminate: shutDown,
     listen: events.listen,
+    onHide: (hook) => {
+      hooks.add(hook);
+      return () => hooks.delete(hook);
+    },
   };
 };
