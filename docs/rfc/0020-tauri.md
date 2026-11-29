@@ -271,4 +271,4 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 ## History
 
 - 2026-11-29 · First published as a draft (NOC-656)
-- 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672)
+- 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672, #571)
