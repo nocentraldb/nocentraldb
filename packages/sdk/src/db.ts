@@ -344,6 +344,8 @@ export interface Db {
   readonly account: {
     /** The account's identity, its recovery key in hexadecimal: public, the same on every device and agent of the account and after a recovery, and what the app's backend signs an admission for (RFC 0015, "In the SDK"). `null` while the database waits to be paired. */
     readonly identity: string | null;
+    /** How this database came to its account: `"created"` where it drew the account, so the app seeds its first data here; `"paired"` after a pairing, so the account's data reaches it through sync; `"recovered"` after `recover`. `null` while the database waits to be paired (RFC 0010, "The account space"; NOC-586). */
+    readonly origin: "created" | "paired" | "recovered" | null;
     /** The recovery code while the person has not confirmed they stored it, else `null`; shown again on every open until then. */
     recoveryCode(): Promise<RecoveryCode | null>;
     /** `accountRecovered` on the open that recovered the account with `recover`, else `null`. */
