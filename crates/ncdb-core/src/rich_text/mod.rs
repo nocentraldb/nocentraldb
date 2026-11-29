@@ -168,7 +168,7 @@ impl RichText {
         let Ok(update) = placeholder::update(&edit.update, edit.runs()) else {
             return;
         };
-        let Ok(document) = document::apply(&state.document, &update) else {
+        let Ok(document) = document::apply(&state.document, &update, &mut state.loaded.0) else {
             return;
         };
         state.document = document;
@@ -220,7 +220,7 @@ impl RichText {
         if self.fit(state, edit) == Fit::Later {
             return Err(OperationParkReason::MalformedArguments);
         }
-        state.document = document::apply(&state.document, &edit.update)
+        state.document = document::apply(&state.document, &edit.update, &mut state.loaded.0)
             .map_err(|_| OperationParkReason::MalformedArguments)?;
         state.edits.insert(edit.id, Record::of(edit));
         state
