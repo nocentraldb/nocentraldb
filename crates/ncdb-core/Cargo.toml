@@ -64,6 +64,21 @@ data-encoding = { version = "=2.11.1", default-features = false, features = ["al
 # release, which tests/sqlite_release.rs checks on both targets.
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "ffi-sqlite-wasm-rs"] }
 
+# Rich text, `ncdb/richText` rule 1 (RFC 0013), is built in every build of
+# the crate, a build from crates.io included (Carsten, 2026-11-29, NOC-628,
+# A; NOC-640): build.rs sets the compiler cfg `ncdb_rich_text` the code is
+# written against, and no feature turns it on or off. Yrs applies a field's
+# Yjs updates, pinned exactly, since rule 1 is Yjs's integration as this
+# version implements it (RFC 0013, "How rich text meets the plugin
+# contract").
+yrs = "=0.28.2"
+# Reads the Markdown of an agent's anchored edit back into blocks, inline
+# content and marks (RFC 0013, "An agent: anchored edits"), with the source
+# offset of each event, so that a quote's ends can be checked against the
+# Markdown it was found in. Without default features: no HTML writer and
+# no command line.
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "=0.4.3", default-features = false, features = ["wasm_js"] }
 # The browser's SQLite (RFC 0006, "The browser"), pinned here although
@@ -84,25 +99,6 @@ web-sys = { version = "=0.3.107", default-features = false, features = ["std", "
 # reason: libsqlite3-sys 0.39.1 builds SQLite 3.54.1 with `bundled`.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libsqlite3-sys = { version = "=0.39.1", default-features = false }
-
-# Rich text, `ncdb/richText` rule 1 (RFC 0013), is built only with the
-# compiler cfg `ncdb_rich_text`, which the project's own CI (RUSTFLAGS,
-# crates/ncdb-core/moon.yml) and the npm package's build
-# (packages/sdk/build.mjs) set; a build from crates.io leaves it off
-# (NOC-606). A cfg, not a
-# feature, so no embedder can turn it on through Cargo. Without it, a
-# rich-text field's operations park as "unknown type" and are kept. Yrs
-# applies a field's Yjs updates, pinned exactly, since rule 1 is Yjs's
-# integration as this version implements it (RFC 0013, "How rich text
-# meets the plugin contract").
-[target.'cfg(ncdb_rich_text)'.dependencies]
-yrs = "=0.28.2"
-# Reads the Markdown of an agent's anchored edit back into blocks, inline
-# content and marks (RFC 0013, "An agent: anchored edits"), with the source
-# offset of each event, so that a quote's ends can be checked against the
-# Markdown it was found in. Without default features: no HTML writer and
-# no command line.
-pulldown-cmark = { version = "=0.13.6", default-features = false }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ncdb_rich_text)"] }
