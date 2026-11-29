@@ -59,6 +59,12 @@ impl View {
         Ok(())
     }
 
+    /// Forgets it, when the pairing that set it did not complete.
+    pub fn clear_origin(&mut self) -> Result<(), Error> {
+        self.conn.execute("DELETE FROM origin", [])?;
+        Ok(())
+    }
+
     /// How the database came to its account, or `None` when it keeps
     /// nothing: it waits to be paired, or it is from before the table.
     pub fn origin(&self) -> Result<Option<Origin>, Error> {
