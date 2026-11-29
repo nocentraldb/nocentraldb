@@ -5,10 +5,13 @@
 // reads as `{ space, id }` even where the lock keeps it as `ncdb/link`,
 // whose value the core reads as an object id (RFC 0018, "One function, two
 // cases" and "Existing link fields read as references"). A first document
-// from Markdown sends `{ $markdown }` (RFC 0013, "The first content"); a
-// core without rich text refuses it with `notSupported`, as `space.richText`
-// is (Carsten, 2026-11-28, NOC-590 2a). Internal, split from connect.ts.
+// from Markdown sends `{ $markdown }` (RFC 0013, "The first content"), an
+// agent's anchored edits `{ $edit: { version, edits } }` (RFC 0013, "An
+// agent: anchored edits"); a core without rich text refuses both with
+// `notSupported`, as `space.richText` is (Carsten, 2026-11-28, NOC-590 2a).
+// Internal, split from connect.ts.
 
+import { Anchored } from "./anchored.ts";
 import { fromCore, toCore } from "./dates.ts";
 import { SetElements } from "./elements.ts";
 import { NcError } from "./error.ts";
@@ -49,11 +52,12 @@ export const valuesOf = (described: Described, richText: () => boolean) => {
     }
     // Sent as written, without the NFC of a string, as the Rust SDK sends
     // it, so the same Markdown gives the same document (NOC-578).
-    if (written instanceof Markdown) {
+    if (written instanceof Markdown || written instanceof Anchored) {
       if (!richText()) {
         throw new NcError("notSupported", texts.RICH_TEXT_NOT_SUPPORTED);
       }
-      return { $markdown: written.markdown };
+      if (written instanceof Markdown) return { $markdown: written.markdown };
+      return { $edit: { version: written.version, edits: written.edits } };
     }
     if (written instanceof SetElements) {
       const elements = written.elements.map((e) =>

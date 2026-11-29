@@ -1,0 +1,7 @@
+# 2026-11-28 · NOC-624 · The agent's rich-text read and edit take these public names and shapes in both SDKs
+
+- Decided by: Carsten (2026-11-28, NOC-624, pm's reading on Q1–Q3)
+- Why: they follow RFC 0013's names, and `RichTextReading` gives its parts by methods, as `RichText` already does; the TypeScript edit value works as `FirstDocument` does.
+- Instead of: a public field `version` on Rust's `RichTextReading`, as RFC 0013's example wrote `&body.version`.
+- What this changes: Rust has `Space::read_rich_text(&self, collection, id, field) -> Result<RichTextReading, Error>`, with `markdown()` and `version()`; `RichTextVersion` is opaque, `Clone`, with a redacted `Debug`; `RichTextEdit::at(&RichTextVersion)` with `.replace`, `.insert_after` and `.append`, and `impl From<RichTextEdit> for Value`; the five anchored-edit `ErrorCode`s sit behind the cfg `ncdb_rich_text`. TypeScript has `space.readRichText(collection, id, field): Promise<RichTextReading>` with `{ markdown, version }`, where `RichTextVersion` is a branded opaque string; `nc.richText.edit(version, edits)` with `{ quote, replacement } | { after, insert } | { append }` gives a `RichTextEdit` that only a rich-text field takes. A version read from one field and written into another is refused with `invalidValue`, and `readRichText` on a core without rich text is refused with `notSupported`. RFC 0013's Rust example writes `body.version()`.
+- Topics: rich-text, rfc-0013, rfc-0009, naming, agents

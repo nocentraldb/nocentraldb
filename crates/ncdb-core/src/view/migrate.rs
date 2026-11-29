@@ -24,7 +24,7 @@ use super::{Error, log_table, schema};
 use crate::field_op::Origin;
 use crate::ids::SpaceId;
 use crate::log::{Log, OperationParkReason, ParkedOperation, State};
-use crate::receive::{Checks, Fold, fold_one, understand};
+use crate::receive::{Checks, Fold, fold_checked};
 use crate::unfold::{fold_revived, leaves_placeholders, refold_displaced, refold_placed};
 
 /// What a model adds to the model the view's tables were folded by.
@@ -127,17 +127,23 @@ pub(super) fn run<C: Checks>(
         schema::add_column(conn, collection, name, field)?;
     }
     for index in &additions.indexes {
-        schema::create_index(conn, index)?;
+        schema::create_index(conn, model, index)?;
     }
     conn.execute(
         "UPDATE meta SET value = ?1 WHERE key = 'model'",
         [schema::hex(&model.hash())],
     )?;
     if !additions.folds() {
+        // A new index through a reference reads what the view holds.
+        if !additions.indexes.is_empty() {
+            super::derive::fill_all(conn, model)?;
+        }
         return Ok(());
     }
     let place = additions.keeps_placeholders();
-    fold_parked(conn, model, &mut logs, checks, unknown, place)
+    fold_parked(conn, model, &mut logs, checks, unknown, place)?;
+    // The operations folded now went past Derive.
+    super::derive::fill_all(conn, model)
 }
 
 /// Folds the operations parked for a reason `retry` names, in every change
@@ -210,7 +216,8 @@ pub(super) fn fold_parked<C: Checks>(
                     author: change.header().author,
                     stamp: payload.clock,
                 };
-                let folded = understand(op, &fold).and_then(|()| fold_one(op, origin, &mut fold));
+                let other = space_checks.other_account(&change.header().into());
+                let folded = fold_checked(op, origin, other, &mut fold);
                 if let Err(reason) = folded {
                     still.push(ParkedOperation { position, reason });
                 }

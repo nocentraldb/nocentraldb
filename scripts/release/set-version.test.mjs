@@ -336,3 +336,40 @@ test("Cargo.lock follows the version without a cargo registry cache, as in a fre
     ),
   );
 });
+
+test("a pin of a workspace package in peerDependencies or dependencies takes the version, and a workspace: range and other pins stay", (t) => {
+  const sdk = `${JSON.stringify({ name: "@x/sdk", version: "0.1.0" }, null, 2)}\n`;
+  const editor = `${JSON.stringify(
+    {
+      name: "@x/editor",
+      version: "0.1.0",
+      dependencies: { "@x/sdk": "0.1.0", other: "1.0.0" },
+      devDependencies: { "@x/sdk": "workspace:*" },
+      peerDependencies: { "@x/sdk": "0.1.0", yjs: "13.6.33" },
+    },
+    null,
+    2,
+  )}\n`;
+  const dir = fixture(t, {
+    "Cargo.toml": CARGO,
+    "crates/b/Cargo.toml": crate("b"),
+    "crates/c/Cargo.toml": crate("c"),
+    "packages/sdk/package.json": sdk,
+    "packages/editor/package.json": editor,
+  });
+  const r = run(dir, "0.2.0-alpha.3", "--no-lock");
+  assert.equal(r.status, 0, r.stderr);
+  const after = JSON.parse(read(dir, "packages/editor/package.json"));
+  assert.equal(after.version, "0.2.0-alpha.3");
+  assert.deepEqual(after.dependencies, {
+    "@x/sdk": "0.2.0-alpha.3",
+    other: "1.0.0",
+  });
+  assert.deepEqual(after.devDependencies, { "@x/sdk": "workspace:*" });
+  assert.deepEqual(after.peerDependencies, {
+    "@x/sdk": "0.2.0-alpha.3",
+    yjs: "13.6.33",
+  });
+  const lines = read(dir, "packages/editor/package.json").split("\n");
+  assert.equal(lines.length, editor.split("\n").length, "the layout stays");
+});

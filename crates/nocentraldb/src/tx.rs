@@ -24,6 +24,8 @@ use crate::object::Object;
 use crate::personal::Persons;
 use crate::value::{Repr, Value};
 
+mod edges;
+
 /// The options of [`Transaction::create_with`] (RFC 0009, "Personal
 /// fields").
 #[derive(Clone, Debug, Default)]
@@ -42,6 +44,9 @@ pub struct Transaction<'a> {
     /// What the view puts in front of the model's collection names: empty
     /// for the app's lock, `$` for the model the SDK ships (NOC-266).
     prefix: &'static str,
+    /// The space written, which a bare object id in an edge's end names
+    /// (RFC 0018, "`nc.edge`"); `None` where nothing creates an edge.
+    space: Option<CoreSpaceId>,
     /// The field states each move back writes against, by object and field
     /// name, in place of the trace's, which holds none
     /// ([`Transaction::move_back`]).
@@ -70,6 +75,10 @@ enum Record {
     Move(String, CoreObjectId, Option<CoreSpaceId>),
     /// The space a created object came from: a set of `$movedFrom`.
     MovedFrom(String, CoreObjectId, CoreSpaceId),
+    /// The create of an edge the copy or this transaction already holds:
+    /// no operation, but its id is among the ids the write created (RFC
+    /// 0018, "Unique per pair").
+    Again(String, CoreObjectId),
 }
 
 /// What one field of one object becomes in the change.
@@ -117,7 +126,17 @@ impl<'a> Transaction<'a> {
             model,
             records: Vec::new(),
             prefix: "",
+            space: None,
             bases: BTreeMap::new(),
+        }
+    }
+
+    /// This transaction, writing into `space`: a bare object id in an
+    /// edge's end names it.
+    pub(crate) fn in_space(self, space: CoreSpaceId) -> Transaction<'a> {
+        Transaction {
+            space: Some(space),
+            ..self
         }
     }
 
@@ -148,7 +167,13 @@ impl<'a> Transaction<'a> {
     }
 
     /// Records the creation of an object in `collection` with `values`,
-    /// and returns its new id: 128 random bits drawn on the device.
+    /// and returns its new id: 128 random bits drawn on the device. An
+    /// edge's id derives from its ends instead, so creating an edge that
+    /// exists finds it again: the write then writes only the fields that
+    /// differ from what the copy reads, and restores the edge when the copy
+    /// holds it deleted (RFC 0018, "Unique per pair"). A create of an
+    /// edge that gives no reference or object id for an end is refused with
+    /// `InvalidValue`.
     pub fn create<'v>(
         &mut self,
         collection: &str,
@@ -166,23 +191,9 @@ impl<'a> Transaction<'a> {
         values: impl IntoIterator<Item = (&'v str, Value)>,
         options: Create,
     ) -> Result<ObjectId, Error> {
-        self.create_at_with(
-            collection,
-            ObjectId(CoreObjectId::random()),
-            values,
-            options,
-        )
-    }
-
-    fn create_at_with<'v>(
-        &mut self,
-        collection: &str,
-        id: ObjectId,
-        values: impl IntoIterator<Item = (&'v str, Value)>,
-        options: Create,
-    ) -> Result<ObjectId, Error> {
         let values = self.fields(collection, values)?;
-        let id = id.0;
+        let id = crate::edge::derive(self.model, collection, &values, self.space)?
+            .unwrap_or_else(CoreObjectId::random);
         let same_as = options.same_person_as.and_then(|object| object.person_id());
         self.records
             .push(Record::Create(collection.to_owned(), id, values, same_as));
@@ -199,8 +210,78 @@ impl<'a> Transaction<'a> {
         values: impl IntoIterator<Item = (&'v str, Value)>,
     ) -> Result<(), Error> {
         let values = self.fields(collection, values)?;
+        crate::edge::no_end(self.model, collection, &values)?;
         self.records
             .push(Record::Update(collection.to_owned(), id.0, values));
+        Ok(())
+    }
+
+    /// Whether the transaction records an agent's anchored edit of a
+    /// rich-text field (RFC 0013, "An agent: anchored edits").
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn anchored(&self) -> bool {
+        self.records.iter().any(|record| match record {
+            Record::Create(_, _, values, _) | Record::Update(_, _, values) => values
+                .iter()
+                .any(|(_, value)| matches!(value.0, Repr::Anchored(_))),
+            _ => false,
+        })
+    }
+
+    /// Refuses the transaction's first anchored edit with
+    /// `RichTextOtherAccount` when `other_account`, the member writing as
+    /// another account than the space's creating account.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn refuse_anchored_if(&self, other_account: bool) -> Result<(), Error> {
+        if !other_account {
+            return Ok(());
+        }
+        for record in &self.records {
+            let (Record::Create(collection, _, values, _) | Record::Update(collection, _, values)) =
+                record
+            else {
+                continue;
+            };
+            if let Some((name, _)) = values
+                .iter()
+                .find(|(_, value)| matches!(value.0, Repr::Anchored(_)))
+            {
+                return Err(Error::new(
+                    ErrorCode::RichTextOtherAccount,
+                    crate::texts::error::rich_text_other_account(name, collection),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Replaces each anchored edit recorded with the value `update` makes
+    /// of it, given its collection, object and field, and adds each field
+    /// it made one for to `made`, also when a later one fails.
+    #[cfg(ncdb_rich_text)]
+    pub(crate) fn resolve_anchored(
+        &mut self,
+        made: &mut Vec<(String, CoreObjectId, String)>,
+        mut update: impl FnMut(
+            &str,
+            CoreObjectId,
+            &str,
+            &crate::rich_text_agent::RichTextEdit,
+        ) -> Result<Value, Error>,
+    ) -> Result<(), Error> {
+        for record in &mut self.records {
+            let (Record::Create(collection, id, values, _)
+            | Record::Update(collection, id, values)) = record
+            else {
+                continue;
+            };
+            for (name, value) in values.iter_mut() {
+                if let Repr::Anchored(edit) = &value.0 {
+                    *value = update(collection, *id, name, edit)?;
+                    made.push((collection.clone(), *id, name.clone()));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -377,6 +458,10 @@ impl<'a> Transaction<'a> {
                         replaces,
                     };
                     operations.push(field_op::move_object(id, &collection, &write));
+                    continue;
+                }
+                Record::Again(collection, id) => {
+                    created.push((id, collection));
                     continue;
                 }
                 Record::MovedFrom(collection, id, from) => {

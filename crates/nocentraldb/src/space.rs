@@ -104,6 +104,22 @@ impl Spaces<'_> {
 /// member and a random nonce. The app's spaces are of its lock's model,
 /// the account space of the model the SDK ships (`crate::account`).
 pub(crate) fn create_space(inner: &mut Inner, model: [u8; 16]) -> Result<CoreSpaceId, Error> {
+    create_space_with(inner, model, CoreObjectId::random().0)
+}
+
+/// The id of the space this member creates with `nonce` (`create_space_with`).
+pub(crate) fn space_id_of(inner: &Inner, nonce: &[u8; 16]) -> CoreSpaceId {
+    membership::space_id(inner.member.key().id(), nonce)
+}
+
+/// [`create_space`] with the nonce `nonce`, for a caller that needs the
+/// space's id before it is created, as an ad-hoc space's copied edges do
+/// (`crate::ad_hoc`).
+pub(crate) fn create_space_with(
+    inner: &mut Inner,
+    model: [u8; 16],
+    nonce: [u8; 16],
+) -> Result<CoreSpaceId, Error> {
     let member = inner.member.key();
     if inner.kind == membership::MemberKind::SubAgent {
         return Err(Error::new(
@@ -120,7 +136,6 @@ pub(crate) fn create_space(inner: &mut Inner, model: [u8; 16]) -> Result<CoreSpa
                 crate::texts::error::PAIRING_CREATES_NO_SPACE,
             )
         })?;
-    let nonce = CoreObjectId::random().0;
     let space = membership::space_id(member.id(), &nonce);
     let generation = membership::generation_id(space, member.id(), &[]);
     let key = SpaceKey::generate();
@@ -284,9 +299,11 @@ impl Space {
         F: FnOnce(&mut Transaction<'_>) -> Result<(), Error>,
     {
         let model = lock(&self.inner).model.clone();
-        let mut tx = Transaction::new(&model);
+        let mut tx = Transaction::new(&model).in_space(self.id.0);
         record(&mut tx)?;
         let mut inner = lock(&self.inner);
+        // An edge's create finds the edge this copy holds (RFC 0018, "`nc.edge`").
+        tx.edges_again(|collection, id| Object::read(&inner, self.id.0, collection, id))?;
         // Key 64: the lock this database was opened with wrote the change
         // (RFC 0002, "The writer's model").
         let writer = WriterModel {
@@ -311,6 +328,61 @@ impl Space {
 pub(crate) fn write_change(
     inner: &mut Inner,
     space: CoreSpaceId,
+    #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))] mut tx: Transaction<'_>,
+    writer: WriterModel,
+    allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+) -> Result<Written, Error> {
+    // An agent's anchored edits become rich-text updates under its leases
+    // once the member may write, and a write that fails after that gives
+    // the leases up, as the cache holds their edits as written.
+    #[cfg(ncdb_rich_text)]
+    if tx.anchored() {
+        allowed(inner)?;
+        let member = inner.member.key().id();
+        holds(
+            inner.spaces[&space].checks.resolved(),
+            member,
+            Role::Writer,
+            crate::texts::part::DOING_WRITE,
+        )?;
+        // A member of another account writes no rich text, until a
+        // dependency update: refused before an edit takes the agent's
+        // lease or uses its version (RFC 0013, "A member of another
+        // account").
+        tx.refuse_anchored_if(crate::rich_text_account::other_account(inner, space))?;
+        let mut made = Vec::new();
+        let written = tx
+            .resolve_anchored(&mut made, |collection, object, field, edit| {
+                crate::rich_text_agent::update(
+                    inner,
+                    SpaceId(space),
+                    collection,
+                    ObjectId(object),
+                    field,
+                    edit,
+                )
+            })
+            .and_then(|()| write_made(inner, space, tx, writer, |_| Ok(())));
+        if written.is_err() {
+            for (collection, object, field) in made {
+                crate::rich_text_agent::forget(
+                    inner,
+                    SpaceId(space),
+                    &collection,
+                    ObjectId(object),
+                    &field,
+                );
+            }
+        }
+        return written;
+    }
+    write_made(inner, space, tx, writer, allowed)
+}
+
+/// [`write_change`] once its values are made.
+fn write_made(
+    inner: &mut Inner,
+    space: CoreSpaceId,
     tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
@@ -333,6 +405,8 @@ pub(crate) fn write_change(
         Role::Writer,
         crate::texts::part::DOING_WRITE,
     )?;
+    #[cfg(ncdb_rich_text)]
+    crate::rich_text_account::refuse_writes(inner, space, &operations)?;
     // A change above the relay's limit is split between objects; an
     // object that does not fit into one change is refused before anything
     // is made (NOC-421).
@@ -402,6 +476,7 @@ pub(crate) fn write_change(
             origin: Origin::Local,
         },
     );
+    crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
     if !records.is_empty() {
         crate::sync::put_person_keys(inner, space, records);
     }
@@ -458,6 +533,25 @@ impl Space {
             ));
         }
         Object::read(&inner, self.id.0, collection, id.0)
+    }
+
+    /// Reads the rich-text field `field` of the object `id` of `collection`
+    /// as Markdown, with the version an agent's [`crate::RichTextEdit`]
+    /// names (RFC 0013, "An agent: anchored edits"). The database holds
+    /// the version in memory for 10 minutes from its last use, this read
+    /// or an edit made with it, and never across an open. A field nothing
+    /// was written to reads as empty Markdown. A field that is not rich
+    /// text is `InvalidValue`; an object, field or collection the copy does
+    /// not hold is `NotFound`. Any member that reads the space reads it.
+    #[cfg(ncdb_rich_text)]
+    pub async fn read_rich_text(
+        &self,
+        collection: &str,
+        id: ObjectId,
+        field: &str,
+    ) -> Result<crate::RichTextReading, Error> {
+        let mut inner = lock(&self.inner);
+        crate::rich_text_agent::read(&mut inner, self.id, collection, id, field)
     }
 }
 

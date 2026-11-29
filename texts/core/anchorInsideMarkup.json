@@ -1,0 +1,6 @@
+{
+  "id": "core.anchorInsideMarkup",
+  "kind": "core",
+  "text": "edit {edit}: an end of the quote falls inside markup; quote the markup whole",
+  "when": "When edit {edit}'s quote occurs in the version read, but nowhere with both ends on text. An agent's anchored rich-text edit (RFC 0013, \"An agent: anchored edits\"); the SDKs name it anchorInsideMarkup (Carsten, 2026-11-27, NOC-565)."
+}

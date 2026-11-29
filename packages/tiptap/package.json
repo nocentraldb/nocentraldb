@@ -1,7 +1,6 @@
 {
   "name": "@nocentraldb/tiptap",
   "version": "0.2.0",
-  "private": true,
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -18,6 +17,9 @@
   "files": [
     "dist"
   ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
   "devDependencies": {
     "@nocentraldb/sdk": "workspace:*",
     "@tiptap/core": "3.35.0",

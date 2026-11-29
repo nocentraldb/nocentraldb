@@ -1,0 +1,7 @@
+{
+  "id": "error.moveRichTextOtherAccount",
+  "kind": "error",
+  "code": "richTextOtherAccount",
+  "text": "the object {id} has a written rich-text field {name}, and until a dependency update only members of the account that created a space write its rich text, so the object is not moved or copied into that space",
+  "when": "Space::move_objects (space.move) and an ad-hoc copy, when an object with a written rich-text field goes into a space whose creating account is not the mover's (RFC 0013, \"A member of another account\"; Carsten, 2026-11-28, NOC-608, point 4)."
+}

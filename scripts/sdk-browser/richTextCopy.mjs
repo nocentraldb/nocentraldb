@@ -3,10 +3,10 @@
 // packages/sdk/dist with its WebAssembly module built from
 // crates/nocentraldb-wasm with the compiler cfg `ncdb_rich_text`, in
 // target/sdk-browser/rich-text-dist. The core is built in the target
-// directory the crates' rich-text tasks use, so it never replaces the
-// module packages/sdk/build.mjs ships, which refuses one with rich text
-// (packages/sdk/richText.mjs). The workflow browser-view.yml builds it on
-// the runner after the package, as it builds the trapping copy.
+// directory the crates' rich-text tasks use, where packages/sdk/build.mjs
+// builds the package's own core too, since the package ships rich text
+// (NOC-606). The workflow browser-view.yml builds it on the runner after
+// the package, as it builds the trapping copy.
 //
 //   node scripts/sdk-browser/richTextCopy.mjs
 import { spawnSync } from "node:child_process";
