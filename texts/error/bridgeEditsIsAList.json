@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeEditsIsAList",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "edits is a list of later edits, each with id, change and position",
+  "when": "The bridge, on a request from the TypeScript SDK: space.moves.carryOver given edits that are not such a list."
+}

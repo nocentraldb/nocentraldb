@@ -67,7 +67,8 @@
 //! `space.sourceOf` and `space.copyOf`.
 //!
 //! The call of NOC-476, moving objects (RFC 0016, "The SDK call and its
-//! notice"), in `moves.rs`: `space.move`. A `get` of a trace also
+//! notice"), in `moves.rs`: `space.move`, `space.moves.laterEdits`,
+//! `space.moves.carryOver` and `space.moves.conflicts`. A `get` of a trace also
 //! answers `"$moved": {"space": id}`.
 //!
 //! The call of NOC-315, slice 2, in `erasures.rs`: `erasures.list`
@@ -333,6 +334,9 @@ impl Bridge {
             "space.sourceOf" => ad_hoc::source_of(&db, args).await,
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
             "space.move" => moves::move_objects(&db, args).await,
+            "space.moves.laterEdits" => moves::later_edits(&db, args).await,
+            "space.moves.carryOver" => moves::carry_over(&db, args).await,
+            "space.moves.conflicts" => moves::conflicts(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,

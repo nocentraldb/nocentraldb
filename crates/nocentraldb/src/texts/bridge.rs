@@ -60,6 +60,11 @@ pub(crate) fn no_such_call(call: impl std::fmt::Display) -> String {
     format!("no call {call}")
 }
 
+/// `bridgeEditsIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: space.moves.carryOver given edits that are not such a list.
+pub(crate) const EDITS_IS_ALIST: &str =
+    "edits is a list of later edits, each with id, change and position";
+
 /// `bridgeRecoveryAnswers` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: account.confirmRecoveryCode (code.confirm) given answers
 /// that are not two words at two different positions from 1 to 12.
