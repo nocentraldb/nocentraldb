@@ -259,8 +259,7 @@ The crate comes through Cargo and the subpath through npm, so the two can drift 
 ## What a Tauri app does not do yet
 
 - **No Android or iOS.** The plugin runs on desktop: Linux, macOS and Windows.
-- **No rich text.** The native core is built without it, so `space.richText` answers `notSupported` in a Tauri app.
-- **Writes right before a reload can be lost.** When a window closes or the app quits, the plugin holds the close for at most one second, so that the pages' hide hooks can write what they hold. Today only the rich-text binding has such hooks, and rich text is not in the native core yet. A reload or a navigation gets no hold. On Linux, WebKitGTK does not send a request the page makes on `pagehide`, so a write the page starts while it goes away is lost there.
+- **Writes right before a reload can be lost.** When a window closes or the app quits, the plugin holds the close for at most one second, so that the pages' hide hooks, such as the rich-text binding's, can write what they hold. A reload or a navigation gets no hold. On Linux, WebKitGTK does not send a request the page makes on `pagehide`, so a write the page starts while it goes away is lost there.
 - **A crash loses the last pause in typing.** If the app crashes or is killed, an edit typed in the last 500 ms is lost, as is every write that had not resolved.
 - **The app's own Rust code cannot use the database yet.** Only pages reach it.
 

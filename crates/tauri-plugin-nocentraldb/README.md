@@ -50,7 +50,7 @@ const db = await nc.open({ model, lock, name: "tasks", core: tauri() });
 - **A logger on the IPC sees content.** Content crosses Tauri's IPC in plaintext, inside the app's process. The plugin logs none of it, but a logger you add to Tauri's IPC would see it.
 - **The keys stay in the platform keystore:** the Keychain, the Credential Manager, or the Secret Service on Linux. On Linux, without a running Secret Service, `nc.open` fails with `keyStoreUnavailable`.
 - **Windows share the database.** All windows share one open database per name, and each page has a session of its own. A window's close and a quit wait at most one second for the pages to write what their hide hooks hold.
-- **No Android or iOS, and no rich text yet.** The native core has no rich text, so `space.richText` answers `notSupported`.
+- **No Android or iOS.** The plugin runs on desktop: Linux, macOS and Windows.
 
 ## Tests
 

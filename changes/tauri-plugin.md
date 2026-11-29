@@ -21,4 +21,4 @@ Grant `nocentraldb:default` to the app's window in a capability. Then open the d
 const db = await nc.open({ model, lock, name: "tasks", core: tauri() });
 ```
 
-All windows share one database per name. The plugin answers only the app's own pages. It refuses a page of another SDK release with `invalidValue`. The guide `docs/getting-started-tauri.md` walks through it. It runs on Linux, macOS and Windows, and not yet on Android or iOS. The native core has no rich text yet.
+All windows share one database per name. The plugin answers only the app's own pages. It refuses a page of another SDK release with `invalidValue`. The guide `docs/getting-started-tauri.md` walks through it. It runs on Linux, macOS and Windows, and not yet on Android or iOS.
