@@ -22,7 +22,11 @@ fn open(options: OpenOptions) -> Db {
 /// The id the admin's list shows for the member that is not the admin.
 fn listed_id(project: &crate::space::Space) -> MemberId {
     let members = now(project.members().list()).unwrap();
-    members.iter().find(|m| !m.is_self).expect("the added member").id
+    members
+        .iter()
+        .find(|m| !m.is_self)
+        .expect("the added member")
+        .id
 }
 
 #[test]
@@ -80,5 +84,8 @@ fn an_invitation_read_from_its_text_holds_the_same_id() {
 #[test]
 fn two_databases_have_two_ids() {
     let account = SigningKey::from_bytes(&[9; 32]);
-    assert_ne!(of_account(1, &account).member(), of_account(2, &account).member());
+    assert_ne!(
+        of_account(1, &account).member(),
+        of_account(2, &account).member()
+    );
 }

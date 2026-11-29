@@ -251,9 +251,15 @@ fn an_invitation_answers_its_members_id_which_the_admin_lists_after_the_add() {
         "members.add",
         map(&[
             ("space", space.clone()),
-            ("invitations", Value::Array(vec![field(&answer, "text").unwrap().clone()])),
+            (
+                "invitations",
+                Value::Array(vec![field(&answer, "text").unwrap().clone()]),
+            ),
             ("role", text("writer")),
-            ("fingerprint", field(&answer, "fingerprint").unwrap().clone()),
+            (
+                "fingerprint",
+                field(&answer, "fingerprint").unwrap().clone(),
+            ),
         ]),
     );
     let them = members(&mut bridge, &space)
