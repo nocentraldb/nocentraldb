@@ -22,6 +22,11 @@ tasks:
   typecheck:
     command: "tsc --noEmit -p tsconfig.json"
   test:
-    command: "vitest run"
+    # Each project keeps vitest's module cache in its own node_modules. By
+    # default every project shares one in the workspace root, and after a
+    # lockfile change one vitest deletes it while another writes into it, so
+    # the parallel gate run fails at start-up (NOC-615). The path is relative
+    # to the project; scripts/vitest-gate.test.mjs holds it there.
+    command: "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   gates:
     deps: ["~:format-check", "~:lint", "~:typecheck", "~:test"]

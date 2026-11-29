@@ -42,6 +42,7 @@ mod move_back;
 mod move_objects;
 mod moves;
 mod newest_model;
+mod origin;
 mod pairing;
 mod pairing_syncing;
 mod pause;
