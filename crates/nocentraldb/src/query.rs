@@ -38,6 +38,7 @@ pub struct Cursor(view::Cursor);
 
 /// The targets of one item of a page through a reference: each its
 /// reference's name, its collection and the object as a read gives it.
+#[cfg(any(test, feature = "bridge"))]
 pub(crate) type Targets = Vec<(String, String, Object)>;
 
 /// One page of a query: its objects in index order, the cursor after the
@@ -142,6 +143,7 @@ impl Query {
     }
 }
 
+#[cfg(any(test, feature = "bridge"))]
 impl Query {
     /// For an index through a reference, per item of `page`, a page of
     /// this query, the targets it reads through, where they resolve (RFC
@@ -160,6 +162,7 @@ impl Query {
 
 /// The targets each row of a page of an index through a reference reads
 /// through, where they resolve: none for any other index.
+#[cfg(any(test, feature = "bridge"))]
 fn targets(
     inner: &Inner,
     query: &Query,
