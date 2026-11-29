@@ -446,15 +446,18 @@ export const connect = async (
   };
 
   const space = (id: Id): Space => {
+    const send = async (ops: Record<string, unknown>[]): Promise<Written> =>
+      (await ask("write", { space: id, ops })) as unknown as Written;
     const write = async (record: (tx: Tx) => void): Promise<Written> => {
       if (closed) throw new NcError("closed", texts.DATABASE_CLOSED);
-      const ops = recordOps(
-        record,
-        nameOf,
-        (name, written) => values(name, written, id),
-        randomId,
+      return send(
+        recordOps(
+          record,
+          nameOf,
+          (name, written) => values(name, written, id),
+          randomId,
+        ),
       );
-      return (await ask("write", { space: id, ops })) as unknown as Written;
     };
     return {
       id,

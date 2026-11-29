@@ -117,8 +117,11 @@ interface Written {
 
 /** A transaction: the writes one `space.write` records and turns into one change (RFC 0009, "One write, one change"). */
 export interface Tx {
-  /** Records the creation of an object and returns its new id, drawn on the device. */
-  create<C extends AnyCollection>(collection: C, values: Values<C>): Id;
+  /** Records the creation of an object and returns its new id, drawn on the device. On an edge collection it returns `void`: the core derives the edge's id from its ends, and the id comes back in the write's `ids` (RFC 0018, "Unique per pair"; Carsten, 2026-11-28, NOC-620). */
+  create<C extends AnyCollection>(
+    collection: C,
+    values: Values<C>,
+  ): C extends { readonly "nc.edge": true } ? void : Id;
   /** Records a write of `values` to the object `id`. */
   update<C extends AnyCollection>(
     collection: C,

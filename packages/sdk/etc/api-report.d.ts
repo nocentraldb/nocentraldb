@@ -102,7 +102,9 @@ interface Written {
     readonly ids: readonly Id[];
 }
 export interface Tx {
-    create<C extends AnyCollection>(collection: C, values: Values<C>): Id;
+    create<C extends AnyCollection>(collection: C, values: Values<C>): C extends {
+        readonly "nc.edge": true;
+    } ? void : Id;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): void;
     delete(collection: AnyCollection, id: Id): void;
     restore(collection: AnyCollection, id: Id): void;
@@ -419,13 +421,14 @@ interface RichText<D extends boolean = false> extends Value<string, D> {
     deprecated(reason: string): RichText<true>;
 }
 type Fields = Record<string, Value<unknown, boolean>>;
-interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes> {
+interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes, E extends boolean = boolean> {
     readonly "nc.collection": F;
     readonly "nc.deprecated": D;
+    readonly "nc.edge": E;
     readonly indexes: {
         readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
     };
-    deprecated(reason: string): Collection<F, true, I>;
+    deprecated(reason: string): Collection<F, true, I, E>;
 }
 type Indexes = Record<string, Index>;
 type Readable<F extends Fields> = {
@@ -479,7 +482,19 @@ export declare function collection<F extends Fields, const I extends Indexes = R
     computed?: Record<string, Named>;
     views?: Record<string, Named>;
     indexes?: I;
-}): Collection<F, false, I>;
+}): Collection<F, false, I, false>;
+type Ends = Record<string, string | readonly string[]>;
+type EndFields<E extends Ends> = {
+    [K in keyof E]: Ref;
+};
+type EndIndexes<E extends Ends> = {
+    [K in keyof E & string as `by${Capitalize<K>}`]: Index<[K], 1>;
+};
+export declare function edge<const E extends Ends, F extends Fields = Record<never, never>, const I extends Indexes = Record<never, never>>(ends: E, fields?: F, options?: {
+    computed?: Record<string, Named>;
+    views?: Record<string, Named>;
+    indexes?: I;
+}): Collection<EndFields<E> & F, false, EndIndexes<E> & I, true>;
 export declare const string: () => Field<string>;
 export declare const int: () => Field<number>;
 export declare const float: () => Field<number>;

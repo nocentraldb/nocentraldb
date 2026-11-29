@@ -8,7 +8,7 @@ It builds on the schema of [RFC 0005](0005-schema-and-model-lock.md), the links 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0018 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-11-27. Nothing of it is built; the [follow-up tickets](#follow-up-tickets) build each requirement on its own, and R3 comes first: its section depends on no other.
+**Status.** Decided, 2026-11-27. [R3](#r3-named-equality-and-order-in-an-index) and [R4](#r4-one-reference-type) are built, and [R1](#r1-ncedge) apart from [An end that moves](#an-end-that-moves), with `space.references`; [R2](#r2-an-index-through-a-reference-with-fields-of-the-referenced-object) is not. The [follow-up tickets](#follow-up-tickets) build each requirement on its own.
 
 **At 0.1.** Not built. Release 0.1 has today's index form (`nc.index(fields, { equal })` and `.equal(...)`), `nc.link` and `nc.ref` as two field types, no edge collection and no index through a reference.
 
@@ -231,6 +231,7 @@ A lock reader ignores keys it does not know ([RFC 0005, "Names"](0005-schema-and
 
 An edge's object id derives from its ends, so creating an edge that exists changes nothing. The id is the first 16 bytes of SHA-256 of the context string `"nocentraldb/edge"`, the collection's name, and each end's 32 bytes, the space id and the object id, in the order of `edge` in the lock. The account space derives its records' ids from what they record in the same way ([RFC 0010](0010-accounts.md)).
 
+- **The core derives the id**, so in TypeScript `tx.create` on an edge collection returns `void`, and the id comes back in the write's `ids`, as `space.create` gives it; Rust's `tx.create` returns it (2026-11-28, NOC-620; [decision](../../factory/decisions/2026-11-28-NOC-620-in-typescript-tx-create-on-an-edge-collection-returns-void-and-the-id-comes-back-in-the-write-s-ids.md)). A hashing library in the TypeScript SDK, or a SHA-256 written by hand, would let `tx.create` return the id at once, but was not taken: the SDK has no runtime dependency, and a hand-written primitive is what GENESIS.md rules out.
 - **Creating it again** finds the same id. The SDK writes only the fields that differ from what its copy reads, and restores the edge if its copy holds it deleted, as an app restores any object ([RFC 0004, "Creating and deleting an object"](0004-merge-rules-basic-types.md#creating-and-deleting-an-object)).
 - **Two devices that create it at once** write two creates of one id, which RFC 0004 already makes one object ([RFC 0004, "Two creates of one object id"](0004-merge-rules-basic-types.md#two-creates-of-one-object-id)); their fields merge by their types.
 - **A delete and a create at once** are a delete and a restore of one object, a basic value: the later stamp wins, and the other stays readable as a conflict.
@@ -385,3 +386,5 @@ It adds an index form and through fields to [RFC 0005](0005-schema-and-model-loc
 
 - 2026-11-27 · First published as a draft (NOC-551)
 - 2026-11-27 · Decided: the owner answered its open choices (NOC-552, #515)
+- 2026-11-28 · `nc.edge` is built, apart from "An end that moves" (NOC-569)
+- 2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, as the owner decided (NOC-620)

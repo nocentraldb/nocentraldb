@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    BUILT_IN_RULE, Collection, Field, Kind, ModelLock, Person, Refusal, refusal::NameKind,
+    BUILT_IN_RULE, Collection, Direction, Field, Kind, ModelLock, Person, Refusal, Scope,
+    refusal::NameKind,
 };
 
 /// The longest name: a letter and 62 more letters or digits.
@@ -146,6 +147,61 @@ fn validate_collection(
             });
         }
     }
+    if let Some(ends) = &collection.edge {
+        validate_edge(found, name, collection, ends);
+    }
+}
+
+/// The index of the end `end` of an edge: `by` and the end's name with a
+/// capital first letter (RFC 0018, "The form").
+pub fn end_index(end: &str) -> String {
+    let mut chars = end.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    format!(
+        "by{}{}",
+        first.map(String::from).unwrap_or_default(),
+        chars.as_str()
+    ) // notation
+}
+
+/// Refuses an edge whose ends are not two reference fields, each with its
+/// index on the end alone.
+fn validate_edge(
+    found: &mut Vec<Refusal>,
+    name: &str,
+    collection: &Collection,
+    ends: &[String; 2],
+) {
+    if ends[0] == ends[1] {
+        found.push(Refusal::EdgeEndTwice {
+            collection: name.to_owned(),
+            end: ends[0].clone(),
+        });
+        return;
+    }
+    for end in ends {
+        match collection.fields.get(end).map(|f| &f.kind) {
+            Some(Kind::Ref(_) | Kind::Link(_)) => {}
+            other => found.push(Refusal::EdgeEndNotReference {
+                collection: name.to_owned(),
+                end: end.clone(),
+                type_id: other.map(|kind| kind.type_id().to_owned()),
+            }),
+        }
+        let index = end_index(end);
+        let fits = collection.indexes.get(&index).is_some_and(|i| {
+            i.equal == 1
+                && i.scope == Scope::Member
+                && matches!(i.fields.as_slice(), [only] if only.field == *end && only.direction == Direction::Asc)
+        });
+        if !fits {
+            found.push(Refusal::EdgeEndIndex {
+                collection: name.to_owned(),
+                end: end.clone(),
+                index,
+            });
+        }
+    }
 }
 
 fn validate_field(
@@ -227,6 +283,19 @@ fn validate_field(
 }
 
 fn compare_collection(found: &mut Vec<Refusal>, name: &str, old: &Collection, new: &Collection) {
+    match (&old.edge, &new.edge) {
+        (None, Some(_)) => found.push(Refusal::BecameEdge {
+            collection: name.to_owned(),
+        }),
+        (Some(before), after) if Some(before) != after.as_ref() => {
+            found.push(Refusal::EdgeEndsChanged {
+                collection: name.to_owned(),
+                from: before.join(", "),
+                to: after.as_ref().map(|a| a.join(", ")).unwrap_or_default(),
+            })
+        }
+        _ => {}
+    }
     if old.deprecated.is_some() && new.deprecated.is_none() {
         found.push(Refusal::CollectionUndeprecated {
             collection: name.to_owned(),

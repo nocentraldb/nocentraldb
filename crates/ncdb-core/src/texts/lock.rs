@@ -3,6 +3,15 @@
 
 //! The texts of the model's lock: reading it, and the changes it refuses.
 
+/// `refusalEdgeEndsChanged`: Under the lock's name, when `ncdb model build` or
+/// `ncdb model check` refuses the change against the previous lock, and in the
+/// error of opening with a lock the database refuses against the one it was
+/// last opened with: an edge collection's ends change, change their order, or
+/// the collection is no longer an edge (RFC 0018, "Unique per pair").
+pub(crate) fn refusal_edge_ends_changed(collection: impl std::fmt::Display, from: impl std::fmt::Display, to: impl std::fmt::Display) -> String {
+    format!("edge {collection}: its ends change from {from} to {to}.\u{a}Its edges' ids follow from its ends in this order.\u{a}Add a new edge collection instead, and deprecate {collection}.")
+}
+
 /// `refusalPersonChanged`: Under the lock's name, when `ncdb model build` or
 /// `ncdb model check` refuses the change against the previous lock, and in the
 /// error of opening with a lock the database refuses against the one it was
@@ -26,6 +35,15 @@ pub(crate) fn refusal_name_clash(kind: impl std::fmt::Display, name: impl std::f
 /// with such a lock shows it after error.lockInvalid's colon.
 pub(crate) fn refusal_person_link_personal(collection: impl std::fmt::Display, field: impl std::fmt::Display, person: impl std::fmt::Display) -> String {
     format!("{collection}.{field}: personal to {collection}.{person}, which is itself personal.\u{a}The link that names the person must stay readable, so the SDK can find the person's key.")
+}
+
+/// `refusalEdgeEndNotReference`: Under the lock's name, when `ncdb model build`
+/// or `ncdb model check` refuses a model that breaks a rule on its own: an edge
+/// collection names an end whose field is not ncdb/ref or ncdb/link (RFC 0018,
+/// "`nc.edge`"). Opening with such a lock shows it after error.lockInvalid's
+/// colon.
+pub(crate) fn refusal_edge_end_not_reference(collection: impl std::fmt::Display, end: impl std::fmt::Display, type_id: impl std::fmt::Display) -> String {
+    format!("edge {collection}: its end {end} is {type_id}, not a reference.\u{a}Each end of an edge is a reference field.")
 }
 
 /// `refusalDuplicateOption`: Under the lock's name, when `ncdb model build` or
@@ -100,6 +118,15 @@ pub(crate) const LOCK_EXPECTED_OBJECT: &str =
 pub(crate) const REFUSAL_NO_RENAME: &str =
     "a field under the new name";
 
+/// `refusalBecameEdge`: Under the lock's name, when `ncdb model build` or `ncdb
+/// model check` refuses the change against the previous lock, and in the error
+/// of opening with a lock the database refuses against the one it was last
+/// opened with: an existing collection becomes an edge collection (RFC 0018,
+/// "Unique per pair").
+pub(crate) fn refusal_became_edge(collection: impl std::fmt::Display) -> String {
+    format!("collection {collection}: turns into an edge.\u{a}Its objects have random ids, which do not follow from their ends.\u{a}Add a new edge collection instead, and deprecate {collection}.")
+}
+
 /// `refusalFieldRemoved`: Under the lock's name, when `ncdb model build` or
 /// `ncdb model check` refuses the change against the previous lock, and in the
 /// error of opening with a lock the database refuses against the one it was
@@ -122,6 +149,14 @@ pub(crate) fn refusal_unknown_target(collection: impl std::fmt::Display, field: 
 /// or `other_kind`, for the name of a field.
 pub(crate) const NAME_KIND_FIELD: &str =
     "field";
+
+/// `refusalEdgeEndMissing`: Under the lock's name, when `ncdb model build` or
+/// `ncdb model check` refuses a model that breaks a rule on its own: an edge
+/// collection names an end that is none of its fields (RFC 0018, "`nc.edge`").
+/// Opening with such a lock shows it after error.lockInvalid's colon.
+pub(crate) fn refusal_edge_end_missing(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("edge {collection}: its end {end} is not a field of {collection}.\u{a}Each end of an edge is a reference field.")
+}
 
 /// `refusalIndexEqualTooLarge`: Under the lock's name, when `ncdb model build`
 /// or `ncdb model check` refuses a model that breaks a rule on its own: an
@@ -255,11 +290,25 @@ pub(crate) fn refusal_collection_removed(collection: impl std::fmt::Display) -> 
     format!("collection {collection}: removed. Changes name collections; data in {collection} would belong to nothing.\u{a}To stop using it, keep it in the schema. To rename it, add the collection under its new name.")
 }
 
+/// `refusalEdgeEndIndex`: Under the lock's name, when `ncdb model build` or
+/// `ncdb model check` refuses a model that breaks a rule on its own: an edge
+/// collection lacks the index of an end, or holds another index under its name
+/// (RFC 0018, "`nc.edge`"). Opening with such a lock shows it after
+/// error.lockInvalid's colon.
+pub(crate) fn refusal_edge_end_index(collection: impl std::fmt::Display, index: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("edge {collection}: has no index {index} on its end {end} alone, with equal 1.\u{a}Every end of an edge has its index, which ncdb model build adds.")
+}
+
 /// `lockExpectedNames`: After the JSON path of the value at fault, when the
 /// schema's description cannot be read (cli.descriptionUnreadable): a
 /// collection's list of names, such as its deprecated fields, is not a list.
 pub(crate) const LOCK_EXPECTED_NAMES: &str =
     "expected an array of names";
+
+/// `refusalNoEnds`: In core.refusalEdgeEndsChanged, for {to}: the edge
+/// collection is no longer an edge (RFC 0018, "`nc.edge`").
+pub(crate) const REFUSAL_NO_ENDS: &str =
+    "no ends";
 
 /// `refusalPersonNotLink`: Under the lock's name, when `ncdb model build` or
 /// `ncdb model check` refuses a model that breaks a rule on its own: a personal
@@ -275,6 +324,14 @@ pub(crate) fn refusal_person_not_link(collection: impl std::fmt::Display, field:
 /// cannot be read: a required key is missing.
 pub(crate) const LOCK_MISSING: &str =
     "missing";
+
+/// `lockExpectedTwoEnds`: After the JSON path of the value at fault, when the
+/// lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
+/// error.lockRefused) or the schema's description (cli.descriptionUnreadable)
+/// cannot be read: an edge collection's `edge` is not a list of exactly two
+/// names (RFC 0018, "`nc.edge`").
+pub(crate) const LOCK_EXPECTED_TWO_ENDS: &str =
+    "expected an array of two end names";
 
 /// `lockSetElementNotBasic`: After the JSON path of the value at fault, when
 /// the lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
@@ -358,6 +415,14 @@ pub(crate) const NAME_KIND_VIEW: &str =
 /// last opened with: a personal field is no longer personal.
 pub(crate) fn refusal_unmarked_personal(collection: impl std::fmt::Display, field: impl std::fmt::Display, person: impl std::fmt::Display) -> String {
     format!("{collection}.{field}: no longer personal.\u{a}Old values stay sealed under person keys and new ones would not be: the field would be half erasable.\u{a}Keep .personal({{ person: \"{person}\" }}).")
+}
+
+/// `refusalEdgeEndTwice`: Under the lock's name, when `ncdb model build` or
+/// `ncdb model check` refuses a model that breaks a rule on its own: an edge
+/// collection names one end twice (RFC 0018, "`nc.edge`"). Opening with such a
+/// lock shows it after error.lockInvalid's colon.
+pub(crate) fn refusal_edge_end_twice(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("edge {collection}: names the end {end} twice.\u{a}An edge has two ends with two names.")
 }
 
 /// `refusalUnknownPlugin`: Under the lock's name, when `ncdb model build` or

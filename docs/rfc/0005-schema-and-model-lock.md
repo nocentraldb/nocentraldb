@@ -87,6 +87,8 @@ The schema is functions under one namespace, `nc.*`, with chained modifiers, and
 
 `nc.model({ ... })` takes the collections, keyed by name. `nc.collection(fields, options)` takes the fields, keyed by name, and an optional second argument with the places for computed fields (`computed`), views (`views`) and indexes (`indexes`).
 
+`nc.edge(ends, fields, options)` declares an edge collection, a relation between two objects ([RFC 0018, "`nc.edge`"](0018-model-api-for-placement.md#r1-ncedge)): `ends` names exactly two ends, each with a collection or a list of collections, and each end is an `nc.ref` field of its name, so either end may live in the edge's own space or in another; `fields` and `options` are `nc.collection`'s. The build adds one index per end, `by` and the end's name with a capital first letter, such as `byProject`, each `nc.index({ where: [end] })`. It refuses an edge without exactly two ends, a field with an end's name and an index with an end index's name. An edge collection is a collection in every other way, and its lock entry names its ends under `edge`. An edge's object id derives from its ends, so one pair holds one edge in a space ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)).
+
 The schema says nothing about spaces. Any object of any collection can live in any space. Which space an object goes into is decided when the app creates it, not in the model, because the same model serves many spaces (one per project, one per shared document).
 
 ### Names
@@ -403,7 +405,7 @@ At the top:
 
 The number is what a person and an error message can use ("needs model version 7"), the hash says whether two locks describe the same model, the lineage id catches a lock that was started over, and `since` lets an old client say which version it is missing. A content hash only was not taken, because no person can read which version is newer; nor were semantic versions: every accepted change is additive, so a model never has a breaking version, and a whole number that grows by one says all there is.
 
-Per collection: `since` (the model version that added it), `fields`, `computed` and `views` (names only, each with its `since`), `indexes`, and `deprecated` and `deprecatedReason` when the collection is deprecated, as for a field.
+Per collection: `since` (the model version that added it), `fields`, `computed` and `views` (names only, each with its `since`), `indexes`, `deprecated` and `deprecatedReason` when the collection is deprecated, as for a field, and for an edge collection `edge`, its two end names in the order of `nc.edge`'s `ends`. Each end is a field of type `ncdb/ref`, or `ncdb/link` when it is the `person` of a personal field ([References into another space](#references-into-another-space)), with its index `by` and the end's name on that field alone, `equal` 1. A reader that does not know `edge` reads the collection as a collection with two references and folds it the same way.
 
 Per index: `fields`, an array in index order of `{ "field", "direction" }` with `direction` always written out as `"asc"` or `"desc"`; `equal`, the number of leading fields a query fixes, always written out; `scope`, written as `"space"` for an index with `scope: "space"` and left out for an index that spans every space; and `since`.
 
@@ -481,8 +483,10 @@ Appending options and adding targets are accepted because a task board without a
 | Remove a collection from a link's or a reference's `targets` | Existing links would turn from **ok** to **wrong collection**, and references from **ok** to **missing**, on upgraded clients only. |
 | Mark an existing field as personal | The field's earlier values are already in the log in plain form, under the space key only. Destroying a person key would not erase them, and a reader would believe it did (principle 4). Add a new personal field instead. |
 | Unmark a personal field, or change its `person` | Old values stay sealed under person keys; new ones would not be. The field would be half erasable. |
+| Turn a collection into an edge, an edge into a collection, or change an edge's ends or their order | An edge's object id derives from its ends in the order of `edge` ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)); existing objects would no longer be found from their ends, and one pair could hold two edges. Add a new edge collection, and deprecate the old one. |
 | Undeprecate a field | Old clients that stopped writing it would not write it again. Add a new field instead. |
 | An index on a field that cannot be indexed, on an unknown field, or with an `equal` larger than its number of fields | The core could not build it, or no query could use it. |
+| An edge whose two ends share a name, whose end is no reference field, or whose end lacks its index | The SDK could not derive the edge's id from its ends, or find an end's edges with one lookup. |
 | A collection or field name that breaks the naming rules, or collides in case with another name in its scope | The local view could not store it. |
 | A lock with another `model.id` or a lower `model.version` than the previous one | It is not a successor of the previous model. |
 
@@ -658,6 +662,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `nc` | The namespace export of `@nocentraldb/sdk` that holds the schema functions | RFC 0001 |
 | `nc.model` | Declares the model: the collections by name | RFC 0001 |
 | `nc.collection` | Declares a collection: its fields, and the places `computed` and `views` | RFC 0001 |
+| `nc.edge` | Declares an edge collection: two ends, fields and options as `nc.collection` takes them | RFC 0018 |
 | `nc.string` | A string, basic value | RFC 0001 |
 | `nc.int` | A signed 64-bit integer, basic value | RFC 0001 |
 | `nc.float` | A binary64 number, basic value | new |
@@ -696,6 +701,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | The file name `model.lock.json` | RFC 0001 |
 | Top-level keys `format`, `model` (`id`, `version`, `hash`), `plugins`, `collections` | new |
 | Collection keys `since`, `fields`, `computed`, `views`, `indexes`, `deprecated`, `deprecatedReason` | new |
+| Collection key `edge` | RFC 0018 |
 | Index keys `fields` (`field`, `direction`), `equal`, `scope`, `since` | new |
 | Field keys `type`, `rule`, `since`, `options`, `of`, `targets`, `personal` (`person`), `description`, `deprecated`, `deprecatedReason`, `config` | new |
 | Field key `vocabulary` (`nodes`, `marks`) | RFC 0013 |
@@ -727,6 +733,8 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - **2026-11-27 · `nc.richText({ vocabulary })` declares a rich-text field's nodes and marks in the lock, which may only grow.** ([decision](../../factory/decisions/2026-11-27-NOC-553-a-rich-text-field-declares-its-vocabulary-in-the-schema-and-the-lock-which-may-only-grow.md))
 - **2026-11-27 · `nc.ref` is the one function for a reference, and a reference into its own space resolves as a link does.** ([decision](../../factory/decisions/2026-11-27-NOC-552-nc-ref-is-the-one-function-for-a-reference-and-a-reference-into-its-own-space-resolves-as-a-link-does.md))
 - **2026-11-27 · A reference that names the person of a personal field is locked as `ncdb/link`.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-reference-that-names-the-person-of-a-personal-field-is-locked-as-ncdb-link.md))
+- **2026-11-27 · An edge collection is `nc.edge(ends, fields, options)`, as `nc.collection` takes fields and options.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-collection-is-nc-edge-ends-fields-options-as-nc-collection-takes-fields-and-options.md))
+- **2026-11-27 · An edge is unique per pair: its id is SHA-256 of `nocentraldb/edge`, the collection name and both ends, cut to 16 bytes.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-is-unique-per-pair-its-id-is-sha-256-of-nocentraldb-edge-the-collection-name-and-both-ends-cut-to-16-bytes.md))
 
 ## History
 
@@ -746,3 +754,4 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - 2026-11-27 · `nc.richText({ vocabulary })`, its lock key, and a vocabulary that may only grow (NOC-553, NOC-558, NOC-554, #509)
 - 2026-11-27 · The named index form `nc.index({ where, orderBy })` beside `nc.index(fields, { equal })`, which builds the same lock entry (NOC-563, #516)
 - 2026-11-27 · One reference type: an in-space reference resolves as a link, a reference that names a person is locked as a link, and `nc.ref` over a field locked as `ncdb/link` keeps it, as RFC 0018 decided (NOC-568)
+- 2026-11-28 · `nc.edge(ends, fields, options)`, the collection key `edge`, the end indexes, and the refusal of a change to an edge's ends, as RFC 0018's `nc.edge` decided (NOC-569)
