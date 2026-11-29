@@ -1,7 +1,7 @@
 ---
 type: fix
 tickets: [NOC-495]
-introduced: cycle
+introduced: 0.1.0
 components: [sdk-ts]
 ---
 ## Symptom
