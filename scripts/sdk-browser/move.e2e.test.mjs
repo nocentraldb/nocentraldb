@@ -70,9 +70,8 @@ test("space.move moves an object the SDK read; the old space reads its trace and
       const again = await personal
         .move([trace], shared)
         .catch((error) => error.code);
-      const {
-        items: [first],
-      } = await personal.find(model.tasks.indexes.byPriority);
+      // byPriority spans every space: the note shows once, in the new one.
+      const { items } = await db.find(model.tasks.indexes.byPriority);
       await db.close();
       return {
         personal: personal.id,
@@ -92,7 +91,7 @@ test("space.move moves an object the SDK read; the old space reads its trace and
         trace,
         write,
         again,
-        firstInOld: first === undefined ? "none" : first.$id,
+        inIndex: items.map((item) => item.$space),
       };
     },
     { lock, MODEL },
@@ -115,9 +114,9 @@ test("space.move moves an object the SDK read; the old space reads its trace and
   });
   assert.equal(result.write, "moved");
   assert.equal(result.again, "invalidValue");
-  assert.equal(
-    result.firstInOld,
-    "none",
+  assert.deepEqual(
+    result.inIndex,
+    [result.shared],
     "the trace left the old space's index",
   );
   assert.deepEqual(errors, []);
