@@ -56,7 +56,7 @@ The code is dual-licensed under the MIT licence and the Apache licence 2.0, at y
 
 ### Which platforms and languages does it support?
 
-The core is written in Rust. It runs natively and, compiled to WebAssembly, in the browser. There are two SDKs: the Rust SDK, for native apps, servers and agents, and the TypeScript SDK, which in 0.1 runs in the browser only, in Chromium, Firefox and Safari. You describe the schema once in TypeScript, and both SDKs read the same generated `model.lock.json`. The TypeScript SDK in Node.js and native mobile apps come after 0.1.
+The core is written in Rust. It runs natively and, compiled to WebAssembly, in the browser. There are two SDKs: the Rust SDK, for native apps, servers and agents, and the TypeScript SDK, which in 0.1 runs in the browser only, in Chromium, Firefox and Safari. You describe the schema once in TypeScript, and both SDKs read the same generated `model.lock.json`. The TypeScript SDK in Node.js and native mobile apps come later.
 
 ## Choosing it
 
@@ -70,7 +70,7 @@ Many sync engines keep a trusted server. That server can read the data, enforces
 
 ### Why not use a CRDT library such as Yjs or Automerge directly?
 
-A CRDT library merges concurrent edits, and NoCentralDB's rich text, which comes after 0.1, is designed on Yjs. A database for teams needs more around the merge: spaces with membership and keys, encryption, a relay, declared indexes and ordered pages, erasure, and a schema shared by two SDKs. NoCentralDB provides these parts as one system, so your app does not have to build them around a library. Computed fields, views and work orders such as compaction are designed and come after 0.1.
+A CRDT library merges concurrent edits, and NoCentralDB's rich text, which ships in 0.2, is built on Yjs. A database for teams needs more around the merge: spaces with membership and keys, encryption, a relay, declared indexes and ordered pages, erasure, and a schema shared by two SDKs. NoCentralDB provides these parts as one system, so your app does not have to build them around a library. Computed fields, views and work orders such as compaction are designed and come later.
 
 ### Can I move an existing app to NoCentralDB?
 
@@ -80,11 +80,11 @@ The design does not include a migration tool yet. Moving an app means modelling 
 
 ### Is it a SQL database?
 
-Not from the app's point of view. Each member folds its encrypted log into a local SQLite database, but your app queries through the SDK. You declare indexes in the schema, and queries run only through them. Every read is therefore predictable. A page of results is one range lookup. Views and computed fields, declared the same way, come after 0.1.
+Not from the app's point of view. Each member folds its encrypted log into a local SQLite database, but your app queries through the SDK. You declare indexes in the schema, and queries run only through them. Every read is therefore predictable. A page of results is one range lookup. Views and computed fields, declared the same way, come later.
 
 ### What happens when two members change the same data at the same time?
 
-Both changes are kept, and every copy converges to the same result, whatever order the changes arrive in. Each field's type declares how it merges. For basic values the last writer wins, and sets and links combine. A field type you add yourself as a plugin, in the Rust SDK, brings its own merge rules. Rich text, which merges the edits of both members, and computed fields, which follow from the merged values, come after 0.1.
+Both changes are kept, and every copy converges to the same result, whatever order the changes arrive in. Each field's type declares how it merges. For basic values the last writer wins, and sets and links combine. A field type you add yourself as a plugin, in the Rust SDK, brings its own merge rules. Rich text, which ships in 0.2, merges the edits of both members; computed fields, which follow from the merged values, come later.
 
 ### Can I enforce unique values, such as usernames?
 
@@ -92,7 +92,7 @@ No. Enforcing a unique value needs one place that sees every write before it is 
 
 ### Does every device have to store all the data?
 
-Every member stores the full, encrypted log of each space it belongs to, not of the whole database. A device that belongs to few or small spaces stores little. Compaction, which comes after 0.1, will keep the log short: it moves old history, encrypted and signed, into an archive, so a member does not replay a long history. The RFC assumes that a phone can store a team's complete working set. If one space grows too large for your devices, split it into several spaces.
+Every member stores the full, encrypted log of each space it belongs to, not of the whole database. A device that belongs to few or small spaces stores little. Compaction, which comes later, will keep the log short: it moves old history, encrypted and signed, into an archive, so a member does not replay a long history. The RFC assumes that a phone can store a team's complete working set. If one space grows too large for your devices, split it into several spaces.
 
 A browser keeps its copy only as long as the browser allows. It may delete a web app's storage when storage runs low, and Safari deletes a site's script-writable storage after seven days of use without the user interacting with the site ([RFC 0006, "The browser"](rfc/0006-local-view.md#the-browser)). The member key goes with it, so the browser has to be set up again as a new device, and the changes it wrote that the relay had not confirmed are lost ([RFC 0001, "What it is not"](rfc/0001-nocentraldb.md#what-it-is-not)). The SDK asks the browser for persistent storage and tells your app whether it was granted and how many unconfirmed changes the copy holds ([RFC 0006, "What the SDK reports"](rfc/0006-local-view.md#what-the-sdk-reports)). [Browser apps and durability](browser-durability.md) says per browser what is measured, what is documented and what is unknown, and [How long a browser keeps a web app's copy](browser-storage.md) has the measurements.
 

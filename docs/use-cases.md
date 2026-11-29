@@ -2,7 +2,7 @@
 
 These eight situations show what NoCentralDB is for. In the first five, a central database is the weaker choice by design. In the last three, people often assume that live collaboration, notifications and streaming need a central server. NoCentralDB handles them without one.
 
-NoCentralDB 0.1 is a pre-release. [RFC 0001](rfc/0001-nocentraldb.md) describes the design, and this page shows what that design means in practice. The code on this page uses the SDK API of [RFC 0009](rfc/0009-sdk-api.md), which 0.1 ships, and names and formats can still change before 1.0. Some use cases need parts that come after 0.1: computed fields and views, rich text, streams and the cloud adapter. Each says so where it uses them. Rich text and streams have no RFC of their own yet, so their calls are sketches, and the code says so ([RFC 0009, "What this RFC does not cover"](rfc/0009-sdk-api.md#what-this-rfc-does-not-cover)). Every use case ends with a question for you. Your answer helps us more than anything else you could send. [How to tell us](#how-to-tell-us) explains where to send it.
+NoCentralDB 0.1 is a pre-release. [RFC 0001](rfc/0001-nocentraldb.md) describes the design, and this page shows what that design means in practice. The code on this page uses the SDK API of [RFC 0009](rfc/0009-sdk-api.md), which 0.1 ships, and names and formats can still change before 1.0. Rich text ships in 0.2, in both SDKs and in `@nocentraldb/tiptap`. Some use cases need parts that come later: computed fields and views, streams and the cloud adapter. Each says so where it uses them. Streams have no RFC of their own yet, so their calls are sketches, and the code says so ([RFC 0009, "What this RFC does not cover"](rfc/0009-sdk-api.md#what-this-rfc-does-not-cover)). Every use case ends with a question for you. Your answer helps us more than anything else you could send. [How to tell us](#how-to-tell-us) explains where to send it.
 
 Each use case has five parts:
 
@@ -111,7 +111,7 @@ You add the agent with an invitation it accepted and remove it by its member id,
 
 **With a central database.** Every query is a round trip. Each one adds latency, counts against a rate limit, loads a server your users also depend on, and costs money. Agents send far more queries than a typical user, and most central databases were not sized for that load.
 
-**With NoCentralDB.** The agent queries its own local copy. A page of 50 open tasks is one range lookup in a declared index, and the results arrive in index order. No query crosses the network, so no rate limit or per-query cost applies. Counts, blockers and rankings are designed as computed fields and views, which the database updates as changes arrive; they come after 0.1.
+**With NoCentralDB.** The agent queries its own local copy. A page of 50 open tasks is one range lookup in a declared index, and the results arrive in index order. No query crosses the network, so no rate limit or per-query cost applies. Counts, blockers and rankings are designed as computed fields and views, which the database updates as changes arrive; they come later.
 
 **In your app.**
 
@@ -121,7 +121,7 @@ const page = await db.find(query);                       // the first 50 open ta
 const more = await db.find(query.after(page.cursor));    // the next 50
 ```
 
-Ranking the ready tasks by their blockers needs a computed field and a view, which come after 0.1 and are then queried the same way. In 0.1, a query runs on a declared index, here `byStatusPriority` ([RFC 0009, "Queries and indexes"](rfc/0009-sdk-api.md#queries-and-indexes)).
+Ranking the ready tasks by their blockers needs a computed field and a view, which come later and are then queried the same way. In 0.1, a query runs on a declared index, here `byStatusPriority` ([RFC 0009, "Queries and indexes"](rfc/0009-sdk-api.md#queries-and-indexes)).
 
 **What it does not cover.** Reads are free; writes are not. Every change an agent writes goes through the relay, which delivers it to every other member of the space, so the relay's cost grows with the writes times the members each write reaches. For 1,000 agents that each write one change a minute, RFC 0007 estimates about 800 USD a month on AWS ([RFC 0007, "What it costs"](rfc/0007-relay.md#what-it-costs)). Queries run only through declared indexes. NoCentralDB has no queries on the server and no analytics across all users' data. For those, use a central database.
 
@@ -149,20 +149,25 @@ Ranking the ready tasks by their blockers needs a computed field and a view, whi
 
 **The situation.** Two people in two cities edit the same document. Each sees the other's typing after a short delay. Then one of them is on a train that enters a tunnel. Both keep typing, and their changes stop reaching each other. When the train leaves the tunnel, each screen shows the other person's new paragraphs, and no text is lost.
 
-**How NoCentralDB handles it.** This use case needs rich text, which comes after 0.1. Long text is designed as a shared document, built on Yjs, with Yrs in the Rust core. Each person edits their own local copy, so typing never waits for the network. When the two reconnect, both copies converge without conflicts. Agents can edit too. They read the document as Markdown and change it with anchored edits that quote the text they replace, so a person typing elsewhere in the document loses nothing.
+**How NoCentralDB handles it.** This use case needs rich text, which ships in 0.2. Long text is a shared document, built on Yjs, with Yrs in the Rust core. Each person edits their own local copy, so typing never waits for the network. When the two reconnect, both copies converge without conflicts. Agents can edit too. They read the document as Markdown and change it with anchored edits that quote the text they replace, so a person typing elsewhere in the document loses nothing.
 
-**In your app.** NoCentralDB will ship a rich-text field type that works with TipTap:
+**In your app.** A rich-text field works with TipTap, through `@nocentraldb/tiptap` ([RFC 0013](rfc/0013-rich-text.md)):
 
 ```ts
 export const model = nc.model({
   proposals: nc.collection({
     title: nc.string(),
-    body: nc.richText(),   // a shared document, for TipTap
+    // a shared document, with the nodes and marks of the app's TipTap editor
+    body: nc.richText({ vocabulary: { nodes: ["paragraph", "heading"], marks: ["bold"] } }),
   }),
 });
 
-const doc = await project.get(model.proposals, proposalId);   // read through the proposal's space
-const editor = new Editor({ extensions: [StarterKit, nc.tiptap(doc.body)] });  // a sketch until the rich-text RFC
+const body = await project.richText(model.proposals, proposalId, "body");   // through the proposal's space
+ncEditor(body, {
+  element: document.querySelector("#body")!,
+  extensions: [Document, Text, Paragraph, Heading, Bold],   // TipTap's extensions for that vocabulary
+  onEditor: (editor) => { current = editor; },   // each editor ncEditor builds
+});
 ```
 
 Rich text is one of several field types. In the Rust SDK, you can already define your own field types as plugins, each with its own merge rules, and use them next to the built-in types ([RFC 0011](rfc/0011-plugin-field-types.md)).
@@ -184,7 +189,7 @@ db.subscribe(model.messages.indexes.unreadFor.where(me, false).take(50), (page) 
 });
 ```
 
-**In the cloud, after 0.1.** The same mechanism starts agents only when something relevant happens, through a cloud adapter that comes after 0.1. An AWS adapter sends a space's change stream to EventBridge. A function decrypts each change and compares it with the declared subscriptions. The adapter invokes the agent only on a match. Every part is serverless, so nothing polls and nothing costs money while no changes arrive. The decrypting function is a regular member of the space, with its own key, and it appears in the member list like every other member. NoCentralDB has no hidden "server-readable" mode.
+**In the cloud, later.** The same mechanism starts agents only when something relevant happens, through a cloud adapter that comes later. An AWS adapter sends a space's change stream to EventBridge. A function decrypts each change and compares it with the declared subscriptions. The adapter invokes the agent only on a match. Every part is serverless, so nothing polls and nothing costs money while no changes arrive. The decrypting function is a regular member of the space, with its own key, and it appears in the member list like every other member. NoCentralDB has no hidden "server-readable" mode.
 
 **Tell us.** Would a cloud function that is a visible member of the space, with its own key, pass your review? If not, what would you need?
 
@@ -192,7 +197,7 @@ db.subscribe(model.messages.indexes.unreadFor.where(me, false).take(50), (page) 
 
 **The situation.** A user chats with an agent. The answer appears word by word while the agent writes it.
 
-**How NoCentralDB handles it.** This use case needs streams, which come after 0.1, so its code is a sketch. The answer is a field of a streaming type. The agent appends chunks to it, and each chunk travels over the same encrypted change stream as every other change. The app needs no separate socket, no second channel to secure and no second store for the conversation. When the agent closes the stream, the field holds the complete answer like any other value.
+**How NoCentralDB handles it.** This use case needs streams, which come later, so its code is a sketch. The answer is a field of a streaming type. The agent appends chunks to it, and each chunk travels over the same encrypted change stream as every other change. The app needs no separate socket, no second channel to secure and no second store for the conversation. When the agent closes the stream, the field holds the complete answer like any other value.
 
 **In your app**, with TanStack AI:
 

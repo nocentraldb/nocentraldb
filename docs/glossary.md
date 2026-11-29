@@ -58,7 +58,8 @@ How to read it:
 | personal field | A field marked `.personal(…)`, encrypted with the person key of the person it is about, so that erasing that person makes it unreadable. | PII field, private field, sensitive field |
 | link | A field that points to another object in the same space (`nc.link`, `nc.links`). | reference (a reference is the field that may point into another space), relation, foreign key, pointer |
 | reference | A field that points to one object, possibly in another space (`nc.ref`); its Rust value is `Reference { space, id }`. It gives no access to the target's space. | link (a link stays in its space), pointer |
-| rich text, stream | Field types that are reserved in the schema and come after 0.1. | **0.1:** never described as working |
+| rich text | The field type of a shared document, built on Yjs (`nc.richText`). It ships in 0.2, in both SDKs and in `@nocentraldb/tiptap`. | **0.1:** not in 0.1 |
+| stream | A field type that is reserved in the schema and comes later. | **0.1:** never described as working |
 | index | An order the model declares over a collection's fields. Every query runs through one. | view (a view is the local copy's computed result) |
 | query | A read through one declared index, with its leading fields fixed, answering one page. | filter, search, lookup |
 | page | The objects a query answers, in index order, with a cursor for the next page. | result set, batch, chunk |
