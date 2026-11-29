@@ -9,7 +9,7 @@
 
 import type { readObjects } from "./adHoc.ts";
 import type { Space } from "./db.ts";
-import type { LaterEdit } from "./laterEdit.ts";
+import type { LaterEdit } from "./later.ts";
 import * as texts from "./texts.ts";
 
 type Id = string;
