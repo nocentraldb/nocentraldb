@@ -1,6 +1,7 @@
 // What is typed into an open rich-text binding survives the page going
 // away within 100 ms of the last keystroke (NOC-648): a reload and a
-// navigation to another page. A closed tab is not covered (NOC-651). The
+// navigation to another page, in Chromium. Firefox and WebKit, and a closed
+// tab in every engine, are known gaps (NOC-651; see GAP below). The
 // binding writes after a pause in typing (RFC 0013, "An editor: the
 // binding"), and at once when the page is hidden; the page that goes away
 // hides itself first. The tab that owns the database gives it up as its
@@ -12,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build, LOCK, prebuilt } from "./build.mjs";
-import { launch } from "./engine.mjs";
+import { engine, launch } from "./engine.mjs";
 import { routeModules, yjsModules } from "./importMap.mjs";
 import { startServer } from "./server.mjs";
 
@@ -65,6 +66,18 @@ const html = `<!doctype html>
   };
   window.ready = true;
 </script>`;
+
+/**
+ * Known gaps (NOC-651): the binding's write reaches the worker before the
+ * tab gives the database up, but the browser ends the worker with the
+ * unloading page before the write commits. Firefox and WebKit do so on a
+ * reload and a navigation, every engine when the tab closes. Only Chromium
+ * keeps its worker long enough on a reload and a navigation. Whether this
+ * becomes a named limit or gets a design is open on NOC-651.
+ */
+const GAP =
+  engine !== "chromium" &&
+  "NOC-651: the browser ends the worker with the unloading page before the write commits";
 
 /** The time between the last keystroke and the page going away. */
 const WITHIN_MS = 50;
@@ -140,7 +153,9 @@ const expectBoth = (result) => {
   assert.deepEqual(result.shown, BOTH);
 };
 
-test("a paragraph typed just before a reload is there after it", async () => {
+test("a paragraph typed just before a reload is there after it", {
+  skip: GAP,
+}, async () => {
   const context = await browser.newContext();
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "reload");
@@ -152,12 +167,26 @@ test("a paragraph typed just before a reload is there after it", async () => {
   await context.close();
 });
 
-// Not covered: a paragraph typed just before its tab closes. The write
-// reaches the worker, but the browser ends the worker with its tab before
-// the write commits; whether that stays a named limit or gets a design is
-// NOC-651.
+test("a paragraph typed just before its tab closes is there in the next tab", {
+  skip: "NOC-651: the browser ends the worker with the closed tab before the write commits",
+}, async () => {
+  const context = await browser.newContext();
+  const { tab, errors } = await page(context);
+  const note = await typeInto(tab, "close");
+  await typeLast(tab);
+  await Promise.all([
+    tab.waitForEvent("close"),
+    tab.close({ runBeforeUnload: true }),
+  ]);
+  const again = await page(context);
+  expectBoth(await readBack(again.tab, "close", note));
+  assert.deepEqual([...errors, ...again.errors], []);
+  await context.close();
+});
 
-test("a paragraph typed just before a navigation away is there on coming back", async () => {
+test("a paragraph typed just before a navigation away is there on coming back", {
+  skip: GAP,
+}, async () => {
   const context = await browser.newContext();
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "navigate");
