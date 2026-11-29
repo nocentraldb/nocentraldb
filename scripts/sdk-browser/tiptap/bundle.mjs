@@ -41,3 +41,68 @@ export const bundle = () =>
     ],
     logLevel: "warning",
   });
+
+export const REBUILD_BUNDLE = join(
+  ROOT,
+  "target",
+  "sdk-browser",
+  "tiptap",
+  "rebuild.js",
+);
+
+/**
+ * Bundles the page of ncEditor's rebuild tests (rebuild.mjs) into
+ * target/sdk-browser/tiptap/rebuild.js: the binding and @nocentraldb/tiptap
+ * from their source, with TipTap and Yjs from packages/tiptap's
+ * node_modules, so the page needs no build of the SDK.
+ */
+export const bundleRebuild = () =>
+  build({
+    entryPoints: [
+      join(ROOT, "scripts", "sdk-browser", "tiptap", "rebuild.mjs"),
+    ],
+    bundle: true,
+    format: "iife",
+    outfile: REBUILD_BUNDLE,
+    nodePaths: [join(ROOT, "packages", "tiptap", "node_modules")],
+    alias: {
+      "@nocentraldb/tiptap": join(
+        ROOT,
+        "packages",
+        "tiptap",
+        "src",
+        "index.ts",
+      ),
+    },
+    logLevel: "warning",
+  });
+
+export const TWO_EDITORS_BUNDLE = join(
+  ROOT,
+  "target",
+  "sdk-browser",
+  "tiptap",
+  "twoEditors.js",
+);
+
+/** Bundles the page of the two-editor tests (twoEditors.mjs), as bundleRebuild does. */
+export const bundleTwoEditors = () =>
+  build({
+    entryPoints: [
+      join(ROOT, "scripts", "sdk-browser", "tiptap", "twoEditors.mjs"),
+    ],
+    bundle: true,
+    format: "iife",
+    outfile: TWO_EDITORS_BUNDLE,
+    nodePaths: [join(ROOT, "packages", "tiptap", "node_modules")],
+    alias: {
+      "@nocentraldb/tiptap": join(
+        ROOT,
+        "packages",
+        "tiptap",
+        "src",
+        "index.ts",
+      ),
+    },
+    logLevel: "warning",
+  });

@@ -1,0 +1,7 @@
+{
+  "id": "error.referenceNotStale",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again",
+  "when": "References::follow (space.references.follow) with a reference that through_traces (throughTraces) does not list as it is now (RFC 0018, \"An end that moves\")."
+}

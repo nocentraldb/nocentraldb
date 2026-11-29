@@ -1,0 +1,6 @@
+{
+  "id": "ts.edgeFieldTakesEndName",
+  "kind": "ts",
+  "text": "{collection}.{field}: the field takes the name of an end of the edge; name it otherwise.",
+  "when": "ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, \"The form\")."
+}

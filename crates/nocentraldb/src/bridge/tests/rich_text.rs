@@ -261,3 +261,59 @@ fn close_releases_the_client_id_with_the_clock_it_reached() {
     ]);
     assert_eq!(code(&mut bridge, "richText.pull", args), "invalidValue");
 }
+
+/// The tab that owns the database runs a new worker once its page is shown
+/// again (NOC-332), and the old worker gave every lease back: an open
+/// binding opens again asking for its own client id, which it gets while
+/// no other binding holds it (NOC-647).
+#[test]
+fn open_asked_for_a_client_id_gives_it_while_free() {
+    let (mut bridge, space, id) = with_task();
+    let first = open(&mut bridge, &space, &id, "body");
+    let second = open(&mut bridge, &space, &id, "body");
+    let client = unsigned(&second, "client");
+    for opened in [&first, &second] {
+        let lease = Value::Unsigned(unsigned(opened, "lease"));
+        ok(&mut bridge, "richText.close", map(&[("lease", lease)]));
+    }
+    let mut asked = target(&space, &id, "body");
+    if let Value::Map(entries) = &mut asked {
+        entries.insert(
+            ncdb_core::cbor::Key::Text("client".into()),
+            Value::Unsigned(client),
+        );
+    }
+    let again = ok(&mut bridge, "richText.open", asked);
+    assert_eq!(unsigned(&again, "client"), client);
+}
+
+/// A call names its client id beside its handle, and a handle whose
+/// binding holds another client id takes no call (NOC-647): a handle of
+/// the stopped worker may name another binding in the new one.
+#[test]
+fn a_call_whose_handle_holds_another_client_id_takes_nothing() {
+    let (mut bridge, space, id) = with_task();
+    let mine = open(&mut bridge, &space, &id, "body");
+    let (lease, client) = (unsigned(&mine, "lease"), unsigned(&mine, "client"));
+    let named = |client: u64, rest: (&str, Value)| {
+        map(&[
+            ("lease", Value::Unsigned(lease)),
+            ("client", Value::Unsigned(client)),
+            rest,
+        ])
+    };
+    let vector = || ("stateVector", Value::Bytes(vec![0]));
+    ok(&mut bridge, "richText.pull", named(client, vector()));
+    let editor = doc(client ^ 1);
+    let update = ("update", Value::Bytes(type_paragraph(&editor, "Hi")));
+    for (call, args) in [
+        ("richText.pull", named(client ^ 1, vector())),
+        ("richText.write", named(client ^ 1, update)),
+        ("richText.close", named(client ^ 1, vector())),
+    ] {
+        assert_eq!(code(&mut bridge, call, args), "invalidValue", "{call}");
+    }
+    let fresh = doc(1);
+    apply(&fresh, &pull(&mut bridge, lease, vec![0]));
+    assert_eq!(xml(&fresh), "", "nothing was written");
+}

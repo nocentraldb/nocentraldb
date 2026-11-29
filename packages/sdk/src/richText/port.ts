@@ -1,7 +1,11 @@
 // The binding's port onto the bridge (NOC-461): `richText.open` leases a
 // client id for one field and answers its state; the port then speaks
 // `richText.pull`, `richText.write` and `richText.close` under the lease's
-// handle (crates/nocentraldb/src/bridge/mod.rs). The worker, the wasm
+// handle, with its client id beside it (crates/nocentraldb/src/bridge/mod.rs).
+// Once its page is shown again, the tab that owns the database runs a new
+// worker (NOC-332), where a handle of the old one may name another
+// binding: the client id keeps such a call from reaching it, and a binding
+// opens again asking for its own client id (NOC-647). The worker, the wasm
 // module and this code ship in one build, so the answers' shapes are the
 // bridge's own.
 import type { Opened, RichTextPort } from "./binding.ts";
@@ -20,28 +24,29 @@ export interface RichTextTarget {
 export const openRichText = async (
   ask: Ask,
   target: RichTextTarget,
+  client?: number,
 ): Promise<{ opened: Opened; port: RichTextPort }> => {
-  const { lease, client, writable, readOnly, state } = (await ask(
-    "richText.open",
-    { ...target },
-  )) as {
+  const asked = client === undefined ? { ...target } : { ...target, client };
+  const answer = (await ask("richText.open", asked)) as {
     lease: number;
     client: number;
     writable: boolean;
     readOnly?: Opened["readOnly"];
     state: Uint8Array;
   };
+  const { writable, readOnly, state } = answer;
+  const lease = { lease: answer.lease, client: answer.client };
   const port: RichTextPort = {
     pull: async (stateVector) =>
-      (await ask("richText.pull", { lease, stateVector })) as Uint8Array,
+      (await ask("richText.pull", { ...lease, stateVector })) as Uint8Array,
     write: async (update) => {
-      await ask("richText.write", { lease, update });
+      await ask("richText.write", { ...lease, update });
     },
     close: async () => {
-      await ask("richText.close", { lease });
+      await ask("richText.close", lease);
     },
   };
-  const opened: Opened = { client, state, writable };
+  const opened: Opened = { client: answer.client, state, writable };
   return {
     opened: readOnly === undefined ? opened : { ...opened, readOnly },
     port,

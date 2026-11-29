@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 pub(super) use super::migrate::Additions;
 use super::model::{Direction, Field, Index, Model, Scope};
-use super::{Error, stored_lock};
+use super::{Error, stored_lock, through};
 use crate::basic::Kind;
 use crate::model_lock::ModelLock;
 use crate::texts;
@@ -172,7 +172,7 @@ pub(super) fn index_columns(index: &Index) -> Vec<(String, Direction)> {
     let keys = index
         .keys
         .iter()
-        .map(|(field, direction)| (column(field), *direction));
+        .map(|(key, direction)| (key_column(key), *direction));
     match index.scope {
         Scope::Member => keys
             .chain([ascending("space_id"), ascending("object_id")])
@@ -181,6 +181,15 @@ pub(super) fn index_columns(index: &Index) -> Vec<(String, Direction)> {
             .chain(keys)
             .chain([ascending("object_id")])
             .collect(),
+    }
+}
+
+/// The column of an index key: the field's own, or for a through key
+/// `reference.field` the column the view keeps its target's value in.
+pub(super) fn key_column(key: &str) -> String {
+    match through::split(key) {
+        Some(_) => through::through_column(key),
+        None => column(key),
     }
 }
 
@@ -193,7 +202,7 @@ pub(super) fn prefix(index: &Index) -> usize {
 
 /// The SQLite type a field's column holds (RFC 0006: `INTEGER`, `REAL`,
 /// `TEXT` or `BLOB`).
-fn column_type(field: &Field) -> &'static str {
+pub(super) fn column_type(field: &Field) -> &'static str {
     match field {
         Field::Basic(t) => match t.kind {
             Kind::Text | Kind::Choice(_) => "TEXT",
@@ -325,7 +334,7 @@ fn create(conn: &Connection, model: &Model) -> Result<(), Error> {
         create_collection(conn, collection, fields)?;
     }
     for index in &model.indexes {
-        create_index(conn, index)?;
+        create_index(conn, model, index)?;
     }
     Ok(())
 }
@@ -426,7 +435,7 @@ pub(super) fn swap_staging(conn: &Connection, model: &Model) -> Result<(), Error
         objects_in(STAGING)
     ))?;
     for index in &model.indexes {
-        create_index(conn, index)?;
+        create_index(conn, model, index)?;
     }
     conn.execute(
         "UPDATE meta SET value = ?1 WHERE key = 'model'",
@@ -455,8 +464,11 @@ pub(super) fn add_column(
     Ok(())
 }
 
-/// Creates the SQLite index of a declared index.
-pub(super) fn create_index(conn: &Connection, index: &Index) -> Result<(), Error> {
+/// Creates the SQLite index of a declared index, with the columns an
+/// index through a reference reads and the index that finds the rows that
+/// name a target (`super::through`), when the table lacks them.
+pub(super) fn create_index(conn: &Connection, model: &Model, index: &Index) -> Result<(), Error> {
+    add_through_columns(conn, model, index)?;
     let keys: Vec<String> = index_columns(index)
         .into_iter()
         .map(|(name, direction)| match direction {
@@ -465,13 +477,78 @@ pub(super) fn create_index(conn: &Connection, index: &Index) -> Result<(), Error
         })
         .collect();
     // A partial index: no declared index holds a deleted object
-    // (RFC 0006, "Declared indexes"), and a lookup names the same condition.
+    // (RFC 0006, "Declared indexes"), nor one whose target does not
+    // resolve (RFC 0018, "Which rows it holds"), and a lookup names the
+    // same condition.
     conn.execute_batch(&format!(
-        "CREATE INDEX {} ON {} ({}) WHERE deleted = 0;",
+        "CREATE INDEX {} ON {} ({}) WHERE {};",
         quote(&index_name(index)),
         rows(&index.collection),
         keys.join(", "),
+        through::condition(index),
     ))?;
+    Ok(())
+}
+
+/// Whether `collection`'s table has the column `name`, unquoted.
+fn has_column(conn: &Connection, collection: &str, name: &str) -> Result<bool, Error> {
+    let table = format!("c_{collection}");
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        params![table, name],
+        |row| row.get(0),
+    )?)
+}
+
+/// Adds to the table of an index's collection, when it lacks them, the
+/// column of where each reference the index reads through resolves, the
+/// column of each through key, and an index on each such reference that
+/// finds the rows naming a target: an edge's end index serves, or another
+/// declared index that starts with the reference across every space.
+fn add_through_columns(conn: &Connection, model: &Model, index: &Index) -> Result<(), Error> {
+    let table = rows(&index.collection);
+    for reference in through::references(index) {
+        if !has_column(conn, &index.collection, &format!("t_{reference}"))? {
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {} BLOB;",
+                through::target_column(reference)
+            ))?;
+        }
+        let served = model.indexes.iter().any(|other| {
+            other.collection == index.collection
+                && other.scope == Scope::Member
+                && other.keys.first().is_some_and(|(key, _)| key == reference)
+        });
+        if !served {
+            let link = matches!(
+                model.field(&index.collection, reference),
+                Some(Field::Link(_))
+            );
+            let keys = if link {
+                format!("{}, space_id", column(reference))
+            } else {
+                column(reference)
+            };
+            conn.execute_batch(&format!(
+                "CREATE INDEX IF NOT EXISTS {} ON {table} ({keys}) WHERE deleted = 0;",
+                quote(&format!("tx_{}_{reference}", index.collection)),
+            ))?;
+        }
+    }
+    for (key, _) in &index.keys {
+        if through::split(key).is_none()
+            || has_column(conn, &index.collection, &format!("t_{key}"))?
+        {
+            continue;
+        }
+        let kind = model
+            .key_field(&index.collection, key)
+            .map_or("BLOB", column_type);
+        conn.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {} {kind};",
+            through::through_column(key)
+        ))?;
+    }
     Ok(())
 }
 

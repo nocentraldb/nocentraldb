@@ -127,17 +127,23 @@ pub(super) fn run<C: Checks>(
         schema::add_column(conn, collection, name, field)?;
     }
     for index in &additions.indexes {
-        schema::create_index(conn, index)?;
+        schema::create_index(conn, model, index)?;
     }
     conn.execute(
         "UPDATE meta SET value = ?1 WHERE key = 'model'",
         [schema::hex(&model.hash())],
     )?;
     if !additions.folds() {
+        // A new index through a reference reads what the view holds.
+        if !additions.indexes.is_empty() {
+            super::derive::fill_all(conn, model)?;
+        }
         return Ok(());
     }
     let place = additions.keeps_placeholders();
-    fold_parked(conn, model, &mut logs, checks, unknown, place)
+    fold_parked(conn, model, &mut logs, checks, unknown, place)?;
+    // The operations folded now went past Derive.
+    super::derive::fill_all(conn, model)
 }
 
 /// Folds the operations parked for a reason `retry` names, in every change

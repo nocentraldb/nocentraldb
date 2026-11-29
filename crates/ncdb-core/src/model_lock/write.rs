@@ -129,6 +129,9 @@ fn collection(collection: &Collection, descriptions: bool) -> Value {
             .collect();
         entry.insert("indexes".into(), Value::Object(indexes));
     }
+    if let Some(ends) = &collection.edge {
+        entry.insert("edge".into(), strings(ends));
+    }
     Value::Object(entry)
 }
 
