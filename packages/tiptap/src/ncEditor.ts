@@ -17,6 +17,19 @@
 // starts, since TipTap takes the focus away before onContentError (NOC-555),
 // and hands each editor to `onEditor`. A composition in the editor reaches
 // the binding, which holds its writes and pulls meanwhile.
+//
+// The timing is the one the spike on NOC-555 measured in Chromium, Firefox
+// and WebKit (NOC-626):
+//
+// - The rebuild runs in a microtask after the content error. y-tiptap
+//   refuses every local edit from the error on, so a key in a task between
+//   the two would be lost.
+// - The end of a composition reaches the binding one task after
+//   compositionend. ProseMirror reads the composition's last DOM change in
+//   a microtask after compositionend, and the binding's deferred pull, with
+//   the rebuild it can cause, would otherwise overtake that read.
+// - An app callback that throws, onEditor or one of editorOptions, is
+//   reported with reportError and does not stop the rebuild.
 
 import type { KnownNames, RichTextBinding } from "@nocentraldb/sdk";
 import {
@@ -42,7 +55,15 @@ export interface NcEditorOptions {
   element: HTMLElement;
   /** The editor's extensions, such as StarterKit, without Collaboration and its undo, which ncEditor adds. */
   extensions: AnyExtension[];
-  /** Any other options of TipTap's editor; ncEditor sets its own content check, element, extensions and editable. */
+  /**
+   * Any other options of TipTap's editor; ncEditor sets its own content
+   * check, element, extensions and editable. In a rebuild, the new editor
+   * calls these callbacks, such as onTransaction, onUpdate,
+   * onSelectionUpdate and onFocus, before onEditor hands it over: inside a
+   * callback, take the editor from its `props.editor`, never from the app's
+   * state or a closure, which still hold the destroyed one. A callback that
+   * throws is reported with reportError and does not stop the rebuild.
+   */
   editorOptions?: Partial<EditorOptions>;
   /** Called with the first editor and with each one a rebuild makes; read the editor from here, never from a closure. */
   onEditor: (editor: Editor) => void;
@@ -147,13 +168,50 @@ const placeholderNames = (
   };
 };
 
+/** Reports an app's error without stopping what ncEditor does. */
+const report = (error: unknown) => {
+  if (typeof globalThis.reportError === "function") {
+    globalThis.reportError(error);
+  } else {
+    setTimeout(() => {
+      throw error;
+    }, 0);
+  }
+};
+
+/** `callback`, with what it throws reported instead of thrown. */
+const guarded =
+  <A extends unknown[]>(callback: (...args: A) => unknown) =>
+  (...args: A) => {
+    try {
+      callback(...args);
+    } catch (error) {
+      report(error);
+    }
+  };
+
+/** The app's editor options, each callback guarded. */
+const guardedOptions = (
+  options: Partial<EditorOptions> = {},
+): Partial<EditorOptions> =>
+  Object.fromEntries(
+    Object.entries(options).map(([key, value]) => [
+      key,
+      /^on[A-Z]/.test(key) && typeof value === "function"
+        ? guarded(value as (...args: unknown[]) => unknown)
+        : value,
+    ]),
+  );
+
 /** Builds the field's editor and keeps rebuilding it; `destroy` ends it. */
 export const ncEditor = (
   body: RichTextBinding,
   options: NcEditorOptions,
 ): { destroy(): void } => {
-  const { element, extensions, editorOptions, onEditor } = options;
+  const { element, extensions } = options;
   checkVocabulary(extensions, body.vocabulary);
+  const editorOptions = guardedOptions(options.editorOptions);
+  const onEditor = guarded(options.onEditor);
 
   let editor: Editor | undefined;
   let composing = false;
@@ -191,7 +249,7 @@ export const ncEditor = (
       enableContentCheck: true,
       onContentError: () => {
         pending = true;
-        if (!composing) setTimeout(rebuild, 0);
+        if (!composing) queueMicrotask(() => rebuild());
       },
       extensions: [
         ...extensions,
@@ -271,8 +329,10 @@ export const ncEditor = (
   };
   const compositionEnd = () => {
     composing = false;
-    body.composing(false);
-    if (pending) setTimeout(rebuild, 0);
+    setTimeout(() => {
+      body.composing(false);
+      if (pending) rebuild();
+    }, 0);
   };
   element.addEventListener("compositionstart", compositionStart, true);
   element.addEventListener("compositionend", compositionEnd, true);

@@ -81,6 +81,10 @@ pub(crate) struct Inner {
     pub(crate) joins_account: bool,
     /// The app's function that fetches an admission (RFC 0015).
     pub(crate) admission: Option<crate::admission::Fetch>,
+    /// An agent's read versions of rich-text fields and its leases
+    /// (RFC 0013, "An agent: anchored edits"; NOC-464).
+    #[cfg(ncdb_rich_text)]
+    pub(crate) agent: crate::rich_text_agent::Agent,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -439,6 +443,8 @@ impl Db {
             status: crate::sync::Notify::default(),
             joins_account: options.joins_account,
             admission: options.admission.clone(),
+            #[cfg(ncdb_rich_text)]
+            agent: Default::default(),
         };
         let mut inner = inner;
         crate::account::reconcile(&mut inner)?;

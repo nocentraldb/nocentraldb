@@ -16,8 +16,8 @@ tasks:
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
   # Rich text folds only with the compiler cfg `ncdb_rich_text`, which
-  # only these tasks set: the fold stays off in every published build until
-  # its guard is complete (NOC-468). Its code and tests are gated all the
+  # these tasks and the npm package's build set (packages/sdk/build.mjs;
+  # NOC-606). Its code and tests are gated all the
   # same: lint and the whole suite with the cfg, natively, and the
   # rich-text tests on wasm32 (C3). They build into a target directory of
   # their own, so the cfg does not rebuild the other tasks' builds.
@@ -32,7 +32,7 @@ tasks:
       RUSTFLAGS: "--cfg ncdb_rich_text"
       CARGO_TARGET_DIR: "$workspaceRoot/target/rich-text"
   test-wasm-rich-text:
-    command: "cargo test --locked -p $project --target wasm32-unknown-unknown --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_update_format --test rich_text_view --test rich_text_view_unfold"
+    command: "cargo test --locked -p $project --target wasm32-unknown-unknown --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_unfold"
     deps: ["repo:wasm-runner"]
     env:
       RUSTFLAGS: "--cfg ncdb_rich_text"

@@ -124,8 +124,9 @@ fn statement(
     let columns = index_columns(index);
     let tail = tail(index);
     let mut parameters: Vec<Sql> = equal.to_vec();
-    // The condition of the partial index: no deleted object.
-    let mut conditions: Vec<String> = std::iter::once("deleted = 0".to_owned())
+    // The condition of the partial index: no deleted object, and every
+    // reference the index reads through resolves.
+    let mut conditions: Vec<String> = std::iter::once(super::through::condition(index))
         .chain(
             columns[..prefix(index)]
                 .iter()
@@ -282,7 +283,7 @@ impl View {
         // Each equality value as its key's column holds it.
         let key = |(value, (field, _)): (&Value, &(String, Direction))| match self
             .model
-            .field(&index.collection, field)
+            .key_field(&index.collection, field)
         {
             Some(Field::Ref(_)) => reference_sql(value),
             _ => sql_value(value.clone()),

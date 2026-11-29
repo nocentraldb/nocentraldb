@@ -69,34 +69,35 @@ fn an_error_names_the_edit_it_refuses() {
 }
 
 #[test]
-fn a_quote_whose_end_falls_inside_markup_is_not_found() {
-    // The quote opens the bold "Fri" but does not close it.
+fn a_quote_that_occurs_with_an_end_inside_markup_is_anchor_inside_markup() {
+    // NOC-565, B: the quote occurs in the Markdown, but nowhere with both
+    // ends on text. The quote opens the bold "Fri" but does not close it.
     let mut field = friday();
     assert_eq!(
         edited(&mut field, &[replace("on **Fri", "on **Mon")]),
-        Err(Error::AnchorNotFound { edit: 0 })
+        Err(Error::AnchorInsideMarkup { edit: 0 })
     );
     // It starts inside the bold run and ends outside it.
     assert_eq!(
         edited(&mut field, &[replace("Fri**day", "Mon**day")]),
-        Err(Error::AnchorNotFound { edit: 0 })
+        Err(Error::AnchorInsideMarkup { edit: 0 })
     );
     // It ends between the two characters of the closing `**`.
     assert_eq!(
         edited(&mut field, &[replace("**Fri*", "**Mon*")]),
-        Err(Error::AnchorNotFound { edit: 0 })
+        Err(Error::AnchorInsideMarkup { edit: 0 })
     );
 }
 
 #[test]
-fn a_quote_that_starts_inside_an_escape_is_not_found() {
+fn a_quote_that_starts_inside_an_escape_is_anchor_inside_markup() {
     // The Markdown is `5 \* 3`; `* 3` occurs in it, but starts between the
     // backslash and the character it escapes.
     let mut field = Field::new(vec![p(vec![t("Take 5 * 3.")])]);
     assert_eq!(field.markdown(), "Take 5 \\* 3.");
     assert_eq!(
         edited(&mut field, &[replace("* 3.", "* 4.")]),
-        Err(Error::AnchorNotFound { edit: 0 })
+        Err(Error::AnchorInsideMarkup { edit: 0 })
     );
     assert_eq!(
         edited(&mut field, &[replace("5 \\* 3.", "5 \\* 4.")]),

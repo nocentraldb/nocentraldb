@@ -54,6 +54,10 @@ pub struct Model {
     /// [`RESERVED`] in front, and a space whose genesis names its id folds
     /// by them alone.
     pub reserved: Option<Reserved>,
+    /// The edge collections, each with its two end names in the order of
+    /// `edge` in the lock (RFC 0018, "`nc.edge`"): the SDK derives an edge's id from
+    /// its ends and refuses an update of an end.
+    pub edges: BTreeMap<String, [String; 2]>,
 }
 
 /// What the view keeps of a shipped model besides its collections.
@@ -295,7 +299,8 @@ impl Model {
     }
 
     /// Checks that every index has a name no other index of its collection
-    /// has, names a collection, orders by fields with a column, and fixes
+    /// has, names a collection, orders by fields with a column (a field of
+    /// the collection or, through a reference, of its target), and fixes
     /// at most its keys with equality.
     pub fn validate(&self) -> Result<(), Invalid> {
         for (n, index) in self.indexes.iter().enumerate() {
@@ -307,11 +312,13 @@ impl Model {
                     index: name(),
                 });
             }
-            let Some(fields) = self.collections.get(&index.collection) else {
+            if !self.collections.contains_key(&index.collection) {
                 return Err(Invalid::UnknownCollection(name()));
+            }
+            let sortable = |(key, _): &(String, Direction)| {
+                self.key_field(&index.collection, key)
+                    .is_some_and(Field::has_column)
             };
-            let sortable =
-                |(key, _): &(String, Direction)| fields.get(key).is_some_and(Field::has_column);
             if !index.keys.iter().all(sortable) {
                 return Err(Invalid::UnsortableKey(name()));
             }

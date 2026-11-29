@@ -2,14 +2,16 @@
 //! agent reads a rich-text field as Markdown with a version, and edits it
 //! by quoting the Markdown it read and giving the Markdown that replaces
 //! it. The core keeps the version, the document's state at the read, in a
-//! device-local cache with a time limit ([`Versions`]), no part of the
-//! view or the log. An edit:
+//! device-local cache with a time limit from the version's last use, its
+//! read or an edit made with it ([`Versions`]), no part of the view or the
+//! log. An edit:
 //!
 //! 1. takes the document as it was at the version, plus the edits this
 //!    agent's lease has written since;
 //! 2. renders it as Markdown and finds each quote there, exactly once, or
-//!    is refused with [`Error::AnchorNotFound`] or
-//!    [`Error::AnchorAmbiguous`]; both depend only on what the agent read;
+//!    is refused with [`Error::AnchorNotFound`],
+//!    [`Error::AnchorInsideMarkup`] or [`Error::AnchorAmbiguous`]; each
+//!    depends only on what the agent read;
 //! 3. reads the replacement as Markdown and writes the smallest change,
 //!    text by characters, marks by ranges, blocks by type, under the
 //!    lease's client id, directly on the Yrs document, so that what the
@@ -136,9 +138,12 @@ impl fmt::Debug for Written {
 /// Why an edit is refused. Nothing is written then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The quote of edit `edit` does not occur in the version with both
-    /// ends on text.
+    /// The quote of edit `edit` does not occur in the version.
     AnchorNotFound { edit: usize },
+    /// The quote of edit `edit` occurs in the version, but nowhere with
+    /// both ends on text: an end falls inside markup, and the agent quotes
+    /// the markup whole (Carsten, 2026-11-27, NOC-565).
+    AnchorInsideMarkup { edit: usize },
     /// The quote of edit `edit` occurs `matches` times.
     AnchorAmbiguous { edit: usize, matches: usize },
     /// The cache no longer holds the version, or never did: the agent
@@ -162,6 +167,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::AnchorNotFound { edit } => f.write_str(&texts::anchor_not_found(edit)),
+            Error::AnchorInsideMarkup { edit } => f.write_str(&texts::anchor_inside_markup(edit)),
             Error::AnchorAmbiguous { edit, matches } => {
                 f.write_str(&texts::anchor_ambiguous(edit, matches))
             }
@@ -180,12 +186,14 @@ impl std::error::Error for Error {}
 struct Entry {
     field: FieldKey,
     document: Vec<u8>,
-    read_at: u64,
+    /// Its read, or the last edit made with it.
+    used_at: u64,
 }
 
-/// The device-local cache of read versions, with a time limit: a version
-/// read at `t` is held while the clock the caller passes is below `t` plus
-/// the limit. It also keeps the updates each lease wrote through it, for
+/// The device-local cache of read versions, with a time limit from a
+/// version's last use: a version read, or last edited with, at `t` is held
+/// while the clock the caller passes is below `t` plus the limit (Carsten,
+/// 2026-11-27, NOC-566); a refused edit is no use. It also keeps the updates each lease wrote through it, for
 /// as long as it holds a version of their field.
 pub struct Versions {
     limit: u64,
@@ -203,8 +211,8 @@ impl fmt::Debug for Versions {
 }
 
 impl Versions {
-    /// A cache that holds a version for `limit` milliseconds after its
-    /// read.
+    /// A cache that holds a version for `limit` milliseconds after its last
+    /// use.
     pub fn new(limit: u64) -> Versions {
         Versions {
             limit,
@@ -225,7 +233,7 @@ impl Versions {
             Entry {
                 field,
                 document: state.document().to_vec(),
-                read_at: now,
+                used_at: now,
             },
         );
         Reading {
@@ -289,6 +297,9 @@ impl Versions {
             .entry((field, lease.client))
             .or_default()
             .push(update.clone());
+        if let Some(entry) = self.entries.get_mut(version) {
+            entry.used_at = now;
+        }
         Ok(Written { update, clients })
     }
 
@@ -297,7 +308,7 @@ impl Versions {
     fn expire(&mut self, now: u64) {
         let limit = self.limit;
         self.entries
-            .retain(|_, entry| now < entry.read_at.saturating_add(limit));
+            .retain(|_, entry| now < entry.used_at.saturating_add(limit));
         let fields: std::collections::BTreeSet<&FieldKey> =
             self.entries.values().map(|entry| &entry.field).collect();
         self.written.retain(|(field, _), _| fields.contains(field));

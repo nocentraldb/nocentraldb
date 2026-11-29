@@ -26,9 +26,9 @@ use crate::error::{Error, ErrorCode, storage};
 use crate::id::{ObjectId, SpaceId};
 use crate::members::Notice;
 use crate::object::Object;
-use crate::space::{Space, Spaces, create_space, write_change};
+use crate::space::{Space, Spaces, create_space_with, write_change};
 use crate::tx::Transaction;
-use crate::value::{Repr, Value};
+use crate::value::{Reference, Repr, Value};
 
 /// The options of [`Spaces::create_ad_hoc`] (RFC 0009, "Sub-agents and
 /// ad-hoc spaces").
@@ -68,6 +68,39 @@ pub struct AdHocCreated {
 struct Source {
     object: Object,
     copy: CoreObjectId,
+    /// For an edge, the ends of its copy (`crate::edge::copied_ends`).
+    ends: Option<[(CoreSpaceId, CoreObjectId); 2]>,
+}
+
+/// Gives each copied edge the id its ends in the ad-hoc space `ad_hoc`
+/// derive, so that a later create of the pair there finds it (Carsten,
+/// 2026-11-29, NOC-622 Q4 A), and returns each source, by its space and
+/// id, with the id of its copy. Two edges whose copies would be one are
+/// refused with `InvalidValue`.
+fn edge_ids(
+    model: &ncdb_core::view::Model,
+    sources: &mut [Source],
+    ad_hoc: CoreSpaceId,
+) -> Result<BTreeMap<(CoreSpaceId, CoreObjectId), CoreObjectId>, Error> {
+    let key = |source: &Source| (source.object.space().0, source.object.id().0);
+    let mut copies: BTreeMap<_, _> = sources.iter().map(|s| (key(s), s.copy)).collect();
+    let mut edges: BTreeMap<(String, CoreObjectId), ObjectId> = BTreeMap::new();
+    for source in sources.iter_mut() {
+        let Some(ends) = crate::edge::copied_ends(model, &source.object, &copies, ad_hoc) else {
+            continue;
+        };
+        source.copy = crate::edge::id(source.object.collection(), ends);
+        source.ends = Some(ends);
+        let named = (source.object.collection().to_owned(), source.copy);
+        if let Some(first) = edges.insert(named, source.object.id()) {
+            return Err(Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::ad_hoc_edge_twice(first, source.object.id()),
+            ));
+        }
+        copies.insert(key(source), source.copy);
+    }
+    Ok(copies)
 }
 
 impl Spaces<'_> {
@@ -98,17 +131,16 @@ impl Spaces<'_> {
             ));
         }
         let mut inner = self.db.lock();
-        let sources = sources(&inner, &options.copy)?;
-        let copies: BTreeMap<(CoreSpaceId, CoreObjectId), CoreObjectId> = sources
-            .iter()
-            .map(|source| ((source.object.space().0, source.object.id().0), source.copy))
-            .collect();
+        let nonce = CoreObjectId::random().0;
+        let ad_hoc = crate::space::space_id_of(&inner, &nonce);
         let model = inner.model.clone();
+        let mut sources = sources(&inner, &options.copy)?;
+        let copies = edge_ids(&model, &mut sources, ad_hoc)?;
         let mut cleared_links = 0;
         let mut plugin_fields_not_copied = 0;
         let mut all_copied = Vec::new();
         for source in &sources {
-            let copied = values(&inner, &source.object, &copies)?;
+            let copied = values(&inner, source, &copies)?;
             cleared_links += copied.cleared_links;
             plugin_fields_not_copied += copied.plugin_fields_not_copied;
             all_copied.push(copied);
@@ -116,7 +148,7 @@ impl Spaces<'_> {
 
         crate::account::create(&mut inner)?;
         let model_id = inner.model_id;
-        let space = create_space(&mut inner, model_id)?;
+        let space = create_space_with(&mut inner, model_id, nonce)?;
         let mut tx = Transaction::new(&model);
         #[cfg(ncdb_rich_text)]
         let mut leased = Vec::new();
@@ -216,6 +248,7 @@ fn sources(inner: &Inner, copy: &[Object]) -> Result<Vec<Source>, Error> {
             Ok(Source {
                 object: read,
                 copy: CoreObjectId::random(),
+                ends: None,
             })
         })
         .collect()
@@ -232,15 +265,23 @@ struct Copied {
     documents: Vec<(String, Vec<u8>)>,
 }
 
-/// The values of the copy of `object`: each set field that is neither
+/// The values of the copy of `source`: each set field that is neither
 /// personal nor of a plugin; a link to the copy of its target, or none;
-/// and the documents of its written rich-text fields.
+/// an end of an edge as its copy's ends name it; and the documents of its
+/// written rich-text fields.
 fn values(
     inner: &Inner,
-    object: &Object,
+    source: &Source,
     copies: &BTreeMap<(CoreSpaceId, CoreObjectId), CoreObjectId>,
 ) -> Result<Copied, Error> {
+    let object = &source.object;
     let collection = object.collection();
+    let end = |name: &str| {
+        let ends = inner.model.edges.get(collection)?;
+        let at = ends.iter().position(|end| end == name)?;
+        let (space, id) = source.ends?[at];
+        Some(Value::from(Reference::new(SpaceId(space), ObjectId(id))))
+    };
     let fields = &inner.model.collections[collection];
     let space = object.space().0;
     let copy_of = |value: &Value| match value.0 {
@@ -291,12 +332,16 @@ fn values(
                 copied.cleared_links += elements.len() - targets.len();
                 (!targets.is_empty()).then(|| Value::add(targets))
             }
-            // A reference names an object of any space by its id, so it
-            // is never copied.
-            Field::Ref(_) => {
-                copied.cleared_links += 1;
-                None
-            }
+            // An end of an edge names its copy's ends (NOC-622 Q4 A). Any
+            // other reference names an object of any space by its id, so it
+            // is never copied (NOC-619).
+            Field::Ref(_) => match end(name) {
+                Some(end) => Some(end),
+                None => {
+                    copied.cleared_links += 1;
+                    None
+                }
+            },
             Field::Plugin(_) => {
                 copied.plugin_fields_not_copied += 1;
                 None

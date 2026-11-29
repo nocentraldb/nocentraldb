@@ -1,0 +1,6 @@
+{
+  "id": "core.refusalThroughTypesDiffer",
+  "kind": "core",
+  "text": "index {collection}.{index}: {field} has another field type in each collection its reference names.\nA through field has one field type in every collection its reference names.",
+  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses a model that breaks a rule on its own: an index names a through field whose type differs between the collections its reference names (RFC 0018, \"An index through a reference\"). Opening with such a lock shows it after error.lockInvalid's colon."
+}

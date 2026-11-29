@@ -1,6 +1,8 @@
 // Builds @nocentraldb/sdk into dist/ (Carsten, 2026-11-12, NOC-274, point 3):
 //
-// 1. the core: the crate nocentraldb-wasm for wasm32, in release;
+// 1. the core: the crate nocentraldb-wasm for wasm32, in release, with the
+//    compiler cfg `ncdb_rich_text`, in the target directory the crates'
+//    rich-text tasks use (NOC-606; Carsten, 2026-11-28, NOC-603);
 // 2. its JavaScript glue: wasm-bindgen, at the version the root task
 //    `wasm-runner` installs into target/tools, into dist/wasm/;
 // 3. the TypeScript: tsc with tsconfig.build.json, into dist/;
@@ -32,7 +34,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { refuseRichText } from "./richText.mjs";
+import { requireRichText } from "./richText.mjs";
 import { refuseTestTrap } from "./testTrap.mjs";
 
 const PACKAGE = dirname(fileURLToPath(import.meta.url));
@@ -41,16 +43,21 @@ const DIST = join(PACKAGE, "dist");
 /** Where this build writes before it moves its files into DIST. */
 const BUILD = join(ROOT, "target", "sdk-dist", `build-${process.pid}`);
 const BINDGEN = join(ROOT, "target", "tools", "bin", "wasm-bindgen");
+/** The target directory of the rich-text core, the crates' rich-text tasks' own. */
+const TARGET = join(ROOT, "target", "rich-text");
 const MODULE = join(
-  ROOT,
-  "target",
+  TARGET,
   "wasm32-unknown-unknown",
   "release",
   "nocentraldb_wasm.wasm",
 );
 
-const run = (command, args) => {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: "inherit" });
+const run = (command, args, env = {}) => {
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: { ...process.env, ...env },
+  });
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} failed (${result.status})`);
   }
@@ -87,20 +94,29 @@ if (!tsOnly) {
   if (!existsSync(BINDGEN)) {
     throw new Error(`${BINDGEN} is missing: run \`moon run repo:wasm-runner\``);
   }
-  run("cargo", [
-    "build",
-    "--locked",
-    "--release",
-    "-p",
-    "nocentraldb-wasm",
-    "--target",
-    "wasm32-unknown-unknown",
-  ]);
+  const rustflags = [process.env.RUSTFLAGS, "--cfg ncdb_rich_text"]
+    .filter(Boolean)
+    .join(" ");
+  run(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "nocentraldb-wasm",
+      "--target",
+      "wasm32-unknown-unknown",
+      "--target-dir",
+      TARGET,
+    ],
+    { RUSTFLAGS: rustflags },
+  );
   // A core that traps on a marker is for one browser test only (NOC-499).
   refuseTestTrap(readFileSync(MODULE), MODULE);
-  // Rich text stays out of the package until its guard is complete
-  // (NOC-468; NOC-461).
-  refuseRichText(readFileSync(MODULE), MODULE);
+  // The package ships rich text, with the core's rule for authors of
+  // another account (RFC 0013).
+  requireRichText(readFileSync(MODULE), MODULE);
   run(BINDGEN, [
     "--target",
     "web",

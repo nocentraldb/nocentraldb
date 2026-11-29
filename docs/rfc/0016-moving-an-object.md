@@ -88,7 +88,7 @@ sequenceDiagram
 
 ## The object's identity
 
-A moved object keeps its id in the new space; only its space changes. An app names an object by its id and reads it through a space, as RFC 0009 already requires (`space.get(collection, id)`), so the move changes the space and leaves the name alone. The app's URLs and its own tables keep working, links between objects moved together stay valid, moving back revives the trace, and a reference needs only the new space to find the object, since a reference already names both, `{ space, id }` ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)).
+A moved object keeps its id in the new space; only its space changes. An edge whose ends the move writes with the new space is the one exception: its id derives from its ends, so the new space gets it under the id its new ends derive, and the trace in the old space keeps the old id ([RFC 0018, "An end that moves"](0018-model-api-for-placement.md#an-end-that-moves); Carsten, 2026-11-29, NOC-622 Q1 A). An app names an object by its id and reads it through a space, as RFC 0009 already requires (`space.get(collection, id)`), so the move changes the space and leaves the name alone. The app's URLs and its own tables keep working, links between objects moved together stay valid, moving back revives the trace, and a reference needs only the new space to find the object, since a reference already names both, `{ space, id }` ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)).
 
 GENESIS.md says every object belongs to exactly one space. That stays true of the live object; the old space keeps a trace that reads as moved and holds no fields in the view ([What the members of the old space keep](#what-the-members-of-the-old-space-keep)). Anything an app keys by the id alone, across spaces, must also look at the space. A hostile mover can move an object into a space that already holds that id; RFC 0004's rule for two creates of one id makes them one object, which a member that may write there could do anyway.
 
@@ -150,7 +150,7 @@ A link in the old space to the moved object finds the trace, and reads a new sta
 
 ### References to the moved object
 
-A reference names a space and an object ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)). A reference held in the old space itself to the moved object is in-space, and reads `moved` with the new space, as a link does. After a move, a reference from another space that names the old space finds the trace, and resolution follows it: the SDK follows the traces, up to 8 in a row so that a cycle of moves ends, and resolves the reference to `ok`, `notAccessible` or `missing` where the object is now. A reference keeps working with no write. Resolution is already local to each member and never part of the shared state, so following a trace breaks no convergence, and the three states stay as RFC 0005 named them. The read gives the space where it found the object, so an app that wants the reference to name the new space writes it once, as it writes any reference. A member that does not hold the old space cannot follow the trace and reads `notAccessible`, even when it holds the new space.
+A reference names a space and an object ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)). A reference held in the old space itself to the moved object is in-space, and reads `moved` with the new space, as a link does. After a move, a reference from another space that names the old space finds the trace, and resolution follows it: the SDK follows the traces, up to 8 in a row so that a cycle of moves ends, and resolves the reference to `ok`, `notAccessible` or `missing` where the object is now. A reference keeps working with no write. Resolution is already local to each member and never part of the shared state, so following a trace breaks no convergence, and the three states stay as RFC 0005 named them. The read gives the space where it found the object, so an app that wants the reference to name the new space writes it once, as it writes any reference; `space.references.throughTraces()` lists the references a space reads through a trace, and `space.references.follow(stale)` writes them in one write ([RFC 0018, "An end that moves"](0018-model-api-for-placement.md#an-end-that-moves)). A member that does not hold the old space cannot follow the trace and reads `notAccessible`, even when it holds the new space.
 
 **Options not taken.**
 
@@ -265,7 +265,7 @@ Stated plainly (principle 4):
 - **Two moves at once leave two live objects**, in two spaces, and only members of the old space can tell.
 - **Later edits do not follow by themselves.** They stay in the old space until the app carries them over; a later rich-text edit cannot be carried over by the SDK at all.
 - **A rich-text field starts again at the move.** Its document arrives, but every item in the new space names the mover; who wrote which part stays in the old space. A written rich-text document cannot move back yet.
-- **References to a moved object do not follow by themselves.** A member that does not hold the old space reads a reference from another space to the moved object as `notAccessible` until a member of the referencing space writes it with the new space.
+- **References to a moved object do not follow by themselves.** A member that does not hold the old space reads a reference from another space to the moved object as `notAccessible` until a member of the referencing space writes it with the new space, for example with `space.references.follow`, which only a member that holds the old space can list the references for.
 - **Old clients see the object as live** in the old space until they upgrade, and their edits there become later edits.
 
 ## Agreement with GENESIS.md
@@ -301,6 +301,7 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - **2026-11-27 · A move re-creates a rich-text field's document from its tree under a client id of the mover; carrying it as it is comes later, as an option per move.** ([decision](../../factory/decisions/2026-11-27-NOC-543-a-move-or-ad-hoc-copy-re-creates-a-rich-text-document-under-a-client-id-of-the-mover.md))
 - **2026-11-27 · A move back of a written rich-text document is refused until a move back writes only the difference (NOC-581).** ([decision](../../factory/decisions/2026-11-27-NOC-560-a-move-back-of-a-written-rich-text-document-is-refused-until-it-writes-only-the-difference.md))
 - **2026-11-27 · A move writes references among the moved objects with the new space, and keeps references to objects left behind.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-move-writes-references-among-the-moved-objects-with-the-new-space-and-keeps-references-to-objects-left-behind.md))
+- **2026-11-29 · A move gives an edge whose ends it rewrites the id its new ends derive; the trace keeps the old id.** ([decision](../../factory/decisions/2026-11-29-NOC-622-a-move-gives-an-edge-whose-ends-it-rewrites-the-id-its-new-ends-derive.md))
 
 ## History
 
@@ -309,3 +310,4 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - 2026-11-23 · The move is operation 6, later edits are computed from the log, a set plugin field is refused for now, and the decided RFCs describe the move (NOC-474, #474)
 - 2026-11-27 · A move and an ad-hoc copy re-create a rich-text field's document under the mover's client id, and a move back of a written one is refused for now (NOC-539, NOC-543, NOC-560, #520)
 - 2026-11-27 · A move writes references among the moved objects with the new space; an in-space reference to the moved object reads moved, as RFC 0018 decided (NOC-568)
+- 2026-11-29 · An edge moved with its ends takes the id they derive in the new space, and `space.references` follows references reached through a trace, as the owner decided (NOC-622, NOC-623)

@@ -13,10 +13,21 @@
 // whether it is deprecated, and a collection's carry its fields, which is
 // what `Infer` reads.
 
+import { edit } from "./anchored.ts";
 import type { Query } from "./db.ts";
+import {
+  type CollectionState,
+  collectionStates,
+  describeModel,
+  type FieldState,
+  fieldStates,
+  type IndexState,
+  indexStates,
+  type NamedRefusal,
+  names,
+} from "./describeModel.ts";
 import { fromMarkdown } from "./markdown.ts";
 import { makeQuery } from "./query.ts";
-import * as texts from "./texts.ts";
 
 /** What every field of the model carries: what it reads as (`T`), and whether it is deprecated (`D`). */
 interface Value<T = unknown, D extends boolean = false> {
@@ -35,12 +46,19 @@ interface Field<T = unknown, D extends boolean = false> extends Value<T, D> {
 }
 
 /** A reference field, deprecated when `D` is true: it takes `describe` and `deprecated`, and cannot be personal (RFC 0005, "References into another space"). */
-interface Ref<D extends boolean = false> extends Value<Target, D> {
+interface Ref<D extends boolean = false, T extends string = string>
+  extends Value<Target, D> {
+  /** The collections the reference may name, which an index through it reads (RFC 0018, "An index through a reference"). */
+  readonly "nc.targets": T;
   /** Adds a description, which is copied into the lock. */
-  describe(text: string): Ref<D>;
+  describe(text: string): Ref<D, T>;
   /** Hides the field from the app, and keeps it in the model and the data. */
-  deprecated(reason: string): Ref<true>;
+  deprecated(reason: string): Ref<true, T>;
 }
+
+/** The names of the collections `nc.ref` takes: one, or a list. */
+type TargetNames<T extends string | readonly string[]> =
+  T extends readonly (infer N extends string)[] ? N : T & string;
 
 /** A rich-text field, deprecated when `D` is true: it reads as its Markdown, takes `describe` and `deprecated`, and cannot be personal (RFC 0013, "The field in the schema and the lock"). */
 interface RichText<D extends boolean = false> extends Value<string, D> {
@@ -54,20 +72,23 @@ interface RichText<D extends boolean = false> extends Value<string, D> {
 /** The fields of a collection, by name. */
 type Fields = Record<string, Value<unknown, boolean>>;
 
-/** A collection of the model with the fields `F` and the indexes `I`, deprecated when `D` is true: its fields, and the places for computed fields, views and indexes. */
+/** A collection of the model with the fields `F` and the indexes `I`, deprecated when `D` is true and an edge collection when `E` is: its fields, and the places for computed fields, views and indexes. `tx.create` on an edge returns `void`, since the core derives its id (Carsten, 2026-11-28, NOC-620). */
 interface Collection<
   F extends Fields = Fields,
   D extends boolean = false,
   I extends Indexes = Indexes,
+  E extends boolean = boolean,
+  M = unknown,
 > {
   readonly "nc.collection": F;
   readonly "nc.deprecated": D;
+  readonly "nc.edge": E;
   /** A query of every declared index, by name (RFC 0009, "Queries and indexes"). */
   readonly indexes: {
-    readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
+    readonly [K in keyof I]: Query<ItemOf<F, I[K], M>, EqualOf<F, I[K], M>>;
   };
   /** Hides the collection from the app, and keeps it in the model and the data. */
-  deprecated(reason: string): Collection<F, true, I>;
+  deprecated(reason: string): Collection<F, true, I, E, M>;
 }
 
 /** The declared indexes of a collection, by name. */
@@ -92,6 +113,7 @@ type EqualValues<
   F extends Fields,
   K extends readonly string[],
   N extends number,
+  M,
   Taken extends readonly unknown[] = [],
 > = Taken["length"] extends N
   ? Taken
@@ -103,13 +125,73 @@ type EqualValues<
         F,
         R,
         N,
-        [...Taken, Exclude<F[H & keyof F]["nc.reads"], undefined> | null]
+        M,
+        [...Taken, Exclude<KeyReads<F, H, M>, undefined> | null]
       >
     : Taken;
 
-/** The values `.equal` takes for the index `X` of a collection with the fields `F`. */
-type EqualOf<F extends Fields, X> =
-  X extends Index<infer K, infer N> ? EqualValues<F, K, N> : readonly [];
+/** What the index key `H` of a collection with the fields `F` reads as: its own field's type, or for a through key `reference.field` the type of that field in the collections the reference names, in the model `M` (RFC 0018, "An index through a reference"). */
+type KeyReads<
+  F extends Fields,
+  H extends string,
+  M,
+> = H extends `${infer R}.${infer G}`
+  ? unknown extends M
+    ? unknown
+    : TargetFields<M, RefTargets<F, R>>[G &
+        keyof TargetFields<M, RefTargets<F, R>>]["nc.reads"]
+  : F[H & keyof F]["nc.reads"];
+
+/** The collections the reference field `R` of `F` may name. */
+type RefTargets<F extends Fields, R extends string> =
+  F[R & keyof F] extends Ref<boolean, infer T> ? T : never;
+
+/** The fields of the collections `T` of the model `M`. */
+type TargetFields<M, T> = FieldsOf<M[T & keyof M]>;
+
+/** The fields of a collection. */
+type FieldsOf<C> =
+  C extends Collection<infer F, boolean, Indexes, boolean, unknown>
+    ? F
+    : Fields;
+
+/** The references the keys `K` of an index read through. */
+type ThroughRefs<K extends readonly string[]> = K[number] extends infer H
+  ? H extends `${infer R}.${string}`
+    ? R
+    : never
+  : never;
+
+/** An object of a page of the index `X` of a collection with the fields `F`, in the model `M`: for an index through a reference, with each target under `$targets`, as a read of it gives it (RFC 0018, "The form"). */
+type ItemOf<F extends Fields, X, M> =
+  X extends Index<infer K>
+    ? [ThroughRefs<K>] extends [never]
+      ? Item<F>
+      : Item<F> & {
+          readonly $targets: {
+            readonly [R in ThroughRefs<K>]: Item<
+              TargetFields<M, RefTargets<F, R>>
+            >;
+          };
+        }
+    : Item<F>;
+
+/** The values `.equal` takes for the index `X` of a collection with the fields `F`, in the model `M`. */
+type EqualOf<F extends Fields, X, M = unknown> =
+  X extends Index<infer K, infer N> ? EqualValues<F, K, N, M> : readonly [];
+
+/** The collections `C` of a model, each knowing the model `M`, so that an index through a reference reads its target's fields. */
+type InModel<C, M> = {
+  [K in keyof C]: C[K] extends Collection<
+    infer F,
+    infer D,
+    infer I,
+    infer E,
+    unknown
+  >
+    ? Collection<F, D, I, E, M>
+    : C[K];
+};
 
 /** The collections of a model without the deprecated ones, which the app does not see. */
 type Visible<C> = {
@@ -163,51 +245,6 @@ type Names<E extends readonly (string | { field: string })[]> = {
 /** The key under which `model` keeps the function that describes the model for `ncdb model build`. */
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 
-/** A field's type, as the lock names it. */
-type Spec =
-  | { kind: "basic"; type: string; options?: string[] }
-  | { kind: "set"; of: Field<unknown, boolean> }
-  | {
-      kind: "link";
-      type: "ncdb/link" | "ncdb/links" | "ncdb/ref";
-      targets: string[];
-    }
-  | { kind: "richText"; vocabulary?: Vocabulary }
-  | { kind: "reserved"; name: string };
-
-/** A rich-text field's vocabulary: the names of the nodes and the marks its editor uses (RFC 0013, "The field in the schema and the lock"). */
-type Vocabulary = { nodes: string[]; marks: string[] };
-
-/** A field's type with its modifiers. */
-type FieldState = {
-  spec: Spec;
-  person?: string;
-  description?: string;
-  deprecated?: string;
-};
-
-type CollectionState = {
-  deprecated?: string;
-  fields: Fields;
-  computed: Record<string, Named>;
-  views: Record<string, Named>;
-  indexes: Record<string, Index>;
-};
-
-type IndexState = {
-  fields: { field: string; direction: "asc" | "desc" }[];
-  equal: number;
-  scope?: "space";
-  /** For the named form: what the build refuses in it, if anything. */
-  named?: NamedRefusal | undefined;
-};
-
-/** A named index the build refuses: one without a field, one that names a field twice, or one with a field in both `where` and `orderBy`. */
-type NamedRefusal =
-  | { kind: "noField" }
-  | { kind: "twice"; field: string }
-  | { kind: "both"; field: string };
-
 /** An object id, as a link reads: its 16 bytes as 32 lowercase hex digits (RFC 0009, "Get by id"). */
 type ObjectId = string;
 
@@ -216,11 +253,6 @@ type SpaceId = string;
 
 /** A reference as the app reads it: the target's space id and object id, without its state (RFC 0009, "Get by id"). */
 type Target = { space: SpaceId; id: ObjectId };
-
-const fieldStates = new WeakMap<object, FieldState>();
-const collectionStates = new WeakMap<object, CollectionState>();
-const indexStates = new WeakMap<object, IndexState>();
-const names = new WeakSet<object>();
 
 /** The field with this state; each modifier returns a new field. */
 const field = <T>(state: FieldState): Field<T> => {
@@ -258,13 +290,13 @@ const targets = (target: string | readonly string[]): string[] =>
 /** Declares the model: the collections, by name. */
 export function model<C extends Record<string, Collection<Fields, boolean>>>(
   collections: C,
-): Visible<C> {
+): InModel<Visible<C>, C> {
   const declared = { ...collections };
   Object.defineProperty(declared, DESCRIBE, {
     value: () => describeModel(declared),
     enumerable: false,
   });
-  return declared as Visible<C>;
+  return declared as unknown as InModel<Visible<C>, C>;
 }
 
 /** Declares a collection: its fields by name, and its computed fields, views and indexes. */
@@ -278,7 +310,7 @@ export function collection<
     views?: Record<string, Named>;
     indexes?: I;
   } = {},
-): Collection<F, false, I> {
+): Collection<F, false, I, false> {
   return makeCollection({
     fields: { ...fields },
     computed: { ...options.computed },
@@ -287,10 +319,84 @@ export function collection<
   });
 }
 
+/** The ends of an edge: two names, each with a collection or a list of collections, as `nc.ref` takes them. */
+type Ends = Record<string, string | readonly string[]>;
+
+/** The end fields of an edge with the ends `E`: each an `nc.ref` field of its name. */
+type EndFields<E extends Ends> = {
+  [K in keyof E]: Ref<false, TargetNames<E[K]>>;
+};
+
+/** The end indexes of an edge with the ends `E`: `by` and each end's name with a capital first letter, each `nc.index({ where: [end] })`. */
+type EndIndexes<E extends Ends> = {
+  [K in keyof E & string as `by${Capitalize<K>}`]: Index<[K], 1>;
+};
+
+/** The name of the index of the end `end`: `by` and the end's name with a capital first letter. */
+const endIndex = (end: string): string =>
+  `by${end.charAt(0).toUpperCase()}${end.slice(1)}`;
+
+/**
+ * Declares an edge collection (RFC 0018, "The form"): exactly two ends,
+ * each an `nc.ref` field of its name, which may live in the edge's own space
+ * or in another; `fields` and `options` as `nc.collection` takes them. The
+ * build adds one index per end, `by` and the end's name with a capital first
+ * letter, such as `byProject`, each `nc.index({ where: [end] })`. An edge's id
+ * derives from its ends, so one pair holds one edge in a space, and its ends
+ * never change: an update of an end is refused with `notAllowed`. The core
+ * derives the id, so `tx.create` on an edge returns `void`, and the id comes
+ * back in the write's `ids`.
+ */
+export function edge<
+  const E extends Ends,
+  F extends Fields = Record<never, never>,
+  const I extends Indexes = Record<never, never>,
+>(
+  ends: E,
+  fields?: F,
+  options: {
+    computed?: Record<string, Named>;
+    views?: Record<string, Named>;
+    indexes?: I;
+  } = {},
+): Collection<EndFields<E> & F, false, EndIndexes<E> & I, true> {
+  const names = Object.keys(ends);
+  const declared = { ...fields };
+  const own = { ...options.indexes };
+  const endFields = Object.fromEntries(
+    names.map((end) => [end, ref(ends[end] as string | readonly string[])]),
+  );
+  const endIndexes = Object.fromEntries(
+    names.map((end) => [endIndex(end), index({ where: [end] })]),
+  );
+  const field = names.find((end) => Object.hasOwn(declared, end));
+  const taken = names.find((end) => Object.hasOwn(own, endIndex(end)));
+  const refusal =
+    names.length !== 2
+      ? ({ kind: "ends", count: names.length } as const)
+      : field !== undefined
+        ? ({ kind: "field", field } as const)
+        : taken !== undefined
+          ? ({ kind: "index", index: endIndex(taken), end: taken } as const)
+          : undefined;
+  return makeCollection<EndFields<E> & F, false, EndIndexes<E> & I, true>({
+    fields: { ...endFields, ...declared },
+    computed: { ...options.computed },
+    views: { ...options.views },
+    indexes: { ...endIndexes, ...own },
+    edge: { ends: names, refusal },
+  });
+}
+
 /** The collection with this state; `deprecated` returns a new collection. */
-const makeCollection = <F extends Fields, D extends boolean, I extends Indexes>(
+const makeCollection = <
+  F extends Fields,
+  D extends boolean,
+  I extends Indexes,
+  E extends boolean = false,
+>(
   state: CollectionState,
-): Collection<F, D, I> => {
+): Collection<F, D, I, E> => {
   const made: Record<string, unknown> = {
     deprecated: (reason: string) =>
       makeCollection({ ...state, deprecated: reason }),
@@ -299,7 +405,7 @@ const makeCollection = <F extends Fields, D extends boolean, I extends Indexes>(
     Object.keys(state.indexes).map((name) => [name, makeQuery(made, name)]),
   );
   collectionStates.set(made, state);
-  return made as unknown as Collection<F, D, I>;
+  return made as unknown as Collection<F, D, I, E>;
 };
 
 /** A string, basic value. */
@@ -332,7 +438,9 @@ export const links = (target: string | readonly string[]): Field<ObjectId[]> =>
     spec: { kind: "link", type: "ncdb/links", targets: targets(target) },
   });
 /** A reference to one object, which may live in another space, in one collection or in one of several (RFC 0005, "References into another space"). */
-export const ref = (target: string | readonly string[]): Ref =>
+export const ref = <const T extends string | readonly string[]>(
+  target: T,
+): Ref<false, TargetNames<T>> =>
   unpersonal({
     spec: { kind: "link", type: "ncdb/ref", targets: targets(target) },
   });
@@ -360,6 +468,10 @@ export const richText = Object.assign(
      * A first document from `markdown`, which a create or an update writes into a rich-text field: CommonMark with GitHub's tables, strikethrough and task lists, read by the core into TipTap's standard vocabulary, as the Rust SDK's `RichText::from_markdown` is (RFC 0013, "The first content"). It writes the whole document, and only into a field that holds no content in the copy, on `create` or on a field nothing was written to or whose every block was deleted; on a field with content the write is refused with `richTextNotEmpty`, as replacing a document others may be editing would overwrite their edits. Markdown the core does not write a document from, such as HTML or an image, is refused with `invalidValue`. On a core without rich text, the write is refused with `notSupported`, as `space.richText` is. An app that imports a document writes it once this way and edits it from then on.
      */
     fromMarkdown,
+    /**
+     * An agent's anchored edits at `version`, which `space.readRichText` gave, and which a create or an update writes into the rich-text field the version was read from (RFC 0013, "An agent: anchored edits"). Each edit quotes the Markdown read, which must occur in it exactly once: `{ quote, replacement }` replaces it, `{ after, insert }` adds the blocks of `insert` after the top-level block that holds the end of the quote, such as after a whole list when the quote ends in one of its items, and `{ append }` adds blocks at the end. The edits apply in order, each seeing the ones before, as one change, the smallest one, which merges with everything written since the read. A quote that does not occur is refused with `anchorNotFound`, one that occurs more than once with `anchorAmbiguous`, one with an end inside markup, such as between `**` and its text, with `anchorInsideMarkup`; a version the database no longer holds, 10 minutes after its last use, with `versionExpired`; an edit the core does not make from Markdown yet, such as text inside an HTML tag, HTML in a replacement or a mention in the middle of a run of text, with `editNotSupported`; and a version read from another field with `invalidValue`. A refusal writes nothing, and its message never holds the quote.
+     */
+    edit,
   },
 );
 /** A stream: reserved, its field type belongs to a later RFC. */
@@ -474,132 +586,6 @@ const refusal = (
   }
   const both = where.find((name) => ordered.includes(name));
   return both === undefined ? undefined : { kind: "both", field: both };
-};
-
-/** The model as `ncdb model build` reads it (the core's `Draft`). */
-const describeModel = (
-  collections: Record<string, Collection<Fields, boolean>>,
-) => {
-  const described: Record<string, unknown> = {};
-  for (const [name, declared] of Object.entries(collections)) {
-    const state = collectionStates.get(declared);
-    if (state === undefined) {
-      throw new Error(texts.notACollection(name));
-    }
-    described[name] = describeCollection(name, state);
-  }
-  return { collections: described, plugins: {} };
-};
-
-const describeCollection = (name: string, state: CollectionState) => {
-  const fields: Record<string, unknown> = {};
-  for (const [fieldName, declared] of Object.entries(state.fields)) {
-    fields[fieldName] = describeField(`${name}.${fieldName}`, declared);
-  }
-  const named = (
-    place: Record<string, Named>,
-    notOne: (collection: string, key: string) => string,
-  ) =>
-    Object.entries(place).map(([key, value]) => {
-      if (!names.has(value)) {
-        throw new Error(notOne(name, key));
-      }
-      return key;
-    });
-  const indexes: Record<string, IndexState> = {};
-  for (const [key, value] of Object.entries(state.indexes)) {
-    const declared = indexStates.get(value);
-    if (declared === undefined) {
-      throw new Error(texts.notAnIndex(name, key));
-    }
-    const { named, ...entry } = declared;
-    if (named !== undefined) {
-      throw new Error(refused(name, key, named));
-    }
-    indexes[key] = entry;
-  }
-  return {
-    ...(state.deprecated === undefined ? {} : { deprecated: state.deprecated }),
-    fields,
-    computed: named(state.computed, (collection, key) =>
-      texts.notAComputedField(collection, key),
-    ),
-    views: named(state.views, (collection, key) =>
-      texts.notAView(collection, key),
-    ),
-    indexes,
-  };
-};
-
-const refused = (
-  collection: string,
-  key: string,
-  named: NamedRefusal,
-): string => {
-  switch (named.kind) {
-    case "noField":
-      return texts.indexNamesNoField(collection, key);
-    case "twice":
-      return texts.indexNamesFieldTwice(collection, key, named.field);
-    case "both":
-      return texts.indexFieldInWhereAndOrderBy(collection, key, named.field);
-  }
-};
-
-const describeField = (
-  path: string,
-  declared: Value<unknown, boolean>,
-): Record<string, unknown> => {
-  const state = fieldStates.get(declared);
-  if (state === undefined) {
-    throw new Error(texts.notAField(path));
-  }
-  const { spec } = state;
-  const described: Record<string, unknown> = {
-    ...describeType(path, spec),
-    rule: 1,
-  };
-  if (state.person !== undefined) described.personal = { person: state.person };
-  if (state.description !== undefined)
-    described.description = state.description;
-  if (state.deprecated !== undefined) described.deprecated = state.deprecated;
-  return described;
-};
-
-const describeType = (path: string, spec: Spec): Record<string, unknown> => {
-  switch (spec.kind) {
-    case "basic":
-      return spec.options === undefined
-        ? { type: spec.type }
-        : { type: spec.type, options: spec.options };
-    case "link":
-      return { type: spec.type, targets: spec.targets };
-    case "richText":
-      return spec.vocabulary === undefined
-        ? { type: "ncdb/richText" }
-        : { type: "ncdb/richText", vocabulary: spec.vocabulary };
-    case "reserved":
-      throw new Error(texts.reservedFieldType(path, spec.name));
-    case "set": {
-      const element = fieldStates.get(spec.of);
-      if (
-        element === undefined ||
-        element.spec.kind !== "basic" ||
-        element.spec.type === "ncdb/date" ||
-        element.spec.type === "ncdb/timestamp"
-      ) {
-        throw new Error(texts.setElementNotBasic(path));
-      }
-      if (
-        element.person !== undefined ||
-        element.description !== undefined ||
-        element.deprecated !== undefined
-      ) {
-        throw new Error(texts.setElementModified(path));
-      }
-      return { type: "ncdb/set", of: describeType(path, element.spec) };
-    }
-  }
 };
 
 export { pairingAnswer } from "./account.ts";
