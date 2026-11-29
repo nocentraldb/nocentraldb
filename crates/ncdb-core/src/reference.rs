@@ -138,7 +138,7 @@ pub const MAX_TRACES: usize = 8;
 /// link does, from that copy alone. One into another space follows a trace
 /// to the space its object moved to, up to [`MAX_TRACES`] in a row, and
 /// everything but ok is missing.
-fn status(
+pub(crate) fn status(
     space: SpaceId,
     collections: &BTreeSet<String>,
     value: &Value,

@@ -257,6 +257,34 @@ fn value_of(field: &Field) -> Value {
     }
 }
 
+/// The items of a page as `find` answers them: each as `get` answers it,
+/// and for an index through a reference with `$targets`, each target it
+/// reads through by its reference's name, as its collection and the
+/// object as `get` answers it (RFC 0018, "The form").
+pub(super) fn items(page: &crate::Page, targets: &[crate::query::Targets]) -> Vec<Value> {
+    page.items
+        .iter()
+        .enumerate()
+        .map(|(at, object)| {
+            let mut item = read(object);
+            if let (Some(targets), Value::Map(map)) = (targets.get(at), &mut item) {
+                let targets = targets
+                    .iter()
+                    .map(|(reference, collection, target)| {
+                        let target = entries([
+                            ("collection", Value::Text(collection.clone())),
+                            ("object", read(target)),
+                        ]);
+                        (Key::Text(reference.clone()), target)
+                    })
+                    .collect();
+                map.insert(Key::Text("$targets".into()), Value::Map(targets));
+            }
+            item
+        })
+        .collect()
+}
+
 /// An object as `get` answers it.
 pub(super) fn read(object: &Object) -> Value {
     let fields = object

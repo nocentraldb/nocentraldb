@@ -186,7 +186,7 @@ mod values;
 
 pub use events::Events;
 use events::{space_list, space_status, sync_status};
-use values::{equal, fields, read};
+use values::{equal, fields, items, read};
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -546,7 +546,8 @@ impl Bridge {
             Some(_) => db.spaces().get(space_id(args)?).await?.find(&built).await?,
             None => db.find(&built).await?,
         };
-        let cursor = match page.cursor {
+        let targets = built.targets(&db.lock(), &page)?;
+        let cursor = match page.cursor.clone() {
             Some(cursor) => {
                 self.next_cursor += 1;
                 self.cursors.insert(self.next_cursor, cursor);
@@ -555,7 +556,7 @@ impl Bridge {
             None => Value::Null,
         };
         Ok(entries([
-            ("items", Value::Array(page.items.iter().map(read).collect())),
+            ("items", Value::Array(items(&page, &targets))),
             ("cursor", cursor),
             ("hasMore", Value::Bool(page.has_more)),
         ]))
