@@ -598,6 +598,16 @@ impl<T: Transport> Session<'_, T> {
                 }
                 // No subscription while the relay does not hold the space.
                 "unknown_space" => Ok(()),
+                // The cursor points before a range the relay moved into
+                // the archive, which this SDK cannot fetch: only this space
+                // stops, and the session goes on with the others (NOC-630).
+                apply::COMPACTED => {
+                    self.subscribed.remove(&space);
+                    self.subscriptions
+                        .retain(|_, subscribed| *subscribed != space);
+                    self.gaps.remove(&space);
+                    with(self.db, |inner| apply::compacted(inner, space))
+                }
                 _ => Err(End::Lost {
                     progress: false,
                     retry_after: retry_after.map(Duration::from_secs),
