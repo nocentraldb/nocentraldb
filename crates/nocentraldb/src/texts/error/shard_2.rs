@@ -133,6 +133,13 @@ pub(crate) const KEY_RECORD_DOES_NOT_OPEN: &str =
 pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
     "the model declares no such index";
 
+/// `referenceNotStale` (invalidValue): References::follow
+/// (space.references.follow) with a reference that through_traces
+/// (throughTraces) does not list as it is now (RFC 0018, "An end that moves").
+pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
+}
+
 /// `noSuchCollection` (notFound): A read or a write that names a collection the
 /// model does not have.
 pub(crate) fn no_such_collection(collection: impl std::fmt::Display) -> String {
