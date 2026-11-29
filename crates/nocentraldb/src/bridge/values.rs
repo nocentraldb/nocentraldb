@@ -218,7 +218,7 @@ fn elements(items: &[Value]) -> Result<Vec<Field>, Failed> {
 }
 
 /// The protocol form of a value read from a field.
-fn value_of(field: &Field) -> Value {
+pub(super) fn value_of(field: &Field) -> Value {
     match &field.0 {
         Repr::Text(text) => Value::Text(text.clone()),
         Repr::Integer(n) if *n >= 0 => Value::Unsigned(*n as u64),
