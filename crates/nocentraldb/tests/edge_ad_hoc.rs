@@ -158,3 +158,26 @@ fn two_edges_whose_copies_would_be_one_edge_are_refused_and_create_nothing() {
     assert_eq!(refused.code(), nocentraldb::ErrorCode::InvalidValue);
     assert_eq!(now(db.spaces().list()).unwrap().len(), spaces);
 }
+
+#[test]
+fn an_edge_copied_with_one_end_names_that_ends_copy_and_the_other_ends_source() {
+    let db = open();
+    let (space, p, a, e) = filed(&db);
+
+    let created = copy(
+        &db,
+        vec![read(&space, "projects", p), read(&space, "projectAreas", e)],
+    );
+
+    let (_, project) = created.copies[0];
+    let (_, id) = created.copies[1];
+    let ends = [
+        Reference::new(created.space.id(), project),
+        Reference::new(space.id(), a),
+    ];
+    assert_eq!(id, derived("projectAreas", ends));
+    assert_eq!(created.cleared_links, 0, "no end is cleared");
+    let edge = read(&created.space, "projectAreas", id);
+    assert_eq!(edge.get::<Reference>("project").unwrap(), Some(ends[0]));
+    assert_eq!(edge.get::<Reference>("area").unwrap(), Some(ends[1]));
+}
