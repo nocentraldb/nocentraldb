@@ -126,9 +126,9 @@ async fn a_keys_answer_in_many_pages_is_read_to_its_last() {
     add(&admin, &project, &joiner).await;
 
     let joined = follow(&joiner, &project).await;
-    // The genesis, the joiner's add and its envelope, one answer each,
-    // and the answer that ends it.
-    assert!(paged.asked() >= 4, "{} keys requests", paged.asked());
+    // The genesis, the joiner's add and its envelope, one answer each:
+    // the last holds the envelope and no `next`.
+    assert_eq!(paged.asked(), 3, "keys requests");
     assert_eq!(joined.most_rejected, 0, "no change waited for its key");
     reads_every_task(&joiner, &project, &tasks).await;
 }

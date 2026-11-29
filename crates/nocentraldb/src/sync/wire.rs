@@ -210,6 +210,20 @@ pub(crate) fn subscribe(req: u64, space: SpaceId, epoch: [u8; 16], after: u64) -
     )
 }
 
+/// `keys {req, space, epoch, after}`: one page of the space's control
+/// changes after `after` (RFC 0007, "Keys and the person-key store").
+pub(crate) fn keys(req: u64, space: SpaceId, epoch: [u8; 16], after: u64) -> Vec<u8> {
+    message(
+        "keys",
+        Some(req),
+        vec![
+            Value::Bytes(space.0.to_vec()),
+            Value::Bytes(epoch.to_vec()),
+            Value::Unsigned(after),
+        ],
+    )
+}
+
 /// A person-key record (RFC 0007, `record`): `{1: person-key id, 2:
 /// generation, 3: writer member id, 4: wrapped, 5: signature}`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,6 +366,16 @@ pub(crate) enum Answer {
         /// 0007, "The errors").
         removal: Option<Entry>,
     },
+    /// One page of a space's control changes (RFC 0007, `keys`): the
+    /// envelopes, the chain and the members, as one list in position
+    /// order. `members` says whether the answer had key 6: an older relay
+    /// answers with the envelopes and the chain alone.
+    Keys {
+        req: u64,
+        entries: Vec<Listed>,
+        members: bool,
+        next: Option<u64>,
+    },
     /// The person-key records of a space (RFC 0007, `person-keys`).
     PersonKeys {
         req: u64,
@@ -369,6 +393,7 @@ impl Answer {
         match self {
             Answer::Pushed { req, .. }
             | Answer::PersonKeys { req, .. }
+            | Answer::Keys { req, .. }
             | Answer::Upload { req, .. } => Some(*req),
             Answer::Entries { req, .. } | Answer::Error { req, .. } | Answer::Other { req } => *req,
             Answer::Challenge { .. } | Answer::Welcome { .. } | Answer::Added { .. } => None,
@@ -459,6 +484,26 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 .collect::<Result<_, _>>()?,
             head: uint(field(m, 5)?)?,
         },
+        "keys" => {
+            let mut entries = Vec::new();
+            for list in [4, 5, 6] {
+                if let Some(items) = m.get(&Key::Unsigned(list)) {
+                    for item in array(items)? {
+                        entries.push(entry(item)?);
+                    }
+                }
+            }
+            entries.sort_by_key(|entry| entry.position);
+            Answer::Keys {
+                req: req.ok_or(Unreadable)?,
+                entries,
+                members: m.contains_key(&Key::Unsigned(6)),
+                next: match m.get(&Key::Unsigned(7)) {
+                    Some(next) => Some(uint(next)?),
+                    None => None,
+                },
+            }
+        }
         "person-keys" => Answer::PersonKeys {
             req: req.ok_or(Unreadable)?,
             records: array(field(m, 4)?)?
