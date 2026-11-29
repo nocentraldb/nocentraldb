@@ -41,7 +41,7 @@ pub(super) fn open(bridge: &mut Bridge, space: &Value, id: &Value, field_name: &
     ok(bridge, "richText.open", target(space, id, field_name))
 }
 
-fn target(space: &Value, id: &Value, field_name: &str) -> Value {
+pub(super) fn target(space: &Value, id: &Value, field_name: &str) -> Value {
     map(&[
         ("space", space.clone()),
         ("collection", text("tasks")),
@@ -57,7 +57,7 @@ pub(super) fn unsigned(value: &Value, name: &str) -> u64 {
     }
 }
 
-fn bytes(value: &Value, name: &str) -> Vec<u8> {
+pub(super) fn bytes(value: &Value, name: &str) -> Vec<u8> {
     match field(value, name) {
         Some(Value::Bytes(b)) => b.clone(),
         other => panic!("{name}: {other:?}"),
@@ -72,14 +72,14 @@ pub(super) fn doc(client: u64) -> Doc {
     })
 }
 
-fn apply(doc: &Doc, update: &[u8]) {
+pub(super) fn apply(doc: &Doc, update: &[u8]) {
     doc.transact_mut()
         .apply_update(Update::decode_v1(update).unwrap())
         .unwrap();
 }
 
 /// What `doc` holds of the root fragment, as XML.
-fn xml(doc: &Doc) -> String {
+pub(super) fn xml(doc: &Doc) -> String {
     let root = doc.get_or_insert_xml_fragment("default");
     root.get_string(&doc.transact())
 }
@@ -105,7 +105,7 @@ pub(super) fn write_update(bridge: &mut Bridge, lease: u64, update: Vec<u8>) -> 
     ok(bridge, "richText.write", args)
 }
 
-fn pull(bridge: &mut Bridge, lease: u64, state_vector: Vec<u8>) -> Vec<u8> {
+pub(super) fn pull(bridge: &mut Bridge, lease: u64, state_vector: Vec<u8>) -> Vec<u8> {
     let answer = ok(
         bridge,
         "richText.pull",
