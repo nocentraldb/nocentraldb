@@ -294,7 +294,9 @@ pub(crate) fn update(
 
 /// Whether the agent's lease of `field` of `object` holds `client`: a
 /// replay of a page's outbox must not write under it (RFC 0013, "When the
-/// page goes away: the outbox"; NOC-655).
+/// page goes away: the outbox"; NOC-655). Only the bridge replays an
+/// outbox, so it is built with the bridge alone.
+#[cfg(any(test, feature = "bridge"))]
 pub(crate) fn holds(
     inner: &Inner,
     space: SpaceId,
