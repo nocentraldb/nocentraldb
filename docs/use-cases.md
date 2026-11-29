@@ -2,7 +2,7 @@
 
 These eight situations show what NoCentralDB is for. In the first five, a central database is the weaker choice by design. In the last three, people often assume that live collaboration, notifications and streaming need a central server. NoCentralDB handles them without one.
 
-NoCentralDB 0.1 is a pre-release. [RFC 0001](rfc/0001-nocentraldb.md) describes the design, and this page shows what that design means in practice. The code on this page uses the SDK API of [RFC 0009](rfc/0009-sdk-api.md), which 0.1 ships, and names and formats can still change before 1.0. Rich text ships in 0.2, in both SDKs and in `@nocentraldb/tiptap`. Some use cases need parts that come later: computed fields and views, streams and the cloud adapter. Each says so where it uses them. Streams have no RFC of their own yet, so their calls are sketches, and the code says so ([RFC 0009, "What this RFC does not cover"](rfc/0009-sdk-api.md#what-this-rfc-does-not-cover)). Every use case ends with a question for you. Your answer helps us more than anything else you could send. [How to tell us](#how-to-tell-us) explains where to send it.
+NoCentralDB 0.2 is a pre-release. [RFC 0001](rfc/0001-nocentraldb.md) describes the design, and this page shows what that design means in practice. The code on this page uses the SDK API of [RFC 0009](rfc/0009-sdk-api.md), which 0.2 ships, and names and formats can still change before 1.0. Rich text ships in both SDKs and in `@nocentraldb/tiptap`. Some use cases need parts that come later: computed fields and views, streams and the cloud adapter. Each says so where it uses them. Streams have no RFC of their own yet, so their calls are sketches, and the code says so ([RFC 0009, "What this RFC does not cover"](rfc/0009-sdk-api.md#what-this-rfc-does-not-cover)). Every use case ends with a question for you. Your answer helps us more than anything else you could send. [How to tell us](#how-to-tell-us) explains where to send it.
 
 Each use case has five parts:
 
@@ -51,7 +51,7 @@ export const model = nc.model({
 
 ```
 
-In 0.1, the Rust SDK erases a person, with `Db::erase` and a second account's sign-off ([Erasing a person](https://nocentraldb.io/docs/concepts/erasure/)); every member, in either SDK, reads the erasure audit with `space.erasures.list()`.
+In 0.2, either SDK erases a person, with `db.erase` and a second account's sign-off ([Erasing a person](https://nocentraldb.io/docs/concepts/erasure/)); every member, in either SDK, reads the erasure audit with `space.erasures.list()`.
 
 **What it does not cover.**
 
@@ -121,7 +121,7 @@ const page = await db.find(query);                       // the first 50 open ta
 const more = await db.find(query.after(page.cursor));    // the next 50
 ```
 
-Ranking the ready tasks by their blockers needs a computed field and a view, which come later and are then queried the same way. In 0.1, a query runs on a declared index, here `byStatusPriority` ([RFC 0009, "Queries and indexes"](rfc/0009-sdk-api.md#queries-and-indexes)).
+Ranking the ready tasks by their blockers needs a computed field and a view, which come later and are then queried the same way. In 0.2, a query runs on a declared index, here `byStatusPriority` ([RFC 0009, "Queries and indexes"](rfc/0009-sdk-api.md#queries-and-indexes)).
 
 **What it does not cover.** Reads are free; writes are not. Every change an agent writes goes through the relay, which delivers it to every other member of the space, so the relay's cost grows with the writes times the members each write reaches. For 1,000 agents that each write one change a minute, RFC 0007 estimates about 800 USD a month on AWS ([RFC 0007, "What it costs"](rfc/0007-relay.md#what-it-costs)). Queries run only through declared indexes. NoCentralDB has no queries on the server and no analytics across all users' data. For those, use a central database.
 
@@ -137,7 +137,7 @@ Ranking the ready tasks by their blockers needs a computed field and a view, whi
 
 **In your app.** You write nothing. Reads stay on the device, and the SDK queues writes until the relay answers.
 
-**What it does not cover.** Changes made during the outage reach the other members only when the relay is back: in 0.1, members exchange changes only through the relay. RFC 0007 defines the messages two members could exchange directly, but not how members on one network find each other, which needs the peer RFC ([RFC 0007, "Island mode"](rfc/0007-relay.md#island-mode)), and 0.1 does not fold changes received from another member. NoCentralDB cannot enforce one global truth at write time, such as unique names or a transaction across all members. We have not yet designed how a move between relay backends works. Your answer below decides it.
+**What it does not cover.** Changes made during the outage reach the other members only when the relay is back: in 0.2, members exchange changes only through the relay. RFC 0007 defines the messages two members could exchange directly, but not how members on one network find each other, which needs the peer RFC ([RFC 0007, "Island mode"](rfc/0007-relay.md#island-mode)), and 0.2 does not fold changes received from another member. NoCentralDB cannot enforce one global truth at write time, such as unique names or a transaction across all members. We have not yet designed how a move between relay backends works. Your answer below decides it.
 
 **Tell us.** Would you rather run the relay yourself on Postgres, run it serverless in your own cloud account, or use a hosted relay that can only ever see ciphertext?
 
@@ -149,7 +149,7 @@ Ranking the ready tasks by their blockers needs a computed field and a view, whi
 
 **The situation.** Two people in two cities edit the same document. Each sees the other's typing after a short delay. Then one of them is on a train that enters a tunnel. Both keep typing, and their changes stop reaching each other. When the train leaves the tunnel, each screen shows the other person's new paragraphs, and no text is lost.
 
-**How NoCentralDB handles it.** This use case needs rich text, which ships in 0.2. Long text is a shared document, built on Yjs, with Yrs in the Rust core. Each person edits their own local copy, so typing never waits for the network. When the two reconnect, both copies converge without conflicts. Agents can edit too. They read the document as Markdown and change it with anchored edits that quote the text they replace, so a person typing elsewhere in the document loses nothing.
+**How NoCentralDB handles it.** This use case needs rich text, which 0.2 ships. Long text is a shared document, built on Yjs, with Yrs in the Rust core. Each person edits their own local copy, so typing never waits for the network. When the two reconnect, both copies converge without conflicts. Agents can edit too. They read the document as Markdown and change it with anchored edits that quote the text they replace, so a person typing elsewhere in the document loses nothing.
 
 **In your app.** A rich-text field works with TipTap, through `@nocentraldb/tiptap` ([RFC 0013](rfc/0013-rich-text.md)):
 

@@ -1,6 +1,6 @@
 # NoCentralDB FAQ
 
-This page answers the questions that [RFC 0001](rfc/0001-nocentraldb.md) and the [use cases](use-cases.md) raise most often. NoCentralDB 0.1 is a pre-release, and the answers say what 0.1 does and what comes after it. Where the design does not have an answer yet, this page says so and names the open question in the RFC that will decide it. If your question is missing, ask it in the RFC discussions on GitHub.
+This page answers the questions that [RFC 0001](rfc/0001-nocentraldb.md) and the [use cases](use-cases.md) raise most often. NoCentralDB 0.2 is a pre-release, and the answers say what 0.2 does and what comes after it. Where the design does not have an answer yet, this page says so and names the open question in the RFC that will decide it. If your question is missing, ask it in the RFC discussions on GitHub.
 
 **Status and use**
 
@@ -48,7 +48,7 @@ This page answers the questions that [RFC 0001](rfc/0001-nocentraldb.md) and the
 
 ### Can I use NoCentralDB today?
 
-Yes, as a pre-release. NoCentralDB 0.1 ships the Rust SDK, the TypeScript SDK in the browser, the relay (locally on SQLite, or serverless on AWS with DynamoDB and S3) and `ncdb model build`. Its pre-releases are out, the TypeScript SDK's on npm, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) lists what 0.1 does not do yet, and the two guides build a first app. Watch the repository's releases for the betas and the release.
+Yes, as a pre-release. NoCentralDB 0.2 ships the Rust SDK, the TypeScript SDK in the browser with `@nocentraldb/tiptap` for rich text, the relay (locally on SQLite, or serverless on AWS with DynamoDB and S3) and `ncdb model build`. Its pre-releases are out, the TypeScript SDK's on npm, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) lists what 0.2 does not do yet, and the two guides build a first app. Watch the repository's releases for the betas and the release.
 
 ### Under which licence is it published?
 
@@ -56,7 +56,7 @@ The code is dual-licensed under the MIT licence and the Apache licence 2.0, at y
 
 ### Which platforms and languages does it support?
 
-The core is written in Rust. It runs natively and, compiled to WebAssembly, in the browser. There are two SDKs: the Rust SDK, for native apps, servers and agents, and the TypeScript SDK, which in 0.1 runs in the browser only, in Chromium, Firefox and Safari. You describe the schema once in TypeScript, and both SDKs read the same generated `model.lock.json`. The TypeScript SDK in Node.js and native mobile apps come later.
+The core is written in Rust. It runs natively and, compiled to WebAssembly, in the browser. There are two SDKs: the Rust SDK, for native apps, servers and agents, and the TypeScript SDK, which in 0.2 runs in the browser only, in Chromium, Firefox and Safari. You describe the schema once in TypeScript, and both SDKs read the same generated `model.lock.json`. The TypeScript SDK in Node.js and native mobile apps come later.
 
 ## Choosing it
 
@@ -114,7 +114,7 @@ The relay applies the membership rules itself, so it reads the control changes t
 
 ### Who runs the relay?
 
-In 0.1 you run it yourself: `ncdb-relay` on SQLite, for local runs, or serverless in your own AWS account, with DynamoDB and S3. A Postgres backend comes later. Because the relay holds no keys, a hosted relay can read no more than one you run yourself. Whether we will offer hosting ourselves is open, and the RFC asks for your view in question 6, "Hosting the relay". We welcome companies that offer it, and we ask them to take an active part in developing NoCentralDB.
+In 0.2 you run it yourself: `ncdb-relay` on SQLite, for local runs, or serverless in your own AWS account, with DynamoDB and S3. A Postgres backend comes later. Because the relay holds no keys, a hosted relay can read no more than one you run yourself. Whether we will offer hosting ourselves is open, and the RFC asks for your view in question 6, "Hosting the relay". We welcome companies that offer it, and we ask them to take an active part in developing NoCentralDB.
 
 ### What happens if I lose my device?
 
@@ -144,7 +144,7 @@ Your data protection officer decides that for your case; this page is not legal 
 
 ### What happens to the audit trail after an erasure?
 
-It stays intact. One member performs an erasure, in 0.1 through the Rust SDK, and a second account signs it off. In a space with one account, that account signs it off itself, and the erasure stays provisional for 7 days, during which the account can take it back. Destroying the person's key makes their fields unreadable but leaves the signatures valid. The audit trail therefore still shows who changed what and when, and who signed off the erasure. Every member can read each erasure's state in the erasure audit, `space.erasures.list()`. If no eligible member comes online before a deadline, the RFC has not decided yet how to escalate. That is question 5, "Nobody online".
+It stays intact. One member performs an erasure, in 0.2 through either SDK, and a second account signs it off. In a space with one account, that account signs it off itself, and the erasure stays provisional for 7 days, during which the account can take it back. Destroying the person's key makes their fields unreadable but leaves the signatures valid. The audit trail therefore still shows who changed what and when, and who signed off the erasure. Every member can read each erasure's state in the erasure audit, `space.erasures.list()`. If no eligible member comes online before a deadline, the RFC has not decided yet how to escalate. That is question 5, "Nobody online".
 
 ## Taking part
 

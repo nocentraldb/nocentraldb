@@ -8,7 +8,7 @@ NoCentralDB is a local-first database. Every member works on its own full copy, 
 
 The example is a project app. Every project has the same structure: a name and its tasks. A task names the person it is assigned to, and the app keeps the people, with their names and emails, apart from the projects.
 
-The TypeScript snippets below are type-checked against the SDK, and the Rust ones compiled, so they hold for 0.1.
+The TypeScript snippets below are type-checked against the SDK, and the Rust ones compiled, so they hold for 0.2.
 
 ## The model: one for every space
 
@@ -196,13 +196,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-0.1 has no call that reports a reference's state. RFC 0005 designs one, `space.inspect`, which would name the state as ok, not accessible or missing; until it ships, the app tells them apart as above. More in [RFC 0005, "References into another space"](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0005-schema-and-model-lock.md#references-into-another-space).
+0.2 has no call that reports a reference's state. RFC 0005 designs one, `space.inspect`, which would name the state as ok, not accessible or missing; until it ships, the app tells them apart as above. More in [RFC 0005, "References into another space"](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0005-schema-and-model-lock.md#references-into-another-space).
 
 ## Personal fields and erasing a person
 
 **The decision: which fields are about a person.** A field marked `.personal({ person })` is encrypted with the key of the person it is about: the object itself, `"self"`, or the person a link of the same collection names. In the example, a person's `name` and `email` are about that person. A task holds nothing about Anna but the reference: a reference cannot be the person of a personal field, because a person in another space has no key in this one that an erasure could destroy.
 
-Erasing Anna destroys her person key in the people space. Her `name` and `email` then read as unset on every member that accepts the erasure; the Rust SDK lists them in `object.erased()`. The tasks that name her keep their reference, and the audit trail of who changed what survives. In 0.1 the Rust SDK erases; the browser SDK reads the erasure audit. More in [Erasing a person](/docs/concepts/erasure/).
+Erasing Anna destroys her person key in the people space. Her `name` and `email` then read as unset on every member that accepts the erasure; the Rust SDK lists them in `object.erased()`. The tasks that name her keep their reference, and the audit trail of who changed what survives. In 0.2 both SDKs erase, and every member reads the erasure audit. More in [Erasing a person](/docs/concepts/erasure/).
 
 ## Roles: who may do what, per space
 

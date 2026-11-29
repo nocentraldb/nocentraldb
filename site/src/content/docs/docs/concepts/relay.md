@@ -9,4 +9,4 @@ The **relay** checks signatures and membership, appends signed, encrypted change
 
 **What it does see.** Which key is in which space, when and how much each key writes, the key generations and when they change, the rhythm of work, and who reads which space from where. It can also withhold changes or show members different subsets of a log.
 
-**Where it runs in 0.1.** Locally, as `ncdb-relay` on SQLite, for development and small setups; or serverless on AWS, with DynamoDB and S3, as [RFC 0007](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0007-relay.md) designs it. Both run the same relay core, so both make the same checks. Postgres comes later.
+**Where it runs in 0.2.** Locally, as `ncdb-relay` on SQLite, for development and small setups; or serverless on AWS, with DynamoDB and S3, as [RFC 0007](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0007-relay.md) designs it. Both run the same relay core, so both make the same checks. Postgres comes later.

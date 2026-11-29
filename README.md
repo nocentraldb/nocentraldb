@@ -2,7 +2,7 @@
 
 A local-first database for apps where people and agents work on the same data. Everyone works on their own copy, under their own keys, and the server in the middle cannot read any of it.
 
-> **NoCentralDB 0.1 is a pre-release.** The Rust SDK, the TypeScript SDK in the browser and the relay work today, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) says what 0.1 does and does not do yet, and its two guides take you to a first synced app. We still want your feedback on the design while changes are cheap (see the [RFCs](docs/rfc/README.md)).
+> **NoCentralDB 0.2 is a pre-release.** The Rust SDK, the TypeScript SDK in the browser and the relay work today, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) says what 0.2 does and does not do yet, and its two guides take you to a first synced app. We still want your feedback on the design while changes are cheap (see the [RFCs](docs/rfc/README.md)).
 
 ## What it is for
 
@@ -43,7 +43,7 @@ NoCentralDB 0.1 is in beta: 0.1.0-beta.1 is on npm and crates.io. You install:
 
 ## Code examples
 
-These examples use the TypeScript SDK of 0.1, whose API [RFC 0009](docs/rfc/0009-sdk-api.md) defines; the Rust SDK has the same calls in Rust's style. The [browser guide](https://nocentraldb.io/docs/guides/browser/) builds a whole app with them.
+These examples use the TypeScript SDK of 0.2, whose API [RFC 0009](docs/rfc/0009-sdk-api.md) defines; the Rust SDK has the same calls in Rust's style. The [browser guide](https://nocentraldb.io/docs/guides/browser/) builds a whole app with them.
 
 ### Describe the model
 
@@ -151,7 +151,7 @@ db.sync.current(); // { connection: "connected", unconfirmed: 0, ... }
 
 ## Contributing
 
-NoCentralDB is designed in the open. The contributions we want most right now: build with 0.1 and tell us where it breaks, and give feedback on the RFCs, telling us about your app and where the design would break for you, as [Giving feedback](docs/rfc/README.md#giving-feedback) describes.
+NoCentralDB is designed in the open. The contributions we want most right now: build with 0.2 and tell us where it breaks, and give feedback on the RFCs, telling us about your app and where the design would break for you, as [Giving feedback](docs/rfc/README.md#giving-feedback) describes.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) says what we ask for, from RFC feedback to bug reports and offers to take a roadmap milestone, and what a pull request needs.
 - [docs/repository.md](docs/repository.md) explains the repository: its layout, the tools to install and the gates every change passes.

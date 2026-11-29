@@ -15,7 +15,7 @@ The decided RFCs define what lies under these calls, and this RFC names the call
 ## What this RFC does not cover
 
 - **Computed fields and views.** RFC 0005 reserves `computed`, `views`, `nc.reach` and `nc.view`; a later RFC designs them. This RFC lets a view be queried like an index, with `take` and `after`, as RFC 0001 shows, and designs nothing else about it.
-- **Rich text and streams.** `nc.richText` and `nc.stream` are reserved (RFC 0005). Their write and read calls, such as an anchored edit or appending a chunk, belong to their RFCs.
+- **Streams.** `nc.stream` is reserved (RFC 0005). Its write and read calls, such as appending a chunk, belong to its RFC. Rich text's calls, such as `space.richText` and an anchored edit, belong to [RFC 0013](0013-rich-text.md).
 - **Work orders and erasure.** How an erasure is started, claimed and signed off is the work-order RFC's. RFC 0003's sketch `db.workOrders.erase` stays a sketch. Until that RFC, both SDKs erase a person with `Db::erase`, in TypeScript `db.erase`, and a sign-off the app carries as text: these are interim calls that the work-order RFC will replace ([The Rust SDK](#the-rust-sdk); [Personal fields](#personal-fields); 2026-11-15, NOC-326; 2026-11-20, NOC-362).
 - **Accounts.** How a second device or an agent joins a person's account, and recovery, are [RFC 0010](0010-accounts.md)'s. This RFC lists the calls it names ([Accounts and devices](#accounts-and-devices)).
 - **Members that reach each other directly in island mode.** How two members find each other is a later RFC ([RFC 0007, "Island mode"](0007-relay.md#island-mode)), so the SDK has no API for it yet.
