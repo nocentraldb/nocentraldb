@@ -253,7 +253,9 @@ pub(super) async fn read(db: &Db, args: &Value) -> Result<Value, Failed> {
 /// agent's anchored edits at the version `richText.read` answered, each
 /// `{"quote": text, "replacement": text}`, `{"after": text, "insert":
 /// text}` or `{"append": text}`, as `RichTextEdit`'s `replace`,
-/// `insert_after` and `append`. Anything else is `invalidValue`.
+/// `insert_after` and `append`, and `"avoid": [n]`, the client ids the
+/// agent's first lease of the field must not take (NOC-655). Anything else
+/// is `invalidValue`.
 pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
     let malformed = || invalid(crate::texts::bridge::NOT_AN_ANCHORED_EDIT);
     let version = match get(edit, "version") {
@@ -276,6 +278,7 @@ pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
             .collect()
     };
     let mut made = crate::RichTextEdit::at(&version);
+    made.avoid = clients(edit, "avoid")?;
     for entry in edits {
         made = if let Some([quote, replacement]) =
             words(entry, &["quote", "replacement"]).as_deref()
