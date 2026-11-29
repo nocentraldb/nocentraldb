@@ -1,0 +1,101 @@
+# RFC 0020, "Testing on Linux, macOS and Windows" (NOC-672): the Tauri
+# plugin on each desktop platform, with that platform's WebView and
+# keystore.
+#
+# 1. The plugin on Tauri's mock runtime and the bridge's native sessions:
+#    cargo test, no WebView.
+# 2. The test app (crates/tauri-plugin-nocentraldb/tests/app): a minimal
+#    Tauri app whose page runs the SDK through `core: tauri()` in the
+#    platform's WebView, WebKitGTK, WKWebView or WebView2, and reports each
+#    step; run.mjs builds it and fails on a step that fails.
+# 3. The keystores: the app runs against the runner's login keychain on
+#    macOS, the Credential Manager on Windows, and GNOME Keyring in a D-Bus
+#    session of its own on Linux; on Linux it also runs without a session
+#    bus, where open must fail with keyStoreUnavailable.
+#
+# It runs on pull requests that touch the plugin, the bridge or the SDK,
+# and on main; `pnpm gates` runs layer 1 on Linux too. The repository is
+# public, so the three runners cost no money, only CI time.
+# scripts/tauri-workflow.test.mjs asserts these rules.
+name: tauri
+
+on:
+  pull_request:
+    paths:
+      - "crates/tauri-plugin-nocentraldb/**"
+      - "crates/nocentraldb/**"
+      - "crates/ncdb-core/**"
+      - "packages/sdk/**"
+      - ".github/workflows/tauri.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plugin:
+    name: plugin (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Installs proto, then moon, node and pnpm as pinned in .prototools.
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      # WebKitGTK and GTK, which Tauri links on Linux; Xvfb for a display,
+      # and GNOME Keyring as the Secret Service.
+      - name: System libraries on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb gnome-keyring dbus
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            crates/tauri-plugin-nocentraldb/tests/app/target
+          key: tauri-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'crates/tauri-plugin-nocentraldb/tests/app/Cargo.lock') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The plugin on the mock runtime, and the bridge's native sessions
+        run: |
+          cargo test --locked -p tauri-plugin-nocentraldb
+          cargo test --locked -p nocentraldb --features bridge --lib bridge::tests::shared
+
+      - name: The test app in the platform's WebView, with its keystore
+        run: node crates/tauri-plugin-nocentraldb/tests/app/run.mjs
+
+      - name: The test app without a Secret Service
+        if: runner.os == 'Linux'
+        run: node crates/tauri-plugin-nocentraldb/tests/app/run.mjs --no-keystore
