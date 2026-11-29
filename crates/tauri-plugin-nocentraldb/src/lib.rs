@@ -103,9 +103,11 @@ impl Builder {
             })
             .on_page_load(|webview, payload| {
                 // A reload or a navigation starts a new page in the webview:
-                // the old page's sessions end.
+                // the old page's sessions end, once what it sent on its way
+                // out has arrived.
                 if payload.event() == PageLoadEvent::Started {
-                    webview.state::<Plugin>().host.end_webview(webview.label());
+                    let ending = webview.state::<Plugin>().host.ending(webview.label());
+                    tauri::async_runtime::spawn(ending);
                 }
             })
             .on_event(on_event)

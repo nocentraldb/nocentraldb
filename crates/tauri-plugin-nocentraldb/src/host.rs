@@ -31,7 +31,7 @@ pub(crate) const HOLD: Duration = Duration::from_secs(1);
 /// directory.
 pub(crate) struct Host {
     databases: Databases,
-    sessions: Mutex<BTreeMap<u64, Entry>>,
+    sessions: Arc<Mutex<BTreeMap<u64, Entry>>>,
     next: AtomicU64,
     next_closing: AtomicU64,
 }
@@ -73,7 +73,7 @@ impl Host {
     pub(crate) fn new(databases: Databases) -> Host {
         Host {
             databases,
-            sessions: Mutex::new(BTreeMap::new()),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
             next: AtomicU64::new(0),
             next_closing: AtomicU64::new(0),
         }
@@ -153,10 +153,26 @@ impl Host {
         }
     }
 
-    /// Ends every session of the page in `webview`: it reloads or
-    /// navigates.
-    pub(crate) fn end_webview(&self, webview: &str) {
-        self.sessions().retain(|_, entry| entry.webview != webview);
+    /// The page in `webview` reloads or navigates: its sessions end after
+    /// [`HOLD`], so that a call it sent on its way out, such as from
+    /// `pagehide`, that reaches the plugin after the next page began to
+    /// load is still answered. A session the next page opens meanwhile is
+    /// not ended.
+    pub(crate) fn ending(&self, webview: &str) -> impl Future<Output = ()> + use<> {
+        let old: Vec<u64> = self
+            .sessions()
+            .iter()
+            .filter(|(_, entry)| entry.webview == webview)
+            .map(|(handle, _)| *handle)
+            .collect();
+        let sessions = self.sessions.clone();
+        async move {
+            tokio::time::sleep(HOLD).await;
+            sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .retain(|handle, _| !old.contains(handle));
+        }
     }
 
     /// Ends every session of `window`, which is destroyed.
