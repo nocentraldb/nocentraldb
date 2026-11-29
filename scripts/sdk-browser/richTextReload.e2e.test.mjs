@@ -161,7 +161,7 @@ test("a paragraph typed just before its tab closes is there in the next tab", as
   await typeLast(tab);
   await Promise.all([
     tab.waitForEvent("close"),
-    tab.close({ runBeforeUnload: true }),
+    tab.close(),
   ]);
   const again = await page(context);
   expectBoth(await readBack(again.tab, "close", note));
@@ -197,7 +197,7 @@ test("a paragraph typed just before a tab closes reaches the tab that stays open
   await typeLast(tab);
   await Promise.all([
     tab.waitForEvent("close"),
-    tab.close({ runBeforeUnload: true }),
+    tab.close(),
   ]);
   const body = await stays.tab.evaluate(async ({ space, note }) => {
     const { model, db } = window;
