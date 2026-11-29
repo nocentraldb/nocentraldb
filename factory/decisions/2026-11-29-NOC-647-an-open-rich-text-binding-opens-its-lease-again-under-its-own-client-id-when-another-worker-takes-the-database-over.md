@@ -1,0 +1,6 @@
+# 2026-11-29 · NOC-647 · An open rich-text binding opens its lease again under its own client id when another worker takes the database over
+
+- Decided by: coding agent (NOC-647)
+- Why: the tab that owns the database stops its worker when its page is hidden, and the worker gives every lease back (NOC-332, NOC-352), so a binding that named its lease by the old worker's handle failed on every call once the page was shown again. On `reopened`, the binding calls `richText.open` with its client id; the core leases that id while no writer holds it, else the lowest free one, and the binding switches its Y.Doc to the id it gets. A call that fails while the lease is renewed is sent again under the new lease. Every pull, write and close names the client id beside the handle, and the bridge refuses a handle whose binding holds another one, since a new worker numbers its handles afresh.
+- Instead of: a new worker that adopts a lease the file still holds, which cannot work because the old worker gave it back, and which, if widened to a free lease, could let two writers share one client id; or giving the database up later than inside the hide handler, which RFC 0006 rules out.
+- Topics: rich-text, rfc-0013, browser, tabs

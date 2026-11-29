@@ -461,6 +461,7 @@ fn write_made(
             origin: Origin::Local,
         },
     );
+    crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
     if !records.is_empty() {
         crate::sync::put_person_keys(inner, space, records);
     }

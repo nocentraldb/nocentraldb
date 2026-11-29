@@ -200,6 +200,37 @@ pub enum Refusal {
         equal: u64,
         fields: usize,
     },
+    /// A through field `reference.field` whose reference is no field of
+    /// the collection (`type_id` is `None`), or a field of a type other
+    /// than a reference or a link (RFC 0018, "An index through a
+    /// reference").
+    ThroughNotReference {
+        collection: String,
+        index: String,
+        field: String,
+        type_id: Option<String>,
+    },
+    /// A through field that a collection its reference names does not
+    /// declare.
+    ThroughUnknownField {
+        collection: String,
+        index: String,
+        field: String,
+        target: String,
+    },
+    /// A through field with another field type in each collection its
+    /// reference names.
+    ThroughTypesDiffer {
+        collection: String,
+        index: String,
+        field: String,
+    },
+    /// A through field of more than one step, such as `project.area.name`.
+    ThroughTwoSteps {
+        collection: String,
+        index: String,
+        field: String,
+    },
     /// An end of an edge that is no field of the edge (`type_id` is
     /// `None`), or a field of a type other than a reference or a link
     /// (RFC 0018, "`nc.edge`").
@@ -378,6 +409,41 @@ impl Refusal {
                 equal,
                 fields,
             } => texts::refusal_index_equal_too_large(collection, index, equal, fields),
+            ThroughNotReference {
+                collection,
+                index,
+                field,
+                type_id,
+            } => {
+                let reference = field.split('.').next().unwrap_or_default();
+                match type_id {
+                    None => {
+                        texts::refusal_through_no_reference(collection, index, field, reference)
+                    }
+                    Some(type_id) => texts::refusal_through_not_reference(
+                        collection, index, field, reference, type_id,
+                    ),
+                }
+            }
+            ThroughUnknownField {
+                collection,
+                index,
+                field,
+                target,
+            } => {
+                let name = field.split_once('.').map_or("", |(_, name)| name);
+                texts::refusal_through_unknown_field(collection, index, field, target, name)
+            }
+            ThroughTypesDiffer {
+                collection,
+                index,
+                field,
+            } => texts::refusal_through_types_differ(collection, index, field),
+            ThroughTwoSteps {
+                collection,
+                index,
+                field,
+            } => texts::refusal_through_two_steps(collection, index, field),
             EdgeEndNotReference {
                 collection,
                 end,

@@ -239,6 +239,12 @@ fn folded_remote(inner: &mut Inner, space: SpaceId) {
             origin: Origin::Remote,
         },
     );
+    crate::subscribe::touched_elsewhere(
+        &mut inner.watchers,
+        &mut inner.view,
+        space,
+        Origin::Remote,
+    );
     // What the fold changed of the device's spaces or roles, or the
     // account space it now holds, reaches its records there (RFC
     // 0010, "The account space"). A failed write is made again by the

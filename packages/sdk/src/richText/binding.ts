@@ -29,6 +29,13 @@
 //   applies it (Carsten, 2026-11-28, NOC-627).
 // - One UndoManager for the document, which every editor of the binding
 //   uses (Carsten, 2026-11-22, NOC-467).
+// - A pull that fails reports the document as not fully shown, with the
+//   reason, until a pull succeeds; the binding stays writable, since what
+//   it writes merges with what it missed (NOC-647).
+// - The document outlives its lease: when another worker takes the
+//   database over, the SDK opens the lease again (richText/space.ts), and
+//   `leased` moves the document to the client id the new lease holds, if
+//   it differs; items written before keep theirs (NOC-647).
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
@@ -76,6 +83,8 @@ export interface Binding extends RichTextBinding {
   folded(): Promise<void>;
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
+  /** The binding's lease was opened again, under a new worker (NOC-647): the document writes on under the client id the new lease holds. */
+  leased(client: number): void;
 }
 
 /** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
@@ -213,12 +222,34 @@ export const bind = (
     }
     checkVocabulary();
   };
+  // The status a failed pull reported, which the next pull that succeeds clears.
+  let pullFailed: RichTextStatus | undefined;
+  /** What the core folded since, as a Yjs update; a pull that fails reports the document as not fully shown (NOC-647). */
+  const fetchMissing = async () => {
+    try {
+      const missing = await port.pull(Y.encodeStateVector(doc));
+      if (pullFailed !== undefined && status === pullFailed) {
+        pullFailed = undefined;
+        report({ status: "shown" });
+      }
+      return missing;
+    } catch (error) {
+      if (status.status === "shown") {
+        pullFailed = {
+          status: "notFullyShown",
+          reason: `the latest changes could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        };
+        report(pullFailed);
+      }
+      throw error;
+    }
+  };
   const pull = async () => {
-    apply(await port.pull(Y.encodeStateVector(doc)));
+    apply(await fetchMissing());
   };
   /** At the cap: applies the pull unless the composition is still open and it adds a name the editor lacks; then it holds it, and returns false. */
   const pullAtCap = async () => {
-    const missing = await port.pull(Y.encodeStateVector(doc));
+    const missing = await fetchMissing();
     if (
       composing &&
       options.known &&
@@ -366,6 +397,10 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    leased: (client) => {
+      // Yjs writes new items under the new id; those written keep theirs.
+      if (doc.clientID !== client) doc.clientID = client;
+    },
     close: async () => {
       await write();
       stopped = true;

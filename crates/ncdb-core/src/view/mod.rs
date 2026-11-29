@@ -20,6 +20,7 @@ mod ad_hoc;
 pub mod browser;
 mod clear;
 mod columns;
+mod derive;
 mod fold;
 mod fold_statements;
 mod from_lock;
@@ -48,6 +49,7 @@ mod schema;
 mod shreds_held;
 mod state;
 mod stored_lock;
+mod through;
 mod trace;
 mod upgrade;
 
@@ -366,6 +368,7 @@ impl View {
             let tx = self.conn.transaction()?;
             for (space, keys) in &self.person_keys {
                 fold::open_personal(&tx, &self.model, *space, keys)?;
+                derive::fill_resolved_in(&tx, &self.model, *space)?;
             }
             tx.commit()?;
         }
@@ -387,6 +390,7 @@ impl View {
     ) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         fold::open_personal(&tx, &self.model, space, &keys)?;
+        derive::fill_resolved_in(&tx, &self.model, space)?;
         tx.commit()?;
         if keys.is_empty() {
             self.person_keys.remove(&space);
@@ -478,7 +482,6 @@ impl View {
         checks: &mut impl Checks,
         written_at: Option<u64>,
     ) -> Result<Appended, Error> {
-        let space = change.header().space;
         self.fold_work = FoldWork::default();
         let tx = self.conn.transaction()?;
         let (appended, touched) = append(
@@ -495,7 +498,9 @@ impl View {
         )?;
         tx.commit()?;
         // Only a committed fold counts (RFC 0006, "Folding", step 6).
-        self.add_touched(space, touched);
+        for (space, its) in touched {
+            self.add_touched(space, its);
+        }
         Ok(appended)
     }
 
@@ -523,6 +528,13 @@ impl View {
             .remove(&space)
             .map(|touched| touched.into_iter().collect())
             .unwrap_or_default()
+    }
+
+    /// The spaces whose committed folds touched something not taken yet:
+    /// a fold in one space touches rows of another when Derive fills their
+    /// columns through a reference (RFC 0018, "Subscriptions").
+    pub fn touched_spaces(&self) -> Vec<SpaceId> {
+        self.touched.keys().copied().collect()
     }
 
     /// Receives every frame of `frames`, in order, as [`View::receive`]
@@ -599,7 +611,6 @@ impl View {
         let mut appended = Vec::with_capacity(changes.len());
         let mut touched = Vec::with_capacity(changes.len());
         for change in changes {
-            let space = change.header().space;
             let (one, its) = append(
                 Target {
                     tx: &tx,
@@ -613,12 +624,14 @@ impl View {
                 &mut self.fold_work,
             )?;
             appended.push(one);
-            touched.push((space, its));
+            touched.push(its);
         }
         tx.commit()?;
         // Only committed folds count (RFC 0006, "Folding", step 6).
-        for (space, its) in touched {
-            self.add_touched(space, its);
+        for its in touched {
+            for (space, its) in its {
+                self.add_touched(space, its);
+            }
         }
         Ok(appended)
     }
@@ -642,7 +655,7 @@ fn append(
     checks: &mut impl Checks,
     written_at: Option<u64>,
     work: &mut FoldWork,
-) -> Result<(Appended, BTreeSet<(String, ObjectId)>), Error> {
+) -> Result<(Appended, derive::Touched), Error> {
     let space = change.header().space;
     let id = change.id();
     let log = logs.entry(space).or_insert_with(|| Log::new(space));
@@ -674,5 +687,9 @@ fn append(
             }
         }
     }
-    Ok((appended, touched))
+    // Derive (RFC 0006, "One change", step 4): the through columns the
+    // change moves, in its own space and in others.
+    let mut derived = derive::derive(tx, model, space, &touched)?;
+    derived.entry(space).or_default().extend(touched);
+    Ok((appended, derived))
 }
