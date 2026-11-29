@@ -76,10 +76,11 @@ impl References<'_> {
     /// one write of this space. An end of an edge is followed by replacing
     /// the edge: the write deletes it and creates the edge of its new
     /// ends, both ends followed when both are listed, with the edge's other
-    /// fields as this copy reads them; [`Written::ids`] gives each new
-    /// edge's id, in the order of `stale`, and the old one is the `id` of
-    /// its entry. When this copy holds the edge of the new ends already,
-    /// the create finds it, as any create of an edge does.
+    /// fields as this copy reads them and its rich-text documents
+    /// re-created; [`Written::ids`] gives each new edge's id, in the order
+    /// of `stale`, and the old one is the `id` of its entry. When this copy
+    /// holds the edge of the new ends already, the create finds it, as any
+    /// create of an edge does, and that edge keeps its own documents.
     ///
     /// A reference that [`through_traces`](Self::through_traces) does not
     /// list as it is now is refused with `InvalidValue`; an edge with a set
@@ -99,6 +100,8 @@ impl References<'_> {
         let model = inner.model.clone();
         let mut tx = Transaction::new(&model).in_space(space.0);
         let mut done: BTreeSet<(&str, ObjectId)> = BTreeSet::new();
+        #[cfg(ncdb_rich_text)]
+        let mut leased = Vec::new();
         for s in stale {
             if !done.insert((&s.collection, s.id)) {
                 continue;
@@ -109,7 +112,36 @@ impl References<'_> {
             if model.edges.contains_key(&s.collection) {
                 let object = Object::read(&inner, space.0, &s.collection, s.id.0)?
                     .expect("a listed object is held");
-                let values = replaced(&inner, &object, mine)?;
+                #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
+                let mut values = replaced(&inner, &object, mine)?;
+                #[cfg(ncdb_rich_text)]
+                {
+                    let documents = documents(&inner, &object)?;
+                    let id = crate::edge::derive(&model, &s.collection, &values, Some(space.0))?
+                        .expect("an edge's id derives from its ends");
+                    // The edge of the new ends, when this copy holds it
+                    // already, keeps its own documents.
+                    let held = Object::read(&inner, space.0, &s.collection, id)?.is_some();
+                    for (name, document) in documents.into_iter().filter(|_| !held) {
+                        let re_created = crate::rich_text_copy::re_create(
+                            &mut inner,
+                            space.0,
+                            &s.collection,
+                            id,
+                            &name,
+                            &document,
+                        );
+                        let re_created = match re_created {
+                            Ok(re_created) => re_created,
+                            Err(error) => {
+                                crate::rich_text_copy::release(&mut inner, &leased, false)?;
+                                return Err(error);
+                            }
+                        };
+                        values.push((name, re_created.value.clone()));
+                        leased.push(re_created);
+                    }
+                }
                 tx.delete(&s.collection, s.id)?;
                 tx.create(&s.collection, values.iter().map(|(n, v)| (n.as_str(), v.clone())))?;
             } else {
@@ -124,10 +156,13 @@ impl References<'_> {
             id: inner.model.id,
             version: inner.model.version,
         };
-        write_change(&mut inner, space.0, tx, writer, |inner| {
+        let written = write_change(&mut inner, space.0, tx, writer, |inner| {
             writable(inner, space)?;
             not_stopped(inner, space)
-        })
+        });
+        #[cfg(ncdb_rich_text)]
+        crate::rich_text_copy::release(&mut inner, &leased, written.is_ok())?;
+        written
     }
 }
 
@@ -164,6 +199,23 @@ fn replaced<'s>(
         values.push((s.field.clone(), Value::from(s.now)));
     }
     Ok(values)
+}
+
+/// Each written rich-text field of `object` and its document, which the
+/// edge that replaces it gets re-created (RFC 0016, "Its rich-text
+/// fields").
+#[cfg(ncdb_rich_text)]
+fn documents(inner: &Inner, object: &Object) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let fields = &inner.model.collections[object.collection()];
+    let mut documents = Vec::new();
+    for (name, field) in fields {
+        let Field::RichText(_) = field else { continue };
+        let document = object.rich_text_document(inner, name)?;
+        if !document.is_empty() {
+            documents.push((name.clone(), document));
+        }
+    }
+    Ok(documents)
 }
 
 /// The references of the live objects of `space` that its member reads
