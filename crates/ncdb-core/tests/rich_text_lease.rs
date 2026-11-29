@@ -147,7 +147,18 @@ fn a_client_id_of_the_table_is_found_with_its_nonce_and_clock() {
         .rich_text_client(SPACE, TASK, T, "body", one.client)
         .unwrap()
         .unwrap();
-    assert_eq!((found.client, found.nonce, found.clock), (one.client, one.nonce, 7));
-    assert!(view.rich_text_client(SPACE, TASK, T, "body", 12345).unwrap().is_none());
-    assert!(view.rich_text_client(SPACE, TASK, T, "title", one.client).unwrap().is_none());
+    assert_eq!(
+        (found.client, found.nonce, found.clock),
+        (one.client, one.nonce, 7)
+    );
+    assert!(
+        view.rich_text_client(SPACE, TASK, T, "body", 12345)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        view.rich_text_client(SPACE, TASK, T, "title", one.client)
+            .unwrap()
+            .is_none()
+    );
 }
