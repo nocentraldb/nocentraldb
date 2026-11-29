@@ -5,4 +5,4 @@
 - Instead of: a top-three list by urgency, with everything else counted only in a total
 - Topics: factory, pm, review, priorities
 
-When pm is asked what waits for the owner, it takes the eight oldest open PRs and orders them by the current goal. The answer always names the oldest waiting item and the total. Work that became a PR was already prioritised, so it is merged soon. The order within a few PRs may differ from their age.
+When pm is asked what waits for the owner, it takes the eight oldest open items that need the owner, orders them by the current goal, and always names the oldest one and the total. These items are open questions on tickets and PRs that need the owner's approval. A PR that pm may merge itself is not listed. Work that became a PR was already prioritised, so it is merged soon. The order within a few PRs may differ from their age.
