@@ -104,6 +104,22 @@ impl Spaces<'_> {
 /// member and a random nonce. The app's spaces are of its lock's model,
 /// the account space of the model the SDK ships (`crate::account`).
 pub(crate) fn create_space(inner: &mut Inner, model: [u8; 16]) -> Result<CoreSpaceId, Error> {
+    create_space_with(inner, model, CoreObjectId::random().0)
+}
+
+/// The id of the space this member creates with `nonce` (`create_space_with`).
+pub(crate) fn space_id_of(inner: &Inner, nonce: &[u8; 16]) -> CoreSpaceId {
+    membership::space_id(inner.member.key().id(), nonce)
+}
+
+/// [`create_space`] with the nonce `nonce`, for a caller that needs the
+/// space's id before it is created, as an ad-hoc space's copied edges do
+/// (`crate::ad_hoc`).
+pub(crate) fn create_space_with(
+    inner: &mut Inner,
+    model: [u8; 16],
+    nonce: [u8; 16],
+) -> Result<CoreSpaceId, Error> {
     let member = inner.member.key();
     if inner.kind == membership::MemberKind::SubAgent {
         return Err(Error::new(
@@ -120,7 +136,6 @@ pub(crate) fn create_space(inner: &mut Inner, model: [u8; 16]) -> Result<CoreSpa
                 crate::texts::error::PAIRING_CREATES_NO_SPACE,
             )
         })?;
-    let nonce = CoreObjectId::random().0;
     let space = membership::space_id(member.id(), &nonce);
     let generation = membership::generation_id(space, member.id(), &[]);
     let key = SpaceKey::generate();
@@ -461,6 +476,7 @@ fn write_made(
             origin: Origin::Local,
         },
     );
+    crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
     if !records.is_empty() {
         crate::sync::put_person_keys(inner, space, records);
     }

@@ -258,6 +258,34 @@ pub(crate) fn touched(watchers: &mut Vec<Watcher>, folded: &Folded<'_>) {
     });
 }
 
+/// Marks stale what the rows a fold touched in other spaces than `space`
+/// may change: the rows of an index through a reference whose target the
+/// fold changed (RFC 0018, "Subscriptions"), each space as a fold of its
+/// own, with the fold's origin.
+pub(crate) fn touched_elsewhere(
+    watchers: &mut Vec<Watcher>,
+    view: &mut ncdb_core::view::View,
+    space: CoreSpaceId,
+    origin: Origin,
+) {
+    for other in view.touched_spaces() {
+        if other == space {
+            continue;
+        }
+        let objects = view.take_touched(other);
+        let collections: BTreeSet<String> = objects.iter().map(|(c, _)| c.clone()).collect();
+        touched(
+            watchers,
+            &Folded {
+                space: other,
+                collections: &collections,
+                touched: &objects,
+                origin,
+            },
+        );
+    }
+}
+
 impl Db {
     /// A fold feed of this database: the space and collections of every
     /// fold from now on (NOC-176).

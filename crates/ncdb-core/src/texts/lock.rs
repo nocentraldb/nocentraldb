@@ -106,6 +106,15 @@ pub(crate) fn refusal_index_not_indexable(collection: impl std::fmt::Display, in
     format!("index {collection}.{index}: {collection}.{field} is {type_id}, which cannot be indexed.\u{a}An index can use basic values and single links (nc.link).")
 }
 
+/// `refusalThroughNotReference`: Under the lock's name, when `ncdb model build`
+/// or `ncdb model check` refuses a model that breaks a rule on its own: an
+/// index names a through field whose first part is a field of another type than
+/// a reference (RFC 0018, "An index through a reference"). Opening with such a
+/// lock shows it after error.lockInvalid's colon.
+pub(crate) fn refusal_through_not_reference(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display, reference: impl std::fmt::Display, type_id: impl std::fmt::Display) -> String {
+    format!("index {collection}.{index}: {field} reads through {collection}.{reference}, which is {type_id}, not a reference.\u{a}A through field names a field of the object a reference field (nc.ref) names.")
+}
+
 /// `lockExpectedObject`: After the JSON path of the value at fault, when the
 /// lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
 /// error.lockRefused) or the schema's description (cli.descriptionUnreadable)
@@ -117,6 +126,15 @@ pub(crate) const LOCK_EXPECTED_OBJECT: &str =
 /// collection has no one new field of the removed field's type.
 pub(crate) const REFUSAL_NO_RENAME: &str =
     "a field under the new name";
+
+/// `refusalThroughUnknownField`: Under the lock's name, when `ncdb model build`
+/// or `ncdb model check` refuses a model that breaks a rule on its own: an
+/// index names a through field that a collection its reference names does not
+/// declare (RFC 0018, "An index through a reference"). Opening with such a lock
+/// shows it after error.lockInvalid's colon.
+pub(crate) fn refusal_through_unknown_field(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display, target: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
+    format!("index {collection}.{index}: {field} needs {target}, which the reference can name, to have the field {name}.\u{a}A through field is declared in every collection its reference names.")
+}
 
 /// `refusalBecameEdge`: Under the lock's name, when `ncdb model build` or `ncdb
 /// model check` refuses the change against the previous lock, and in the error
@@ -135,6 +153,15 @@ pub(crate) fn refusal_became_edge(collection: impl std::fmt::Display) -> String 
 /// is exactly one, else core.refusalNoRename.
 pub(crate) fn refusal_field_removed(collection: impl std::fmt::Display, field: impl std::fmt::Display, rename: impl std::fmt::Display) -> String {
     format!("{collection}.{field}: removed. Changes name fields; data in {collection}.{field} would belong to nothing.\u{a}To stop using it, keep it in the schema with .deprecated(\"...\"). To rename it, add {rename}.")
+}
+
+/// `refusalThroughTypesDiffer`: Under the lock's name, when `ncdb model build`
+/// or `ncdb model check` refuses a model that breaks a rule on its own: an
+/// index names a through field whose type differs between the collections its
+/// reference names (RFC 0018, "An index through a reference"). Opening with
+/// such a lock shows it after error.lockInvalid's colon.
+pub(crate) fn refusal_through_types_differ(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display) -> String {
+    format!("index {collection}.{index}: {field} has another field type in each collection its reference names.\u{a}A through field has one field type in every collection its reference names.")
 }
 
 /// `refusalUnknownTarget`: Under the lock's name, when `ncdb model build` or
@@ -188,6 +215,15 @@ pub(crate) const LOCK_EXPECTED_STRINGS: &str =
 /// cannot be read: a value that must be a whole number is something else.
 pub(crate) const LOCK_EXPECTED_WHOLE_NUMBER: &str =
     "expected a whole number";
+
+/// `refusalThroughNoReference`: Under the lock's name, when `ncdb model build`
+/// or `ncdb model check` refuses a model that breaks a rule on its own: an
+/// index names a through field whose first part is no field of the collection
+/// (RFC 0018, "An index through a reference"). Opening with such a lock shows
+/// it after error.lockInvalid's colon.
+pub(crate) fn refusal_through_no_reference(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display, reference: impl std::fmt::Display) -> String {
+    format!("index {collection}.{index}: {field} reads through {reference}, which is not a field of {collection}.\u{a}A through field names a field of the object a reference field (nc.ref) names.")
+}
 
 /// `lockExpectedScope`: After the JSON path of the value at fault, when the
 /// lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
@@ -280,6 +316,15 @@ pub(crate) fn refusal_index_unknown_field(collection: impl std::fmt::Display, in
 /// cannot be read: a value that must be a string is something else.
 pub(crate) const LOCK_EXPECTED_STRING: &str =
     "expected a string";
+
+/// `refusalThroughTwoSteps`: Under the lock's name, when `ncdb model build` or
+/// `ncdb model check` refuses a model that breaks a rule on its own: an index
+/// names a through field of more than one step, such as project.area.name (RFC
+/// 0018, "An index through a reference"). Opening with such a lock shows it
+/// after error.lockInvalid's colon.
+pub(crate) fn refusal_through_two_steps(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display) -> String {
+    format!("index {collection}.{index}: {field} reads through more than one reference.\u{a}A through field takes one step: reference.field.")
+}
 
 /// `refusalCollectionRemoved`: Under the lock's name, when `ncdb model build`
 /// or `ncdb model check` refuses the change against the previous lock, and in

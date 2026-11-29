@@ -28,7 +28,10 @@ import { lockOutOfDate } from "./lockCheck.ts";
 import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
+import { movesOf } from "./moves.ts";
+import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
+import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
 import { richTextOf } from "./richText/space.ts";
@@ -42,11 +45,24 @@ import * as texts from "./texts.ts";
 import { startWorker } from "./workerHost.ts";
 
 /** The core, as the SDK reaches it: one CBOR request, one CBOR answer, and the events it sends unasked. Internal; a test passes a fake. */
+/** An object as the core answers it. */
+type Answered = { fields: Record<string, unknown> };
+
+/** A target of an index through a reference as the core answers it: its collection and the object. */
+type Targeted = { collection: string; object: Answered };
+
 export interface Core {
   call(request: Uint8Array): Promise<Uint8Array>;
   terminate(): void;
   /** Gives the core's events, such as `{event: "folded", folds}`, to `listener`. */
   listen(listener: (event: Uint8Array) => void): void;
+  /**
+   * Calls `hook` when the page is hidden, before the core gives the
+   * database up, and keeps the database until the calls it makes are
+   * answered; answers what removes it. A browser tab's core has it
+   * (tabs.ts, NOC-648); without it, the page's `visibilitychange` is used.
+   */
+  onHide?(hook: () => Promise<unknown>): () => void;
 }
 
 type OpenOptions = Parameters<typeof open>[0];
@@ -243,6 +259,8 @@ export const connect = async (
   const identity = {};
   const subscriptions = new Set<Subscription>();
   const changeListeners = new Set<(change: Change) => void>();
+  // Told when another worker took the database over (NOC-647).
+  const reopenListeners = new Set<() => void>();
   let pending: Fold[] = [];
   core.listen((bytes) => {
     if (closed) return;
@@ -295,6 +313,7 @@ export const connect = async (
       spaceList.reopened();
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
+      for (const listener of [...reopenListeners]) listener();
       return;
     }
     if (message.event !== "folded" || !message.folds) return;
@@ -409,17 +428,27 @@ export const connect = async (
     const args: Record<string, unknown> = { query: asked };
     if (spaceId !== undefined) args.space = spaceId;
     const answer = (await ask("find", args)) as {
-      items: { fields: Record<string, unknown> }[];
+      items: (Answered & { $targets?: Record<string, Targeted> })[];
       cursor: number | null;
       hasMore: boolean;
     };
+    /** An object as `space.get` reads it in its own collection. */
+    const readIn = (collection: string, object: Answered) =>
+      read.remember(dated(collection, flatten(object)), collection);
     return {
-      items: answer.items.map((item) =>
-        read.remember(
-          dated(asked.collection as string, flatten(item)),
-          asked.collection as string,
-        ),
-      ) as T[],
+      items: answer.items.map(({ $targets, ...item }) => {
+        const object = readIn(asked.collection as string, item);
+        // An index through a reference: each target as space.get reads it
+        // in its own space (RFC 0018, "The form").
+        if ($targets === undefined) return object;
+        const targets = Object.fromEntries(
+          Object.entries($targets).map(([name, target]) => [
+            name,
+            readIn(target.collection, target.object),
+          ]),
+        );
+        return Object.assign(object, { $targets: targets });
+      }) as T[],
       cursor:
         answer.cursor === null
           ? undefined
@@ -481,9 +510,16 @@ export const connect = async (
           changeListeners.add(l);
           return () => changeListeners.delete(l);
         },
+        (l) => {
+          reopenListeners.add(l);
+          return () => reopenListeners.delete(l);
+        },
+        (hook) => (core.onHide ? core.onHide(hook) : onPageHidden(hook)),
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
+      ...movesOf(ask, read, id),
+      references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;
@@ -621,6 +657,7 @@ export const connect = async (
         closed = true;
         subscriptions.clear();
         changeListeners.clear();
+        reopenListeners.clear();
         syncListeners.clear();
         spaceList.clear();
         reports.clear();
