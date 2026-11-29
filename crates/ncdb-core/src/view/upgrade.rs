@@ -48,6 +48,7 @@ pub(super) fn run<C: Checks>(
         return Ok(());
     }
     fold_parked(conn, model, &mut logs, checks, newly_known, false)?;
+    super::derive::fill_all(conn, model)?;
     conn.execute(
         "INSERT INTO meta (key, value) VALUES ('operations', ?1)
          ON CONFLICT DO UPDATE SET value = excluded.value",

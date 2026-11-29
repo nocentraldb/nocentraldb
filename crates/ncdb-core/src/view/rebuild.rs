@@ -142,6 +142,7 @@ impl Rebuild {
     /// rebuilt state of every change.
     pub(super) fn swap(&self, conn: &Connection) -> Result<(), Error> {
         schema::swap_staging(conn, &self.model)?;
+        super::derive::fill_all(conn, &self.model)?;
         for staged in self.spaces.values() {
             for id in staged.log.ids() {
                 log_table::update(conn, &staged.log, id)?;

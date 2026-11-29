@@ -3,13 +3,15 @@
 //! ends on text, never inside markup.
 //!
 //! An end falls on text when it sits between two characters of text, or
-//! where a block or a whole inline construct, such as `**Friday**`, starts
-//! or ends; never between a backslash and the character it escapes, inside
-//! a delimiter such as `**`, or inside a link's destination. And the
+//! where a block, an HTML tag or a whole inline construct, such as
+//! `**Friday**`, starts or ends; never between a backslash and the
+//! character it escapes, inside a delimiter such as `**`, or inside a
+//! link's destination. And the
 //! inline constructs open at the quote's start are the ones open at its
 //! end, so that a quote such as `on **Fri` that opens a mark without
 //! closing it is no match. An occurrence that breaks either is not
-//! counted.
+//! counted; a quote that occurs only that way is refused as inside markup,
+//! one that does not occur at all as not found.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -54,6 +56,14 @@ pub(super) struct Match {
     pub(super) range: Range<usize>,
     pub(super) first: usize,
     pub(super) last: usize,
+}
+
+/// Whether `quote` occurs in the Markdown of `parts` at all, its ends on
+/// text or not: when it occurs, but [`find`] finds it nowhere, an end falls
+/// inside markup (Carsten, 2026-11-27, NOC-565). An empty quote occurs
+/// nowhere.
+pub(super) fn occurs(parts: &Parts, quote: &str) -> bool {
+    !quote.is_empty() && parts.text.contains(quote)
 }
 
 /// Every occurrence of `quote` in `parts` whose ends fall on text. An
@@ -148,6 +158,12 @@ fn layout(markdown: &str) -> (BTreeSet<usize>, Vec<Range<usize>>) {
             }
             Event::HardBreak | Event::SoftBreak | Event::Rule => {
                 bounds.insert(range.start);
+            }
+            // A tag starts and ends a whole construct; an end that cuts
+            // an element in two changes its tag, which the edit refuses.
+            Event::Html(_) | Event::InlineHtml(_) => {
+                bounds.insert(range.start);
+                bounds.insert(range.end);
             }
             _ => {}
         }

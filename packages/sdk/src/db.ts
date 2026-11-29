@@ -9,9 +9,11 @@
 // 2026-11-12, NOC-274).
 
 import type { RecoveryCode } from "./account.ts";
+import type { RichTextReading } from "./anchored.ts";
 import { connectWorker } from "./connect.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import { SetElements } from "./elements.ts";
+import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";
@@ -38,9 +40,20 @@ type Write<T> = [T] extends [readonly (infer E)[] | undefined]
     ? Exclude<T, undefined> | ReferenceForms | null
     : Exclude<T, undefined> | null;
 
-/** The values a create or an update writes, by field name; `undefined` writes nothing. */
+/** The fields of the collection `C`, as its brand carries them. */
+type FieldsOf<C> = C extends { readonly "nc.collection": infer F } ? F : never;
+
+/** The values a create or an update writes, by field name; `undefined` writes nothing. A rich-text field takes a first document, `nc.richText.fromMarkdown`, or an agent's anchored edits, `nc.richText.edit`, whose type is a kind of `FirstDocument` (RFC 0013, "Writing"); any other field `Write` of what it reads as. */
 type Values<C> = C extends AnyCollection
-  ? { [K in keyof Infer<C>]?: Write<Infer<C>[K]> | undefined }
+  ? {
+      [K in keyof Infer<C>]?:
+        | ([FieldsOf<C>[K & keyof FieldsOf<C>]] extends [
+            { readonly "nc.richText": true },
+          ]
+            ? FirstDocument
+            : Write<Infer<C>[K]>)
+        | undefined;
+    }
   : never;
 
 /** An object as `space.get` reads it (RFC 0009, "Get by id"). */
@@ -104,8 +117,11 @@ interface Written {
 
 /** A transaction: the writes one `space.write` records and turns into one change (RFC 0009, "One write, one change"). */
 export interface Tx {
-  /** Records the creation of an object and returns its new id, drawn on the device. */
-  create<C extends AnyCollection>(collection: C, values: Values<C>): Id;
+  /** Records the creation of an object and returns its new id, drawn on the device. On an edge collection it returns `void`: the core derives the edge's id from its ends, and the id comes back in the write's `ids` (RFC 0018, "Unique per pair"; Carsten, 2026-11-28, NOC-620). */
+  create<C extends AnyCollection>(
+    collection: C,
+    values: Values<C>,
+  ): C extends { readonly "nc.edge": true } ? void : Id;
   /** Records a write of `values` to the object `id`. */
   update<C extends AnyCollection>(
     collection: C,
@@ -130,6 +146,8 @@ export interface Space {
   ): Promise<{ readonly space: Id; readonly id: Id } | undefined>;
   /** In an ad-hoc space this database created: the copy of the object `source` of `sourceSpace`, or `undefined` when this database copied no such object into it. */
   copyOf(sourceSpace: Id, source: Id): Promise<Id | undefined>;
+  /** The references of this space that this member reads through the trace of a move, and the write that follows them (RFC 0018, "An end that moves"). */
+  readonly references: import("./references.ts").References;
   /** Leaves the space: this member writes its own removal and keeps its copy; the last admin is refused with `lastAdmin` (RFC 0009, "Spaces"). */
   leave(): Promise<{ readonly notice: import("./members.ts").Notice }>;
   /** The audit of this space's erasures; every member may read it, a reader too (RFC 0009, "Erasures"). */
@@ -147,6 +165,20 @@ export interface Space {
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
   /**
+   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `{ $id, $moved: { space } }` and shows no fields (RFC 0016, "What a move is").
+   * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
+   * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
+   * Gives the notice `objectMoved`, the ids in the new space in the order given, an edge whose ends the move writes with the new space under the id they derive there (RFC 0018, "An end that moves"), and the number of cleared links.
+   */
+  move(
+    objects: readonly object[],
+    destination: Space,
+  ): Promise<{
+    readonly notice: import("./members.ts").Notice;
+    readonly ids: readonly Id[];
+    readonly clearedLinks: number;
+  }>;
+  /**
    * Records the writes of `record` and turns them into one change of this space.
    *
    * A write whose change would exceed the relay's limit of 16 MiB is split, between objects, into several changes, each within the limit (NOC-431). On this device it stays atomic: every part is folded in one transaction. **On other devices it is not atomic**: the parts arrive and fold one by one, so another member can see part of the write before the rest arrives, and a part the relay refuses leaves the others standing. One operation, or the operations of one object, that do not fit into one change are refused with `tooLarge`, before anything is written. A write well below the limit, such as a few hundred objects, is always one change.
@@ -160,6 +192,14 @@ export interface Space {
     id: Id,
     field: string,
   ): Promise<import("./editor.ts").RichTextBinding>;
+  /**
+   * Reads the rich-text field `field` of the object `id` as Markdown, with the version an agent's `nc.richText.edit` names (RFC 0013, "An agent: anchored edits"). The database holds the version in memory for 10 minutes from its last use, this read or an edit made with it, and never across an open. A field nothing was written to reads as empty Markdown. A core without rich text answers `notSupported`; a field that is not rich text, `invalidValue`; an object the copy does not hold, `notFound`.
+   */
+  readRichText(
+    collection: AnyCollection,
+    id: Id,
+    field: string,
+  ): Promise<RichTextReading>;
   /** A write with one create. */
   create<C extends AnyCollection>(
     collection: C,
@@ -318,6 +358,8 @@ export interface Db {
       }[];
       readonly askAdmins: readonly Id[];
     }>;
+    /** On the device that pairs: the fingerprint of `invitation`, twelve blocks of five digits, for a person to compare with the one the new device shows under its own invitation before `pair` (RFC 0010, "Adding a device or an agent to an account", step 2). For a member waiting to be paired it is the member's own; for a certified invitation, its account's. A text the core does not read as an invitation fails with `invalidValue`. */
+    pairingFingerprint(invitation: Invitation): Promise<string>;
     /** On the new database, opened with `pairing: "request"`: takes the answer and makes it a device or an agent of the account; gives the notices of the pairing. */
     completePairing(
       answer: import("./account.ts").PairingAnswer,
@@ -358,7 +400,7 @@ interface OpenOptions {
   model: Record<string, any>;
   /** `model.lock.json`: the rules the core folds by. */
   lock: unknown;
-  /** The relay's URL, or a function that gives it; without it, the database stays local. A token for the relay belongs in the query string, never in the path, since the sync status shows the path (NOC-495). The SDK calls a function before each connect, so a short-lived token is renewed when it reconnects (NOC-496): while the function throws or gives no `ws://` or `wss://` URL, `db.sync.current().error` is `relay_url_failed` and the SDK calls it again after a backoff. */
+  /** The relay's URL, or a function that gives it; without it, the database stays local. A token for the relay belongs in the query string, never in the path, since the sync status shows the path (NOC-495). The SDK calls a function before each connect, so a short-lived token is renewed when it reconnects (NOC-496): while the function throws, gives no `ws://` or `wss://` URL, or gives none within 30 s, `db.sync.current().error` is `relay_url_failed` and the SDK calls it again after a backoff; an answer after the 30 s is ignored. */
   relay?: string | (() => Promise<string>);
   /** Which database: 1 to 64 of a–z, 0–9, `-` and `_`; `"default"` when left out. */
   name?: string;

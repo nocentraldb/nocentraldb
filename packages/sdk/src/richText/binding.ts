@@ -13,15 +13,39 @@
 //   2026-11-22, NOC-467).
 // - What the core folded is applied under the binding's own origin, which
 //   the binding never writes back and its UndoManager never takes back.
+//   The one exception is Yjs's formatting cleanup: when a pull leaves an
+//   empty pair of marks, Yjs deletes it in a transaction of its own,
+//   without an origin, while the pull is applied. The binding writes those
+//   deletions back, so every copy converges on the same formatting, and
+//   its UndoManager does not take them back (Carsten, 2026-11-28, NOC-617
+//   A).
 //   While an IME composition is open, it is applied at its end, and after
 //   at most MAX_HOLD_MS: TipTap ends a composition itself when it meets a
 //   node its schema lacks, before any rebuild can wait for compositionend
-//   (NOC-555; Carsten, 2026-11-27, NOC-556).
+//   (NOC-555; Carsten, 2026-11-27, NOC-556). At MAX_HOLD_MS, a pulled
+//   change that adds a node or mark the editor lacks, which would end the
+//   composition, waits for its end instead, with every pull after it;
+//   without the editor's names (`known`), the binding cannot tell and
+//   applies it (Carsten, 2026-11-28, NOC-627).
 // - One UndoManager for the document, which every editor of the binding
 //   uses (Carsten, 2026-11-22, NOC-467).
+// - A pull that fails reports the document as not fully shown, with the
+//   reason, until a pull succeeds; the binding stays writable, since what
+//   it writes merges with what it missed (NOC-647).
+// - The document outlives its lease: when another worker takes the
+//   database over, the SDK opens the lease again (richText/space.ts), and
+//   `leased` moves the document to the client id the new lease holds, if
+//   it differs; items written before keep theirs (NOC-647).
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
-import { type Known, undeclared, unknownDeleted } from "./guard.ts";
+import type { KnownNames } from "../known.ts";
+import type { ReadOnlyReason } from "../readonly.ts";
+import {
+  type Known,
+  undeclared,
+  unknownAdded,
+  unknownDeleted,
+} from "./guard.ts";
 
 export type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 export type { Known } from "./guard.ts";
@@ -49,15 +73,28 @@ export interface Opened {
   readonly client: number;
   readonly state: Uint8Array;
   readonly writable: boolean;
+  /** Why the binding is read-only when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
+  readonly readOnly?: ReadOnlyReason;
 }
 
 /** The binding as the SDK holds it: the public one, and what the SDK itself calls. */
 export interface Binding extends RichTextBinding {
-  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s. */
+  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s when the editor can show what it adds. */
   folded(): Promise<void>;
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
+  /** The binding's lease was opened again, under a new worker (NOC-647): the document writes on under the client id the new lease holds. */
+  leased(client: number): void;
 }
+
+/** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
+const OTHER_ACCOUNT = "richTextOtherAccount";
+
+/** Whether the core refused a write for the rule for authors of another account. */
+const otherAccount = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: unknown }).code === OTHER_ACCOUNT;
 
 /** The origin under which the binding applies what the core folded. */
 const FROM_CORE = Symbol("nocentraldb: from the core");
@@ -82,7 +119,26 @@ export const bind = (
   // Unknown names a local edit not yet written deleted (the guard).
   let deletes: string[] = [];
   let trips = 0;
+  // A pull is being applied: a transaction meanwhile is Yjs's formatting cleanup.
+  let applying = false;
   const reloadListeners = new Set<(doc: Y.Doc) => void>();
+
+  let declared: KnownNames = { nodes: [], marks: [] };
+  /** What the guard knows: the binding's names and what the editor declared. */
+  const knownNow = (): Known => {
+    const base = options.known?.() ?? { nodes: [], marks: [] };
+    const attributes: Record<string, string[]> = {};
+    for (const source of [base.attributes, declared.attributes]) {
+      for (const [node, keys] of Object.entries(source ?? {})) {
+        attributes[node] = [...(attributes[node] ?? []), ...keys];
+      }
+    }
+    return {
+      nodes: [...base.nodes, ...declared.nodes],
+      marks: [...base.marks, ...declared.marks],
+      attributes,
+    };
+  };
 
   /** A document under the leased client id, loaded from `state`. */
   const load = (state: Uint8Array) => {
@@ -97,10 +153,14 @@ export const bind = (
     // (TipTap's sync plugin key, with @nocentraldb/tiptap). It never tracks
     // FROM_CORE, so what another member wrote is never taken back.
     const origins = undoManager?.trackedOrigins ?? new Set([null]);
-    undoManager = new Y.UndoManager(root, { trackedOrigins: new Set(origins) });
+    undoManager = new Y.UndoManager(root, {
+      trackedOrigins: new Set(origins),
+      captureTransaction: () => !applying,
+    });
     root.observeDeep((events, tr) => {
       if (next !== doc || tr.origin === FROM_CORE || !options.known) return;
-      const names = unknownDeleted(events, options.known());
+      // The editor's own names, its placeholders, count as known too.
+      const names = unknownDeleted(events, knownNow());
       deletes = [...new Set([...deletes, ...names])];
     });
     next.on("update", (update: Uint8Array, origin: unknown) => {
@@ -117,9 +177,14 @@ export const bind = (
   let stopped = !opened.writable;
   // Writes go one at a time, in order.
   let writing: Promise<void> = Promise.resolve();
+  /** The read-only status, with the reason when the rule for authors of another account gives one. */
+  const readOnly = (reason = opened.readOnly): RichTextStatus =>
+    reason === undefined
+      ? { status: "readOnly" }
+      : { status: "readOnly", reason };
   let status: RichTextStatus = opened.writable
     ? { status: "shown" }
-    : { status: "readOnly" };
+    : readOnly();
   const listeners = new Set<(status: RichTextStatus) => void>();
   const report = (next: RichTextStatus) => {
     status = next;
@@ -146,19 +211,70 @@ export const bind = (
     });
   };
 
-  const pull = async () => {
-    const missing = await port.pull(Y.encodeStateVector(doc));
-    Y.applyUpdate(doc, missing, FROM_CORE);
+  // A pull at the cap held a node or mark the editor lacks: every pull waits for compositionend.
+  let heldToEnd = false;
+  const apply = (missing: Uint8Array) => {
+    applying = true;
+    try {
+      Y.applyUpdate(doc, missing, FROM_CORE);
+    } finally {
+      applying = false;
+    }
     checkVocabulary();
   };
-  const pullWaiting = () => {
+  // The status a failed pull reported, which the next pull that succeeds clears.
+  let pullFailed: RichTextStatus | undefined;
+  /** What the core folded since, as a Yjs update; a pull that fails reports the document as not fully shown (NOC-647). */
+  const fetchMissing = async () => {
+    try {
+      const missing = await port.pull(Y.encodeStateVector(doc));
+      if (pullFailed !== undefined && status === pullFailed) {
+        pullFailed = undefined;
+        report({ status: "shown" });
+      }
+      return missing;
+    } catch (error) {
+      if (status.status === "shown") {
+        pullFailed = {
+          status: "notFullyShown",
+          reason: `the latest changes could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        };
+        report(pullFailed);
+      }
+      throw error;
+    }
+  };
+  const pull = async () => {
+    apply(await fetchMissing());
+  };
+  /** At the cap: applies the pull unless the composition is still open and it adds a name the editor lacks; then it holds it, and returns false. */
+  const pullAtCap = async () => {
+    const missing = await fetchMissing();
+    if (
+      composing &&
+      options.known &&
+      unknownAdded(missing, knownNow()).length > 0
+    ) {
+      heldToEnd = true;
+      return false;
+    }
+    apply(missing);
+    return true;
+  };
+  const pullWaiting = (atCap = false) => {
     clearTimeout(pullCap);
     pullCap = undefined;
+    if (!atCap) heldToEnd = false;
     const now = waiting;
     waiting = [];
     if (now.length === 0) return;
-    pull().then(
-      () => {
+    (atCap ? pullAtCap() : pull().then(() => true)).then(
+      (applied) => {
+        if (!applied) {
+          // Held until compositionend, with the pulls asked for meanwhile.
+          waiting = [...now, ...waiting];
+          return;
+        }
         for (const w of now) w.resolve();
       },
       (error) => {
@@ -219,7 +335,7 @@ export const bind = (
       } catch (error) {
         stopped = true;
         unwritten = [];
-        report({ status: "readOnly" });
+        report(readOnly(otherAccount(error) ? OTHER_ACCOUNT : opened.readOnly));
         refused(error);
         // The editor must not show text no change holds (RFC 0013, "A
         // reader"): the document is loaded again from the core.
@@ -267,8 +383,13 @@ export const bind = (
       if (!composing) return pull();
       return new Promise<void>((resolve, reject) => {
         waiting.push({ resolve, reject });
-        pullCap ??= setTimeout(pullWaiting, MAX_HOLD_MS);
+        if (!heldToEnd) {
+          pullCap ??= setTimeout(() => pullWaiting(true), MAX_HOLD_MS);
+        }
       });
+    },
+    known: (names) => {
+      declared = names;
     },
     composing: (open) => {
       composing = open;
@@ -276,6 +397,10 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    leased: (client) => {
+      // Yjs writes new items under the new id; those written keep theirs.
+      if (doc.clientID !== client) doc.clientID = client;
+    },
     close: async () => {
       await write();
       stopped = true;

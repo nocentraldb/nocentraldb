@@ -1,0 +1,7 @@
+{
+  "id": "error.adHocEdgeTwice",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the edges {first} and {second} would be one edge in the ad-hoc space, since their copies have the same ends; copy one of them",
+  "when": "Spaces::create_ad_hoc (db.spaces.createAdHoc) when two copied edges of one collection get the same ends in the ad-hoc space, and so the same id (NOC-622 Q4 A)."
+}

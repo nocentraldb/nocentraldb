@@ -8,9 +8,41 @@ export interface PairingAnswer {
     toString(): string;
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
+// file: anchored.d.ts
+import type { FirstDocument } from "./markdown.ts";
+export type RichTextVersion = string & {
+    readonly "nc.richTextVersion": true;
+};
+export interface RichTextReading {
+    readonly markdown: string;
+    readonly version: RichTextVersion;
+}
+export type AnchoredEdit = {
+    readonly quote: string;
+    readonly replacement: string;
+} | {
+    readonly after: string;
+    readonly insert: string;
+} | {
+    readonly append: string;
+};
+export interface RichTextEdit extends FirstDocument {
+    readonly "nc.richTextEdit": true;
+}
+export declare class Anchored {
+    readonly version: string;
+    readonly edits: readonly AnchoredEdit[];
+    constructor(version: string, edits: readonly AnchoredEdit[]);
+}
+export declare const edit: (version: RichTextVersion, edits: readonly AnchoredEdit[]) => RichTextEdit;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export declare const readRichTextOf: (ask: Ask, space: string, nameOf: (collection: object) => string, supported: () => boolean) => (collection: object, id: string, field: string) => Promise<RichTextReading>;
+export {};
 // file: db.d.ts
 import type { RecoveryCode } from "./account.ts";
+import type { RichTextReading } from "./anchored.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
+import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";
@@ -28,8 +60,15 @@ type Write<T> = [T] extends [readonly (infer E)[] | undefined] ? Elements<E> : [
     space: Id;
     id: Id;
 } | undefined] ? Exclude<T, undefined> | ReferenceForms | null : Exclude<T, undefined> | null;
+type FieldsOf<C> = C extends {
+    readonly "nc.collection": infer F;
+} ? F : never;
 type Values<C> = C extends AnyCollection ? {
-    [K in keyof Infer<C>]?: Write<Infer<C>[K]> | undefined;
+    [K in keyof Infer<C>]?: ([FieldsOf<C>[K & keyof FieldsOf<C>]] extends [
+        {
+            readonly "nc.richText": true;
+        }
+    ] ? FirstDocument : Write<Infer<C>[K]>) | undefined;
 } : never;
 type Read<C> = C extends AnyCollection ? Infer<C> & {
     readonly $id: Id;
@@ -63,7 +102,9 @@ interface Written {
     readonly ids: readonly Id[];
 }
 export interface Tx {
-    create<C extends AnyCollection>(collection: C, values: Values<C>): Id;
+    create<C extends AnyCollection>(collection: C, values: Values<C>): C extends {
+        readonly "nc.edge": true;
+    } ? void : Id;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): void;
     delete(collection: AnyCollection, id: Id): void;
     restore(collection: AnyCollection, id: Id): void;
@@ -76,6 +117,7 @@ export interface Space {
         readonly id: Id;
     } | undefined>;
     copyOf(sourceSpace: Id, source: Id): Promise<Id | undefined>;
+    readonly references: import("./references.ts").References;
     leave(): Promise<{
         readonly notice: import("./members.ts").Notice;
     }>;
@@ -87,8 +129,14 @@ export interface Space {
         current(): SpaceStatus;
         subscribe(listener: (status: SpaceStatus) => void): Stop;
     };
+    move(objects: readonly object[], destination: Space): Promise<{
+        readonly notice: import("./members.ts").Notice;
+        readonly ids: readonly Id[];
+        readonly clearedLinks: number;
+    }>;
     write(record: (tx: Tx) => void): Promise<Written>;
     richText(collection: AnyCollection, id: Id, field: string): Promise<import("./editor.ts").RichTextBinding>;
+    readRichText(collection: AnyCollection, id: Id, field: string): Promise<RichTextReading>;
     create<C extends AnyCollection>(collection: C, values: Values<C>): Promise<Written>;
     update<C extends AnyCollection>(collection: C, id: Id, values: Values<C>): Promise<Written>;
     delete(collection: AnyCollection, id: Id): Promise<Written>;
@@ -177,6 +225,7 @@ export interface Db {
             }[];
             readonly askAdmins: readonly Id[];
         }>;
+        pairingFingerprint(invitation: Invitation): Promise<string>;
         completePairing(answer: import("./account.ts").PairingAnswer): Promise<{
             readonly notices: readonly import("./members.ts").Notice[];
         }>;
@@ -230,6 +279,8 @@ export interface ViewStatus {
 }
 // file: editor.d.ts
 import type * as Y from "yjs";
+import type { KnownNames } from "./known.ts";
+import type { ReadOnlyReason } from "./readonly.ts";
 export interface Vocabulary {
     readonly nodes: readonly string[];
     readonly marks: readonly string[];
@@ -241,6 +292,7 @@ export type RichTextStatus = {
     readonly reason: string;
 } | {
     readonly status: "readOnly";
+    readonly reason?: ReadOnlyReason;
 };
 export interface RichTextBinding {
     readonly doc: Y.Doc;
@@ -251,6 +303,7 @@ export interface RichTextBinding {
     readonly writable: boolean;
     readonly vocabulary: Vocabulary;
     composing(open: boolean): void;
+    known(names: KnownNames): void;
     close(): Promise<void>;
 }
 // file: erase.d.ts
@@ -287,15 +340,33 @@ export declare class NcError extends Error {
 // file: index.d.ts
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
+export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
+export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
 export * as nc from "./nc.ts";
+export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
 export type { SyncStatus } from "./sync.ts";
 export type PairingAnswer = import("./account.ts").PairingAnswer;
+// file: known.d.ts
+export interface KnownNames {
+    readonly nodes: readonly string[];
+    readonly marks: readonly string[];
+    readonly attributes?: Readonly<Record<string, readonly string[]>>;
+}
+// file: markdown.d.ts
+export interface FirstDocument {
+    readonly "nc.firstDocument": true;
+}
+export declare class Markdown {
+    readonly markdown: string;
+    constructor(markdown: string);
+}
+export declare const fromMarkdown: (markdown: string) => FirstDocument;
 // file: members.d.ts
 export interface Invitation {
     readonly fingerprint?: string;
@@ -332,7 +403,9 @@ export interface Members {
 export declare const invitation: (text: string) => Invitation;
 export {};
 // file: nc.d.ts
+import { edit } from "./anchored.ts";
 import type { Query } from "./db.ts";
+import { fromMarkdown } from "./markdown.ts";
 interface Value<T = unknown, D extends boolean = false> {
     readonly "nc.reads": T;
     readonly "nc.deprecated": D;
@@ -344,22 +417,26 @@ interface Field<T = unknown, D extends boolean = false> extends Value<T, D> {
     describe(text: string): Field<T, D>;
     deprecated(reason: string): Field<T, true>;
 }
-interface Ref<D extends boolean = false> extends Value<Target, D> {
-    describe(text: string): Ref<D>;
-    deprecated(reason: string): Ref<true>;
+interface Ref<D extends boolean = false, T extends string = string> extends Value<Target, D> {
+    readonly "nc.targets": T;
+    describe(text: string): Ref<D, T>;
+    deprecated(reason: string): Ref<true, T>;
 }
+type TargetNames<T extends string | readonly string[]> = T extends readonly (infer N extends string)[] ? N : T & string;
 interface RichText<D extends boolean = false> extends Value<string, D> {
+    readonly "nc.richText": true;
     describe(text: string): RichText<D>;
     deprecated(reason: string): RichText<true>;
 }
 type Fields = Record<string, Value<unknown, boolean>>;
-interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes> {
+interface Collection<F extends Fields = Fields, D extends boolean = false, I extends Indexes = Indexes, E extends boolean = boolean, M = unknown> {
     readonly "nc.collection": F;
     readonly "nc.deprecated": D;
+    readonly "nc.edge": E;
     readonly indexes: {
-        readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
+        readonly [K in keyof I]: Query<ItemOf<F, I[K], M>, EqualOf<F, I[K], M>>;
     };
-    deprecated(reason: string): Collection<F, true, I>;
+    deprecated(reason: string): Collection<F, true, I, E, M>;
 }
 type Indexes = Record<string, Index>;
 type Readable<F extends Fields> = {
@@ -370,14 +447,27 @@ type Item<F extends Fields> = Readable<F> & {
     readonly $space: SpaceId;
     readonly $deleted: boolean;
 };
-type EqualValues<F extends Fields, K extends readonly string[], N extends number, Taken extends readonly unknown[] = []> = Taken["length"] extends N ? Taken : K extends readonly [
+type EqualValues<F extends Fields, K extends readonly string[], N extends number, M, Taken extends readonly unknown[] = []> = Taken["length"] extends N ? Taken : K extends readonly [
     infer H extends string,
     ...infer R extends readonly string[]
-] ? EqualValues<F, R, N, [
+] ? EqualValues<F, R, N, M, [
     ...Taken,
-    Exclude<F[H & keyof F]["nc.reads"], undefined> | null
+    Exclude<KeyReads<F, H, M>, undefined> | null
 ]> : Taken;
-type EqualOf<F extends Fields, X> = X extends Index<infer K, infer N> ? EqualValues<F, K, N> : readonly [];
+type KeyReads<F extends Fields, H extends string, M> = H extends `${infer R}.${infer G}` ? unknown extends M ? unknown : TargetFields<M, RefTargets<F, R>>[G & keyof TargetFields<M, RefTargets<F, R>>]["nc.reads"] : F[H & keyof F]["nc.reads"];
+type RefTargets<F extends Fields, R extends string> = F[R & keyof F] extends Ref<boolean, infer T> ? T : never;
+type TargetFields<M, T> = FieldsOf<M[T & keyof M]>;
+type FieldsOf<C> = C extends Collection<infer F, boolean, Indexes, boolean, unknown> ? F : Fields;
+type ThroughRefs<K extends readonly string[]> = K[number] extends infer H ? H extends `${infer R}.${string}` ? R : never : never;
+type ItemOf<F extends Fields, X, M> = X extends Index<infer K> ? [ThroughRefs<K>] extends [never] ? Item<F> : Item<F> & {
+    readonly $targets: {
+        readonly [R in ThroughRefs<K>]: Item<TargetFields<M, RefTargets<F, R>>>;
+    };
+} : Item<F>;
+type EqualOf<F extends Fields, X, M = unknown> = X extends Index<infer K, infer N> ? EqualValues<F, K, N, M> : readonly [];
+type InModel<C, M> = {
+    [K in keyof C]: C[K] extends Collection<infer F, infer D, infer I, infer E, unknown> ? Collection<F, D, I, E, M> : C[K];
+};
 type Visible<C> = {
     [K in keyof C as C[K] extends Collection<Fields, true> ? never : K]: C[K];
 };
@@ -408,12 +498,24 @@ type Target = {
     space: SpaceId;
     id: ObjectId;
 };
-export declare function model<C extends Record<string, Collection<Fields, boolean>>>(collections: C): Visible<C>;
+export declare function model<C extends Record<string, Collection<Fields, boolean>>>(collections: C): InModel<Visible<C>, C>;
 export declare function collection<F extends Fields, const I extends Indexes = Record<never, never>>(fields: F, options?: {
     computed?: Record<string, Named>;
     views?: Record<string, Named>;
     indexes?: I;
-}): Collection<F, false, I>;
+}): Collection<F, false, I, false>;
+type Ends = Record<string, string | readonly string[]>;
+type EndFields<E extends Ends> = {
+    [K in keyof E]: Ref<false, TargetNames<E[K]>>;
+};
+type EndIndexes<E extends Ends> = {
+    [K in keyof E & string as `by${Capitalize<K>}`]: Index<[K], 1>;
+};
+export declare function edge<const E extends Ends, F extends Fields = Record<never, never>, const I extends Indexes = Record<never, never>>(ends: E, fields?: F, options?: {
+    computed?: Record<string, Named>;
+    views?: Record<string, Named>;
+    indexes?: I;
+}): Collection<EndFields<E> & F, false, EndIndexes<E> & I, true>;
 export declare const string: () => Field<string>;
 export declare const int: () => Field<number>;
 export declare const float: () => Field<number>;
@@ -424,13 +526,16 @@ export declare const timestamp: () => Field<Date>;
 export declare const set: <T>(element: Field<T>) => Field<T[]>;
 export declare const link: (target: string | readonly string[]) => Field<ObjectId>;
 export declare const links: (target: string | readonly string[]) => Field<ObjectId[]>;
-export declare const ref: (target: string | readonly string[]) => Ref;
-export declare const richText: (options?: {
+export declare const ref: <const T extends string | readonly string[]>(target: T) => Ref<false, TargetNames<T>>;
+export declare const richText: ((options?: {
     vocabulary?: {
         nodes?: readonly string[];
         marks?: readonly string[];
     };
-}) => RichText;
+}) => RichText) & {
+    fromMarkdown: typeof fromMarkdown;
+    edit: typeof edit;
+};
 export declare const stream: () => Field<never>;
 export declare const reach: (..._args: unknown[]) => Named;
 export declare const view: (..._args: unknown[]) => Named;
@@ -455,6 +560,29 @@ export { add, open, remove } from "./db.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
+// file: readonly.d.ts
+export type ReadOnlyReason = "richTextOtherAccount";
+// file: references.d.ts
+type Id = string;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export interface StaleReference {
+    readonly collection: string;
+    readonly id: Id;
+    readonly field: string;
+    readonly now: {
+        readonly space: Id;
+        readonly id: Id;
+    };
+}
+export interface References {
+    throughTraces(): Promise<StaleReference[]>;
+    follow(stale: readonly StaleReference[]): Promise<{
+        readonly change: string;
+        readonly ids: readonly Id[];
+    }>;
+}
+export declare const referencesOf: (ask: Ask, space: Id) => References;
+export {};
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

@@ -89,3 +89,32 @@ fn leases_are_kept_in_the_file_and_are_no_part_of_the_view() {
     let again = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
     assert_eq!((again.client, again.clock), (one.client, 7));
 }
+
+/// A writer that held a client id and asks for it again gets it back while
+/// no other writer holds it (NOC-647): the tab that owns the database runs
+/// a new worker once its page is shown again (NOC-332), the old worker
+/// gave every lease back, and an open binding takes its own client id
+/// again, not the lowest one free. One another writer holds is not given.
+#[test]
+fn a_client_id_asked_for_again_is_leased_while_free_and_another_when_held() {
+    let mut view = view();
+    let one = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
+    let two = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
+    view.release_rich_text(&one, 3).unwrap();
+    view.release_rich_text(&two, 9).unwrap();
+    let again = view
+        .lease_rich_text_preferring(ME, SPACE, TASK, T, "body", Some(two.client))
+        .unwrap();
+    assert_eq!(
+        (again.client, again.nonce, again.clock),
+        (two.client, two.nonce, 9)
+    );
+    let held = view
+        .lease_rich_text_preferring(ME, SPACE, TASK, T, "body", Some(two.client))
+        .unwrap();
+    assert_eq!(held.client, one.client, "the held one is not given twice");
+    let unknown = view
+        .lease_rich_text_preferring(ME, SPACE, TASK, T, "body", Some(12345))
+        .unwrap();
+    assert!(![one.client, two.client, 12345].contains(&unknown.client));
+}

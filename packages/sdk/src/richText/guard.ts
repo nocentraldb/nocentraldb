@@ -89,3 +89,32 @@ export const undeclared = (
   walk(root);
   return [...found].sort();
 };
+
+/** y-tiptap's key for a mark that may overlap itself: its name and a hash. */
+const HASHED_MARK = /(.*)(--[a-zA-Z0-9+/=]{8})$/;
+
+/**
+ * The node and mark names the items of `update` add that `known` lacks, each
+ * once, in the order met (NOC-627). It reads the update's items without
+ * applying it, so it costs the update's size, not the document's.
+ */
+export const unknownAdded = (update: Uint8Array, known: Known): string[] => {
+  const nodes = new Set(known.nodes);
+  const marks = new Set(known.marks);
+  const found = new Set<string>();
+  for (const struct of Y.decodeUpdate(update).structs) {
+    if (!(struct instanceof Y.Item)) continue;
+    const { content } = struct;
+    if (
+      content instanceof Y.ContentType &&
+      content.type instanceof Y.XmlElement &&
+      !nodes.has(content.type.nodeName)
+    ) {
+      found.add(content.type.nodeName);
+    } else if (content instanceof Y.ContentFormat) {
+      const mark = HASHED_MARK.exec(content.key)?.[1] ?? content.key;
+      if (!marks.has(mark)) found.add(mark);
+    }
+  }
+  return [...found];
+};

@@ -1,5 +1,42 @@
 {
   "collections": {
+    "areas": {
+      "fields": {
+        "name": { "rule": 1, "since": 4, "type": "ncdb/string" }
+      },
+      "since": 4
+    },
+    "projectAreas": {
+      "edge": ["project", "area"],
+      "fields": {
+        "area": {
+          "rule": 1,
+          "since": 4,
+          "targets": ["areas"],
+          "type": "ncdb/ref"
+        },
+        "note": { "rule": 1, "since": 4, "type": "ncdb/string" },
+        "project": {
+          "rule": 1,
+          "since": 4,
+          "targets": ["projects"],
+          "type": "ncdb/ref"
+        }
+      },
+      "indexes": {
+        "byArea": {
+          "equal": 1,
+          "fields": [{ "direction": "asc", "field": "area" }],
+          "since": 4
+        },
+        "byProject": {
+          "equal": 1,
+          "fields": [{ "direction": "asc", "field": "project" }],
+          "since": 4
+        }
+      },
+      "since": 4
+    },
     "projects": {
       "fields": {
         "name": { "rule": 1, "since": 1, "type": "ncdb/string" }
@@ -73,9 +110,9 @@
   },
   "format": 1,
   "model": {
-    "hash": "sha256:251a81001e1ed800701ec7914645ade168d374ab725b009fe8c6d0246a1c31d2",
+    "hash": "sha256:4eb36e6529396b0b07c7fcbf82d0d7c742fe0df46b762eff4b7a8a52437d73d3",
     "id": "f959ef26820d478a108e9261abf83a69",
-    "version": 3
+    "version": 4
   },
   "plugins": {}
 }

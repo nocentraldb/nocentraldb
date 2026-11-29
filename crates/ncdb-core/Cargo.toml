@@ -27,13 +27,14 @@ sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
 # crypto.getRandomValues in the browser (RFC 0002, "Object ids").
 getrandom = { version = "=0.4.3", default-features = false }
 # Signing and encrypting a change, with the primitives RFC 0003 names
-# ("Primitives"). Ed25519 signatures, verified with verify_strict. 2.x
-# includes the fix of RUSTSEC-2022-0093.
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+# ("Primitives"). Ed25519 signatures, verified with verify_strict. 3.x
+# includes the fix of RUSTSEC-2022-0093 and runs on curve25519-dalek 5 (NOC-670).
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
 # Pinned directly although ed25519-dalek brings it, so that the version that
-# fixes RUSTSEC-2024-0344 (4.1.3; 4.2.0 is yanked) cannot be resolved away. It also
-# computes the X25519 public half of a member key for the member id.
-curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["alloc", "zeroize"] }
+# fixes RUSTSEC-2026-0620 (5.1.0; earlier releases also carry the fix of
+# RUSTSEC-2024-0344) cannot be resolved away (NOC-670). It also computes the
+# X25519 public half of a member key for the member id.
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["alloc", "zeroize"] }
 # XChaCha20-Poly1305, the content encryption of suite 1. Its `zeroize`
 # feature wipes the key the cipher holds on drop.
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -86,9 +87,10 @@ web-sys = { version = "=0.3.107", default-features = false, features = ["std", "
 libsqlite3-sys = { version = "=0.39.1", default-features = false }
 
 # Rich text, `ncdb/richText` rule 1 (RFC 0013), is built only with the
-# compiler cfg `ncdb_rich_text`, which only the project's own CI sets
-# (RUSTFLAGS, crates/ncdb-core/moon.yml): the fold stays off in every
-# published build until its guard is complete (NOC-468). A cfg, not a
+# compiler cfg `ncdb_rich_text`, which the project's own CI (RUSTFLAGS,
+# crates/ncdb-core/moon.yml) and the npm package's build
+# (packages/sdk/build.mjs) set; a build from crates.io leaves it off
+# (NOC-606). A cfg, not a
 # feature, so no embedder can turn it on through Cargo. Without it, a
 # rich-text field's operations park as "unknown type" and are kept. Yrs
 # applies a field's Yjs updates, pinned exactly, since rule 1 is Yjs's

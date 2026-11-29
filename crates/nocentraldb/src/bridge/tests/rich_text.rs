@@ -15,7 +15,7 @@ use super::fields::{op, opened_with, write};
 use super::{Bridge, LOCK, code, field, map, ok, text};
 
 /// The bridge tests' lock, with a rich-text `body` on tasks.
-fn lock() -> String {
+pub(super) fn lock() -> String {
     let title = r#""title": { "rule": 1, "since": 1, "type": "ncdb/string" },"#;
     assert!(LOCK.contains(title));
     LOCK.replacen(
@@ -26,7 +26,7 @@ fn lock() -> String {
 }
 
 /// A bridge with a space and one task in it: the space and the task's id.
-fn with_task() -> (Bridge, Value, Value) {
+pub(super) fn with_task() -> (Bridge, Value, Value) {
     let mut bridge = opened_with(&lock());
     let space = ok(&mut bridge, "spaces.create", map(&[]));
     let ids = write(
@@ -37,7 +37,7 @@ fn with_task() -> (Bridge, Value, Value) {
     (bridge, space, ids[0].clone())
 }
 
-fn open(bridge: &mut Bridge, space: &Value, id: &Value, field_name: &str) -> Value {
+pub(super) fn open(bridge: &mut Bridge, space: &Value, id: &Value, field_name: &str) -> Value {
     ok(bridge, "richText.open", target(space, id, field_name))
 }
 
@@ -50,7 +50,7 @@ fn target(space: &Value, id: &Value, field_name: &str) -> Value {
     ])
 }
 
-fn unsigned(value: &Value, name: &str) -> u64 {
+pub(super) fn unsigned(value: &Value, name: &str) -> u64 {
     match field(value, name) {
         Some(Value::Unsigned(n)) => *n,
         other => panic!("{name}: {other:?}"),
@@ -65,7 +65,7 @@ fn bytes(value: &Value, name: &str) -> Vec<u8> {
 }
 
 /// A Yjs document as an editor's binding holds it, under `client`.
-fn doc(client: u64) -> Doc {
+pub(super) fn doc(client: u64) -> Doc {
     Doc::with_options(Options {
         client_id: ClientID::new(client),
         ..Options::default()
@@ -86,7 +86,7 @@ fn xml(doc: &Doc) -> String {
 
 /// Inserts a paragraph of `words` at the end of `doc`'s root fragment;
 /// the update that carries it.
-fn type_paragraph(doc: &Doc, words: &str) -> Vec<u8> {
+pub(super) fn type_paragraph(doc: &Doc, words: &str) -> Vec<u8> {
     let root = doc.get_or_insert_xml_fragment("default");
     let before = doc.transact().state_vector();
     {
@@ -97,7 +97,7 @@ fn type_paragraph(doc: &Doc, words: &str) -> Vec<u8> {
     doc.transact().encode_state_as_update_v1(&before)
 }
 
-fn write_update(bridge: &mut Bridge, lease: u64, update: Vec<u8>) -> Value {
+pub(super) fn write_update(bridge: &mut Bridge, lease: u64, update: Vec<u8>) -> Value {
     let args = map(&[
         ("lease", Value::Unsigned(lease)),
         ("update", Value::Bytes(update)),
@@ -260,4 +260,60 @@ fn close_releases_the_client_id_with_the_clock_it_reached() {
         ("stateVector", Value::Bytes(vec![0])),
     ]);
     assert_eq!(code(&mut bridge, "richText.pull", args), "invalidValue");
+}
+
+/// The tab that owns the database runs a new worker once its page is shown
+/// again (NOC-332), and the old worker gave every lease back: an open
+/// binding opens again asking for its own client id, which it gets while
+/// no other binding holds it (NOC-647).
+#[test]
+fn open_asked_for_a_client_id_gives_it_while_free() {
+    let (mut bridge, space, id) = with_task();
+    let first = open(&mut bridge, &space, &id, "body");
+    let second = open(&mut bridge, &space, &id, "body");
+    let client = unsigned(&second, "client");
+    for opened in [&first, &second] {
+        let lease = Value::Unsigned(unsigned(opened, "lease"));
+        ok(&mut bridge, "richText.close", map(&[("lease", lease)]));
+    }
+    let mut asked = target(&space, &id, "body");
+    if let Value::Map(entries) = &mut asked {
+        entries.insert(
+            ncdb_core::cbor::Key::Text("client".into()),
+            Value::Unsigned(client),
+        );
+    }
+    let again = ok(&mut bridge, "richText.open", asked);
+    assert_eq!(unsigned(&again, "client"), client);
+}
+
+/// A call names its client id beside its handle, and a handle whose
+/// binding holds another client id takes no call (NOC-647): a handle of
+/// the stopped worker may name another binding in the new one.
+#[test]
+fn a_call_whose_handle_holds_another_client_id_takes_nothing() {
+    let (mut bridge, space, id) = with_task();
+    let mine = open(&mut bridge, &space, &id, "body");
+    let (lease, client) = (unsigned(&mine, "lease"), unsigned(&mine, "client"));
+    let named = |client: u64, rest: (&str, Value)| {
+        map(&[
+            ("lease", Value::Unsigned(lease)),
+            ("client", Value::Unsigned(client)),
+            rest,
+        ])
+    };
+    let vector = || ("stateVector", Value::Bytes(vec![0]));
+    ok(&mut bridge, "richText.pull", named(client, vector()));
+    let editor = doc(client ^ 1);
+    let update = ("update", Value::Bytes(type_paragraph(&editor, "Hi")));
+    for (call, args) in [
+        ("richText.pull", named(client ^ 1, vector())),
+        ("richText.write", named(client ^ 1, update)),
+        ("richText.close", named(client ^ 1, vector())),
+    ] {
+        assert_eq!(code(&mut bridge, call, args), "invalidValue", "{call}");
+    }
+    let fresh = doc(1);
+    apply(&fresh, &pull(&mut bridge, lease, vec![0]));
+    assert_eq!(xml(&fresh), "", "nothing was written");
 }

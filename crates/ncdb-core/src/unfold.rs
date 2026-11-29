@@ -33,9 +33,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::change::{Change, Kind, Operation, Payload};
 use crate::field_op::Origin;
 use crate::ids::ChangeId;
+use crate::ids::MemberId;
 use crate::ids::ObjectId;
 use crate::log::{Log, OperationParkReason, ParkedOperation, RejectReason, State};
-use crate::receive::{Checks, Fold, fold_one, understand};
+use crate::receive::{Checks, Fold, fold_checked, fold_one, parks_for_account, understand};
 use crate::tips::Opened;
 
 /// What an operation folds into: a field of an object, or the object's
@@ -221,6 +222,10 @@ fn placeable(
     let Ok(payload) = checks.open(change) else {
         return Vec::new();
     };
+    // The rule for authors of another account keeps their updates out of
+    // every document, as placeholders too (RFC 0013, "Authors of another
+    // account, until a dependency update").
+    let other = checks.other_account(&change.header().into());
     if !fold.select_model(checks.space_model_id())
         || payload.format != Payload::FORMAT
         || payload.extensions().must_understand()
@@ -233,7 +238,9 @@ fn placeable(
     (0..)
         .zip(payload.operations)
         .filter(|(_, operation)| {
-            keeps_placeholders(&Target::of(operation), fold) && understand(operation, fold).is_ok()
+            keeps_placeholders(&Target::of(operation), fold)
+                && understand(operation, fold).is_ok()
+                && !(other && parks_for_account(operation, fold))
         })
         .map(|(position, operation)| {
             let origin = Origin {
@@ -315,6 +322,7 @@ fn refold(log: &mut Log, checks: &impl Checks, fold: &mut impl Fold, target: &Ta
     };
     let mut operations = Vec::new();
     let mut parked_before = BTreeMap::new();
+    let mut other = BTreeSet::new();
     for (id, parked) in log.folded_sealed() {
         let Some(change) = log.change(id, fold) else {
             continue;
@@ -334,8 +342,16 @@ fn refold(log: &mut Log, checks: &impl Checks, fold: &mut impl Fold, target: &Ta
                 .iter()
                 .find(|p| p.position == position)
                 .map(|p| p.reason);
-            if reason.is_some_and(|r| r != OperationParkReason::MalformedArguments) {
+            // An update parked for its author's account folds again too: the
+            // verdict follows the control state, and the rule can be lifted.
+            if reason.is_some_and(|r| {
+                r != OperationParkReason::MalformedArguments
+                    && r != OperationParkReason::RichTextOtherAccount
+            }) {
                 continue;
+            }
+            if checks.other_account(&change.header().into()) {
+                other.insert(change.id());
             }
             let origin = Origin {
                 id: change.operation_id(position),
@@ -347,19 +363,39 @@ fn refold(log: &mut Log, checks: &impl Checks, fold: &mut impl Fold, target: &Ta
         }
     }
     operations.sort_by_key(|(origin, _)| (origin.stamp, origin.author, origin.id));
+    // A rejected change's placeholders take its place in stamp order,
+    // unless an operation of the field adds one of their ids (RFC 0013,
+    // "Un-folding a rejected change").
+    let placed: Vec<(Origin, Operation)> = match keeps_placeholders(target, fold) {
+        true => placeholders(log, checks, fold, target)
+            .into_iter()
+            .filter(|(origin, operation)| !fold.gives_way((*origin, operation), &operations))
+            .collect(),
+        false => Vec::new(),
+    };
+    let mut steps: Vec<(&Origin, &Operation, bool)> = operations
+        .iter()
+        .map(|(origin, operation)| (origin, operation, false))
+        .chain(
+            placed
+                .iter()
+                .map(|(origin, operation)| (origin, operation, true)),
+        )
+        .collect();
+    steps.sort_by_key(|(origin, _, _)| (origin.stamp, origin.author, origin.id));
     fold.refolding(Some((*object, collection, field)));
     fold.clear_field(*object, collection, field);
     let mut parked_now: BTreeMap<ChangeId, BTreeMap<u64, OperationParkReason>> = BTreeMap::new();
-    for (origin, operation) in &operations {
-        let result = understand(operation, fold).and_then(|()| fold_one(operation, *origin, fold));
+    for (origin, operation, placeholder) in steps {
+        if placeholder {
+            fold.place(*origin, operation);
+            continue;
+        }
+        let account = other.contains(&origin.id.change);
+        let result = fold_checked(operation, *origin, account, fold);
         let positions = parked_now.entry(origin.id.change).or_default();
         if let Err(reason) = result {
             positions.insert(origin.id.position, reason);
-        }
-    }
-    if keeps_placeholders(target, fold) {
-        for (origin, operation) in placeholders(log, checks, fold, target) {
-            fold.place(origin, &operation);
         }
     }
     fold.refolding(None);
@@ -412,4 +448,45 @@ fn folded_operations(
             (origin, operation)
         })
         .collect()
+}
+
+/// Folds again, in stamp order, every rich-text field that a folded change
+/// of one of `authors` touches: control changes changed what their changes'
+/// verdict for the rule for authors of another account reads, and the
+/// refold judges each update again (RFC 0013, "Authors of another account,
+/// until a dependency update"). An update that moves from folded to parked
+/// comes out of the document; one that moves from parked to folded is
+/// folded at its place in stamp order.
+pub(crate) fn rejudge_accounts(
+    log: &mut Log,
+    checks: &impl Checks,
+    fold: &mut impl Fold,
+    authors: &BTreeSet<MemberId>,
+) {
+    if authors.is_empty() {
+        return;
+    }
+    let mut targets = BTreeSet::new();
+    for (id, _) in log.folded_sealed() {
+        let fields = log.fields(id).expect("the log holds the change");
+        if !authors.contains(&fields.author) {
+            continue;
+        }
+        let Some(change) = log.change(id, fold) else {
+            continue;
+        };
+        let Ok(payload) = checks.open_folded(&change) else {
+            continue;
+        };
+        targets.extend(
+            payload
+                .operations
+                .iter()
+                .filter(|operation| parks_for_account(operation, fold))
+                .map(Target::of),
+        );
+    }
+    for target in &targets {
+        refold(log, checks, fold, target);
+    }
 }

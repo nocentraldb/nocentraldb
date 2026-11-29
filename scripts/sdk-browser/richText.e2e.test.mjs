@@ -4,16 +4,19 @@
 // by an import map onto the repository's node_modules, as an app's bundler
 // would resolve it. A binding opens on a note's body, writes what is typed
 // into it, and a binding opened after the database was opened again reads
-// it back; the package's own core, without rich text, answers
-// `notSupported`. Run as sdk.e2e.test.mjs is: by the task
+// it back; a read of the object gives the field's Markdown (NOC-589);
+// `nc.richText.fromMarkdown` writes the shared table's first documents
+// (NOC-578); the package's own core holds rich text, so `space.richText`
+// opens a binding on it and a first document is written (NOC-606; Carsten,
+// 2026-11-28, NOC-603). Run as sdk.e2e.test.mjs is: by the task
 // `repo:sdk-browser`, not by `pnpm gates`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { build, DIST, LOCK, prebuilt, ROOT } from "./build.mjs";
 import { launch } from "./engine.mjs";
+import { routeModules, yjsModules } from "./importMap.mjs";
 import {
   buildRichText,
   prebuiltRichText,
@@ -63,59 +66,9 @@ const MODEL = `nc.model({
   }),
 })`;
 
-// Yjs and the lib0 modules it imports, as files of the repository's
-// node_modules: the import map's entries, and where each is served from.
-const require = createRequire(join(ROOT, "packages", "sdk", "package.json"));
-const modules = (() => {
-  const served = new Map();
-  const entries = {};
-  const packageDir = (name, from) =>
-    dirname(
-      createRequire(from).resolve(`${name}/package.json`, {
-        paths: [dirname(from)],
-      }),
-    );
-  /** Serves the file at `path` under `url`, and each module it imports. */
-  const file = (path, url) => {
-    if (served.has(url)) return;
-    served.set(url, path);
-    for (const [, specifier] of readFileSync(path, "utf8").matchAll(
-      /(?:\bfrom|\bimport)\s*['"]([^'"]+)['"]/g,
-    )) {
-      if (specifier.startsWith(".")) {
-        file(
-          join(dirname(path), specifier),
-          new URL(specifier, `http://x${url}`).pathname,
-        );
-      } else {
-        bare(specifier, path);
-      }
-    }
-  };
-  /** Maps the bare `specifier`, as `from` imports it, onto its package's file. */
-  const bare = (specifier, from) => {
-    if (entries[specifier]) return;
-    const [scope, ...rest] = specifier.split("/");
-    const dir = packageDir(scope, from);
-    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    const key = rest.length ? `./${rest.join("/")}` : ".";
-    // Conditions as a browser's bundler picks them.
-    const pick = (entry) =>
-      typeof entry === "string" || entry === undefined
-        ? entry
-        : pick(entry.browser ?? entry.import ?? entry.module ?? entry.default);
-    const target = pick(pkg.exports?.[key]) ?? pkg.module;
-    const url = `/modules/${scope}/${target.replace(/^\.\//, "")}`;
-    entries[specifier] = url;
-    file(join(dir, target), url);
-  };
-  bare("yjs", require.resolve("yjs"));
-  return { served, entries };
-})();
-
 const page = `<!doctype html>
 <meta charset="utf-8">
-<script type="importmap">${JSON.stringify({ imports: modules.entries })}</script>
+<script type="importmap">${JSON.stringify({ imports: yjsModules.entries })}</script>
 <script type="module">
   import { nc } from "/sdk/index.js";
   import * as Y from "yjs";
@@ -139,14 +92,7 @@ const open = async (server) => {
   await tab.route(`${server.url}/rich-text.html`, (route) =>
     route.fulfill({ body: page, contentType: "text/html; charset=utf-8" }),
   );
-  await tab.route(`${server.url}/modules/**`, (route) => {
-    const path = modules.served.get(new URL(route.request().url()).pathname);
-    if (!path) return route.fulfill({ status: 404 });
-    return route.fulfill({
-      body: readFileSync(path),
-      contentType: "text/javascript; charset=utf-8",
-    });
-  });
+  await routeModules(tab, server.url);
   await tab.goto(`${server.url}/rich-text.html`);
   await tab.waitForFunction(() => window.ready === true);
   return { tab, errors };
@@ -187,7 +133,125 @@ test("a binding writes what is typed, and a binding after a reopen reads it back
   assert.equal(result.text, "<paragraph>Typed in the browser</paragraph>");
 });
 
-test("the package's own core, without rich text, answers notSupported", async () => {
+// A read of the object gives a rich-text field's Markdown, a string, and a
+// field nothing was written to reads null, as any unset field (RFC 0013,
+// "Reading"; NOC-589).
+test("a read gives the Markdown a binding wrote, and null before anything was written", async () => {
+  const { tab, errors } = await open(richTextServer);
+  const result = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc, Y } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "reads" });
+      const space = await db.spaces.create();
+      const { ids } = await space.create(model.tasks, { title: "Note" });
+      const before = (await space.get(model.tasks, ids[0])).body;
+      const body = await space.richText(model.tasks, ids[0], "body");
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.insert(0, [new Y.XmlText("Typed *here*")]);
+      body.doc.getXmlFragment("default").insert(0, [paragraph]);
+      await body.close();
+      const after = (await space.get(model.tasks, ids[0])).body;
+      await db.close();
+      return { before, after };
+    },
+    { lock, MODEL },
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(result.before, null);
+  assert.equal(result.after, "Typed \\*here\\*");
+});
+
+/** The table of first documents every SDK runs (NOC-463). */
+const TABLE = JSON.parse(
+  readFileSync(
+    join(ROOT, "crates/ncdb-core/tests/vectors/rich-text/from-markdown.json"),
+    "utf8",
+  ),
+);
+
+// nc.richText.fromMarkdown writes a first document through the core's
+// read-back, the path the Rust SDK's RichText::from_markdown takes, so
+// every case of the shared table reads as the Markdown it names, and every
+// refused case is refused with invalidValue (RFC 0013, "The first
+// content"; NOC-578).
+test("every case of the shared table is written with fromMarkdown and reads as its Markdown", async () => {
+  const { tab, errors } = await open(richTextServer);
+  const result = await tab.evaluate(
+    async ({ lock, MODEL, TABLE }) => {
+      const { nc } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "table" });
+      const space = await db.spaces.create();
+      const reads = [];
+      for (const { name, markdown } of TABLE.cases) {
+        const { ids } = await space.create(model.tasks, {
+          body: nc.richText.fromMarkdown(markdown),
+        });
+        reads.push([name, (await space.get(model.tasks, ids[0])).body]);
+      }
+      const refused = [];
+      for (const { name, markdown } of TABLE.refused) {
+        try {
+          await space.create(model.tasks, {
+            title: "a",
+            body: nc.richText.fromMarkdown(markdown),
+          });
+          refused.push([name, "written"]);
+        } catch (error) {
+          refused.push([
+            name,
+            error instanceof nc.Error ? error.code : String(error),
+          ]);
+        }
+      }
+      await db.close();
+      return { reads, refused };
+    },
+    { lock, MODEL, TABLE },
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(
+    result.reads,
+    TABLE.cases.map(({ name, reads }) => [name, reads]),
+  );
+  assert.deepEqual(
+    result.refused,
+    TABLE.refused.map(({ name }) => [name, "invalidValue"]),
+  );
+});
+
+test("fromMarkdown into a field that holds content is refused with richTextNotEmpty", async () => {
+  const { tab, errors } = await open(richTextServer);
+  const result = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "not-empty" });
+      const space = await db.spaces.create();
+      const { ids } = await space.create(model.tasks, { title: "Note" });
+      await space.update(model.tasks, ids[0], {
+        body: nc.richText.fromMarkdown("First."),
+      });
+      let code = "written";
+      try {
+        await space.update(model.tasks, ids[0], {
+          body: nc.richText.fromMarkdown("Second."),
+        });
+      } catch (error) {
+        code = error instanceof nc.Error ? error.code : String(error);
+      }
+      const body = (await space.get(model.tasks, ids[0])).body;
+      await db.close();
+      return { code, body };
+    },
+    { lock, MODEL },
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(result, { code: "richTextNotEmpty", body: "First." });
+});
+
+test("the package's own core holds rich text: space.richText opens a binding", async () => {
   const { tab, errors } = await open(plainServer);
   const code = await tab.evaluate(
     async ({ lock, MODEL }) => {
@@ -197,8 +261,10 @@ test("the package's own core, without rich text, answers notSupported", async ()
       const space = await db.spaces.create();
       const { ids } = await space.create(model.tasks, { title: "Note" });
       try {
-        await space.richText(model.tasks, ids[0], "body");
-        return "opened";
+        const body = await space.richText(model.tasks, ids[0], "body");
+        const opened = body.writable ? "opened" : "read-only";
+        await body.close();
+        return opened;
       } catch (error) {
         return error instanceof nc.Error ? error.code : String(error);
       } finally {
@@ -208,5 +274,114 @@ test("the package's own core, without rich text, answers notSupported", async ()
     { lock, MODEL },
   );
   assert.deepEqual(errors, []);
-  assert.equal(code, "notSupported");
+  assert.equal(code, "opened");
+});
+
+test("the package's own core holds rich text: a first document is written", async () => {
+  const { tab, errors } = await open(plainServer);
+  const code = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "plain-first" });
+      const space = await db.spaces.create();
+      try {
+        await space.create(model.tasks, {
+          title: "Note",
+          body: nc.richText.fromMarkdown("First."),
+        });
+        return "written";
+      } catch (error) {
+        return error instanceof nc.Error ? error.code : String(error);
+      } finally {
+        await db.close();
+      }
+    },
+    { lock, MODEL },
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(code, "written");
+});
+
+// The binding writes back Yjs's formatting cleanup (NOC-617 A; NOC-621),
+// against the real core, which keeps marks as Yrs does. A writer deletes a
+// whole bold run and only its text, as Yrs's writers do. The open binding
+// pulls it, Yjs deletes the empty pair of marks, and the binding writes
+// that back. Another writer, which opened before the write-back arrived,
+// places text exactly between the two marks. The core and the open
+// binding then read the same: the text is plain in both.
+test("after text is placed between the marks of a deleted run, the core and an open binding read the same formatting", async () => {
+  const { tab, errors } = await open(richTextServer);
+  const marked = (() => {
+    const base = JSON.parse(JSON.stringify(lock));
+    base.collections.tasks.fields.body.vocabulary.marks = ["bold"];
+    return base;
+  })();
+  const result = await tab.evaluate(
+    async ({ lock, MODEL }) => {
+      const { nc, Y } = window;
+      const model = new Function("nc", `return ${MODEL}`)(nc);
+      const db = await nc.open({ model, lock, name: "cleanup" });
+      const space = await db.spaces.create();
+      const { ids } = await space.create(model.tasks, { title: "Note" });
+      const at = () => space.richText(model.tasks, ids[0], "body");
+      const text = (doc) => doc.getXmlFragment("default").get(0).get(0);
+      const items = (doc) => {
+        const found = [];
+        for (let item = text(doc)._start; item; item = item.right) {
+          found.push(item);
+        }
+        return found;
+      };
+      const first = await at();
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.insert(0, [new Y.XmlText()]);
+      first.doc.getXmlFragment("default").insert(0, [paragraph]);
+      text(first.doc).insert(0, "a ");
+      text(first.doc).insert(2, "bold", { bold: true });
+      text(first.doc).insert(6, " b", {});
+      await first.close();
+      const open = await at();
+      // The run's text goes, its marks stay.
+      const writer = await at();
+      writer.doc.transact((tr) => {
+        for (const item of items(writer.doc)) {
+          if (item.content.str === "bold") item.delete(tr);
+        }
+      });
+      await writer.close();
+      // Before the open binding's write-back arrives.
+      const placer = await at();
+      const marks = items(placer.doc).filter(
+        (item) => item.content instanceof Y.ContentFormat && !item.deleted,
+      );
+      const [start, end] = [marks[0], marks[marks.length - 1]];
+      placer.doc.transact((tr) => {
+        const doc = placer.doc;
+        new Y.Item(
+          Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID)),
+          start,
+          start.lastId,
+          end,
+          end.id,
+          text(doc),
+          null,
+          new Y.ContentString("Z"),
+        ).integrate(tr, 0);
+      });
+      await placer.close();
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const core = (await space.get(model.tasks, ids[0])).body;
+      const shown = text(open.doc).toString();
+      const marksBefore = marks.map((item) => item.content.value);
+      await open.close();
+      await db.close();
+      return { core, shown, marksBefore };
+    },
+    { lock: marked, MODEL: MODEL.replace("marks: []", 'marks: ["bold"]') },
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(result.marksBefore, [true, null]);
+  assert.equal(result.core, "a Z b");
+  assert.equal(result.shown, "a Z b");
 });

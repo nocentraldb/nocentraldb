@@ -3,6 +3,13 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
+/// nc.richText.edit or RichTextEdit, written into another field or object than
+/// the one its version was read from (NOC-464).
+pub(crate) fn rich_text_version_of_another_field(field: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("the version was read from another field than the rich-text field {field} of {collection}")
+}
+
 /// `certificateDoesNotHold` (invalidCertificate): Members::add and
 /// Account::pair (members.add, db.account.pair) when the invitation's
 /// certificate does not verify, or certifies another member.
@@ -27,6 +34,14 @@ pub(crate) const NOT_AMEMBER: &str =
 pub(crate) const INDEXED_DB_KEYS_MISSING: &str =
     "the database exists, but IndexedDB holds no keys for it; new keys would open none of its spaces";
 
+/// `moveRichTextOtherAccount` (richTextOtherAccount): Space::move_objects
+/// (space.move) and an ad-hoc copy, when an object with a written rich-text
+/// field goes into a space whose creating account is not the mover's (RFC 0013,
+/// "A member of another account"; Carsten, 2026-11-28, NOC-608, point 4).
+pub(crate) fn move_rich_text_other_account(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
+    format!("the object {id} has a written rich-text field {name}, and until a dependency update only members of the account that created a space write its rich text, so the object is not moved or copied into that space")
+}
+
 /// `takeBackNotAllowed` (notAllowed): Erasures::take_back by a member that is
 /// not an admin of the account that performed the erasure (NOC-325).
 pub(crate) const TAKE_BACK_NOT_ALLOWED: &str =
@@ -36,6 +51,13 @@ pub(crate) const TAKE_BACK_NOT_ALLOWED: &str =
 /// have.
 pub(crate) fn no_such_field(collection: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
     format!("the collection {collection} has no field {name}")
+}
+
+/// `edgeEndNotGiven` (invalidValue): A create of an edge that leaves out an
+/// end, clears it, or gives it a value that is neither a reference nor an
+/// object id (RFC 0018, "Unique per pair").
+pub(crate) fn edge_end_not_given(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("a create of the edge {collection} gives no reference for its end {end}; its id derives from both ends")
 }
 
 /// `noSuchSpace` (notFound): A call that names a space this database holds no
@@ -67,6 +89,12 @@ pub(crate) fn lock_refused(error: impl std::fmt::Display) -> String {
 pub(crate) const NOT_WAITING_TO_BE_PAIRED: &str =
     "this database is not waiting to be paired";
 
+/// `edgeEndUpdated` (notAllowed): An update of an end of an edge (RFC 0018,
+/// "Unique per pair": "Its ends do not change").
+pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std::fmt::Display) -> String {
+    format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
+}
+
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
 /// removed_member for.
@@ -77,6 +105,13 @@ pub(crate) const NO_LONGER_MEMBER: &str =
 /// invitation of a device of this account already.
 pub(crate) const ALREADY_ADEVICE: &str =
     "the invitation's member is a device of this account already";
+
+/// `adHocEdgeTwice` (invalidValue): Spaces::create_ad_hoc
+/// (db.spaces.createAdHoc) when two copied edges of one collection get the same
+/// ends in the ad-hoc space, and so the same id (NOC-622 Q4 A).
+pub(crate) fn ad_hoc_edge_twice(first: impl std::fmt::Display, second: impl std::fmt::Display) -> String {
+    format!("the edges {first} and {second} would be one edge in the ad-hoc space, since their copies have the same ends; copy one of them")
+}
 
 /// `richTextNotEmpty` (richTextNotEmpty): RichText::from_markdown written into
 /// a rich-text field that holds content in the copy (RFC 0013, "The first
@@ -104,6 +139,13 @@ pub(crate) const KEY_RECORD_DOES_NOT_OPEN: &str =
 /// declare.
 pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
     "the model declares no such index";
+
+/// `referenceNotStale` (invalidValue): References::follow
+/// (space.references.follow) with a reference that through_traces
+/// (throughTraces) does not list as it is now (RFC 0018, "An end that moves").
+pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
+}
 
 /// `noSuchCollection` (notFound): A read or a write that names a collection the
 /// model does not have.

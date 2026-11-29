@@ -21,12 +21,12 @@ use ncdb_core::view::{Field, FieldState};
 
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
-use crate::id::ObjectId;
+use crate::id::{ObjectId, SpaceId};
 use crate::members::{Notice, holds};
 use crate::object::Object;
 use crate::space::{Space, not_stopped, writable, write_change};
 use crate::tx::Transaction;
-use crate::value::{Repr, Value};
+use crate::value::{Reference, Repr, Value};
 
 /// What [`Space::move_objects`] returns (RFC 0016, "The SDK call and its
 /// notice").
@@ -35,7 +35,10 @@ pub struct Moved {
     /// [`NoticeCode::ObjectMoved`](crate::NoticeCode): what the move does
     /// not do.
     pub notice: Notice,
-    /// The moved ids, in the order given.
+    /// The ids of the moved objects in the new space, in the order given:
+    /// each object's own id, and for an edge whose ends the move writes
+    /// with the new space, the id those ends derive there (RFC 0018, "An
+    /// end that moves").
     pub ids: Vec<ObjectId>,
     /// How many links, one or of many, were cleared in the new space
     /// because their target was not moved along.
@@ -53,7 +56,9 @@ impl Space {
     /// moved and shows no fields.
     ///
     /// A link to an object moved along stays; one to an object left
-    /// behind is cleared and counted. A reference stays as it is.
+    /// behind is cleared and counted. A reference to an object moved along
+    /// names the new space; any other reference stays as it is (RFC 0018,
+    /// "When the source or the target moves").
     ///
     /// Refused, with nothing written: an object of another space, one
     /// already moved, one named twice, or a destination that is this space
@@ -100,31 +105,31 @@ impl Space {
             )?;
         }
         let sources = sources(&inner, old.0, objects)?;
+        let moved: BTreeSet<CoreObjectId> = sources.iter().map(|o| o.id().0).collect();
         #[cfg(ncdb_rich_text)]
         for object in &sources {
-            back_without_rich_text(&inner, new.0, object)?;
+            let id = crate::edge::moved_id(&inner.model, object, &moved, (old.0, new.0));
+            back_without_rich_text(&inner, new.0, object, id)?;
         }
-        let moved: BTreeSet<CoreObjectId> = sources.iter().map(|o| o.id().0).collect();
         let model = inner.model.clone();
         let mut create = Transaction::new(&model);
         let mut cleared_links = 0;
         let mut conflicts = Vec::new();
         #[cfg(ncdb_rich_text)]
         let mut leased = Vec::new();
+        let mut ids = Vec::with_capacity(sources.len());
         for object in &sources {
-            #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
-            let mut carried = carried(&inner, object, &moved)?;
+            // An edge whose ends the move rewrites takes the id they derive
+            // in the new space (Carsten, 2026-11-29, NOC-622 Q1 A).
+            let id = crate::edge::moved_id(&model, object, &moved, (old.0, new.0));
+            ids.push(ObjectId(id));
+            let mut carried = carried(&inner, object, &moved, (old, new))?;
             cleared_links += carried.cleared_links;
             #[cfg(ncdb_rich_text)]
             for (name, document) in std::mem::take(&mut carried.documents) {
                 let collection = object.collection();
                 let re_created = crate::rich_text_copy::re_create(
-                    &mut inner,
-                    new.0,
-                    collection,
-                    object.id().0,
-                    &name,
-                    &document,
+                    &mut inner, new.0, collection, id, &name, &document,
                 );
                 let re_created = match re_created {
                     Ok(re_created) => re_created,
@@ -136,13 +141,25 @@ impl Space {
                 carried.values.push((name, re_created.value.clone()));
                 leased.push(re_created);
             }
+            // A move back: the new space holds the object as a trace, whose
+            // move the create takes back, writing the difference to what it
+            // held then (RFC 0016, "Moving back, and moving again").
+            let back = crate::move_back::base(&inner, new.0, object, id)?;
+            if let Some(base) = &back {
+                let values = std::mem::take(&mut carried.values);
+                carried.values =
+                    crate::move_back::difference(&model, object.collection(), base, values);
+            }
             let values = carried
                 .values
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.clone()));
-            create.create_at(object.collection(), object.id().0, values)?;
-            create.moved_from(object.collection(), object.id().0, old.0);
-            conflicts.extend(conflicted(&inner, old.0, object)?);
+            create.create_at(object.collection(), id, values)?;
+            create.moved_from(object.collection(), id, old.0);
+            if let Some(base) = back {
+                create.move_back(object.collection(), id, base);
+            }
+            conflicts.extend(conflicted(&inner, old.0, object, ObjectId(id))?);
         }
         let pending: Vec<(String, CoreObjectId)> = sources
             .iter()
@@ -164,7 +181,7 @@ impl Space {
         }
         Ok(Moved {
             notice: Notice::OBJECT_MOVED,
-            ids: sources.iter().map(Object::id).collect(),
+            ids,
             cleared_links,
             conflicts,
         })
@@ -200,7 +217,7 @@ fn finish(
 }
 
 /// Finishes the moves a stop cut off, when the database opens (RFC 0016,
-/// "The new space first"): an object the new space holds and the old one
+/// "The new space first"): an object the new space holds live and the old one
 /// holds live gets its move; any other pending record is dropped, since
 /// either the move was written, or the new space never got the object and
 /// nothing moved. A move this member may no longer write stays pending,
@@ -211,12 +228,33 @@ pub(crate) fn resume(inner: &mut Inner) -> Result<(), Error> {
         (CoreSpaceId, CoreSpaceId),
         Vec<(String, CoreObjectId)>,
     > = Default::default();
+    // The objects of each pair of spaces moved together, which an edge's
+    // id in the new space depends on (`crate::edge::moved_id`).
+    let mut together: std::collections::BTreeMap<
+        (CoreSpaceId, CoreSpaceId),
+        BTreeSet<CoreObjectId>,
+    > = Default::default();
+    for record in &pending {
+        together
+            .entry((record.old_space, record.new_space))
+            .or_default()
+            .insert(record.object);
+    }
     for record in pending {
         let (old, new, object) = (record.old_space, record.new_space, record.object);
         let held =
-            |space: ncdb_core::ids::SpaceId| Object::read(inner, space, &record.collection, object);
-        let arrived = held(new)?.is_some();
-        let live = held(old)?.is_some_and(|o| o.moved_to().is_none());
+            |space: ncdb_core::ids::SpaceId, id| Object::read(inner, space, &record.collection, id);
+        let source = held(old, object)?;
+        let live = source.as_ref().is_some_and(|o| o.moved_to().is_none());
+        let id = match &source {
+            Some(source) => {
+                crate::edge::moved_id(&inner.model, source, &together[&(old, new)], (old, new))
+            }
+            None => object,
+        };
+        // Arrived means held live: on a move back the new space held the
+        // object as a trace before its create (NOC-562).
+        let arrived = held(new, id)?.is_some_and(|o| o.moved_to().is_none());
         if arrived && live {
             finish_now
                 .entry((old, new))
@@ -304,12 +342,15 @@ struct Carried {
 }
 
 /// The values of `object` in the new space: each set field; a link to an
-/// object of `moved`, or none; and the documents of its written rich-text
-/// fields.
+/// object of `moved`, or none; a reference to an object of `moved` in the
+/// old space with the new space, and any other reference as written (RFC
+/// 0018, "When the source or the target moves"); and the documents of its
+/// written rich-text fields. `old` and `new` are the move's two spaces.
 fn carried(
     inner: &Inner,
     object: &Object,
     moved: &BTreeSet<CoreObjectId>,
+    (old, new): (SpaceId, SpaceId),
 ) -> Result<Carried, Error> {
     let fields = &inner.model.collections[object.collection()];
     let kept = |value: &Value| match value.0 {
@@ -342,7 +383,13 @@ fn carried(
             _ => &[],
         };
         let written = match field {
-            Field::Basic(_) | Field::Ref(_) => Some(value.clone()),
+            Field::Basic(_) => Some(value.clone()),
+            Field::Ref(_) => Some(match value.0 {
+                Repr::Ref(target) if target.space == old && moved.contains(&target.id.0) => {
+                    Value::from(Reference::new(new, target.id))
+                }
+                _ => value.clone(),
+            }),
             Field::Set(_) => (!elements.is_empty()).then(|| Value::add(elements.to_vec())),
             Field::Link(_) => {
                 let target = kept(value);
@@ -380,10 +427,15 @@ fn carried(
 /// its text twice. Refused until a move back writes only the difference
 /// (Carsten, 2026-11-27, NOC-560; NOC-581).
 #[cfg(ncdb_rich_text)]
-fn back_without_rich_text(inner: &Inner, space: CoreSpaceId, object: &Object) -> Result<(), Error> {
+fn back_without_rich_text(
+    inner: &Inner,
+    space: CoreSpaceId,
+    object: &Object,
+    id: CoreObjectId,
+) -> Result<(), Error> {
     let held = inner
         .view
-        .get(space, object.collection(), object.id().0)
+        .get(space, object.collection(), id)
         .map_err(storage)?;
     if held.is_none() {
         return Ok(());
@@ -404,11 +456,13 @@ fn back_without_rich_text(inner: &Inner, space: CoreSpaceId, object: &Object) ->
 /// The fields of `object` whose basic value, link or reference holds a
 /// conflict in the copy of `space`, or whose rich-text document holds a
 /// lost operation: the move writes their winning values (RFC 0016,
-/// "Conflicts at the move", "Its rich-text fields").
+/// "Conflicts at the move", "Its rich-text fields"). Each is named with
+/// `moved`, the object's id in the new space.
 fn conflicted(
     inner: &Inner,
     space: CoreSpaceId,
     object: &Object,
+    moved: ObjectId,
 ) -> Result<Vec<(ObjectId, String)>, Error> {
     let Some(row) = inner
         .view
@@ -442,6 +496,6 @@ fn conflicted(
                 false
             }
         })
-        .map(|(name, _)| (object.id(), name.clone()))
+        .map(|(name, _)| (moved, name.clone()))
         .collect())
 }
