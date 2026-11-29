@@ -192,7 +192,7 @@ test("a write refused as another worker took over is written again under the new
   const p = new Y.XmlElement("paragraph");
   p.insert(0, [new Y.XmlText("Vor dem Wechsel")]);
   body.doc.getXmlFragment("default").insert(0, [p]);
-  await body.hidden();
+  await (body as unknown as { hidden(): Promise<void> }).hidden();
   await settle();
   const writes = calls.filter((c) => c.call === "richText.write");
   expect(writes.map((c) => c.args.lease)).toEqual([4, 5]);
@@ -216,7 +216,7 @@ test("a binding whose client id was taken meanwhile writes under its new lease's
   expect(body.doc.clientID).toBe(78);
   const p = new Y.XmlElement("paragraph");
   body.doc.getXmlFragment("default").insert(0, [p]);
-  await body.hidden();
+  await (body as unknown as { hidden(): Promise<void> }).hidden();
   const write = calls.filter((c) => c.call === "richText.write").at(-1);
   expect([write?.args.lease, write?.args.client]).toEqual([5, 78]);
   expect([...state.store.clients.keys()]).toEqual([78]);

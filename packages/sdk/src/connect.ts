@@ -243,6 +243,8 @@ export const connect = async (
   const identity = {};
   const subscriptions = new Set<Subscription>();
   const changeListeners = new Set<(change: Change) => void>();
+  // Told when another worker took the database over (NOC-647).
+  const reopenListeners = new Set<() => void>();
   let pending: Fold[] = [];
   core.listen((bytes) => {
     if (closed) return;
@@ -295,6 +297,7 @@ export const connect = async (
       spaceList.reopened();
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
+      for (const listener of [...reopenListeners]) listener();
       return;
     }
     if (message.event !== "folded" || !message.folds) return;
@@ -481,6 +484,10 @@ export const connect = async (
           changeListeners.add(l);
           return () => changeListeners.delete(l);
         },
+        (l) => {
+          reopenListeners.add(l);
+          return () => reopenListeners.delete(l);
+        },
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
@@ -621,6 +628,7 @@ export const connect = async (
         closed = true;
         subscriptions.clear();
         changeListeners.clear();
+        reopenListeners.clear();
         syncListeners.clear();
         spaceList.clear();
         reports.clear();

@@ -76,6 +76,8 @@ export interface Binding extends RichTextBinding {
   folded(): Promise<void>;
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
+  /** The binding's lease was opened again, under a new worker (NOC-647): the document writes on under the client id the new lease holds. */
+  leased(client: number): void;
 }
 
 /** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
@@ -366,6 +368,10 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    leased: (client) => {
+      // Yjs writes new items under the new id; those written keep theirs.
+      if (doc.clientID !== client) doc.clientID = client;
+    },
     close: async () => {
       await write();
       stopped = true;
