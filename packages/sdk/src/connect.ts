@@ -31,6 +31,7 @@ import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
 import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
+import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
 import { richTextOf } from "./richText/space.ts";
@@ -518,6 +519,7 @@ export const connect = async (
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       ...movesOf(ask, read, id),
+      references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;
