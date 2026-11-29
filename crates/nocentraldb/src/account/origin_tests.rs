@@ -7,9 +7,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::AccountOrigin;
 use crate::db::{Db, OpenOptions};
 use crate::members::tests::now;
-use super::AccountOrigin;
 use crate::pairing::PairKind;
 
 const LOCK: &str = include_str!("../../tests/model/model.lock.json");
