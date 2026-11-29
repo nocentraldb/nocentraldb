@@ -33,6 +33,7 @@ impl SqlFold<'_> {
     /// rows, in every collection, and the rows only a field state held: the
     /// object has become a trace.
     pub(super) fn drop_fields(&self, object: ObjectId) -> Result<(), Error> {
+        self.forget_kept(object, None);
         for (collection, fields) in &self.model.collections {
             self.statements.execute(
                 &format!(

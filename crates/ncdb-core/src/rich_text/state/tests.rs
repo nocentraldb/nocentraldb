@@ -96,6 +96,7 @@ impl Numbers {
             },
             parked: (self.below(2) == 0)
                 .then(|| (Hlc(self.number()), MemberId(self.bytes()), self.id())),
+            loaded: Default::default(),
         }
     }
 }

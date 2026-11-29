@@ -22,9 +22,11 @@ mod clear;
 mod columns;
 mod derive;
 mod fold;
+mod fold_field;
 mod fold_statements;
 mod from_lock;
 mod joined;
+mod kept;
 mod lift;
 mod log_table;
 mod logs;
@@ -39,6 +41,7 @@ mod plugin;
 mod query;
 mod read;
 mod rebuild;
+mod receive_changes;
 mod refold;
 mod relay;
 #[cfg(ncdb_rich_text)]
@@ -103,6 +106,8 @@ pub struct View {
     touched: BTreeMap<SpaceId, BTreeSet<(String, ObjectId)>>,
     /// What the folds of the last call that received changes did.
     fold_work: FoldWork,
+    /// The rich-text fields kept decoded between folds (NOC-646).
+    kept: kept::Kept,
 }
 
 impl fmt::Debug for View {
@@ -320,6 +325,7 @@ impl View {
             person_keys: BTreeMap::new(),
             touched: BTreeMap::new(),
             fold_work: FoldWork::default(),
+            kept: kept::Kept::default(),
         })
     }
 
@@ -343,6 +349,8 @@ impl View {
         let Some(rebuild) = self.rebuild.as_mut() else {
             return Ok(None);
         };
+        // The swap replaces the tables the kept fields were read from.
+        self.kept.clear();
         let tx = self.conn.transaction()?;
         let step = rebuild.fold(&tx, &self.logs, frames).and_then(|()| {
             let progress = rebuild.progress(&self.logs);
@@ -388,6 +396,8 @@ impl View {
         space: SpaceId,
         keys: BTreeMap<[u8; 16], PersonKey>,
     ) -> Result<(), Error> {
+        // A field's keys change: what the view keeps of fields goes.
+        self.kept.clear();
         let tx = self.conn.transaction()?;
         fold::open_personal(&tx, &self.model, space, &keys)?;
         derive::fill_resolved_in(&tx, &self.model, space)?;
@@ -413,95 +423,6 @@ impl View {
     ) -> Result<(), Error> {
         self.person_keys.entry(space).or_default().insert(id, key);
         Ok(())
-    }
-
-    /// Receives a frame: appends it to the log of its space, takes it
-    /// through the steps and folds it, and, when it is a control change
-    /// that passes, checks rejected changes again (RFC 0002, "Rejected
-    /// changes") and un-folds the
-    /// folded changes it now rejects (RFC 0006, "Un-folding"), all in one
-    /// SQLite transaction. A duplicate changes nothing. When anything fails,
-    /// neither the log nor the view changes.
-    pub fn receive(&mut self, bytes: &[u8], checks: &mut impl Checks) -> Result<Appended, Error> {
-        self.receive_at(bytes, checks, None)
-    }
-
-    /// Receives a change the member wrote itself, as [`View::receive`]
-    /// does, and keeps `written_at`, the time it was written in
-    /// milliseconds since the Unix epoch, with it in the log (RFC 0002,
-    /// "On a member"; NOC-231). A duplicate keeps the time it had.
-    pub fn receive_own(
-        &mut self,
-        bytes: &[u8],
-        checks: &mut impl Checks,
-        written_at: u64,
-    ) -> Result<Appended, Error> {
-        self.receive_at(bytes, checks, Some(written_at))
-    }
-
-    fn receive_at(
-        &mut self,
-        bytes: &[u8],
-        checks: &mut impl Checks,
-        written_at: Option<u64>,
-    ) -> Result<Appended, Error> {
-        let change =
-            Change::decode(bytes).map_err(|error| Error::Receive(ReceiveError::Decode(error)))?;
-        self.receive_decoded(change, checks, written_at)
-    }
-
-    /// Receives a change the member wrote itself, as [`View::receive_own`]
-    /// does, without decoding its frame again: the log keeps this change,
-    /// so a change of megabytes is held once (NOC-422).
-    pub fn receive_own_change(
-        &mut self,
-        change: Change,
-        checks: &mut impl Checks,
-        written_at: u64,
-    ) -> Result<Appended, Error> {
-        self.receive_decoded(change, checks, Some(written_at))
-    }
-
-    fn receive_decoded(
-        &mut self,
-        change: Change,
-        checks: &mut impl Checks,
-        written_at: Option<u64>,
-    ) -> Result<Appended, Error> {
-        let result = self.receive_change(change, checks, written_at);
-        if result.is_err() {
-            // The transaction rolled back; the logs in memory follow it.
-            self.logs = log_table::load(&self.conn)?;
-        }
-        result
-    }
-
-    fn receive_change(
-        &mut self,
-        change: Change,
-        checks: &mut impl Checks,
-        written_at: Option<u64>,
-    ) -> Result<Appended, Error> {
-        self.fold_work = FoldWork::default();
-        let tx = self.conn.transaction()?;
-        let (appended, touched) = append(
-            Target {
-                tx: &tx,
-                model: &self.model,
-                person_keys: &self.person_keys,
-            },
-            &mut self.logs,
-            change,
-            checks,
-            written_at,
-            &mut self.fold_work,
-        )?;
-        tx.commit()?;
-        // Only a committed fold counts (RFC 0006, "Folding", step 6).
-        for (space, its) in touched {
-            self.add_touched(space, its);
-        }
-        Ok(appended)
     }
 
     /// Keeps what a committed fold of `space` touched.
@@ -536,160 +457,4 @@ impl View {
     pub fn touched_spaces(&self) -> Vec<SpaceId> {
         self.touched.keys().copied().collect()
     }
-
-    /// Receives every frame of `frames`, in order, as [`View::receive`]
-    /// receives one, all in one SQLite transaction: either every frame is
-    /// appended and folded, or, when any of them fails, none is, and
-    /// neither the log nor the view changes. A crash in the middle leaves
-    /// none of them either. Says what became of each frame.
-    pub fn receive_all(
-        &mut self,
-        frames: &[&[u8]],
-        checks: &mut impl Checks,
-    ) -> Result<Vec<Appended>, Error> {
-        self.receive_all_at(frames, checks, None)
-    }
-
-    /// Receives every frame of `frames`, changes the member wrote itself,
-    /// as [`View::receive_all`] does, and keeps `written_at` with each new
-    /// one, as [`View::receive_own`] does.
-    pub fn receive_all_own(
-        &mut self,
-        frames: &[&[u8]],
-        checks: &mut impl Checks,
-        written_at: u64,
-    ) -> Result<Vec<Appended>, Error> {
-        self.receive_all_at(frames, checks, Some(written_at))
-    }
-
-    /// Receives every change of `changes`, changes the member wrote
-    /// itself, as [`View::receive_all_own`] does, without decoding their
-    /// frames again: the log keeps these changes, so changes of megabytes
-    /// are held once (NOC-422). A write split into several changes folds
-    /// them so, all or none (NOC-421).
-    pub fn receive_all_own_changes(
-        &mut self,
-        changes: Vec<Change>,
-        checks: &mut impl Checks,
-        written_at: u64,
-    ) -> Result<Vec<Appended>, Error> {
-        let result = self.receive_batch(changes, checks, Some(written_at));
-        if result.is_err() {
-            // The transaction rolled back; the logs in memory follow it.
-            self.logs = log_table::load(&self.conn)?;
-        }
-        result
-    }
-
-    fn receive_all_at(
-        &mut self,
-        frames: &[&[u8]],
-        checks: &mut impl Checks,
-        written_at: Option<u64>,
-    ) -> Result<Vec<Appended>, Error> {
-        let changes = frames
-            .iter()
-            .map(|bytes| Change::decode(bytes))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| Error::Receive(ReceiveError::Decode(error)))?;
-        let result = self.receive_batch(changes, checks, written_at);
-        if result.is_err() {
-            // The transaction rolled back; the logs in memory follow it.
-            self.logs = log_table::load(&self.conn)?;
-        }
-        result
-    }
-
-    fn receive_batch(
-        &mut self,
-        changes: Vec<Change>,
-        checks: &mut impl Checks,
-        written_at: Option<u64>,
-    ) -> Result<Vec<Appended>, Error> {
-        self.fold_work = FoldWork::default();
-        let tx = self.conn.transaction()?;
-        let mut appended = Vec::with_capacity(changes.len());
-        let mut touched = Vec::with_capacity(changes.len());
-        for change in changes {
-            let (one, its) = append(
-                Target {
-                    tx: &tx,
-                    model: &self.model,
-                    person_keys: &self.person_keys,
-                },
-                &mut self.logs,
-                change,
-                checks,
-                written_at,
-                &mut self.fold_work,
-            )?;
-            appended.push(one);
-            touched.push(its);
-        }
-        tx.commit()?;
-        // Only committed folds count (RFC 0006, "Folding", step 6).
-        for its in touched {
-            for (space, its) in its {
-                self.add_touched(space, its);
-            }
-        }
-        Ok(appended)
-    }
-}
-
-/// Where [`append`] folds: the transaction, the model and the person keys
-/// of each space.
-struct Target<'a> {
-    tx: &'a Connection,
-    model: &'a Model,
-    person_keys: &'a BTreeMap<SpaceId, fold::PersonKeys>,
-}
-
-/// Appends `change` to the log of its space inside the transaction `tx`,
-/// takes it through the steps and folds it, and records in `log` the
-/// changes whose state a passing control change changed.
-fn append(
-    target: Target<'_>,
-    logs: &mut BTreeMap<SpaceId, Log>,
-    change: Change,
-    checks: &mut impl Checks,
-    written_at: Option<u64>,
-    work: &mut FoldWork,
-) -> Result<(Appended, derive::Touched), Error> {
-    let space = change.header().space;
-    let id = change.id();
-    let log = logs.entry(space).or_insert_with(|| Log::new(space));
-    log.take_changed();
-    let Target {
-        tx,
-        model,
-        person_keys,
-    } = target;
-    let keys = person_keys.get(&space).unwrap_or(&fold::NO_KEYS);
-    let mut fold = fold::SqlFold::new(tx, model, space)
-        .with_keys(keys)
-        .for_space(checks.space_model_id());
-    let appended = log.receive_change(change, checks, &mut fold);
-    work.add(fold.work());
-    let touched = fold.finish()?;
-    let appended = appended.map_err(Error::Receive)?;
-    if let Appended::New(_) = appended {
-        log_table::insert(tx, log, id, written_at)?;
-        // The table keeps the frame now (NOC-452).
-        log.release(id);
-        if let Some(at) = written_at {
-            log.record_written_at(id, at);
-        }
-        // A passing control change can change the state of others.
-        for other in log.take_changed() {
-            if other != id {
-                log_table::update(tx, log, other)?;
-            }
-        }
-    }
-    // Derive (RFC 0006, "One change", step 4): the through columns the
-    // change moves, in its own space and in others.
-    let mut derived = derive::derive(tx, model, space, &touched)?;
-    derived.entry(space).or_default().extend(touched);
-    Ok((appended, derived))
 }

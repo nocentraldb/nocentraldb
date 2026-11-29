@@ -1000,5 +1000,5 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - 2026-11-27 · `db.account.pairingFingerprint(invitation)` gives the fingerprint a person compares before pairing (NOC-582, NOC-583)
 - 2026-11-28 · An edge's create derives its id from its ends and finds an existing edge again, an update of an end is `notAllowed`, and TypeScript's `tx.create` on an edge collection returns `void`, its id in the write's `ids` (NOC-569, NOC-620)
 - 2026-11-29 · `db.spaces.list()` and `db.spaces.subscribe()` list a space being joined and report it as joining, instead of leaving it out (NOC-637, NOC-641)
-- 2026-11-29 · db.durability reports droppedEdits in TypeScript, the outbox entries a tab could not write (NOC-655)
 - 2026-11-29 · Moving an object is built in both SDKs, without personal fields; in TypeScript a later edit is flat on its `kind`, a conflict of a move is `{ id, field }`, a trace reads `$moved` beside `$id`, `$space` and `$deleted`, and `space.moves.conflicts()` gives `[{ id, space, lost }]` (NOC-476, NOC-645)
+- 2026-11-29 · db.durability reports droppedEdits in TypeScript, the outbox entries a tab could not write (NOC-655)
