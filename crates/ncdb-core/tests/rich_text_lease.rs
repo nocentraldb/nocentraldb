@@ -118,3 +118,36 @@ fn a_client_id_asked_for_again_is_leased_while_free_and_another_when_held() {
         .unwrap();
     assert!(![one.client, two.client, 12345].contains(&unknown.client));
 }
+
+#[test]
+fn a_free_client_id_to_avoid_is_not_leased() {
+    // An entry of the outbox in a page waits under that id (RFC 0013,
+    // "When the page goes away: the outbox"; NOC-655).
+    let mut view = view();
+    let one = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
+    let two = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
+    view.release_rich_text(&one, 3).unwrap();
+    view.release_rich_text(&two, 4).unwrap();
+    let next = view
+        .lease_rich_text_avoiding(ME, SPACE, TASK, T, "body", Some(one.client), &[one.client])
+        .unwrap();
+    assert_eq!(next.client, two.client);
+    let fresh = view
+        .lease_rich_text_avoiding(ME, SPACE, TASK, T, "body", None, &[one.client])
+        .unwrap();
+    assert!(fresh.client != one.client && fresh.client != two.client);
+}
+
+#[test]
+fn a_client_id_of_the_table_is_found_with_its_nonce_and_clock() {
+    let mut view = view();
+    let one = view.lease_rich_text(ME, SPACE, TASK, T, "body").unwrap();
+    view.release_rich_text(&one, 7).unwrap();
+    let found = view
+        .rich_text_client(SPACE, TASK, T, "body", one.client)
+        .unwrap()
+        .unwrap();
+    assert_eq!((found.client, found.nonce, found.clock), (one.client, one.nonce, 7));
+    assert!(view.rich_text_client(SPACE, TASK, T, "body", 12345).unwrap().is_none());
+    assert!(view.rich_text_client(SPACE, TASK, T, "title", one.client).unwrap().is_none());
+}
