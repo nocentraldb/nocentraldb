@@ -1,7 +1,9 @@
 //! A page of an index through a reference through the bridge (RFC 0018,
 //! "The form"): each item is the referencing object, and `$targets` holds,
-//! per reference the index reads through, the target as `get` reads it in
-//! its own space. A target that does not resolve is not in the page.
+//! per reference the index reads through, the target's collection and the
+//! target as `get` reads it in its own space, so that the TypeScript SDK
+//! reads its fields by their collection's types. A target that does not
+//! resolve is not in the page.
 
 use ncdb_core::cbor::Value;
 
@@ -54,9 +56,11 @@ fn a_page_through_a_reference_carries_each_target_under_targets() {
         .iter()
         .map(|item| {
             let targets = field(item, "$targets").expect("the item's targets");
-            let project = field(targets, "project").expect("its project");
+            let target = field(targets, "project").expect("its project");
+            assert_eq!(field(target, "collection"), Some(&text("projects")));
+            let project = field(target, "object").expect("the project as get reads it");
             assert_eq!(field(project, "$space"), field(&first, "space"));
-            field(field(project, "fields").unwrap_or(project), "name")
+            field(field(project, "fields").expect("its fields"), "name")
                 .expect("the project's name")
                 .clone()
         })

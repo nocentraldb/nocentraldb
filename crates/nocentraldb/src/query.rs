@@ -47,10 +47,10 @@ pub struct Page {
     /// Whether the index holds objects after this page.
     pub has_more: bool,
     /// For an index through a reference, per item, the targets it reads
-    /// through, each with its reference's name, as a read gives them in
+    /// through, each with its reference's name and its collection, as a read gives them in
     /// their own space (RFC 0018, "The form"); empty for any other index.
     /// The bridge gives them to the TypeScript SDK as `$targets`.
-    pub(crate) targets: Vec<Vec<(String, Object)>>,
+    pub(crate) targets: Vec<Vec<(String, String, Object)>>,
 }
 
 impl std::fmt::Debug for Query {
@@ -151,7 +151,7 @@ fn targets(
     inner: &Inner,
     query: &Query,
     rows: &[(CoreSpaceId, ncdb_core::ids::ObjectId)],
-) -> Result<Vec<Vec<(String, Object)>>, Error> {
+) -> Result<Vec<Vec<(String, String, Object)>>, Error> {
     let through = inner
         .model
         .index(&query.collection, &query.index)
@@ -174,7 +174,7 @@ fn targets(
                 };
                 for collection in &collections {
                     if let Some(object) = Object::read(inner, space, collection, id)? {
-                        read.push((reference, object));
+                        read.push((reference, collection.clone(), object));
                         break;
                     }
                 }
