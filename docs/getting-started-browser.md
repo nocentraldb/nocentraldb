@@ -10,7 +10,7 @@ For a finished page that does the first half of this, see [apps/tasks-ts](../app
 
 - Rust, as `rust-toolchain.toml` pins it, to compile the SDK's core to WebAssembly. `rustup` installs it on the first `cargo` call.
 - Node.js 24 or later and pnpm.
-- A browser with the origin private file system (OPFS), Web Locks and `BroadcastChannel`. Current Chromium, Firefox and Safari have them. The repository runs the SDK's browser tests in Playwright's builds of Chromium, Firefox and WebKit, in a normal window, and the owner handover in a private window too; Playwright's WebKit is not Safari, and no test is skipped in any of them.
+- A browser with the origin private file system (OPFS), Web Locks and `BroadcastChannel`. Current Chromium, Firefox and Safari have them. The repository runs the SDK's browser tests in Playwright's builds of Chromium, Firefox and WebKit, in a normal window, and the owner handover in a private window too; Playwright's WebKit is not Safari. Only what an engine cannot do is skipped there, with the reason in the test: the tests of a Chromium private window, since Firefox and WebKit have no OPFS in a private window, and one test with a real IME, which Playwright drives only in Chromium.
 - A clone of this repository. In 0.1 you build your app inside it, in a folder under `apps/`, as [apps/tasks-ts](../apps/tasks-ts/README.md) does: `ncdb`, which builds the lock, comes from the clone, and the app's build compiles the SDK from it. The SDK's pre-releases are also on npm, as [Getting started](https://nocentraldb.io/docs/) shows; `ncdb` is not. Run every command below from the clone's root.
 
 ## 1. Make the app

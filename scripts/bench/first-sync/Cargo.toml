@@ -1,0 +1,31 @@
+# The first-sync benchmark (NOC-632): a writer that fills a local relay with
+# rich-text changes of the shape NOC-546 item 7 measured, and a fresh native
+# device that syncs them. Not part of the product, never published, and its
+# own workspace, so the repository's workspace and Cargo.lock stay as they
+# are. run.mjs builds and runs it; README.md says how.
+[package]
+name = "ncdb-bench-first-sync"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "first-sync"
+path = "src/main.rs"
+
+[dependencies]
+# The bridge is the path the TypeScript SDK's editor binding writes through
+# (`richText.open` and `richText.write`), so the writer writes exactly what
+# a binding writes. The reader uses the Rust SDK's public API only.
+nocentraldb = { path = "../../../crates/nocentraldb", features = ["bridge"] }
+# The editor's Yjs document, at the version the core pins.
+yrs = "=0.28.2"
+# Reads the relay's log to count its frames and bytes, at the version the
+# relay pins.
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ncdb_rich_text)"] }

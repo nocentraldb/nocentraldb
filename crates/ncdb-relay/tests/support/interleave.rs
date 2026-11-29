@@ -69,6 +69,18 @@ impl<S: RelayStore> RelayStore for Interleave<S> {
         self.inner.read_controls(space, after, limit).await
     }
 
+    async fn read_controls_until(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: u32,
+    ) -> Result<Vec<Entry>, StoreError> {
+        self.inner
+            .read_controls_until(space, after, until, limit)
+            .await
+    }
+
     async fn read_bounded(
         &self,
         space: SpaceId,
