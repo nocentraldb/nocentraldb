@@ -21,7 +21,6 @@
 //! browser view's harness.
 
 #[path = "../tests/support/member.rs"]
-#[allow(dead_code)]
 mod member;
 
 use std::collections::BTreeSet;
@@ -185,7 +184,11 @@ impl Session {
         let choice = BasicValue {
             kind: Kind::Choice(["active".to_owned(), "done".to_owned()].into()),
         };
-        let state = if n % 2 == 0 { "active" } else { "done" };
+        let state = if n.is_multiple_of(2) {
+            "active"
+        } else {
+            "done"
+        };
         let state = self.written(Value::Text(state.into()));
         vec![
             field_op::create(project(n), "projects"),

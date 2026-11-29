@@ -36,6 +36,10 @@ pub struct Query {
 #[derive(Clone, PartialEq)]
 pub struct Cursor(view::Cursor);
 
+/// The targets of one item of a page through a reference: each its
+/// reference's name, its collection and the object as a read gives it.
+pub(crate) type Targets = Vec<(String, String, Object)>;
+
 /// One page of a query: its objects in index order, the cursor after the
 /// last one, and whether more objects follow it.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,7 +54,7 @@ pub struct Page {
     /// through, each with its reference's name and its collection, as a read gives them in
     /// their own space (RFC 0018, "The form"); empty for any other index.
     /// The bridge gives them to the TypeScript SDK as `$targets`.
-    pub(crate) targets: Vec<Vec<(String, String, Object)>>,
+    pub(crate) targets: Vec<Targets>,
 }
 
 impl std::fmt::Debug for Query {
@@ -151,7 +155,7 @@ fn targets(
     inner: &Inner,
     query: &Query,
     rows: &[(CoreSpaceId, ncdb_core::ids::ObjectId)],
-) -> Result<Vec<Vec<(String, String, Object)>>, Error> {
+) -> Result<Vec<Targets>, Error> {
     let through = inner
         .model
         .index(&query.collection, &query.index)
