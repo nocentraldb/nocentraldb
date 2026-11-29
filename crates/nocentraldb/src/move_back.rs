@@ -37,13 +37,8 @@ pub(crate) fn base(
         return Ok(Some(BTreeMap::new()));
     };
     let mut frames = inner.view.stored_frames();
-    let fields = ncdb_core::moves::fields_before_move(
-        log,
-        &state.checks,
-        &mut frames,
-        &inner.model,
-        id,
-    );
+    let fields =
+        ncdb_core::moves::fields_before_move(log, &state.checks, &mut frames, &inner.model, id);
     frames.finish().map_err(storage)?;
     Ok(Some(fields))
 }

@@ -64,7 +64,11 @@ async fn a_member_of_the_new_space_receives_a_moved_edge_under_the_id_its_ends_d
     .unwrap()
     .ids[0];
     let read = |collection: &str, id| now(old.get(collection, id)).unwrap().unwrap();
-    let objects = [read("projects", p), read("areas", ar), read("projectAreas", e)];
+    let objects = [
+        read("projects", p),
+        read("areas", ar),
+        read("projectAreas", e),
+    ];
     let moved = now(old.move_objects(&objects, &new)).unwrap().ids[2];
     synced(&a).await;
 
@@ -115,14 +119,20 @@ async fn a_followed_edge_end_replaces_the_edge_on_every_member() {
     })
     .await;
     // B holds no copy of `shared`, so it reads no trace there.
-    assert!(now(filing_on_b.references().through_traces()).unwrap().is_empty());
+    assert!(
+        now(filing_on_b.references().through_traces())
+            .unwrap()
+            .is_empty()
+    );
 
     let stale = now(filing.references().through_traces()).unwrap();
     let replaced = now(filing.references().follow(&stale)).unwrap().ids[0];
     synced(&a).await;
 
     eventually("B holds the edge of the new ends", || {
-        now(filing_on_b.get("projectAreas", replaced)).unwrap().is_some()
+        now(filing_on_b.get("projectAreas", replaced))
+            .unwrap()
+            .is_some()
     })
     .await;
     for space in [&filing, &filing_on_b] {
@@ -132,6 +142,11 @@ async fn a_followed_edge_end_replaces_the_edge_on_every_member() {
             Some(Reference::new(other.id(), p))
         );
         assert_eq!(edge.get::<&str>("note").unwrap(), Some("filed"));
-        assert!(now(space.get("projectAreas", e)).unwrap().unwrap().deleted());
+        assert!(
+            now(space.get("projectAreas", e))
+                .unwrap()
+                .unwrap()
+                .deleted()
+        );
     }
 }

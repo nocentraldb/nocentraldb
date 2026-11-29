@@ -24,7 +24,8 @@ fn reference(space: &Value, id: &Value) -> Value {
 /// Moves the project `id` of `from` to `to` with the Rust SDK.
 fn move_project(bridge: &Bridge, from: &Value, id: &Value, to: &Value) {
     let db = bridge.db.as_ref().unwrap();
-    let space = |value: &Value| now(db.spaces().get(as_text(value).parse::<SpaceId>().unwrap())).unwrap();
+    let space =
+        |value: &Value| now(db.spaces().get(as_text(value).parse::<SpaceId>().unwrap())).unwrap();
     let (from, to) = (space(from), space(to));
     let id: ObjectId = as_text(id).parse().unwrap();
     let project = now(from.get("projects", id)).unwrap().unwrap();
@@ -32,7 +33,11 @@ fn move_project(bridge: &Bridge, from: &Value, id: &Value, to: &Value) {
 }
 
 fn stale(bridge: &mut Bridge, space: &Value) -> Vec<Value> {
-    match ok(bridge, "references.throughTraces", map(&[("space", space.clone())])) {
+    match ok(
+        bridge,
+        "references.throughTraces",
+        map(&[("space", space.clone())]),
+    ) {
         Value::Array(entries) => entries,
         other => panic!("not a list: {other:?}"),
     }
@@ -44,7 +49,12 @@ fn a_reference_through_a_trace_is_listed_and_followed() {
     let personal = ok(&mut bridge, "spaces.create", map(&[]));
     let shared = ok(&mut bridge, "spaces.create", map(&[]));
     let other = ok(&mut bridge, "spaces.create", map(&[]));
-    let p = made(&mut bridge, &shared, "projects", map(&[("name", text("p"))]));
+    let p = made(
+        &mut bridge,
+        &shared,
+        "projects",
+        map(&[("name", text("p"))]),
+    );
     let t = made(
         &mut bridge,
         &personal,
@@ -67,7 +77,10 @@ fn a_reference_through_a_trace_is_listed_and_followed() {
     let followed = ok(
         &mut bridge,
         "references.follow",
-        map(&[("space", personal.clone()), ("stale", Value::Array(listed.clone()))]),
+        map(&[
+            ("space", personal.clone()),
+            ("stale", Value::Array(listed.clone())),
+        ]),
     );
     assert_eq!(field(&followed, "ids"), Some(&Value::Array(Vec::new())));
     assert!(stale(&mut bridge, &personal).is_empty());
@@ -85,7 +98,12 @@ fn following_an_edge_end_answers_the_new_edges_id() {
     let personal = ok(&mut bridge, "spaces.create", map(&[]));
     let shared = ok(&mut bridge, "spaces.create", map(&[]));
     let other = ok(&mut bridge, "spaces.create", map(&[]));
-    let p = made(&mut bridge, &shared, "projects", map(&[("name", text("p"))]));
+    let p = made(
+        &mut bridge,
+        &shared,
+        "projects",
+        map(&[("name", text("p"))]),
+    );
     let a = made(&mut bridge, &personal, "areas", map(&[("name", text("a"))]));
     let e = made(
         &mut bridge,
@@ -114,6 +132,9 @@ fn following_an_edge_end_answers_the_new_edges_id() {
             ("area", reference(&personal, &a)),
         ]),
     );
-    assert_eq!(field(&followed, "ids"), Some(&Value::Array(vec![again.clone()])));
+    assert_eq!(
+        field(&followed, "ids"),
+        Some(&Value::Array(vec![again.clone()]))
+    );
     assert_ne!(again, e);
 }

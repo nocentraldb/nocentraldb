@@ -59,8 +59,7 @@ fn follow_re_creates_the_rich_text_document_of_the_edge_it_replaces() {
     ))
     .unwrap()
     .ids[0];
-    let opened =
-        rich_text::open(&mut db.lock(), personal.id(), "projectAreas", e, "body").unwrap();
+    let opened = rich_text::open(&mut db.lock(), personal.id(), "projectAreas", e, "body").unwrap();
     let lease = opened.binding.lease;
     let doc = Doc::with_options(Options {
         client_id: ClientID::new(lease.client),
@@ -73,7 +72,9 @@ fn follow_re_creates_the_rich_text_document_of_the_edge_it_replaces() {
         paragraph.insert(&mut txn, 0, XmlTextPrelim::new("Filed for review"));
     }
     let update = RichTextUpdate {
-        update: doc.transact().encode_state_as_update_v1(&Default::default()),
+        update: doc
+            .transact()
+            .encode_state_as_update_v1(&Default::default()),
         client: lease.client,
         nonce: lease.nonce,
     };

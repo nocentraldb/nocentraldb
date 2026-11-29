@@ -151,14 +151,24 @@ fn an_edge_move_cut_off_after_the_new_space_is_finished_under_the_edges_new_id()
     .unwrap()
     .ids[0];
     let read = |collection: &str, id| now(old.get(collection, id)).unwrap().unwrap();
-    let objects = [read("projects", p), read("areas", a), read("projectAreas", e)];
+    let objects = [
+        read("projects", p),
+        read("areas", a),
+        read("projectAreas", e),
+    ];
     let moved = crate::moving::move_without_finishing(&old, &objects, &new).unwrap();
     let (old, new) = (old.id(), new.id());
     drop(db);
 
     let db = dir.open();
-    let trace = now(space(&db, old).get("projectAreas", e)).unwrap().unwrap();
-    assert_eq!(trace.moved_to(), Some(new), "the old space's move is written");
+    let trace = now(space(&db, old).get("projectAreas", e))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        trace.moved_to(),
+        Some(new),
+        "the old space's move is written"
+    );
     assert!(
         now(space(&db, new).get("projectAreas", moved.ids[2]))
             .unwrap()

@@ -69,11 +69,14 @@ fn an_edge_copied_with_both_ends_names_the_copies_and_gets_the_id_they_derive() 
     let db = open();
     let (space, p, a, e) = filed(&db);
 
-    let created = copy(&db, vec![
-        read(&space, "projects", p),
-        read(&space, "areas", a),
-        read(&space, "projectAreas", e),
-    ]);
+    let created = copy(
+        &db,
+        vec![
+            read(&space, "projects", p),
+            read(&space, "areas", a),
+            read(&space, "projectAreas", e),
+        ],
+    );
 
     let ad_hoc = created.space.id();
     let copy_of = |source| {
@@ -136,7 +139,9 @@ fn two_edges_whose_copies_would_be_one_edge_are_refused_and_create_nothing() {
         ("project", Value::from(Reference::new(space.id(), p))),
         ("area", Value::from(Reference::new(space.id(), a))),
     ];
-    let first = now(elsewhere.create("projectAreas", ends.clone())).unwrap().ids[0];
+    let first = now(elsewhere.create("projectAreas", ends.clone()))
+        .unwrap()
+        .ids[0];
     let third = now(db.spaces().create()).unwrap();
     let second = now(third.create("projectAreas", ends)).unwrap().ids[0];
     let spaces = now(db.spaces().list()).unwrap().len();

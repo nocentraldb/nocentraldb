@@ -143,7 +143,10 @@ impl References<'_> {
                     }
                 }
                 tx.delete(&s.collection, s.id)?;
-                tx.create(&s.collection, values.iter().map(|(n, v)| (n.as_str(), v.clone())))?;
+                tx.create(
+                    &s.collection,
+                    values.iter().map(|(n, v)| (n.as_str(), v.clone())),
+                )?;
             } else {
                 let values: Vec<(&str, Value)> = mine
                     .map(|o| (o.field.as_str(), Value::from(o.now)))

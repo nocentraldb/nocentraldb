@@ -44,7 +44,13 @@ fn stale(space: &Space) -> Vec<StaleReference> {
     now(space.references().through_traces()).unwrap()
 }
 
-fn entry(collection: &str, id: ObjectId, field: &str, space: SpaceId, target: ObjectId) -> (String, ObjectId, String, Reference) {
+fn entry(
+    collection: &str,
+    id: ObjectId,
+    field: &str,
+    space: SpaceId,
+    target: ObjectId,
+) -> (String, ObjectId, String, Reference) {
     (
         collection.to_owned(),
         id,
@@ -133,11 +139,15 @@ fn follow_writes_each_listed_reference_with_the_space_it_names_now_in_one_write(
 
     assert!(written.ids.is_empty(), "no edge was replaced");
     assert_eq!(
-        read(&personal, "tasks", t).get::<Reference>("customer").unwrap(),
+        read(&personal, "tasks", t)
+            .get::<Reference>("customer")
+            .unwrap(),
         Some(Reference::new(other.id(), p))
     );
     assert_eq!(
-        read(&personal, "tasks", u).get::<Reference>("customer").unwrap(),
+        read(&personal, "tasks", u)
+            .get::<Reference>("customer")
+            .unwrap(),
         Some(Reference::new(other.id(), q))
     );
     assert!(stale(&personal).is_empty());

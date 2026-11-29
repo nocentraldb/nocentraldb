@@ -129,12 +129,7 @@ impl Space {
             for (name, document) in std::mem::take(&mut carried.documents) {
                 let collection = object.collection();
                 let re_created = crate::rich_text_copy::re_create(
-                    &mut inner,
-                    new.0,
-                    collection,
-                    id,
-                    &name,
-                    &document,
+                    &mut inner, new.0, collection, id, &name, &document,
                 );
                 let re_created = match re_created {
                     Ok(re_created) => re_created,
@@ -247,9 +242,8 @@ pub(crate) fn resume(inner: &mut Inner) -> Result<(), Error> {
     }
     for record in pending {
         let (old, new, object) = (record.old_space, record.new_space, record.object);
-        let held = |space: ncdb_core::ids::SpaceId, id| {
-            Object::read(inner, space, &record.collection, id)
-        };
+        let held =
+            |space: ncdb_core::ids::SpaceId, id| Object::read(inner, space, &record.collection, id);
         let source = held(old, object)?;
         let live = source.as_ref().is_some_and(|o| o.moved_to().is_none());
         let id = match &source {
