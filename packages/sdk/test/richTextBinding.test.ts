@@ -289,6 +289,87 @@ describe("a pull while a composition is open (NOC-555)", () => {
     await pulled;
     expect(text(body.doc)).toBe(text(core));
   });
+
+  // NOC-627: at the cap, a change with a node or mark the editor lacks
+  // would end the composition (Carsten, 2026-11-28).
+  const known = { nodes: ["paragraph"], marks: ["bold"] };
+  const otherAdds = (core: Y.Doc, change: (root: Y.XmlFragment) => void) => {
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(core));
+    other.transact(() => change(other.getXmlFragment("default")));
+    Y.applyUpdate(core, Y.encodeStateAsUpdate(other));
+  };
+  const paragraphOf = (words: string, marks?: Record<string, unknown>) => {
+    const p = new Y.XmlElement("paragraph");
+    const t = new Y.XmlText();
+    t.insert(0, words, marks);
+    p.insert(0, [t]);
+    return p;
+  };
+
+  test("at the cap, a change the editor can show is applied", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) =>
+      root.insert(0, [paragraphOf("Bold", { bold: true })]),
+    );
+    const pulled = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("at the cap, a change with a node the editor lacks waits for compositionend", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) => {
+      const callout = new Y.XmlElement("callout");
+      callout.insert(0, [paragraphOf("Careful.")]);
+      root.insert(0, [callout]);
+    });
+    let done = false;
+    const pulled = body.folded().then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS * 3);
+    expect(text(body.doc)).toBe("");
+    expect(done).toBe(false);
+    body.composing(false);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("at the cap, a change with a mark the editor lacks waits for compositionend, and so do later folds", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) =>
+      root.insert(0, [paragraphOf("Lit", { highlight: { color: "red" } })]),
+    );
+    const first = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    otherAdds(core, (root) => root.insert(1, [paragraphOf("Plain")]));
+    const second = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS * 3);
+    expect(text(body.doc)).toBe("");
+    body.composing(false);
+    await Promise.all([first, second]);
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("a placeholder the editor declared counts as a name it knows", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.known({ nodes: ["callout"], marks: [] });
+    body.composing(true);
+    otherAdds(core, (root) => root.insert(0, [new Y.XmlElement("callout")]));
+    const pulled = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
 });
 
 test("a lease used before keeps its client id, though the state holds its items", async () => {
@@ -308,4 +389,32 @@ test("a lease used before keeps its client id, though the state holds its items"
     ...Y.parseUpdateMeta(writes[0] ?? new Uint8Array()).from.keys(),
   ];
   expect(clients).toEqual([CLIENT]);
+});
+
+// NOC-647: a pull that fails is not silent. The editor then does not show
+// all the core holds, so the binding reports it as not fully shown, with
+// the reason, and as shown again once a pull succeeds. It stays writable:
+// what it writes merges with what it missed.
+test("a pull that fails reports the document as not fully shown, and the next that succeeds as shown", async () => {
+  const { core, port } = fakeCore();
+  let fail = true;
+  const failing: RichTextPort = {
+    ...port,
+    pull: async (stateVector) => {
+      if (fail) throw new Error("the worker is gone");
+      return port.pull(stateVector);
+    },
+  };
+  const body = bind(opened(core), failing);
+  await expect(body.folded()).rejects.toThrow("the worker is gone");
+  expect(body.status).toEqual({
+    status: "notFullyShown",
+    reason: "the latest changes could not be loaded: the worker is gone",
+  });
+  expect(body.writable).toBe(true);
+  fail = false;
+  type(core, "Hello");
+  await body.folded();
+  expect(body.status).toEqual({ status: "shown" });
+  expect(text(body.doc)).toBe("Hello");
 });

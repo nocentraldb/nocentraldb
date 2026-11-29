@@ -43,7 +43,10 @@ test("open asks for the field and answers the lease's client id, state and writa
   });
 });
 
-test("the port pulls, writes and closes under the lease's handle", async () => {
+// Each call names the lease's client id beside its handle, and a lease
+// can ask for a client id: once the tab that owns the database runs a new
+// worker, a binding opens again under its own (NOC-647).
+test("the port pulls, writes and closes under the lease's handle and client id", async () => {
   const { ask, calls } = fakeAsk();
   const { port } = await openRichText(ask, target);
   const sv = new Uint8Array([1, 2]);
@@ -52,8 +55,16 @@ test("the port pulls, writes and closes under the lease's handle", async () => {
   await port.write(update);
   await port.close();
   expect(calls.slice(1)).toEqual([
-    { call: "richText.pull", args: { lease: 3, stateVector: sv } },
-    { call: "richText.write", args: { lease: 3, update } },
-    { call: "richText.close", args: { lease: 3 } },
+    { call: "richText.pull", args: { lease: 3, client: 42, stateVector: sv } },
+    { call: "richText.write", args: { lease: 3, client: 42, update } },
+    { call: "richText.close", args: { lease: 3, client: 42 } },
+  ]);
+});
+
+test("open asks for a client id when given one", async () => {
+  const { ask, calls } = fakeAsk();
+  await openRichText(ask, target, 42);
+  expect(calls).toEqual([
+    { call: "richText.open", args: { ...target, client: 42 } },
   ]);
 });

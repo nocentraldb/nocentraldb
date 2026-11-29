@@ -71,12 +71,27 @@ export const indexNamesNoField = (collection: unknown, key: unknown): string =>
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
 
+/** `edgeEndsNotTwo`: ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, "The form"). */
+export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
+  `${collection}: an edge takes exactly two ends; this one names ${count}.`;
+
 /** `setElementModified`: ncdb model build, on a model whose nc.set element is personal, described or deprecated. */
 export const setElementModified = (path: unknown): string =>
   `${path}: a set's element takes no modifiers; put them on the set.`;
 
+/** `edgeFieldTakesEndName`: ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, "The form"). */
+export const edgeFieldTakesEndName = (collection: unknown, field: unknown): string =>
+  `${collection}.${field}: the field takes the name of an end of the edge; name it otherwise.`;
+
 /** `notAnErasureRequest` (invalidValue): nc.erasureRequest, given a text that does not start with ncdb-erase-1: or is not unpadded base64url. */
 export const NOT_AN_ERASURE_REQUEST = "the text is not an erasure request, which is ncdb-erase-1: followed by unpadded base64url";
+
+/** `moveNotRead` (invalidValue): space.move, given an object the SDK of this database did not read, such as a spread of one or an object of another database. */
+export const MOVE_NOT_READ = "space.move takes objects this database read, as space.get, find or subscribe gives them, not a copy of one";
+
+/** `edgeIndexTakesEndIndexName`: ncdb model build, on a model whose nc.edge declares an index named by and the name of one of its ends, the name of the index the build adds for that end (RFC 0018, "The form"). */
+export const edgeIndexTakesEndIndexName = (collection: unknown, index: unknown, end: unknown): string =>
+  `${collection}.${index}: the index takes the name of the index of the end ${end}, which the build adds; name it otherwise.`;
 
 /** `notACollection`: ncdb model build, on a model whose collection is not declared with nc.collection. */
 export const notACollection = (collection: unknown): string =>

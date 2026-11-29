@@ -1,0 +1,6 @@
+{
+  "id": "ts.edgeIndexTakesEndIndexName",
+  "kind": "ts",
+  "text": "{collection}.{index}: the index takes the name of the index of the end {end}, which the build adds; name it otherwise.",
+  "when": "ncdb model build, on a model whose nc.edge declares an index named by and the name of one of its ends, the name of the index the build adds for that end (RFC 0018, \"The form\")."
+}

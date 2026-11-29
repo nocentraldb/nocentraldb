@@ -22,14 +22,30 @@
 //   While an IME composition is open, it is applied at its end, and after
 //   at most MAX_HOLD_MS: TipTap ends a composition itself when it meets a
 //   node its schema lacks, before any rebuild can wait for compositionend
-//   (NOC-555; Carsten, 2026-11-27, NOC-556).
+//   (NOC-555; Carsten, 2026-11-27, NOC-556). At MAX_HOLD_MS, a pulled
+//   change that adds a node or mark the editor lacks, which would end the
+//   composition, waits for its end instead, with every pull after it;
+//   without the editor's names (`known`), the binding cannot tell and
+//   applies it (Carsten, 2026-11-28, NOC-627).
 // - One UndoManager for the document, which every editor of the binding
 //   uses (Carsten, 2026-11-22, NOC-467).
+// - A pull that fails reports the document as not fully shown, with the
+//   reason, until a pull succeeds; the binding stays writable, since what
+//   it writes merges with what it missed (NOC-647).
+// - The document outlives its lease: when another worker takes the
+//   database over, the SDK opens the lease again (richText/space.ts), and
+//   `leased` moves the document to the client id the new lease holds, if
+//   it differs; items written before keep theirs (NOC-647).
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
 import type { ReadOnlyReason } from "../readonly.ts";
-import { type Known, undeclared, unknownDeleted } from "./guard.ts";
+import {
+  type Known,
+  undeclared,
+  unknownAdded,
+  unknownDeleted,
+} from "./guard.ts";
 
 export type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 export type { Known } from "./guard.ts";
@@ -63,10 +79,12 @@ export interface Opened {
 
 /** The binding as the SDK holds it: the public one, and what the SDK itself calls. */
 export interface Binding extends RichTextBinding {
-  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s. */
+  /** Pulls what the core folded since; call it after a fold of the field's object. While a composition is open, the pull waits for its end, for at most 2 s when the editor can show what it adds. */
   folded(): Promise<void>;
   /** Writes at once: the page is hidden. */
   hidden(): Promise<void>;
+  /** The binding's lease was opened again, under a new worker (NOC-647): the document writes on under the client id the new lease holds. */
+  leased(client: number): void;
 }
 
 /** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
@@ -193,8 +211,9 @@ export const bind = (
     });
   };
 
-  const pull = async () => {
-    const missing = await port.pull(Y.encodeStateVector(doc));
+  // A pull at the cap held a node or mark the editor lacks: every pull waits for compositionend.
+  let heldToEnd = false;
+  const apply = (missing: Uint8Array) => {
     applying = true;
     try {
       Y.applyUpdate(doc, missing, FROM_CORE);
@@ -203,14 +222,59 @@ export const bind = (
     }
     checkVocabulary();
   };
-  const pullWaiting = () => {
+  // The status a failed pull reported, which the next pull that succeeds clears.
+  let pullFailed: RichTextStatus | undefined;
+  /** What the core folded since, as a Yjs update; a pull that fails reports the document as not fully shown (NOC-647). */
+  const fetchMissing = async () => {
+    try {
+      const missing = await port.pull(Y.encodeStateVector(doc));
+      if (pullFailed !== undefined && status === pullFailed) {
+        pullFailed = undefined;
+        report({ status: "shown" });
+      }
+      return missing;
+    } catch (error) {
+      if (status.status === "shown") {
+        pullFailed = {
+          status: "notFullyShown",
+          reason: `the latest changes could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        };
+        report(pullFailed);
+      }
+      throw error;
+    }
+  };
+  const pull = async () => {
+    apply(await fetchMissing());
+  };
+  /** At the cap: applies the pull unless the composition is still open and it adds a name the editor lacks; then it holds it, and returns false. */
+  const pullAtCap = async () => {
+    const missing = await fetchMissing();
+    if (
+      composing &&
+      options.known &&
+      unknownAdded(missing, knownNow()).length > 0
+    ) {
+      heldToEnd = true;
+      return false;
+    }
+    apply(missing);
+    return true;
+  };
+  const pullWaiting = (atCap = false) => {
     clearTimeout(pullCap);
     pullCap = undefined;
+    if (!atCap) heldToEnd = false;
     const now = waiting;
     waiting = [];
     if (now.length === 0) return;
-    pull().then(
-      () => {
+    (atCap ? pullAtCap() : pull().then(() => true)).then(
+      (applied) => {
+        if (!applied) {
+          // Held until compositionend, with the pulls asked for meanwhile.
+          waiting = [...now, ...waiting];
+          return;
+        }
         for (const w of now) w.resolve();
       },
       (error) => {
@@ -319,7 +383,9 @@ export const bind = (
       if (!composing) return pull();
       return new Promise<void>((resolve, reject) => {
         waiting.push({ resolve, reject });
-        pullCap ??= setTimeout(pullWaiting, MAX_HOLD_MS);
+        if (!heldToEnd) {
+          pullCap ??= setTimeout(() => pullWaiting(true), MAX_HOLD_MS);
+        }
       });
     },
     known: (names) => {
@@ -331,6 +397,10 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    leased: (client) => {
+      // Yjs writes new items under the new id; those written keep theirs.
+      if (doc.clientID !== client) doc.clientID = client;
+    },
     close: async () => {
       await write();
       stopped = true;

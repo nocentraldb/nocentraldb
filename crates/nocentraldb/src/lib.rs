@@ -45,6 +45,7 @@ mod clock;
 mod date;
 mod db;
 mod durability;
+mod edge;
 mod encode;
 mod erase;
 mod erasures;
@@ -62,6 +63,7 @@ mod options;
 mod pairing;
 mod personal;
 mod query;
+mod references;
 mod relay;
 // What the TypeScript SDK's rich-text editor binding asks through the
 // bridge (NOC-461), and the rich-text update a move or an ad-hoc copy
@@ -135,6 +137,8 @@ mod clear_tests;
 #[cfg(test)]
 mod durability_tests;
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod erasure_waiting_tests;
 #[cfg(test)]
 mod fold_feed_tests;
@@ -146,6 +150,8 @@ mod page_limit_tests;
 mod personal_reopen_tests;
 #[cfg(test)]
 mod personal_write_tests;
+#[cfg(all(test, ncdb_rich_text))]
+mod references_rich_text_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(all(test, ncdb_rich_text))]
@@ -166,6 +172,8 @@ mod shred_gap_tests;
 mod split_sync_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod split_tests;
+#[cfg(test)]
+mod through_tests;
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests;
 #[cfg(test)]
@@ -185,6 +193,7 @@ pub use ncdb_plugin::Data;
 pub use object::Object;
 pub use pairing::{Account, PairKind, Paired, PairingAnswer, RecoveryCode};
 pub use query::{Cursor, Page, Query};
+pub use references::{References, StaleReference};
 #[cfg(ncdb_rich_text)]
 pub use rich_text_agent::{RichTextEdit, RichTextReading, RichTextVersion};
 #[cfg(ncdb_rich_text)]

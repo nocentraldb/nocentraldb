@@ -1,0 +1,6 @@
+{
+  "id": "core.refusalThroughNotReference",
+  "kind": "core",
+  "text": "index {collection}.{index}: {field} reads through {collection}.{reference}, which is {type_id}, not a reference.\nA through field names a field of the object a reference field (nc.ref) names.",
+  "when": "Under the lock's name, when `ncdb model build` or `ncdb model check` refuses a model that breaks a rule on its own: an index names a through field whose first part is a field of another type than a reference (RFC 0018, \"An index through a reference\"). Opening with such a lock shows it after error.lockInvalid's colon."
+}
