@@ -28,7 +28,7 @@ impl Bindings {
     /// "field": text}`, with `"client": n` to ask for that client id while
     /// no writer holds it (NOC-647): leases a client id for the field and answers
     /// `{"lease": n, "client": n, "clock": n, "writable": bool, "state":
-    /// bytes}`, the field's document as a Yjs update, and `"readOnly":
+    /// bytes, "member": id}`, the field's document as a Yjs update, and `"readOnly":
     /// "richTextOtherAccount"` when the member writes there as another
     /// account than the space's creating account (RFC 0013, "A member of
     /// another account"). An object the copy does not hold is `notFound`, a
@@ -57,6 +57,11 @@ impl Bindings {
             ("clock", Value::Unsigned(lease.clock)),
             ("writable", Value::Bool(opened.writable)),
             ("state", Value::Bytes(opened.document)),
+            // The member an outbox entry names (NOC-655).
+            (
+                "member",
+                Value::Text(crate::id::MemberId(inner.member.key().id()).to_string()),
+            ),
         ];
         if opened.other_account {
             answer.push(("readOnly", Value::Text(READ_ONLY_OTHER_ACCOUNT.into())));
@@ -110,15 +115,15 @@ impl Bindings {
     }
 
     /// `richText.replay` `{"space": id, "collection": text, "id": id,
-    /// "field": text, "client": n, "update": bytes}`: writes an edit that
+    /// "field": text, "client": n, "update": bytes, "member": id}`: writes an edit that
     /// waited in a page's outbox, under the client id it was typed under,
     /// with that id's nonce from the table of client ids (RFC 0013, "When
     /// the page goes away: the outbox"; NOC-655). Answers `{"outcome":
     /// "written"}`, with `"change": id` unless the document held it all
     /// already; `{"outcome": "clientIdTaken"}` when a binding or an
     /// agent's lease holds the client id; `{"outcome": "unreadable"}` for
-    /// a client id this member never leased for the field, or bytes that
-    /// are no update. A write the core refuses fails as `richText.write`
+    /// an entry of another member, a client id this member never leased
+    /// for the field, or bytes that are no update. A write the core refuses fails as `richText.write`
     /// does. No writer holds the client id afterwards.
     pub(super) async fn replay(&self, db: &Db, args: &Value) -> Result<Value, Failed> {
         let space = space_id(args)?;
@@ -130,6 +135,11 @@ impl Bindings {
         };
         let update = bytes(args, "update")?.to_vec();
         let outcome = |outcome: &str| entries([("outcome", Value::Text(outcome.into()))]);
+        let named = match get(args, "member") {
+            None => None,
+            Some(Value::Text(member)) => Some(member.clone()),
+            Some(_) => return Err(invalid(crate::texts::bridge::NOT_AMEMBER_ID)),
+        };
         let taken = self.open.values().any(|binding| {
             binding.space == space
                 && binding.object == object
@@ -140,6 +150,10 @@ impl Bindings {
         let (lease, adds) = {
             let mut inner = db.lock();
             held(&inner, space)?;
+            let member = crate::id::MemberId(inner.member.key().id()).to_string();
+            if named.is_some_and(|named| named != member) {
+                return Ok(outcome("unreadable"));
+            }
             if taken
                 || crate::rich_text_agent::holds(&inner, space, collection, object, field, client)
             {
