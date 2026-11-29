@@ -8,7 +8,7 @@ It carries out the owner's decision on NOC-652 and builds on the SDK API of [RFC
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0020 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft. That a Tauri app runs the core natively, with a thin bridge to the page and no fallback store in the WebView, is decided ([decision](../../factory/decisions/2026-11-29-NOC-652-a-tauri-app-runs-the-rust-core-natively-in-its-rust-process-with-a-thin-bridge-to-the-page-and-no-indexeddb-store-is-added.md)). The names and choices below are proposed; the owner decides them, and the RFC in its pull request.
+**Status.** Decided, 2026-11-29. The owner decided its open choices as this text states them ([Decisions](#decisions)), after deciding that a Tauri app runs the core natively, with a thin bridge to the page and no fallback store in the WebView ([decision](../../factory/decisions/2026-11-29-NOC-652-a-tauri-app-runs-the-rust-core-natively-in-its-rust-process-with-a-thin-bridge-to-the-page-and-no-indexeddb-store-is-added.md)). NOC-672 builds it.
 
 **At 0.1.** Not built. Release 0.1 runs in a Tauri app only in the WebView, as in a browser: on macOS and Windows, and not on Linux, whose WebKitGTK has no OPFS sync access handle yet.
 
@@ -226,11 +226,11 @@ The CI workflow runs layers 1 to 3 on `ubuntu-24.04`, `macos-latest` and `window
 
 ## Changes to the decided RFCs
 
-Once this RFC is decided, RFC 0006's "Where the view lives" and RFC 0009's "Open and close" each gain one line that names Tauri apps and links here. Nothing else in a decided RFC changes: the bridge's split into database and session is internal, and every public name this RFC adds is its own.
+RFC 0006's "Where the view lives" and RFC 0009's "Open and close" each gain one line that names Tauri apps and links here (follow-up 7). Nothing else in a decided RFC changes: the bridge's split into database and session is internal, and every public name this RFC adds is its own.
 
 ## Follow-up tickets
 
-Once the owner decides this RFC:
+NOC-672 builds 1 to 6, apart from the WebKitGTK note of 6, which is NOC-657's; 7 follows as a documentation change:
 
 1. The bridge's split into database and session state, natively, with `open` taking a path from the plugin (in `nocentraldb`, behind the feature `bridge`).
 2. The crate `tauri-plugin-nocentraldb`: `init`, `Builder::dir`, the commands, the permission, the origin check and the version check, with the mock-runtime tests.
@@ -256,6 +256,19 @@ The RFC has no test of its own beyond the repository's RFC checks. Its rules are
 
 It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the browser SDK, with the native storage of [RFC 0006, "Where the view lives"](0006-local-view.md#where-the-view-lives) instead of the browser's, and replaces, inside a Tauri app, the tab rules of [RFC 0012](0012-multi-tab-browser-storage.md). It keeps keys as [RFC 0003](0003-keys-and-cryptography.md) and accounts as [RFC 0010](0010-accounts.md) say, runs the rich-text binding of [RFC 0013](0013-rich-text.md) unchanged, and changes nothing in the relay protocol of [RFC 0007](0007-relay.md).
 
+## Decisions
+
+- **2026-11-29 · A Tauri app gets the crate `tauri-plugin-nocentraldb` and the subpath `@nocentraldb/sdk/tauri`, which exports `tauri()`.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-tauri-app-gets-the-crate-tauri-plugin-nocentraldb-and-the-subpath-nocentraldb-sdk-tauri.md))
+- **2026-11-29 · A page opens the Tauri core with `nc.open({ core: tauri() })`, and the SDK never picks it on its own.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-page-opens-the-tauri-core-with-the-core-option-of-nc-open-and-the-sdk-never-picks-it-on-its-own.md))
+- **2026-11-29 · The plugin keeps databases in `<app data>/nocentraldb/<name>`, `Builder::dir` changes the directory, and the page names only a name.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-keeps-databases-in-the-app-data-directory-and-the-page-names-only-a-name.md))
+- **2026-11-29 · The plugin refuses a page of another SDK version with `invalidValue`, and the text names both versions.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-refuses-a-page-of-another-sdk-version-with-invalidvalue-naming-both-versions.md))
+- **2026-11-29 · The plugin pins `tauri` exactly, and follows Tauri's releases.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-pins-tauri-exactly.md))
+- **2026-11-29 · A window's close and a quit wait at most 1 s for the rich-text writes, and Tauri uses no `localStorage` outbox.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-tauri-app-holds-a-window-s-close-and-a-quit-for-at-most-1-s-until-the-rich-text-writes-are-answered.md))
+- **2026-11-29 · The plugin needs the permission `nocentraldb:default` and accepts only pages of the app's own origin.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-needs-the-permission-nocentraldb-default-and-accepts-only-pages-of-the-app-s-own-origin.md))
+- **2026-11-29 · One database per name, shared by every window with a session per page, closed with its last session.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-tauri-app-keeps-one-database-per-name-shared-by-every-window-with-a-session-per-page.md))
+- **2026-11-29 · The plugin, as well as `nocentraldb-wasm`, turns on the hidden feature `bridge`, and the crates release in lockstep.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-also-turns-on-the-hidden-bridge-feature-and-the-crates-release-in-lockstep.md))
+
 ## History
 
 - 2026-11-29 · First published as a draft (NOC-656)
+- 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672)
