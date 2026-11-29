@@ -1,19 +1,20 @@
 // What is typed into an open rich-text binding survives the page going
-// away within 100 ms of the last keystroke (NOC-648): a reload and a
-// navigation to another page, in Chromium. Firefox and WebKit, and a closed
-// tab in every engine, are known gaps (NOC-651; see GAP below). The
+// away within 100 ms of the last keystroke (NOC-648, NOC-655): a reload, a
+// navigation to another page and a closed tab, in every engine. The
 // binding writes after a pause in typing (RFC 0013, "An editor: the
 // binding"), and at once when the page is hidden; the page that goes away
-// hides itself first. The tab that owns the database gives it up as its
-// page is hidden (NOC-332), so the binding's write must reach the worker
-// before it stops. Each case opens the database again in the same browser
-// profile and reads the field. Run as sdk.e2e.test.mjs is: by the task
-// `repo:sdk-browser`, not by `pnpm gates`.
+// hides itself first. The browser can end the worker with the unloading
+// page before that write commits, so the binding also puts what is
+// unanswered into the outbox in localStorage, synchronously, and the next
+// open writes it (RFC 0013, "When the page goes away: the outbox"). Each
+// case opens the database again in the same browser profile and reads the
+// field; one finds a closed tab's edit in a tab that stayed open. Run as
+// sdk.e2e.test.mjs is: by the task `repo:sdk-browser`, not by `pnpm gates`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build, LOCK, prebuilt } from "./build.mjs";
-import { engine, launch } from "./engine.mjs";
+import { launch } from "./engine.mjs";
 import { routeModules, yjsModules } from "./importMap.mjs";
 import { startServer } from "./server.mjs";
 
@@ -66,18 +67,6 @@ const html = `<!doctype html>
   };
   window.ready = true;
 </script>`;
-
-/**
- * Known gaps (NOC-651): the binding's write reaches the worker before the
- * tab gives the database up, but the browser ends the worker with the
- * unloading page before the write commits. Firefox and WebKit do so on a
- * reload and a navigation, every engine when the tab closes. Only Chromium
- * keeps its worker long enough on a reload and a navigation. Whether this
- * becomes a named limit or gets a design is open on NOC-651.
- */
-const GAP =
-  engine !== "chromium" &&
-  "NOC-651: the browser ends the worker with the unloading page before the write commits";
 
 /** The time between the last keystroke and the page going away. */
 const WITHIN_MS = 50;
@@ -153,9 +142,7 @@ const expectBoth = (result) => {
   assert.deepEqual(result.shown, BOTH);
 };
 
-test("a paragraph typed just before a reload is there after it", {
-  skip: GAP,
-}, async () => {
+test("a paragraph typed just before a reload is there after it", async () => {
   const context = await browser.newContext();
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "reload");
@@ -167,9 +154,7 @@ test("a paragraph typed just before a reload is there after it", {
   await context.close();
 });
 
-test("a paragraph typed just before its tab closes is there in the next tab", {
-  skip: "NOC-651: the browser ends the worker with the closed tab before the write commits",
-}, async () => {
+test("a paragraph typed just before its tab closes is there in the next tab", async () => {
   const context = await browser.newContext();
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "close");
@@ -184,9 +169,7 @@ test("a paragraph typed just before its tab closes is there in the next tab", {
   await context.close();
 });
 
-test("a paragraph typed just before a navigation away is there on coming back", {
-  skip: GAP,
-}, async () => {
+test("a paragraph typed just before a navigation away is there on coming back", async () => {
   const context = await browser.newContext();
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "navigate");
@@ -196,5 +179,40 @@ test("a paragraph typed just before a navigation away is there on coming back", 
   await tab.waitForFunction(() => window.ready === true);
   expectBoth(await readBack(tab, "navigate", note));
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("a paragraph typed just before a tab closes reaches the tab that stays open", async () => {
+  const context = await browser.newContext();
+  const stays = await page(context);
+  const { tab, errors } = await page(context);
+  const note = await typeInto(tab, "stays");
+  await stays.tab.evaluate(
+    async ({ lock }) => {
+      const { nc, model } = window;
+      window.db = await nc.open({ model, lock, name: "stays" });
+    },
+    { lock },
+  );
+  await typeLast(tab);
+  await Promise.all([
+    tab.waitForEvent("close"),
+    tab.close({ runBeforeUnload: true }),
+  ]);
+  const body = await stays.tab.evaluate(
+    async ({ space, note }) => {
+      const { model, db } = window;
+      const opened = await db.spaces.get(space);
+      for (let tries = 0; tries < 100; tries += 1) {
+        const body = (await opened.get(model.tasks, note))?.body;
+        if (body?.includes("Typed just before")) return body;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return (await opened.get(model.tasks, note))?.body;
+    },
+    note,
+  );
+  assert.equal(body, BOTH.join("\n\n"));
+  assert.deepEqual([...errors, ...stays.errors], []);
   await context.close();
 });
