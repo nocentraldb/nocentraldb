@@ -13,10 +13,11 @@
 //! so that a subscription on a through index runs again when its target
 //! changes in another space.
 
+use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Statement, params, params_from_iter};
 
 use super::Error;
 use super::model::Model;
@@ -26,6 +27,36 @@ use super::through::{Through, target_column, through_column};
 use crate::ids::{ObjectId, SpaceId};
 use crate::object::Object;
 use crate::reference::{self, MAX_TRACES, Status, Target};
+
+/// The statements of one pass of Derive, each prepared once: a change
+/// that names a target many rows name, or a fill of every row, runs the
+/// same few statements many times.
+struct Cached<'c> {
+    conn: &'c Connection,
+    statements: RefCell<BTreeMap<String, Statement<'c>>>,
+}
+
+impl<'c> Cached<'c> {
+    fn new(conn: &'c Connection) -> Cached<'c> {
+        Cached {
+            conn,
+            statements: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    /// The statement of `sql`, prepared on its first use. It is held only
+    /// while one call runs it.
+    fn prepare(&self, sql: &str) -> Result<RefMut<'_, Statement<'c>>, Error> {
+        let mut statements = self.statements.borrow_mut();
+        if !statements.contains_key(sql) {
+            let statement = self.conn.prepare(sql)?;
+            statements.insert(sql.to_owned(), statement);
+        }
+        Ok(RefMut::map(statements, |statements| {
+            statements.get_mut(sql).expect("prepared above")
+        }))
+    }
+}
 
 /// What Derive touched beyond the change's own rows, by space.
 pub(super) type Touched = BTreeMap<SpaceId, BTreeSet<(String, ObjectId)>>;
@@ -43,22 +74,25 @@ pub(super) fn derive(
     if throughs.is_empty() {
         return Ok(derived);
     }
+    let conn = &Cached::new(conn);
     for (collection, object) in touched {
         for through in &throughs {
             if through.collection == *collection {
-                fill(conn, through, space, *object)?;
+                fill_row(conn, through, space, *object)?;
             }
             if !through.targets.contains(collection) {
                 continue;
             }
             for named in traced_back(conn, space, *object)? {
-                for (row_space, row) in naming(conn, through, named, *object)? {
-                    if fill(conn, through, row_space, row)? {
-                        derived
-                            .entry(row_space)
-                            .or_default()
-                            .insert((through.collection.clone(), row));
-                    }
+                let target = Target {
+                    space: named,
+                    object: *object,
+                };
+                for (row_space, row) in fill_naming(conn, through, target)? {
+                    derived
+                        .entry(row_space)
+                        .or_default()
+                        .insert((through.collection.clone(), row));
                 }
             }
         }
@@ -67,11 +101,12 @@ pub(super) fn derive(
 }
 
 /// Fills every through column of the view, as after a rebuild or when a
-/// through index is added.
+/// through index is added: once per target its rows name.
 pub(super) fn fill_all(conn: &Connection, model: &Model) -> Result<(), Error> {
+    let conn = &Cached::new(conn);
     for through in model.throughs() {
-        for (space, object) in ids(conn, &through, "1")? {
-            fill(conn, &through, space, object)?;
+        for target in named(conn, &through, "1")? {
+            fill_naming(conn, &through, target)?;
         }
     }
     Ok(())
@@ -86,33 +121,45 @@ pub(super) fn fill_resolved_in(
     model: &Model,
     space: SpaceId,
 ) -> Result<(), Error> {
+    let conn = &Cached::new(conn);
     for through in model.throughs() {
         let condition = format!(
             "substr({}, 1, 16) = x'{}'",
             target_column(&through.reference),
             super::schema::hex(&space.0)
         );
-        for (row_space, object) in ids(conn, &through, &condition)? {
-            fill(conn, &through, row_space, object)?;
+        for target in named(conn, &through, &condition)? {
+            fill_naming(conn, &through, target)?;
         }
     }
     Ok(())
 }
 
-/// The ids of the rows of a through's collection that meet `condition`.
-fn ids(
-    conn: &Connection,
-    through: &Through,
-    condition: &str,
-) -> Result<Vec<(SpaceId, ObjectId)>, Error> {
+/// The targets the rows of a through's collection that meet `condition`
+/// name, each once: for a link, in the row's own space.
+fn named(conn: &Cached<'_>, through: &Through, condition: &str) -> Result<Vec<Target>, Error> {
+    let reference = column(&through.reference);
+    let selected = if through.link {
+        format!("space_id || {reference}")
+    } else {
+        reference.clone()
+    };
     let mut statement = conn.prepare(&format!(
-        "SELECT space_id, object_id FROM {} WHERE {condition}",
+        "SELECT DISTINCT {selected} FROM {} WHERE {reference} IS NOT NULL AND deleted = 0 AND {condition}",
         rows(&through.collection)
     ))?;
     let found = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<Vec<(Vec<u8>, Vec<u8>)>, _>>()?;
-    Ok(found.into_iter().filter_map(id_pair).collect())
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found.iter().filter_map(|bytes| target_of(bytes)).collect())
+}
+
+/// A target from the 32 bytes of its space id and object id.
+fn target_of(bytes: &[u8]) -> Option<Target> {
+    (bytes.len() == 32).then(|| Target {
+        space: SpaceId(bytes[..16].try_into().expect("16 bytes")),
+        object: ObjectId(bytes[16..].try_into().expect("16 bytes")),
+    })
 }
 
 fn id_pair((space, object): (Vec<u8>, Vec<u8>)) -> Option<(SpaceId, ObjectId)> {
@@ -125,7 +172,7 @@ fn id_pair((space, object): (Vec<u8>, Vec<u8>)) -> Option<(SpaceId, ObjectId)> {
 /// The spaces whose copy of `object` may be named by a reference that
 /// resolves to the one in `space`: `space` itself, and each space its
 /// moves came from, as far as the traces lead.
-fn traced_back(conn: &Connection, space: SpaceId, object: ObjectId) -> Result<Vec<SpaceId>, Error> {
+fn traced_back(conn: &Cached<'_>, space: SpaceId, object: ObjectId) -> Result<Vec<SpaceId>, Error> {
     let mut spaces = vec![space];
     let mut at = space;
     for _ in 0..MAX_TRACES {
@@ -141,44 +188,9 @@ fn traced_back(conn: &Connection, space: SpaceId, object: ObjectId) -> Result<Ve
     Ok(spaces)
 }
 
-/// The rows of a through's collection, not deleted, whose reference names
-/// `object` in `space`.
-fn naming(
-    conn: &Connection,
-    through: &Through,
-    space: SpaceId,
-    object: ObjectId,
-) -> Result<Vec<(SpaceId, ObjectId)>, Error> {
-    let table = rows(&through.collection);
-    let reference = column(&through.reference);
-    let (sql, values) = if through.link {
-        (
-            format!(
-                "SELECT space_id, object_id FROM {table}
-                 WHERE {reference} = ?1 AND space_id = ?2 AND deleted = 0"
-            ),
-            vec![object.0.to_vec(), space.0.to_vec()],
-        )
-    } else {
-        (
-            format!(
-                "SELECT space_id, object_id FROM {table} WHERE {reference} = ?1 AND deleted = 0"
-            ),
-            vec![[space.0, object.0].concat()],
-        )
-    };
-    let mut statement = conn.prepare(&sql)?;
-    let found = statement
-        .query_map(params_from_iter(values), |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
-        .collect::<Result<Vec<(Vec<u8>, Vec<u8>)>, _>>()?;
-    Ok(found.into_iter().filter_map(id_pair).collect())
-}
-
 /// The object's creates, deletes and moves in `space`, if the view holds
 /// any.
-fn object_in(conn: &Connection, space: SpaceId, object: ObjectId) -> Result<Option<Object>, Error> {
+fn object_in(conn: &Cached<'_>, space: SpaceId, object: ObjectId) -> Result<Option<Object>, Error> {
     let bytes: Option<Vec<u8>> = conn
         .prepare("SELECT state FROM objects WHERE space_id = ?1 AND object_id = ?2")?
         .query_row(params![space.0, object.0], |row| row.get(0))
@@ -189,7 +201,7 @@ fn object_in(conn: &Connection, space: SpaceId, object: ObjectId) -> Result<Opti
 }
 
 /// Whether the member holds a copy of `space`: its log holds a change.
-fn holds(conn: &Connection, space: SpaceId) -> Result<bool, Error> {
+fn holds(conn: &Cached<'_>, space: SpaceId) -> Result<bool, Error> {
     Ok(conn
         .prepare("SELECT EXISTS (SELECT 1 FROM log WHERE space_id = ?1)")?
         .query_row([space.0], |row| row.get(0))?)
@@ -200,7 +212,7 @@ fn holds(conn: &Connection, space: SpaceId) -> Result<bool, Error> {
 /// whose copy holds the target, and the target's collection, or `None`
 /// when it is not ok.
 fn resolve(
-    conn: &Connection,
+    conn: &Cached<'_>,
     through: &Through,
     space: SpaceId,
     target: Target,
@@ -238,92 +250,164 @@ fn resolve(
     })
 }
 
-/// Fills the through columns of `through` in the row `object` of `space`,
-/// and says whether they changed.
-fn fill(
-    conn: &Connection,
+/// The through columns of a row of `through` whose reference names
+/// `target`, held by an object in `holder`: where it resolves and the
+/// target's values, or every one `NULL` when it does not resolve.
+fn values(
+    conn: &Cached<'_>,
+    through: &Through,
+    holder: SpaceId,
+    target: Target,
+) -> Result<Vec<Sql>, Error> {
+    let mut new = vec![Sql::Null; through.fields.len() + 1];
+    let Some((found, collection)) = resolve(conn, through, holder, target)? else {
+        return Ok(new);
+    };
+    new[0] = Sql::Blob([found.0, target.object.0].concat());
+    let selected: Vec<String> = through.fields.iter().map(|field| column(field)).collect();
+    let read: Option<Vec<Sql>> = conn
+        .prepare(&format!(
+            "SELECT {} FROM {} WHERE space_id = ?1 AND object_id = ?2",
+            selected.join(", "),
+            rows(&collection)
+        ))?
+        .query_row(params![found.0, target.object.0], |row| {
+            (0..selected.len()).map(|i| row.get::<_, Sql>(i)).collect()
+        })
+        .optional()?;
+    if let Some(read) = read {
+        new[1..].clone_from_slice(&read);
+    }
+    Ok(new)
+}
+
+/// Writes `new` into the through columns of the rows of `through` that
+/// `rows` selects with `selection`, where they differ, and gives the rows
+/// it changed.
+fn write(
+    conn: &Cached<'_>,
+    through: &Through,
+    selection: &str,
+    mut values: Vec<Sql>,
+    new: Vec<Sql>,
+) -> Result<Vec<(SpaceId, ObjectId)>, Error> {
+    let mut columns = vec![target_column(&through.reference)];
+    columns.extend(
+        through
+            .fields
+            .iter()
+            .map(|field| through_column(&format!("{}.{field}", through.reference))),
+    );
+    let at = values.len();
+    let set: Vec<String> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!("{name} = ?{}", at + i + 1))
+        .collect();
+    let differs: Vec<String> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!("{name} IS NOT ?{}", at + i + 1))
+        .collect();
+    values.extend(new);
+    let mut statement = conn.prepare(&format!(
+        "UPDATE {} SET {} WHERE {selection} AND ({}) RETURNING space_id, object_id",
+        rows(&through.collection),
+        set.join(", "),
+        differs.join(" OR "),
+    ))?;
+    let changed = statement
+        .query_map(params_from_iter(values), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<Vec<(Vec<u8>, Vec<u8>)>, _>>()?;
+    Ok(changed.into_iter().filter_map(id_pair).collect())
+}
+
+/// Fills the through columns of every row of `through`, not deleted,
+/// whose reference names `target`, and gives the rows it changed. The rows
+/// in the target's space hold an in-space reference, which resolves as a
+/// link does; those in any other space a cross-space one (RFC 0018, R4).
+fn fill_naming(
+    conn: &Cached<'_>,
+    through: &Through,
+    target: Target,
+) -> Result<Vec<(SpaceId, ObjectId)>, Error> {
+    let reference = column(&through.reference);
+    let space = Sql::Blob(target.space.0.to_vec());
+    let in_space = values(conn, through, target.space, target)?;
+    if through.link {
+        return write(
+            conn,
+            through,
+            &format!("{reference} = ?1 AND space_id = ?2 AND deleted = 0"),
+            vec![Sql::Blob(target.object.0.to_vec()), space],
+            in_space,
+        );
+    }
+    let value = Sql::Blob([target.space.0, target.object.0].concat());
+    let mut changed = write(
+        conn,
+        through,
+        &format!("{reference} = ?1 AND space_id = ?2 AND deleted = 0"),
+        vec![value.clone(), space.clone()],
+        in_space,
+    )?;
+    // Any space but the target's reads the reference the same way.
+    let holder = SpaceId(target.space.0.map(|byte| !byte));
+    let cross = values(conn, through, holder, target)?;
+    changed.extend(write(
+        conn,
+        through,
+        &format!("{reference} = ?1 AND space_id IS NOT ?2 AND deleted = 0"),
+        vec![value, space],
+        cross,
+    )?);
+    Ok(changed)
+}
+
+/// Fills the through columns of `through` in the row `object` of `space`.
+fn fill_row(
+    conn: &Cached<'_>,
     through: &Through,
     space: SpaceId,
     object: ObjectId,
-) -> Result<bool, Error> {
-    let table = rows(&through.collection);
-    let keys: Vec<String> = through
-        .fields
-        .iter()
-        .map(|field| format!("{}.{field}", through.reference))
-        .collect();
-    let mut columns = vec![
-        column(&through.reference),
-        target_column(&through.reference),
-    ];
-    columns.extend(keys.iter().map(|key| through_column(key)));
-    let old: Option<Vec<Sql>> = conn
+) -> Result<(), Error> {
+    let reference: Option<Option<Vec<u8>>> = conn
         .prepare(&format!(
-            "SELECT {} FROM {table} WHERE space_id = ?1 AND object_id = ?2",
-            columns.join(", ")
+            "SELECT {} FROM {} WHERE space_id = ?1 AND object_id = ?2",
+            column(&through.reference),
+            rows(&through.collection)
         ))?
-        .query_row(params![space.0, object.0], |row| {
-            (0..columns.len()).map(|i| row.get::<_, Sql>(i)).collect()
-        })
+        .query_row(params![space.0, object.0], |row| row.get(0))
         .optional()?;
-    let Some(old) = old else {
-        return Ok(false);
+    let Some(reference) = reference else {
+        return Ok(());
     };
-    let target = match &old[0] {
-        Sql::Blob(bytes) if through.link => bytes.as_slice().try_into().ok().map(|id| Target {
-            space,
-            object: ObjectId(id),
-        }),
-        Sql::Blob(bytes) if bytes.len() == 32 => Some(Target {
-            space: SpaceId(bytes[..16].try_into().expect("16 bytes")),
-            object: ObjectId(bytes[16..].try_into().expect("16 bytes")),
-        }),
-        _ => None,
-    };
-    let resolved = match target {
-        Some(target) => resolve(conn, through, space, target)?.map(|at| (target.object, at)),
+    let target = match reference {
+        Some(bytes) if through.link => {
+            <[u8; 16]>::try_from(bytes.as_slice())
+                .ok()
+                .map(|id| Target {
+                    space,
+                    object: ObjectId(id),
+                })
+        }
+        Some(bytes) => target_of(&bytes),
         None => None,
     };
-    let mut new = vec![Sql::Null; keys.len() + 1];
-    if let Some((target, (found, collection))) = resolved {
-        new[0] = Sql::Blob([found.0, target.0].concat());
-        let values: Option<Vec<Sql>> = conn
-            .prepare(&format!(
-                "SELECT {} FROM {} WHERE space_id = ?1 AND object_id = ?2",
-                through
-                    .fields
-                    .iter()
-                    .map(|field| column(field))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                rows(&collection)
-            ))?
-            .query_row(params![found.0, target.0], |row| {
-                (0..through.fields.len())
-                    .map(|i| row.get::<_, Sql>(i))
-                    .collect()
-            })
-            .optional()?;
-        if let Some(values) = values {
-            new[1..].clone_from_slice(&values);
-        }
-    }
-    if new[..] == old[1..] {
-        return Ok(false);
-    }
-    let set: Vec<String> = columns[1..]
-        .iter()
-        .enumerate()
-        .map(|(i, name)| format!("{name} = ?{}", i + 3))
-        .collect();
-    let mut values = vec![Sql::Blob(space.0.to_vec()), Sql::Blob(object.0.to_vec())];
-    values.extend(new);
-    conn.prepare(&format!(
-        "UPDATE {table} SET {} WHERE space_id = ?1 AND object_id = ?2",
-        set.join(", ")
-    ))?
-    .execute(params_from_iter(values))?;
-    Ok(true)
+    let new = match target {
+        Some(target) => values(conn, through, space, target)?,
+        None => vec![Sql::Null; through.fields.len() + 1],
+    };
+    write(
+        conn,
+        through,
+        "space_id = ?1 AND object_id = ?2",
+        vec![Sql::Blob(space.0.to_vec()), Sql::Blob(object.0.to_vec())],
+        new,
+    )?;
+    Ok(())
 }
 
 impl super::View {

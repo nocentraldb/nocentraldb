@@ -8,6 +8,7 @@ mod support;
 #[path = "support/member.rs"]
 mod member;
 #[path = "support/through.rs"]
+#[allow(dead_code)]
 mod through;
 #[path = "support/view.rs"]
 mod view_support;
