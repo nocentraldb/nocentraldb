@@ -1,5 +1,5 @@
 //! RFC 0007, "Keys and the person-key store": `keys` answers a member's key
-//! envelopes, the key chain and every genesis and membership entry, in
+//! envelopes, the key chain and every other control change, in
 //! pages after a position of one epoch. A page stops at the backend's
 //! bound or before it outgrows one message, and names where it stopped in
 //! `next`; a page may hold no entry (NOC-658).
@@ -97,12 +97,14 @@ fn space() -> (Relay<SqliteStore>, TempDir, Space, Vec<Change>) {
 }
 
 #[test]
-fn keys_returns_the_genesis_every_membership_entry_the_own_envelopes_and_the_chain() {
+fn keys_returns_the_own_envelopes_the_chain_and_every_other_control_change() {
     let (relay, _dir, space, log) = space();
     let keys = keys(&relay, WRITER, space.space, 0, u64::MAX).expect("the writer reads");
     assert_eq!(positions(&keys.envelopes), [5]);
     assert_eq!(positions(&keys.chain), [8]);
-    assert_eq!(positions(&keys.members), [1, 2, 3, 9]);
+    // The envelope to the reader and the person-key entry are in the
+    // causal past of the changes after them.
+    assert_eq!(positions(&keys.members), [1, 2, 3, 6, 7, 9]);
     assert_eq!(keys.next, None);
     assert_eq!(frames(&keys.members)[0], log[0].bytes());
     assert_eq!(frames(&keys.envelopes)[0], log[4].bytes());
@@ -115,7 +117,7 @@ fn keys_starts_after_the_position_it_is_given() {
     let keys = keys(&relay, WRITER, space.space, 5, u64::MAX).expect("the writer reads");
     assert!(keys.envelopes.is_empty());
     assert_eq!(positions(&keys.chain), [8]);
-    assert_eq!(positions(&keys.members), [9]);
+    assert_eq!(positions(&keys.members), [6, 7, 9]);
     assert_eq!(keys.next, None);
 }
 
@@ -127,11 +129,12 @@ fn an_answer_stops_at_the_backend_s_bound_and_names_where_it_stopped() {
     assert_eq!(first.next, Some(3));
     let second = keys(&relay, WRITER, space.space, 3, 3).expect("a second page");
     assert_eq!(positions(&second.envelopes), [5]);
-    assert!(second.members.is_empty() && second.chain.is_empty());
+    assert_eq!(positions(&second.members), [6]);
+    assert!(second.chain.is_empty());
     assert_eq!(second.next, Some(6));
     let third = keys(&relay, WRITER, space.space, 6, 3).expect("a third page");
     assert_eq!(positions(&third.chain), [8]);
-    assert_eq!(positions(&third.members), [9]);
+    assert_eq!(positions(&third.members), [7, 9]);
     assert_eq!(third.next, Some(9));
     let last = keys(&relay, WRITER, space.space, 9, 3).expect("the last page");
     assert_eq!(last, Keys::default());
