@@ -198,8 +198,9 @@ fn field_type(field: &model_lock::Field, registry: &Registry) -> Option<Field> {
         model_lock::Kind::Ref(t) => Some(Field::Ref(Reference {
             collections: targets(t),
         })),
-        // Rich text folds only with the compiler cfg `ncdb_rich_text` (NOC-468);
-        // without it, the field is unregistered and its operations park.
+        // Rich text folds under the compiler cfg `ncdb_rich_text`, which
+        // every build sets (build.rs; NOC-640); a core without it would
+        // leave the field unregistered and park its operations.
         #[cfg(ncdb_rich_text)]
         model_lock::Kind::RichText => Some(Field::RichText(crate::rich_text::RichText)),
         #[cfg(not(ncdb_rich_text))]

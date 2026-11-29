@@ -76,6 +76,8 @@ impl Agent {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RichTextVersion(pub(crate) Version);
 
+// Only the bridge sends and receives a version as bytes.
+#[cfg(any(test, feature = "bridge"))]
 impl RichTextVersion {
     /// The version as 16 bytes, as the bridge sends it.
     pub(crate) fn to_bytes(self) -> [u8; 16] {
