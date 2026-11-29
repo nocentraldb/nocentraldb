@@ -343,9 +343,7 @@ fn values(
             Field::Ref(_) => end(name).or_else(|| {
                 Some(match value.0 {
                     Repr::Ref(target) => match copies.get(&(target.space.0, target.id.0)) {
-                        Some(copy) => {
-                            Value::from(Reference::new(SpaceId(ad_hoc), ObjectId(*copy)))
-                        }
+                        Some(copy) => Value::from(Reference::new(SpaceId(ad_hoc), ObjectId(*copy))),
                         None => value.clone(),
                     },
                     _ => value.clone(),

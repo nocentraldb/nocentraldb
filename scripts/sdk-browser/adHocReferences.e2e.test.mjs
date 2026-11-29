@@ -55,7 +55,10 @@ test("db.spaces.createAdHoc points a reference among the copies at the copy, and
       const {
         ids: [t],
       } = await space.write((tx) => {
-        tx.create(model.tasks, { title: "A", customer: { space: space.id, id: p } });
+        tx.create(model.tasks, {
+          title: "A",
+          customer: { space: space.id, id: p },
+        });
       });
       const task = await space.get(model.tasks, t);
       const project = await space.get(model.projects, p);
@@ -87,7 +90,10 @@ test("db.spaces.createAdHoc points a reference among the copies at the copy, and
     id: result.together.copyP,
   });
   assert.equal(result.together.clearedLinks, 0);
-  assert.deepEqual(result.alone.customer, { space: result.space, id: result.p });
+  assert.deepEqual(result.alone.customer, {
+    space: result.space,
+    id: result.p,
+  });
   assert.equal(result.alone.clearedLinks, 0);
   assert.deepEqual(errors, []);
 });

@@ -33,7 +33,10 @@ fn project_and_referencing_task(space: &Space, target: &Space) -> (ObjectId, Obj
         .ids[0];
     let task = now(space.create(
         "tasks",
-        [("customer", Value::from(Reference::new(target.id(), project)))],
+        [(
+            "customer",
+            Value::from(Reference::new(target.id(), project)),
+        )],
     ))
     .unwrap()
     .ids[0];
@@ -41,7 +44,9 @@ fn project_and_referencing_task(space: &Space, target: &Space) -> (ObjectId, Obj
 }
 
 fn customer(space: &Space, task: ObjectId) -> Option<Reference> {
-    read(space, "tasks", task).get::<Reference>("customer").unwrap()
+    read(space, "tasks", task)
+        .get::<Reference>("customer")
+        .unwrap()
 }
 
 #[test]
