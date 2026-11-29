@@ -1,6 +1,6 @@
 //! RFC 0007, "Keys and the person-key store", over a real socket: `keys`
-//! answers a member's key envelopes, the key chain and every genesis and
-//! membership entry, in pages after a position of one epoch,
+//! answers a member's key envelopes, the key chain and every other control
+//! change, in pages after a position of one epoch,
 //! `put-person-keys`
 //! stores records the relay core accepts and answers `ok`, and
 //! `person-keys` reads them back.
@@ -76,7 +76,7 @@ async fn held(client: &mut Client) -> (Space, Vec<Change>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn keys_answers_the_envelopes_the_key_chain_and_the_membership_entries() {
+async fn keys_answers_the_envelopes_the_key_chain_and_every_other_control_change() {
     let (addr, _dir) = server().await;
     let (mut creator, _) = Client::member(addr, CREATOR).await;
     let (mut space, held) = held(&mut creator).await;
@@ -107,8 +107,13 @@ async fn keys_answers_the_envelopes_the_key_chain_and_the_membership_entries() {
     };
     assert_eq!(frames(4), [(4, to_writer.bytes().to_vec())]);
     assert_eq!(frames(5), [(6, chain.bytes().to_vec())]);
-    let members = [(1, held[0].bytes().to_vec()), (2, held[1].bytes().to_vec())];
-    assert_eq!(frames(6), members);
+    // Every other control change: the genesis, the add and the person-key
+    // entry; the envelope at 5 is the creator's own.
+    let controls: Vec<(u64, Vec<u8>)> = (1..=3)
+        .map(|n| (n, held[n as usize - 1].bytes().to_vec()))
+        .chain([(5, to_creator.bytes().to_vec())])
+        .collect();
+    assert_eq!(frames(6), controls);
 }
 
 #[tokio::test(flavor = "multi_thread")]

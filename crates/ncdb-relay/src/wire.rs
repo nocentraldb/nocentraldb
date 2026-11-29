@@ -549,7 +549,7 @@ fn entry(entry: &Entry) -> Value {
     ])
 }
 
-/// `keys {req, space, envelopes, chain, members, next}`, the first three
+/// `keys {req, space, envelopes, chain, controls, next}`, the first three
 /// arrays of entries, each `{1: position, 2: accepted at, 3: frame}` or with
 /// a download at 3, as in `entries`; `next` only when the answer has it.
 pub fn keys(req: u64, space: SpaceId, keys: &Keys) -> Vec<u8> {
@@ -558,7 +558,7 @@ pub fn keys(req: u64, space: SpaceId, keys: &Keys) -> Vec<u8> {
         (3, Value::Bytes(space.0.to_vec())),
         (4, items(&keys.envelopes)),
         (5, items(&keys.chain)),
-        (6, items(&keys.members)),
+        (6, items(&keys.controls)),
     ];
     if let Some(next) = keys.next {
         fields.push((7, Value::Unsigned(next)));

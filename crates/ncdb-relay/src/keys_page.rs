@@ -1,8 +1,9 @@
 //! `keys` (RFC 0007, "Keys and the person-key store"): the control changes
 //! a member reads before its first pull of a space it joins. One answer is
-//! one page: the key envelopes addressed to the member, every key chain
-//! entry and every genesis and membership entry of the log after `after`,
-//! whatever their verdict, in position order. The member folds them itself.
+//! one page: every control change of the log after `after`, whatever its
+//! verdict, in position order, sorted into the key envelopes addressed to
+//! the member, the key chain entries and every other control change. The
+//! member folds them itself.
 //!
 //! A page reads the log up to a bound the backend sets, `span` positions
 //! after `after`, so that one answer stays within its time limits however
@@ -12,9 +13,7 @@
 //! may hold no entry, when the range it read held no control change the
 //! member gets (NOC-658).
 //!
-//! **What it leaves out.** Account key statement entries, person-key
-//! entries, shred entries, erasure decisions and envelopes to other members
-//! come with the pull alone, as RFC 0007 says.
+//! **What it leaves out.** The sealed changes, which come with the pull.
 
 use ncdb_core::change::Change;
 use ncdb_core::ids::{MemberId, SpaceId};
@@ -36,8 +35,11 @@ pub struct Keys {
     pub envelopes: Vec<Item>,
     /// Every key chain entry.
     pub chain: Vec<Item>,
-    /// Every genesis, an equivocated one too, and every membership entry.
-    pub members: Vec<Item>,
+    /// Every other control change: the genesis, an equivocated one too,
+    /// membership entries, envelopes to other members, person-key entries,
+    /// shreds, account key statement entries, erasure decisions and entry
+    /// types this relay does not read.
+    pub controls: Vec<Item>,
     /// The last position the answer read, to ask again after; none when
     /// the answer reached the head of the log.
     pub next: Option<Position>,
@@ -45,7 +47,7 @@ pub struct Keys {
 
 impl Keys {
     fn is_empty(&self) -> bool {
-        self.envelopes.is_empty() && self.chain.is_empty() && self.members.is_empty()
+        self.envelopes.is_empty() && self.chain.is_empty() && self.controls.is_empty()
     }
 }
 
@@ -54,21 +56,23 @@ impl Keys {
 enum List {
     Envelopes,
     Chain,
-    Members,
+    Controls,
 }
 
-/// The list `frame` goes into, none when `keys` does not return it.
-fn list(frame: &[u8], reader: MemberId) -> Option<List> {
-    // The relay appended only frames that decode; one that does not is
-    // left to the pull.
-    let change = Change::decode(frame).ok()?;
-    match ControlBody::decode(&change.header().payload).ok()?.entry {
-        ControlEntry::KeyEnvelope(envelope) if envelope.recipient == reader => {
-            Some(List::Envelopes)
+/// The list `frame` goes into: every control change goes into one, since
+/// any of them may be in the causal past of the ones after it (RFC 0008,
+/// "Glossary": causal past), and a member folds a control change whose
+/// causal past it lacks as if that past did not hold it.
+fn list(frame: &[u8], reader: MemberId) -> List {
+    let body = Change::decode(frame)
+        .ok()
+        .and_then(|change| ControlBody::decode(&change.header().payload).ok());
+    match body.map(|body| body.entry) {
+        Some(ControlEntry::KeyEnvelope(envelope)) if envelope.recipient == reader => {
+            List::Envelopes
         }
-        ControlEntry::KeyChain(_) => Some(List::Chain),
-        ControlEntry::Genesis(_) | ControlEntry::Membership(_) => Some(List::Members),
-        _ => None,
+        Some(ControlEntry::KeyChain(_)) => List::Chain,
+        _ => List::Controls,
     }
 }
 
@@ -129,10 +133,7 @@ impl<S: RelayStore> Relay<S> {
                 .await?;
             let last = page.len() < CHUNK as usize;
             for entry in page {
-                let Some(list) = list(&entry.frame, reader) else {
-                    read = entry.position;
-                    continue;
-                };
+                let list = list(&entry.frame, reader);
                 let item = item(downloads, space, entry).await?;
                 let grown = size + wire::item_size(&item);
                 if grown > MAX_MESSAGE && !keys.is_empty() {
@@ -144,7 +145,7 @@ impl<S: RelayStore> Relay<S> {
                 match list {
                     List::Envelopes => keys.envelopes.push(item),
                     List::Chain => keys.chain.push(item),
-                    List::Members => keys.members.push(item),
+                    List::Controls => keys.controls.push(item),
                 }
             }
             if last {

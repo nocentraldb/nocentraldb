@@ -367,13 +367,13 @@ pub(crate) enum Answer {
         removal: Option<Entry>,
     },
     /// One page of a space's control changes (RFC 0007, `keys`): the
-    /// envelopes, the chain and the members, as one list in position
-    /// order. `members` says whether the answer had key 6: an older relay
-    /// answers with the envelopes and the chain alone.
+    /// envelopes, the chain and the other control changes, as one list in
+    /// position order. `controls` says whether the answer had key 6: an
+    /// older relay answers with the envelopes and the chain alone.
     Keys {
         req: u64,
         entries: Vec<Listed>,
-        members: bool,
+        controls: bool,
         next: Option<u64>,
     },
     /// The person-key records of a space (RFC 0007, `person-keys`).
@@ -497,7 +497,7 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
             Answer::Keys {
                 req: req.ok_or(Unreadable)?,
                 entries,
-                members: m.contains_key(&Key::Unsigned(6)),
+                controls: m.contains_key(&Key::Unsigned(6)),
                 next: match m.get(&Key::Unsigned(7)) {
                     Some(next) => Some(uint(next)?),
                     None => None,

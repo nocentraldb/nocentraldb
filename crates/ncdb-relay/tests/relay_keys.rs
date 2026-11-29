@@ -104,11 +104,11 @@ fn keys_returns_the_own_envelopes_the_chain_and_every_other_control_change() {
     assert_eq!(positions(&keys.chain), [8]);
     // The envelope to the reader and the person-key entry are in the
     // causal past of the changes after them.
-    assert_eq!(positions(&keys.members), [1, 2, 3, 6, 7, 9]);
+    assert_eq!(positions(&keys.controls), [1, 2, 3, 6, 7, 9]);
     assert_eq!(keys.next, None);
-    assert_eq!(frames(&keys.members)[0], log[0].bytes());
+    assert_eq!(frames(&keys.controls)[0], log[0].bytes());
     assert_eq!(frames(&keys.envelopes)[0], log[4].bytes());
-    assert!(keys.members.iter().all(|item| item.accepted_at > 0));
+    assert!(keys.controls.iter().all(|item| item.accepted_at > 0));
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn keys_starts_after_the_position_it_is_given() {
     let keys = keys(&relay, WRITER, space.space, 5, u64::MAX).expect("the writer reads");
     assert!(keys.envelopes.is_empty());
     assert_eq!(positions(&keys.chain), [8]);
-    assert_eq!(positions(&keys.members), [6, 7, 9]);
+    assert_eq!(positions(&keys.controls), [6, 7, 9]);
     assert_eq!(keys.next, None);
 }
 
@@ -125,16 +125,16 @@ fn keys_starts_after_the_position_it_is_given() {
 fn an_answer_stops_at_the_backend_s_bound_and_names_where_it_stopped() {
     let (relay, _dir, space, _) = space();
     let first = keys(&relay, WRITER, space.space, 0, 3).expect("a first page");
-    assert_eq!(positions(&first.members), [1, 2, 3]);
+    assert_eq!(positions(&first.controls), [1, 2, 3]);
     assert_eq!(first.next, Some(3));
     let second = keys(&relay, WRITER, space.space, 3, 3).expect("a second page");
     assert_eq!(positions(&second.envelopes), [5]);
-    assert_eq!(positions(&second.members), [6]);
+    assert_eq!(positions(&second.controls), [6]);
     assert!(second.chain.is_empty());
     assert_eq!(second.next, Some(6));
     let third = keys(&relay, WRITER, space.space, 6, 3).expect("a third page");
     assert_eq!(positions(&third.chain), [8]);
-    assert_eq!(positions(&third.members), [7, 9]);
+    assert_eq!(positions(&third.controls), [7, 9]);
     assert_eq!(third.next, Some(9));
     let last = keys(&relay, WRITER, space.space, 9, 3).expect("the last page");
     assert_eq!(last, Keys::default());
@@ -179,7 +179,7 @@ fn a_space_with_many_members_comes_in_pages_that_each_fit_one_message() {
     loop {
         let keys = keys(&relay, 10, space.space, after, u64::MAX).expect("a page");
         assert!(wire::keys(u64::MAX, space.space, &keys).len() <= MAX_MESSAGE);
-        members.extend(frames(&keys.members));
+        members.extend(frames(&keys.controls));
         pages += 1;
         match keys.next {
             Some(next) => after = next,
