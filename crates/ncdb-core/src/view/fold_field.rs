@@ -131,6 +131,7 @@ impl SqlFold<'_> {
             ),
             params![self.space.0, object.0, field, bytes],
         )?;
+        self.statements.count_state_write();
         self.row(collection, object)?;
         if let Some(read) = read {
             self.statements.execute(
@@ -164,6 +165,9 @@ pub(super) fn load(
         params![space.0, object.0, field_name],
         |r| r.get(0),
     )?;
+    if bytes.is_some() {
+        statements.count_state_read();
+    }
     Ok(match (bytes, field.empty()) {
         (None, empty) => empty,
         (Some(bytes), FieldState::Basic(_)) => FieldState::Basic(state::basic(&bytes)?),
