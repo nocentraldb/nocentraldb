@@ -86,6 +86,20 @@ test("a sync event changes current(), and its error is a code", async () => {
   expect(db.sync.current().error).toBe("unsupported_version");
 });
 
+test("compacted reaches current() while the connection serves the other spaces (NOC-630)", async () => {
+  const { core, send } = fake();
+  const db = await connect(core, { model, lock, relay });
+  const seen: (string | undefined)[] = [];
+  db.sync.subscribe((status) => seen.push(status.error));
+  send({ ...OFFLINE, connection: "connected", error: "compacted" });
+  expect(db.sync.current()).toMatchObject({
+    connection: "connected",
+    error: "compacted",
+  });
+  expect(seen.at(-1)).toBe("compacted");
+  await db.close();
+});
+
 test("db.sync.subscribe gives the status at once and after each change, until stopped or closed", async () => {
   const { core, send } = fake();
   const db = await connect(core, { model, lock, relay });
