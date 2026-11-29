@@ -1,0 +1,11 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = """
+Lets a page of the app open a NoCentralDB database and call it: every \
+database of the app, with every space its member belongs to (RFC 0020, \
+"The security boundary"). Grant it only to the windows that need it. The \
+plugin refuses a page that is not of the app's own origin, whatever a \
+capability grants.
+"""
+permissions = ["allow-open", "allow-call"]
