@@ -530,6 +530,13 @@ impl View {
             .unwrap_or_default()
     }
 
+    /// The spaces whose committed folds touched something not taken yet:
+    /// a fold in one space touches rows of another when Derive fills their
+    /// columns through a reference (RFC 0018, "Subscriptions").
+    pub fn touched_spaces(&self) -> Vec<SpaceId> {
+        self.touched.keys().copied().collect()
+    }
+
     /// Receives every frame of `frames`, in order, as [`View::receive`]
     /// receives one, all in one SQLite transaction: either every frame is
     /// appended and folded, or, when any of them fails, none is, and
