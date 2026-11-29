@@ -133,10 +133,9 @@ describe("a page", () => {
         .take(10),
     );
     const find = requests.find((r) => r.call === "find");
-    expect((find?.args.query as { equal: unknown[] }).equal).toEqual([
-      { space: SPACE, id: AREA },
-      "active",
-    ]);
+    expect(
+      (find?.args.query as { equal?: unknown[] } | undefined)?.equal,
+    ).toEqual([{ space: SPACE, id: AREA }, "active"]);
     const item = page.items[0];
     expectTypeOf(item?.$targets.project.priority).toEqualTypeOf<
       number | undefined
