@@ -106,6 +106,13 @@ pub(crate) const NO_LONGER_MEMBER: &str =
 pub(crate) const ALREADY_ADEVICE: &str =
     "the invitation's member is a device of this account already";
 
+/// `adHocEdgeTwice` (invalidValue): Spaces::create_ad_hoc
+/// (db.spaces.createAdHoc) when two copied edges of one collection get the same
+/// ends in the ad-hoc space, and so the same id (NOC-622 Q4 A).
+pub(crate) fn ad_hoc_edge_twice(first: impl std::fmt::Display, second: impl std::fmt::Display) -> String {
+    format!("the edges {first} and {second} would be one edge in the ad-hoc space, since their copies have the same ends; copy one of them")
+}
+
 /// `richTextNotEmpty` (richTextNotEmpty): RichText::from_markdown written into
 /// a rich-text field that holds content in the copy (RFC 0013, "The first
 /// content").

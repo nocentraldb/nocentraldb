@@ -125,3 +125,31 @@ fn an_edge_copied_without_its_ends_names_the_sources_and_gets_the_id_they_derive
         "the parent finds the source"
     );
 }
+
+#[test]
+fn two_edges_whose_copies_would_be_one_edge_are_refused_and_create_nothing() {
+    let db = open();
+    let (space, p, a, _) = filed(&db);
+    // The same pair in two spaces is two edges (RFC 0018, "Unique per pair").
+    let elsewhere = now(db.spaces().create()).unwrap();
+    let ends = [
+        ("project", Value::from(Reference::new(space.id(), p))),
+        ("area", Value::from(Reference::new(space.id(), a))),
+    ];
+    let first = now(elsewhere.create("projectAreas", ends.clone())).unwrap().ids[0];
+    let third = now(db.spaces().create()).unwrap();
+    let second = now(third.create("projectAreas", ends)).unwrap().ids[0];
+    let spaces = now(db.spaces().list()).unwrap().len();
+
+    let refused = now(db.spaces().create_ad_hoc(AdHoc {
+        copy: vec![
+            read(&elsewhere, "projectAreas", first),
+            read(&third, "projectAreas", second),
+        ],
+        ..AdHoc::default()
+    }))
+    .unwrap_err();
+
+    assert_eq!(refused.code(), nocentraldb::ErrorCode::InvalidValue);
+    assert_eq!(now(db.spaces().list()).unwrap().len(), spaces);
+}

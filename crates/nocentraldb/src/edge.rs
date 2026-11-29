@@ -165,3 +165,30 @@ pub(crate) fn moved_id(
         false => own,
     }
 }
+
+/// The ends of the copy of the edge `object` in the ad-hoc space `ad_hoc`,
+/// in the order of `edge` in the lock, where `copies` maps each copied
+/// source, by its space and id, to its copy (Carsten, 2026-11-29, NOC-622
+/// Q4 A): the copies when both ends were copied, the sources when neither
+/// was. `None` when only one end was copied, or an end is not set, and for
+/// an object of any other collection: such a copy keeps a fresh id, and
+/// its ends are not copied.
+pub(crate) fn copied_ends(
+    model: &Model,
+    object: &Object,
+    copies: &std::collections::BTreeMap<(CoreSpaceId, CoreObjectId), CoreObjectId>,
+    ad_hoc: CoreSpaceId,
+) -> Option<[(CoreSpaceId, CoreObjectId); 2]> {
+    let ends = model.edges.get(object.collection())?;
+    let space = object.space().0;
+    let source = |end: &String| {
+        let value = object.fields().get(end)?.as_ref()?;
+        target(value, Some(space))
+    };
+    let sources = [source(&ends[0])?, source(&ends[1])?];
+    match sources.map(|end| copies.get(&end).copied()) {
+        [Some(first), Some(second)] => Some([(ad_hoc, first), (ad_hoc, second)]),
+        [None, None] => Some(sources),
+        _ => None,
+    }
+}
