@@ -18,13 +18,15 @@ crates/ncdb-relay-aws/     the relay's AWS backend on DynamoDB and S3, and the c
 crates/ncdb-relay-lambda/  the relay as one Lambda function behind API Gateway's WebSocket API, on the AWS backend, and a local stand-in for API Gateway to test it
 infra/aws/            the relay's AWS infrastructure as a CDK app in TypeScript (RFC 0007, "The AWS backend"); its tests synthesize it with no AWS credentials
 crates/nocentraldb/   the Rust SDK (RFC 0009): open a database, write, read, query and subscribe, sync through a relay, accounts and erasure
-packages/sdk/         @nocentraldb/sdk, the TypeScript SDK in the browser (RFC 0009), its core in a worker as WebAssembly, and the ncdb bin (npx ncdb); etc/api-report.d.ts is its committed API report
+crates/tauri-plugin-nocentraldb/  the Tauri plugin (RFC 0020): the core natively in a Tauri app's Rust process for the pages' @nocentraldb/sdk/tauri; tests/app is a minimal Tauri app, a workspace of its own, that tauri.yml runs on Linux, macOS and Windows
+packages/sdk/         @nocentraldb/sdk, the TypeScript SDK in the browser (RFC 0009), its core in a worker as WebAssembly, its subpath @nocentraldb/sdk/tauri for a Tauri app (RFC 0020), and the ncdb bin (npx ncdb); etc/api-report.d.ts is its committed API report
 apps/tasks-rust/       the example app on the Rust SDK: a task list on two devices, synced through a local relay
 apps/tasks-ts/         the example app on the TypeScript SDK: a task list in the browser, its lists subscriptions; its Chromium test runs in browser-view.yml
 docs/rfc/             design documents; README.md lists them and says where feedback goes
 docs/repository.md          this page: the layout, the tools and the gates
 docs/getting-started.md     the getting-started guide for the Rust SDK; the doc tests of `nocentraldb` compile its Rust snippets
 docs/getting-started-browser.md  the getting-started guide for the TypeScript SDK in the browser; scripts/doc-snippets.test.mjs type-checks its snippets
+docs/getting-started-tauri.md  the getting-started guide for a Tauri app (RFC 0020)
 docs/browser-durability.md  browser apps and durability: what a browser copy keeps, what is lost when, and what to tell users
 docs/use-cases.md, faq.md, glossary.md, browser-storage.md  more developer docs; the site renders these and the guides (site/src/repo-docs.mjs)
 docs/release-management.md  how releases are made

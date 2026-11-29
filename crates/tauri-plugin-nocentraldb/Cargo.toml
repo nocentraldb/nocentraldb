@@ -12,6 +12,8 @@ categories = ["database", "gui"]
 # Tauri's build script finds a plugin's commands and permissions through
 # this key.
 links = "tauri-plugin-nocentraldb"
+# The test app is a workspace of its own and never part of the package.
+exclude = ["tests/app"]
 
 [dependencies]
 # The bridge the page speaks, public only with this feature (NOC-669, Q9).
