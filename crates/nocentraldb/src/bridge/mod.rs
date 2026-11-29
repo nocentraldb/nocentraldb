@@ -144,8 +144,13 @@
 //! update a binding with that state vector lacks; `richText.write`
 //! `{"lease": n, "update": bytes}` writes the update as one change and
 //! answers `{"change": id}`; `richText.close` `{"lease": n}` gives the
-//! client id back with the clock it reached. `close` gives back every
-//! lease still open. A binding learns that a field may have changed from
+//! client id back with the clock it reached. `richText.open` takes
+//! `"client": n` to ask for that client id while no writer holds it, and
+//! the other three take `"client": n` beside `"lease"`: a handle whose
+//! binding holds another client id takes nothing. A binding needs both once
+//! the tab that owns the database runs a new worker (NOC-332), which leases
+//! afresh, since the old one gave every lease back (NOC-647). `close`
+//! gives back every lease still open. A binding learns that a field may have changed from
 //! the `folded` event of its collection. A read gives a rich-text field as
 //! its Markdown, a text, or `null` while nothing was written to it; a
 //! write of `{"$markdown": text}` to one writes a first document (RFC
