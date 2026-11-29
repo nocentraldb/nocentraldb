@@ -19,6 +19,7 @@ impl SqlFold<'_> {
         field: &str,
         object: ObjectId,
     ) -> Result<(), Error> {
+        self.forget_kept(object, Some(field));
         self.statements.execute(
             &format!(
                 "DELETE FROM {} WHERE space_id = ?1 AND object_id = ?2 AND field = ?3",
@@ -37,6 +38,14 @@ impl SqlFold<'_> {
             )?;
         }
         self.drop_empty_row(collection, object)
+    }
+
+    /// Drops what the view keeps of `field` of `object`, or of all its
+    /// fields, before their states are cleared ([`super::kept`]).
+    pub(super) fn forget_kept(&self, object: ObjectId, field: Option<&str>) {
+        if let Some(kept) = self.kept {
+            kept.borrow_mut().forget(self.space, object, field);
+        }
     }
 
     /// Forgets the object's creates, deletes and moves: it is no longer

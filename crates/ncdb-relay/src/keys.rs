@@ -1,60 +1,19 @@
-//! Keys and the person-key store (RFC 0007, "Keys and the person-key
-//! store"): a member reads its key envelopes and the key chain, and reads
-//! and puts the space's person-key records, which the relay accepts only as
-//! "What the relay checks" says.
+//! The person-key store (RFC 0007, "Keys and the person-key store"): a
+//! member reads and puts the space's person-key records, which the relay
+//! accepts only as "What the relay checks" says. The `keys` request is
+//! [`crate::keys_page`].
 
 use std::collections::BTreeMap;
 
-use ncdb_core::change::Change;
 use ncdb_core::ids::{MemberId, SpaceId};
-use ncdb_core::membership::{self, ControlBody, Entry, Resolved};
+use ncdb_core::membership::{self, Resolved};
 
 use crate::Relay;
 use crate::error::ErrorCode;
-use crate::relay::{PAGE, RETRIES};
-use crate::store::{Entry as LogEntry, PersonKeyPut, PersonKeyRecord, PutOutcome, RelayStore};
-
-/// A member's keys in one space: the key envelopes addressed to it and the
-/// key chain entries, in position order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Keys {
-    /// The key envelopes whose recipient is the member.
-    pub envelopes: Vec<LogEntry>,
-    /// Every key chain entry of the space.
-    pub chain: Vec<LogEntry>,
-}
+use crate::relay::RETRIES;
+use crate::store::{PersonKeyPut, PersonKeyRecord, PutOutcome, RelayStore};
 
 impl<S: RelayStore> Relay<S> {
-    /// `keys`: the key envelopes addressed to `reader` and the key chain
-    /// entries of `space`, every one the log holds, whatever their verdict:
-    /// the member folds them itself.
-    pub async fn keys(&self, reader: MemberId, space: SpaceId) -> Result<Keys, ErrorCode> {
-        self.check_reader(reader, space).await?;
-        let mut keys = Keys {
-            envelopes: Vec::new(),
-            chain: Vec::new(),
-        };
-        let mut after = 0;
-        loop {
-            let page = self.store().read_controls(space, after, PAGE).await?;
-            let Some(last) = page.last() else {
-                return Ok(keys);
-            };
-            after = last.position;
-            for entry in page {
-                // The relay appended only frames that decode.
-                let change = Change::decode(&entry.frame).map_err(|_| ErrorCode::Unavailable)?;
-                match ControlBody::decode(&change.header().payload).map(|body| body.entry) {
-                    Ok(Entry::KeyEnvelope(envelope)) if envelope.recipient == reader => {
-                        keys.envelopes.push(entry);
-                    }
-                    Ok(Entry::KeyChain(_)) => keys.chain.push(entry),
-                    _ => {}
-                }
-            }
-        }
-    }
-
     /// `person-keys`: the person-key records of `space`.
     pub async fn person_keys(
         &self,

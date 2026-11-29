@@ -76,6 +76,8 @@ impl Agent {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RichTextVersion(pub(crate) Version);
 
+// Only the bridge sends and receives a version as bytes.
+#[cfg(any(test, feature = "bridge"))]
 impl RichTextVersion {
     /// The version as 16 bytes, as the bridge sends it.
     pub(crate) fn to_bytes(self) -> [u8; 16] {
@@ -145,6 +147,10 @@ impl fmt::Debug for RichTextReading {
 pub struct RichTextEdit {
     pub(crate) version: RichTextVersion,
     pub(crate) edits: Vec<Anchored>,
+    /// The client ids the agent's first lease of the field must not take:
+    /// an edit waits under each in a page's outbox (RFC 0013, "When the
+    /// page goes away: the outbox"; NOC-655). Only the bridge sets it.
+    pub(crate) avoid: Vec<u64>,
 }
 
 impl RichTextEdit {
@@ -153,6 +159,7 @@ impl RichTextEdit {
         RichTextEdit {
             version: *version,
             edits: Vec::new(),
+            avoid: Vec::new(),
         }
     }
 
@@ -255,7 +262,15 @@ pub(crate) fn update(
             let member = inner.member.key().id();
             let lease = inner
                 .view
-                .lease_rich_text(member, space.0, collection, object.0, field)
+                .lease_rich_text_avoiding(
+                    member,
+                    space.0,
+                    collection,
+                    object.0,
+                    field,
+                    None,
+                    &edit.avoid,
+                )
                 .map_err(storage)?;
             inner.agent.leases.insert(key.clone(), lease);
             lease
@@ -275,6 +290,26 @@ pub(crate) fn update(
         nonce: lease.nonce,
     }
     .value())
+}
+
+/// Whether the agent's lease of `field` of `object` holds `client`: a
+/// replay of a page's outbox must not write under it (RFC 0013, "When the
+/// page goes away: the outbox"; NOC-655). Only the bridge replays an
+/// outbox, so it is built with the bridge alone.
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) fn holds(
+    inner: &Inner,
+    space: SpaceId,
+    collection: &str,
+    object: ObjectId,
+    field: &str,
+    client: u64,
+) -> bool {
+    inner
+        .agent
+        .leases
+        .get(&key(space, collection, object, field))
+        .is_some_and(|lease| lease.client == client)
 }
 
 /// Gives up the agent's lease of `field` of `object` after an edit was

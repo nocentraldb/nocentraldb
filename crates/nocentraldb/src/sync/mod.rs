@@ -122,7 +122,8 @@ pub struct SyncStatus {
     /// connection with HTTP 401 or 403, as an authorizer on `$connect`
     /// refuses a token that expired, it is `connect_refused`; while the
     /// app's function of [`OpenOptions::relay_with`](crate::OpenOptions::relay_with)
-    /// fails or gives no relay URL, `relay_url_failed`. Both keep the SDK
+    /// fails, gives no relay URL or gives none within 30 s,
+    /// `relay_url_failed`. Both keep the SDK
     /// retrying with backoff, and a connection that goes through clears
     /// them (NOC-496). A code the relay sent that
     /// RFC 0007 does not list shows as `unknown_error`, so the relay's own
@@ -130,7 +131,12 @@ pub struct SyncStatus {
     /// `not_member` or `removed_member` for a space, that code stays here,
     /// since the space is no longer synced, while no error of the
     /// connection replaces it and until the relay says, with `added`, that
-    /// the member was added again to every space it stopped.
+    /// the member was added again to every space it stopped. Once the
+    /// relay answered `compacted` for a space, that code stays here in the
+    /// same way until the database is opened again: this SDK cannot fetch
+    /// the archive, so it stops syncing only that space, folds nothing of
+    /// it and does not ask the relay for it again, while every other space
+    /// keeps syncing (NOC-630).
     pub error: Option<String>,
 }
 
@@ -163,7 +169,12 @@ fn status(inner: &Inner) -> SyncStatus {
         unconfirmed,
         refused,
         epoch_changed: sync.is_some_and(|s| s.epoch_changed),
-        error: sync.and_then(|s| s.error.clone().or_else(|| s.removed.clone())),
+        error: sync.and_then(|s| {
+            s.error
+                .clone()
+                .or_else(|| s.removed.clone())
+                .or_else(|| (!s.compacted.is_empty()).then(|| apply::COMPACTED.to_owned()))
+        }),
     }
 }
 
@@ -202,6 +213,12 @@ pub(crate) struct SyncState {
     /// The code the relay last stopped a space with, `not_member` or
     /// `removed_member`.
     pub(crate) removed: Option<String>,
+    /// The spaces the relay answered with `compacted`: their cursor points
+    /// before a range the relay moved into the archive, which this SDK
+    /// cannot fetch (RFC 0007, "The errors"). The database neither pulls,
+    /// pushes nor subscribes to them again until it is opened again; their
+    /// cursor stays, and nothing of the range is folded (NOC-630).
+    pub(crate) compacted: BTreeSet<CoreSpaceId>,
     /// The spaces whose subscription in this connection caught up with
     /// the relay's head. From then on the relay answers a removal from
     /// the space with `removed_member`; before, with `not_member` (RFC
@@ -268,6 +285,7 @@ impl SyncState {
             stopped: BTreeSet::new(),
             flush: BTreeSet::new(),
             removed: None,
+            compacted: BTreeSet::new(),
             live: BTreeSet::new(),
             heads: BTreeMap::new(),
             pulled: BTreeSet::new(),

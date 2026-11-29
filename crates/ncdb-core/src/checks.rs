@@ -391,6 +391,17 @@ impl Checks for SealChecks {
         !self.resolved.admits(fields) || replaced || self.space_key(generation).is_none()
     }
 
+    /// The author's keys are known, since the change verified when it was
+    /// rejected as "no key" and keys are never dropped; the author is
+    /// still admitted at the generation, and the generation still has no
+    /// [`SealChecks::space_key`].
+    fn still_no_key(&self, fields: &HeaderFields) -> bool {
+        fields.kind != Kind::CONTROL
+            && self.keys.contains_key(&fields.author)
+            && self.resolved.admits(fields)
+            && self.space_key(fields.key_generation).is_none()
+    }
+
     /// With the key held now, else with each key held for the generation
     /// before.
     fn open_folded(&self, change: &Change) -> Result<Payload, Stop> {

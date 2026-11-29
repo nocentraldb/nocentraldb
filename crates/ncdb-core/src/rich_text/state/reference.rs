@@ -90,6 +90,7 @@ pub(super) fn from_bytes(bytes: &[u8]) -> Result<State, Corrupt> {
             })
             .collect::<Result<_, _>>()?,
         parked,
+        loaded: Default::default(),
     })
 }
 

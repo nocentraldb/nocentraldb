@@ -15,11 +15,23 @@
 // account; the relay lets the Rust device's account create spaces
 // (`--allow-invitation`), and the tab only as a member.
 //
+// A second test carries a rich-text field across the two SDKs (NOC-591):
+// the Rust device, built with the compiler cfg `ncdb_rich_text`
+// (peer.mjs), writes a first document with `RichText::from_markdown` and
+// the tab reads the same Markdown after sync; the tab writes one with
+// `nc.richText.fromMarkdown` and the Rust device reads the same Markdown.
+// A rich-text write by a member of another account than the space's
+// creating account is refused (NOC-608), so each writes into a space its
+// own account created and adds the other to it; the relay lets both
+// accounts create spaces.
+//
 // It runs in the engine SDK_BROWSER_ENGINE names (engine.mjs).
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { build, LOCK, prebuilt } from "./build.mjs";
 import { engine, launch } from "./engine.mjs";
@@ -292,5 +304,156 @@ test(`a ${engine} tab and a Rust device share a space through the local relay an
     rust.stop();
     relay.stop();
     await proxy.close();
+  }
+});
+
+/** The test lock, with a rich-text `body` on tasks and its vocabulary. */
+const richLock = (() => {
+  const base = JSON.parse(JSON.stringify(lock));
+  base.collections.tasks.fields.body = {
+    rule: 1,
+    since: 3,
+    type: "ncdb/richText",
+    vocabulary: { marks: ["bold"], nodes: ["paragraph"] },
+  };
+  return base;
+})();
+
+/** The tab's model of `richLock`. */
+const RICH_MODEL = MODEL.replace(
+  "title: nc.string(),",
+  'title: nc.string(),\n      body: nc.richText({ vocabulary: { nodes: ["paragraph"], marks: ["bold"] } }),',
+);
+
+test(`a rich-text field written by a Rust device reads the same in a ${engine} tab, and the reverse`, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sdk-browser-rich-lock-"));
+  const lockFile = join(dir, "model.lock.json");
+  writeFileSync(lockFile, JSON.stringify(richLock));
+  const proxy = await startProxy();
+  const rust = await startPeer(lockFile, proxy.url);
+  const context = await browser.newContext();
+  const tab = await context.newPage();
+  const errors = [];
+  tab.on("pageerror", (error) => errors.push(error));
+  let relay;
+  try {
+    await tab.goto(`${server.url}/`);
+    await tab.waitForFunction(() => window.ready === true);
+    await tab.addScriptTag({ content: TAB });
+    // The tab opens before the relay starts, which allows its account too;
+    // the proxy holds its connection until it leads to the relay.
+    const invited = await tab.evaluate(
+      async ({ lock, MODEL, url }) => {
+        const { nc } = window;
+        const model = new Function("nc", `return ${MODEL}`)(nc);
+        const db = await nc.open({ model, lock, name: "rich-tab", relay: url });
+        window.tab = { db, model };
+        const invitation = await db.invitation();
+        return {
+          text: String(invitation),
+          fingerprint: invitation.fingerprint,
+        };
+      },
+      { lock: richLock, MODEL: RICH_MODEL, url: proxy.url },
+    );
+    relay = await startRelay([
+      "--allow-invitation",
+      rust.invitation,
+      "--allow-invitation",
+      invited.text,
+    ]);
+    proxy.lead(relay.url);
+    await rust.ask("resume");
+    await tab.evaluate(() =>
+      window.waitFor(
+        "connected",
+        () => window.tab.db.sync.current().connection === "connected",
+      ),
+    );
+
+    // The Rust device writes into its own space, which it adds the tab to.
+    const written = "Written in **Rust**, read in the tab: café — ✓.";
+    const [ofRust] = (await rust.ask("create")).split(" ");
+    const rustTask = await rust.ask(`rich ${ofRust} ${written}`);
+    assert.equal(
+      await rust.ask(`add ${ofRust} ${invited.text} ${invited.fingerprint}`),
+      "MemberAdded",
+    );
+    assert.equal(
+      JSON.parse(await rust.ask(`markdown ${ofRust} ${rustTask}`)),
+      written,
+    );
+    await rust.ask("synced");
+    const onTab = await tab.evaluate(
+      async ({ space, id }) => {
+        const { db, model } = window.tab;
+        const project = await window.waitFor("the tab holds the space", () =>
+          db.spaces.get(space).catch(() => null),
+        );
+        const task = await window.waitFor("the tab holds the task", () =>
+          project.get(model.tasks, id),
+        );
+        return task.body;
+      },
+      { space: ofRust, id: rustTask },
+    );
+    assert.equal(onTab, written);
+
+    // The reverse: the tab writes into its own space, which it adds the
+    // Rust device to, comparing the fingerprint the Rust device shows.
+    const shown = await rust.ask("fingerprint");
+    const fromTab = "Written in the **tab**, read in Rust: naïve — ✓.";
+    const {
+      space: ofTab,
+      id: tabTask,
+      unconfirmed,
+      notice,
+    } = await tab.evaluate(
+      async ({ text, markdown }) => {
+        const { db, model } = window.tab;
+        const { nc } = window;
+        const project = await db.spaces.create();
+        const { ids } = await project.create(model.tasks, {
+          title: "from the tab",
+          body: nc.richText.fromMarkdown(markdown),
+        });
+        const invitation = nc.invitation(text);
+        const unconfirmed = await project.members
+          .add(invitation, { role: "writer" })
+          .then(
+            () => "added",
+            (error) => ({ code: error.code, fingerprint: error.fingerprint }),
+          );
+        const added = await project.members.add(invitation, {
+          role: "writer",
+          fingerprint: unconfirmed.fingerprint,
+        });
+        await window.synced();
+        return {
+          space: project.id,
+          id: ids[0],
+          unconfirmed,
+          notice: added.notice.code,
+        };
+      },
+      { text: rust.invitation, markdown: fromTab },
+    );
+    assert.deepEqual(unconfirmed, {
+      code: "unknownAccount",
+      fingerprint: shown,
+    });
+    assert.equal(notice, "memberAdded");
+    await rust.ask(`holds ${ofTab} ${tabTask}`);
+    assert.equal(
+      JSON.parse(await rust.ask(`markdown ${ofTab} ${tabTask}`)),
+      fromTab,
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+    rust.stop();
+    relay?.stop();
+    await proxy.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
