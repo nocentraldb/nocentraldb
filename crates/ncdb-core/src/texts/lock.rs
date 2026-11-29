@@ -222,7 +222,7 @@ pub(crate) const LOCK_EXPECTED_WHOLE_NUMBER: &str =
 /// (RFC 0018, "An index through a reference"). Opening with such a lock shows
 /// it after error.lockInvalid's colon.
 pub(crate) fn refusal_through_no_reference(collection: impl std::fmt::Display, index: impl std::fmt::Display, field: impl std::fmt::Display, reference: impl std::fmt::Display) -> String {
-    format!("index {collection}.{index}: {field} reads through {reference}, which is no field of {collection}.\u{a}A through field names a field of the object a reference field (nc.ref) names.")
+    format!("index {collection}.{index}: {field} reads through {reference}, which is not a field of {collection}.\u{a}A through field names a field of the object a reference field (nc.ref) names.")
 }
 
 /// `lockExpectedScope`: After the JSON path of the value at fault, when the
