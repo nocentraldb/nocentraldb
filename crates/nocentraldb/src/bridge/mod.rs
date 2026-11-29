@@ -144,7 +144,10 @@
 //! update a binding with that state vector lacks; `richText.write`
 //! `{"lease": n, "update": bytes}` writes the update as one change and
 //! answers `{"change": id}`; `richText.close` `{"lease": n}` gives the
-//! client id back with the clock it reached. `richText.open` takes
+//! client id back with the clock it reached; `richText.replay` writes an
+//! edit that waited in a page's outbox under its client id (NOC-655), and
+//! `richText.open` takes `"avoid": [n]`, the client ids such edits wait
+//! under. `richText.open` takes
 //! `"client": n` to ask for that client id while no writer holds it, and
 //! the other three take `"client": n` beside `"lease"`: a handle whose
 //! binding holds another client id takes nothing. A binding needs both once
@@ -425,6 +428,8 @@ impl Bridge {
             "richText.write" => self.rich_text.write(&db, args).await,
             #[cfg(ncdb_rich_text)]
             "richText.close" => self.rich_text.close(&db, args),
+            #[cfg(ncdb_rich_text)]
+            "richText.replay" => self.rich_text.replay(&db, args).await,
             #[cfg(ncdb_rich_text)]
             "richText.read" => rich_text::read(&db, args).await,
             "get" => {

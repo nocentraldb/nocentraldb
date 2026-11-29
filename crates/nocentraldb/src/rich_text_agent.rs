@@ -277,6 +277,24 @@ pub(crate) fn update(
     .value())
 }
 
+/// Whether the agent's lease of `field` of `object` holds `client`: a
+/// replay of a page's outbox must not write under it (RFC 0013, "When the
+/// page goes away: the outbox"; NOC-655).
+pub(crate) fn holds(
+    inner: &Inner,
+    space: SpaceId,
+    collection: &str,
+    object: ObjectId,
+    field: &str,
+    client: u64,
+) -> bool {
+    inner
+        .agent
+        .leases
+        .get(&key(space, collection, object, field))
+        .is_some_and(|lease| lease.client == client)
+}
+
 /// Gives up the agent's lease of `field` of `object` after an edit was
 /// made but its write failed: the cache holds the edit as written by that
 /// lease, so a later edit through it would build on an edit no change
