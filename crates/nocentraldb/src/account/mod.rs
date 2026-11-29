@@ -28,6 +28,8 @@
 //! account, and the account's devices record it.
 
 mod handle;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod origin_tests;
 mod remove;
 mod renew;
 #[cfg(all(test, not(target_arch = "wasm32")))]
