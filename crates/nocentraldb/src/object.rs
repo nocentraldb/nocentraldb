@@ -35,6 +35,10 @@ pub struct Object {
     person: Option<[u8; 16]>,
     /// The names of its personal fields whose person is erased.
     erased: Vec<String>,
+    /// For an object of a page through a reference, the target of each
+    /// reference the index reads through, by the reference's name (RFC
+    /// 0018, "The form"; NOC-643); empty for an object read any other way.
+    targets: BTreeMap<String, Object>,
 }
 
 impl std::fmt::Debug for Object {
@@ -50,6 +54,7 @@ impl std::fmt::Debug for Object {
             .field("deleted", &self.deleted)
             .field("moved_to", &self.moved_to)
             .field("set", &set)
+            .field("targets", &self.targets.keys().collect::<Vec<_>>())
             .finish()
     }
 }
@@ -59,6 +64,29 @@ impl Object {
     /// the TypeScript SDK's bridge (NOC-176) and an ad-hoc space's copies.
     pub(crate) fn fields(&self) -> &BTreeMap<String, Option<Value>> {
         &self.fields
+    }
+
+    /// The target of the reference field `reference`, as a read of it in
+    /// its own space gives it, when this object comes from a page of an
+    /// index that reads through that reference (RFC 0018, "An index
+    /// through a reference, with fields of the referenced object"). `None`
+    /// for any other reference, and for an object read by id, through
+    /// another index or in a subscription to another index. A target that
+    /// does not resolve keeps its object out of such a page, so every
+    /// object of one names each target its index reads through.
+    pub fn target(&self, reference: &str) -> Option<&Object> {
+        self.targets.get(reference)
+    }
+
+    /// The targets this object was read with, by reference.
+    #[cfg(any(test, feature = "bridge"))]
+    pub(crate) fn targets(&self) -> &BTreeMap<String, Object> {
+        &self.targets
+    }
+
+    /// This object with the targets of a page through a reference.
+    pub(crate) fn with_targets(self, targets: BTreeMap<String, Object>) -> Object {
+        Object { targets, ..self }
     }
 
     /// The object id.
@@ -189,6 +217,7 @@ impl Object {
             fields,
             person,
             erased,
+            targets: BTreeMap::new(),
         }))
     }
 }
