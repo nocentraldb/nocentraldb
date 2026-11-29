@@ -6,7 +6,7 @@ import { connect } from "./connect.ts";
 import type { Db, open } from "./db.ts";
 import { NcError } from "./error.ts";
 import { lockOutOfDate } from "./lockCheck.ts";
-import type { NativeCore } from "./nativeCore.ts";
+import type { NativeCore } from "./native.ts";
 import { startOf } from "./nativeStart.ts";
 import * as texts from "./texts.ts";
 

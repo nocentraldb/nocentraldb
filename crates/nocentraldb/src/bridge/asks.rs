@@ -127,7 +127,9 @@ impl Asks {
     }
 
     /// The session `session` ended: the asks it was sent and did not
-    /// answer are declined, and the next holder gets the asks queued.
+    /// answer are declined, and the next holder gets the asks queued. Only
+    /// a native host's sessions end while their database stays open.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) fn leave(&self, session: u64) {
         let mut state = self.state();
         state.holders.retain(|(held, _)| *held != session);

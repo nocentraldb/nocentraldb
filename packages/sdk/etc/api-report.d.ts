@@ -44,7 +44,7 @@ import type { RichTextReading } from "./anchored.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
-import type { NativeCore } from "./nativeCore.ts";
+import type { NativeCore } from "./native.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
@@ -349,7 +349,7 @@ export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { Invitation, Notice } from "./members.ts";
-export type { NativeCore } from "./nativeCore.ts";
+export type { NativeCore } from "./native.ts";
 export * as nc from "./nc.ts";
 export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
@@ -405,7 +405,7 @@ export interface Members {
 }
 export declare const invitation: (text: string) => Invitation;
 export {};
-// file: nativeCore.d.ts
+// file: native.d.ts
 declare const native: unique symbol;
 export interface NativeCore {
     readonly [native]: true;

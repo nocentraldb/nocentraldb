@@ -15,7 +15,7 @@ import type { Durability, ViewStatus } from "./durability.ts";
 import { SetElements } from "./elements.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
-import type { NativeCore } from "./nativeCore.ts";
+import type { NativeCore } from "./native.ts";
 import { connectNative } from "./nativeOpen.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";

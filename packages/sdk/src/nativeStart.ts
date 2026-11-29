@@ -1,8 +1,8 @@
-// What each native core starts (nativeCore.ts): `tauri()` makes one, and
+// What each native core starts (native.ts): `tauri()` makes one, and
 // `nc.open` starts it. Internal.
 
 import type { Core } from "./connect.ts";
-import type { NativeCore } from "./nativeCore.ts";
+import type { NativeCore } from "./native.ts";
 
 const starts = new WeakMap<NativeCore, () => Core>();
 

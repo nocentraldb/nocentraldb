@@ -5,7 +5,7 @@
 // subpath ships none of it.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { NativeCore } from "../nativeCore.ts";
+import type { NativeCore } from "../native.ts";
 import { nativeCore } from "../nativeStart.ts";
 import { type Ipc, tauriCore } from "./core.ts";
 
