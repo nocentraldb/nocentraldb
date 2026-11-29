@@ -117,6 +117,7 @@ export interface Space {
         readonly id: Id;
     } | undefined>;
     copyOf(sourceSpace: Id, source: Id): Promise<Id | undefined>;
+    readonly references: import("./references.ts").References;
     leave(): Promise<{
         readonly notice: import("./members.ts").Notice;
     }>;
@@ -541,6 +542,27 @@ export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = "richTextOtherAccount";
+// file: references.d.ts
+type Id = string;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export interface StaleReference {
+    readonly collection: string;
+    readonly id: Id;
+    readonly field: string;
+    readonly now: {
+        readonly space: Id;
+        readonly id: Id;
+    };
+}
+export interface References {
+    throughTraces(): Promise<StaleReference[]>;
+    follow(stale: readonly StaleReference[]): Promise<{
+        readonly change: string;
+        readonly ids: readonly Id[];
+    }>;
+}
+export declare const referencesOf: (ask: Ask, space: Id) => References;
+export {};
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

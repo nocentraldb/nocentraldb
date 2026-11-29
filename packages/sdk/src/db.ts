@@ -146,6 +146,8 @@ export interface Space {
   ): Promise<{ readonly space: Id; readonly id: Id } | undefined>;
   /** In an ad-hoc space this database created: the copy of the object `source` of `sourceSpace`, or `undefined` when this database copied no such object into it. */
   copyOf(sourceSpace: Id, source: Id): Promise<Id | undefined>;
+  /** The references of this space that this member reads through the trace of a move, and the write that follows them (RFC 0018, "An end that moves"). */
+  readonly references: import("./references.ts").References;
   /** Leaves the space: this member writes its own removal and keeps its copy; the last admin is refused with `lastAdmin` (RFC 0009, "Spaces"). */
   leave(): Promise<{ readonly notice: import("./members.ts").Notice }>;
   /** The audit of this space's erasures; every member may read it, a reader too (RFC 0009, "Erasures"). */
