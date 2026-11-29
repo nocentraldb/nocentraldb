@@ -42,6 +42,12 @@ import * as texts from "./texts.ts";
 import { startWorker } from "./workerHost.ts";
 
 /** The core, as the SDK reaches it: one CBOR request, one CBOR answer, and the events it sends unasked. Internal; a test passes a fake. */
+/** An object as the core answers it. */
+type Answered = { fields: Record<string, unknown> };
+
+/** A target of an index through a reference as the core answers it: its collection and the object. */
+type Targeted = { collection: string; object: Answered };
+
 export interface Core {
   call(request: Uint8Array): Promise<Uint8Array>;
   terminate(): void;
@@ -409,17 +415,27 @@ export const connect = async (
     const args: Record<string, unknown> = { query: asked };
     if (spaceId !== undefined) args.space = spaceId;
     const answer = (await ask("find", args)) as {
-      items: { fields: Record<string, unknown> }[];
+      items: (Answered & { $targets?: Record<string, Targeted> })[];
       cursor: number | null;
       hasMore: boolean;
     };
+    /** An object as `space.get` reads it in its own collection. */
+    const readIn = (collection: string, object: Answered) =>
+      read.remember(dated(collection, flatten(object)), collection);
     return {
-      items: answer.items.map((item) =>
-        read.remember(
-          dated(asked.collection as string, flatten(item)),
-          asked.collection as string,
-        ),
-      ) as T[],
+      items: answer.items.map(({ $targets, ...item }) => {
+        const object = readIn(asked.collection as string, item);
+        // An index through a reference: each target as space.get reads it
+        // in its own space (RFC 0018, "The form").
+        if ($targets === undefined) return object;
+        const targets = Object.fromEntries(
+          Object.entries($targets).map(([name, target]) => [
+            name,
+            readIn(target.collection, target.object),
+          ]),
+        );
+        return Object.assign(object, { $targets: targets });
+      }) as T[],
       cursor:
         answer.cursor === null
           ? undefined
