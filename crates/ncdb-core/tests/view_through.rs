@@ -26,7 +26,12 @@ use view_support::MemDb;
 /// A member that holds projects 1 (active, 3), 2 (active, 9) and 3 (done,
 /// 5) in the shared space, and their filings 11, 12 and 13 under area 7.
 fn filed(db: &MemDb) -> Holder {
-    let mut holder = Holder::open(&db.0, &lock());
+    filed_in(&db.0)
+}
+
+/// [`filed`], in the database at `path`.
+fn filed_in(path: &std::path::Path) -> Holder {
+    let mut holder = Holder::open(path, &lock());
     let mut projects = holder.project(1, "active", 3);
     projects.extend(holder.project(2, "active", 9));
     projects.extend(holder.project(3, "done", 5));
@@ -193,4 +198,40 @@ fn a_through_index_added_to_a_view_is_filled_from_what_it_holds() {
         .unwrap();
     let rows: Vec<u8> = page.rows.iter().map(|(_, o)| o.0[0]).collect();
     assert_eq!(rows, vec![12, 11]);
+}
+
+#[test]
+fn a_rebuild_fills_the_through_columns_again() {
+    let db = view_support::TempDb::new("through-rebuild");
+    {
+        let holder = filed_in(&db.0);
+        assert_eq!(holder.page(7, "active"), vec![12, 11]);
+    }
+    // The index orders by priority ascending now: a changed index, so the
+    // view folds the log again.
+    let changed = lock_with(&ACTIVE_INDEX.replace(
+        r#""direction": "desc", "field": "project.priority""#,
+        r#""direction": "asc", "field": "project.priority""#,
+    ));
+    let mut view = View::open_with(&db.0, &changed, |_| {
+        let mut control = member::Control::default();
+        control.keys.insert(1);
+        control
+    })
+    .unwrap();
+    while view.rebuild_step(1000).unwrap().is_some() {}
+    let page = view
+        .page(
+            FILINGS,
+            ACTIVE,
+            &[
+                to(PRIVATE, 7),
+                ncdb_core::cbor::Value::Text("active".into()),
+            ],
+            None,
+            10,
+        )
+        .unwrap();
+    let rows: Vec<u8> = page.rows.iter().map(|(_, o)| o.0[0]).collect();
+    assert_eq!(rows, vec![11, 12]);
 }
