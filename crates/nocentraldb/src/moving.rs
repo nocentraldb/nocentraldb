@@ -233,14 +233,34 @@ pub(crate) fn resume(inner: &mut Inner) -> Result<(), Error> {
         (CoreSpaceId, CoreSpaceId),
         Vec<(String, CoreObjectId)>,
     > = Default::default();
+    // The objects of each pair of spaces moved together, which an edge's
+    // id in the new space depends on (`crate::edge::moved_id`).
+    let mut together: std::collections::BTreeMap<
+        (CoreSpaceId, CoreSpaceId),
+        BTreeSet<CoreObjectId>,
+    > = Default::default();
+    for record in &pending {
+        together
+            .entry((record.old_space, record.new_space))
+            .or_default()
+            .insert(record.object);
+    }
     for record in pending {
         let (old, new, object) = (record.old_space, record.new_space, record.object);
-        let held =
-            |space: ncdb_core::ids::SpaceId| Object::read(inner, space, &record.collection, object);
+        let held = |space: ncdb_core::ids::SpaceId, id| {
+            Object::read(inner, space, &record.collection, id)
+        };
+        let source = held(old, object)?;
+        let live = source.as_ref().is_some_and(|o| o.moved_to().is_none());
+        let id = match &source {
+            Some(source) => {
+                crate::edge::moved_id(&inner.model, source, &together[&(old, new)], (old, new))
+            }
+            None => object,
+        };
         // Arrived means held live: on a move back the new space held the
         // object as a trace before its create (NOC-562).
-        let arrived = held(new)?.is_some_and(|o| o.moved_to().is_none());
-        let live = held(old)?.is_some_and(|o| o.moved_to().is_none());
+        let arrived = held(new, id)?.is_some_and(|o| o.moved_to().is_none());
         if arrived && live {
             finish_now
                 .entry((old, new))
