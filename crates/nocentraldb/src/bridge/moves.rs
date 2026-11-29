@@ -40,9 +40,21 @@ use crate::id::ChangeId;
 use crate::moves::{Edit, LaterEdit, LaterEdits};
 use crate::object::Object;
 
+/// The calls of this module, by name: `super` hands each call whose name
+/// starts with `space.move` here, and any other such name is no call.
+pub(super) async fn call(db: &Db, call: &str, args: &Value) -> Result<Value, Failed> {
+    match call {
+        "space.move" => move_objects(db, args).await,
+        "space.moves.laterEdits" => later_edits(db, args).await,
+        "space.moves.carryOver" => carry_over(db, args).await,
+        "space.moves.conflicts" => conflicts(db, args).await,
+        other => Err(invalid(crate::texts::bridge::no_such_call(other))),
+    }
+}
+
 /// `space.move`: each object is read first, so that one the database does
 /// not hold is `notFound`, as the Rust SDK has it.
-pub(super) async fn move_objects(db: &Db, args: &Value) -> Result<Value, Failed> {
+async fn move_objects(db: &Db, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
     let Some(Value::Array(named)) = get(args, "objects") else {
         return Err(invalid(crate::texts::bridge::OBJECTS_IS_ALIST));
@@ -101,13 +113,13 @@ async fn read(db: &Db, object: &Value) -> Result<Object, Failed> {
 }
 
 /// `space.moves.laterEdits`.
-pub(super) async fn later_edits(db: &Db, args: &Value) -> Result<Value, Failed> {
+async fn later_edits(db: &Db, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
     Ok(later_edits_of(&space.moves().later_edits().await?))
 }
 
 /// `space.moves.carryOver`.
-pub(super) async fn carry_over(db: &Db, args: &Value) -> Result<Value, Failed> {
+async fn carry_over(db: &Db, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
     let written = space.moves().carry_over(&names(args)?).await?;
     Ok(entries([
@@ -126,7 +138,7 @@ pub(super) async fn carry_over(db: &Db, args: &Value) -> Result<Value, Failed> {
 }
 
 /// `space.moves.conflicts`.
-pub(super) async fn conflicts(db: &Db, args: &Value) -> Result<Value, Failed> {
+async fn conflicts(db: &Db, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
     let conflicts = space.moves().conflicts().await?;
     Ok(Value::Array(
