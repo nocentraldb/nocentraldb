@@ -108,8 +108,8 @@
 //! failed (`asks.rs`).
 //!
 //! `open` also answers `"richText"`: whether this core holds rich text,
-//! which only a build with the compiler cfg `ncdb_rich_text` does. With
-//! it, `richText.read` reads a field for an agent's anchored edits, which
+//! which every build does, as build.rs sets the compiler cfg
+//! `ncdb_rich_text` (NOC-640). `richText.read` reads a field for an agent's anchored edits, which
 //! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
 //! For RFC 0015's `db.account.identity` (NOC-469), `open` and
@@ -131,8 +131,8 @@
 //! the member's own while it waits to be paired (Carsten, 2026-11-27,
 //! NOC-583).
 //!
-//! With the compiler cfg `ncdb_rich_text` only (NOC-468), the calls of the
-//! rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
+//! Under the compiler cfg `ncdb_rich_text`, which every build sets
+//! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
 //! "id": id, "field": text}` leases a client id and answers `{"lease": n,
 //! "client": n, "clock": n, "writable": bool, "state": bytes}`;
@@ -488,9 +488,9 @@ impl Bridge {
             ("sync", sync_status(&status)),
             ("durability", reports::durability(&durability)),
             ("view", reports::view(&view)),
-            // Only a core built with the cfg `ncdb_rich_text` holds rich
-            // text (NOC-468); without it, `space.richText` is
-            // `notSupported` (NOC-538, Q5).
+            // A core holds rich text under the cfg `ncdb_rich_text`, which
+            // every build sets (NOC-640); a core without it would answer
+            // `space.richText` with `notSupported` (NOC-538, Q5).
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
         ]))
     }
