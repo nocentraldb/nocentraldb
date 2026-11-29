@@ -19,6 +19,7 @@ use super::{Connection, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
 mod admission;
+mod join;
 mod upload;
 
 use upload::{Retries, Uploaded};
@@ -328,8 +329,10 @@ impl<T: Transport> Session<'_, T> {
         }
     }
 
-    /// Pull, push and subscribe one space (RFC 0007, "Island mode").
+    /// Pull, push and subscribe one space (RFC 0007, "Island mode"), with
+    /// its control changes first when the member joins it (`join`).
     async fn space(&mut self, space: SpaceId) -> Result<(), End> {
+        self.join(space).await?;
         if !self.pull(space).await? {
             return Ok(());
         }
