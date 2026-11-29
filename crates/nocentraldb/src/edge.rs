@@ -130,3 +130,38 @@ pub(crate) fn again_in_write(
         .filter(|(name, _)| !ends.contains(name))
         .collect()
 }
+
+/// The id the edge `object` takes in the new space of a move of the
+/// objects `moved` from `old` to `new` (Carsten, 2026-11-29, NOC-622 Q1 A):
+/// when the move writes an end with the new space, because its target in
+/// `old` moves along, the id those ends derive in `new`; otherwise, and for
+/// an object of any other collection, its own id. The trace in `old` keeps
+/// the old id.
+pub(crate) fn moved_id(
+    model: &Model,
+    object: &Object,
+    moved: &std::collections::BTreeSet<CoreObjectId>,
+    (old, new): (CoreSpaceId, CoreSpaceId),
+) -> CoreObjectId {
+    let own = object.id().0;
+    let Some(ends) = model.edges.get(object.collection()) else {
+        return own;
+    };
+    let mut rewritten = false;
+    let mut targets = Vec::with_capacity(2);
+    for end in ends {
+        let value = object.fields().get(end).and_then(Option::as_ref);
+        let Some(mut at) = value.and_then(|value| target(value, Some(old))) else {
+            return own;
+        };
+        if at.0 == old && moved.contains(&at.1) {
+            at.0 = new;
+            rewritten = true;
+        }
+        targets.push(at);
+    }
+    match rewritten {
+        true => id(object.collection(), [targets[0], targets[1]]),
+        false => own,
+    }
+}

@@ -18,15 +18,18 @@ use crate::error::{Error, storage};
 use crate::object::{Object, value as read_value};
 use crate::value::{Repr, Value};
 
-/// The field states the copy of `space` held of `object` when it moved
-/// out of `space`, when `space` holds it as a trace: the move into
-/// `space` is a move back. `None` for any other move.
+/// The field states the copy of `space` held of `object`, which takes the
+/// id `id` there, when it moved out of `space`, when `space` holds it as a
+/// trace: the move into `space` is a move back. `None` for any other move.
+/// `id` is the object's own id, or the id an edge's ends derive in `space`
+/// (`crate::edge::moved_id`).
 pub(crate) fn base(
     inner: &Inner,
     space: ncdb_core::ids::SpaceId,
     object: &Object,
+    id: ncdb_core::ids::ObjectId,
 ) -> Result<Option<BTreeMap<String, FieldState>>, Error> {
-    let held = Object::read(inner, space, object.collection(), object.id().0)?;
+    let held = Object::read(inner, space, object.collection(), id)?;
     if !held.is_some_and(|held| held.moved_to().is_some()) {
         return Ok(None);
     }
@@ -39,7 +42,7 @@ pub(crate) fn base(
         &state.checks,
         &mut frames,
         &inner.model,
-        object.id().0,
+        id,
     );
     frames.finish().map_err(storage)?;
     Ok(Some(fields))
