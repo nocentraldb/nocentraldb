@@ -28,10 +28,11 @@ use super::Error;
 use super::schema::states;
 use crate::ids::{ObjectId, SpaceId};
 
-/// The most fields the view keeps. A field of 10,000 operations keeps
-/// about 4 MB; a first sync folds one document after another, and typing
-/// changes one or two at a time.
-pub(super) const MOST: usize = 4;
+/// The most fields the view keeps. A kept field holds about 3.2 MB at
+/// 10,000 operations and 32 MB at 100,000, where its stored bytes are
+/// 1.2 MB and 12 MB; a first sync folds one document after another, and
+/// typing changes one field at a time.
+pub(super) const MOST: usize = 2;
 
 /// A kept field: its space, its collection by the view's name, its object
 /// and its name.
