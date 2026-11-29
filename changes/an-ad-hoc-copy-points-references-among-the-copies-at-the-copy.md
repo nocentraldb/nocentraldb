@@ -1,6 +1,6 @@
 ---
 type: feature
-tickets: [NOC-668, NOC-619]
+tickets: [NOC-668, NOC-676]
 components: [sdk-rust, sdk-ts]
 ---
 ## Problem
@@ -9,7 +9,7 @@ An ad-hoc copy cleared every reference field of a copied object and counted it i
 
 ## Use
 
-`db.spaces.createAdHoc({ copy })` and `Spaces::create_ad_hoc` write a reference whose target is copied in the same call with the copy in the ad-hoc space, as a move does. A reference to an object that was not copied keeps naming the source, and is not counted in `clearedLinks`.
+`db.spaces.createAdHoc({ copy })` and `Spaces::create_ad_hoc` write a reference whose target is copied in the same call with the copy in the ad-hoc space, as a move does. A reference to an object that was not copied is still cleared and counted in `clearedLinks`, as a link is.
 
 ```ts
 const { space, copies } = await db.spaces.createAdHoc({ copy: [task, project] });

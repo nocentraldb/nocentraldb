@@ -68,7 +68,10 @@ test("db.spaces.createAdHoc points a reference among the copies at the copy, and
       const copied = await together.space.get(model.tasks, copyT);
 
       const alone = await db.spaces.createAdHoc({ copy: [task] });
-      const notCopied = await alone.space.get(model.tasks, alone.copies[0].copy);
+      const notCopied = await alone.space.get(
+        model.tasks,
+        alone.copies[0].copy,
+      );
       await db.close();
       return {
         together: {
@@ -77,7 +80,10 @@ test("db.spaces.createAdHoc points a reference among the copies at the copy, and
           customer: copied?.customer,
           clearedLinks: together.clearedLinks,
         },
-        alone: { customer: notCopied?.customer, clearedLinks: alone.clearedLinks },
+        alone: {
+          customer: notCopied?.customer,
+          clearedLinks: alone.clearedLinks,
+        },
       };
     },
     { lock, MODEL },
