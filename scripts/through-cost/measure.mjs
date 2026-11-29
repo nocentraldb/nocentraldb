@@ -17,7 +17,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as playwright from "playwright";
+import { chromium, firefox, webkit } from "playwright";
+
+const ENGINES = { chromium, firefox, webkit };
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "page");
@@ -103,7 +105,7 @@ const serve = () =>
 /** What the harness measures in `engine`, on a fresh profile. */
 const inBrowser = async (engine, url) => {
   const dir = await mkdtemp(join(tmpdir(), "ncdb-through-cost-"));
-  const context = await playwright[engine].launchPersistentContext(dir);
+  const context = await ENGINES[engine].launchPersistentContext(dir);
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(`${url}/`);
