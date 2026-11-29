@@ -327,7 +327,7 @@ fn write(
 /// Fills the through columns of every row of `through`, not deleted,
 /// whose reference names `target`, and gives the rows it changed. The rows
 /// in the target's space hold an in-space reference, which resolves as a
-/// link does; those in any other space a cross-space one (RFC 0018, R4).
+/// link does; those in any other space a cross-space one (RFC 0018, "One reference type").
 fn fill_naming(
     conn: &Cached<'_>,
     through: &Through,
