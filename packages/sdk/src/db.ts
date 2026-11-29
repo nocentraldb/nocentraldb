@@ -13,6 +13,7 @@ import type { RichTextReading } from "./anchored.ts";
 import { connectWorker } from "./connect.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import { SetElements } from "./elements.ts";
+import type { LaterEdit } from "./later.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { NativeCore } from "./native.ts";
@@ -64,6 +65,8 @@ type Read<C> = C extends AnyCollection
       readonly $id: Id;
       readonly $space: Id;
       readonly $deleted: boolean;
+      /** On a trace, which the old space keeps of an object moved out of it: the space it moved to; a trace shows no fields (RFC 0016, "The SDK call and its notice"; Carsten, 2026-11-29, NOC-645). */
+      readonly $moved?: { readonly space: Id };
     }
   : never;
 
@@ -167,10 +170,10 @@ export interface Space {
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
   /**
-   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `{ $id, $moved: { space } }` and shows no fields (RFC 0016, "What a move is").
+   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `$moved: { space }` beside `$id`, `$space` and `$deleted` and shows no fields (RFC 0016, "What a move is").
    * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
    * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
-   * Gives the notice `objectMoved`, the ids in the new space in the order given, an edge whose ends the move writes with the new space under the id they derive there (RFC 0018, "An end that moves"), and the number of cleared links.
+   * Gives the notice `objectMoved`, the ids in the new space in the order given, an edge whose ends the move writes with the new space under the id they derive there (RFC 0018, "An end that moves"), the number of cleared links, and each field that held a conflict, which the move resolved to the winning value, as `{ id, field }`.
    */
   move(
     objects: readonly object[],
@@ -179,7 +182,29 @@ export interface Space {
     readonly notice: import("./members.ts").Notice;
     readonly ids: readonly Id[];
     readonly clearedLinks: number;
+    readonly conflicts: readonly { readonly id: Id; readonly field: string }[];
   }>;
+  /** What moved out of this space, read from its log each time the app asks (RFC 0016, "Later edits", "Two moves at once"). */
+  readonly moves: {
+    /** Each object moved out of this space that has later edits, with the space it moved to and its edits in clock order; every member of this space reads the same, after a reopen too. */
+    laterEdits(): Promise<
+      {
+        readonly id: Id;
+        readonly space: Id;
+        readonly edits: readonly LaterEdit[];
+      }[]
+    >;
+    /** Writes `edits`, later edits of this space, into the space their objects moved to, as one write, each as this space holds it: `edits` names them only. Refused, with nothing written: an edit that is no later edit of this space, or edits of objects moved to different spaces (`invalidValue`); an edit of kind `"other"` (`notAllowed`). */
+    carryOver(edits: readonly LaterEdit[]): Promise<Written>;
+    /** Each object of this space that two moves sent to two spaces at once: the space the move that won names, where its trace leads, and the spaces the lost moves name, each of which may hold a live copy. */
+    conflicts(): Promise<
+      {
+        readonly id: Id;
+        readonly space: Id;
+        readonly lost: readonly Id[];
+      }[]
+    >;
+  };
   /**
    * Records the writes of `record` and turns them into one change of this space.
    *

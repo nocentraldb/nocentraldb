@@ -27,6 +27,7 @@ export type {
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */
 export type { KnownNames } from "./known.ts";
+export type { LaterEdit } from "./later.ts";
 /** An invitation, and the notice a membership call returns (RFC 0009, "Invitations and members"; NOC-176 slice 4b). */
 export type { Invitation, Notice } from "./members.ts";
 /** A core that runs outside the page, natively, as `tauri()` from `@nocentraldb/sdk/tauri` gives it for `nc.open`'s `core` (RFC 0020). */
