@@ -1,8 +1,8 @@
 //! A relay that answers `pull` or `subscribe` of a space with `compacted`
 //! (RFC 0007, "The errors"; RFC 0009, "Sync and status"; NOC-630). A
 //! launch client cannot fetch the archive, so the database stops syncing
-//! only that space: the sync status reports `compacted`, nothing of the
-//! space is folded and its cursor stays, every other space keeps
+//! only that space: the sync status reports `compacted`, nothing the pull
+//! would bring is folded and its cursor stays, every other space keeps
 //! syncing, and the database does not ask for the space again while it
 //! stays open.
 
@@ -113,7 +113,7 @@ async fn the_sync_status_reports_compacted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_of_the_compacted_space_is_folded_and_its_cursor_stays() {
+async fn no_sealed_change_of_the_compacted_space_is_folded_and_its_cursor_stays() {
     for setup in both_orders().await {
         let db = &setup.db;
         eventually("the database asks for the compacted space", || {
@@ -122,14 +122,15 @@ async fn nothing_of_the_compacted_space_is_folded_and_its_cursor_stays() {
         .await;
         tokio::time::sleep(SETTLE).await;
         assert!(!holds(db, &setup.compacted, FIRST));
-        let inner = lock(&db.inner);
+        // The space's control changes may come through `keys`, which a
+        // joining member reads before its first pull and the relay does
+        // not answer with `compacted` (RFC 0007, "Keys and the person-key
+        // store"; NOC-658). The task, the one sealed change, comes only
+        // through the pull: the last position of the relay's log.
         let space = setup.compacted.space;
-        assert_eq!(
-            inner
-                .view
-                .relay_position(space, setup.compacted.genesis.id()),
-            None
-        );
+        let task = *setup.relay.log(space).await.last().expect("a log");
+        let inner = lock(&db.inner);
+        assert_eq!(inner.view.relay_position(space, task), None);
         assert_eq!(crate::sync::apply::cursor(&inner, space), 0);
     }
 }
