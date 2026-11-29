@@ -1,0 +1,6 @@
+# 2026-11-29 · NOC-655 · A rich-text outbox entry whose client id another writer holds is dropped and reported as clientIdTaken, not re-encoded under another client id
+
+- Decided by: coding agent (NOC-655), in the RFC 0013 change that goes to the owner
+- Why: every binding holds a Web Lock named for its entry, the SDK replays an entry whose lock is free before it asks for any lease on that field, and the core does not lease the client id of an entry whose lock is held. So only a writer that never read the outbox, such as a tab running an SDK from before it, can hold the id. That writer's items take the item ids of the entry's items, so the entry cannot be written under that id. The SDK deletes the entry and reports it in `db.durability.droppedEdits`, without content.
+- Instead of: re-encoding the update under a newly leased client id, which means rewriting the id and the origins of every item in a Yjs update. Neither Yjs nor Yrs offers that, and no fixture checks it, for a case only a mix of SDK versions in one browser reaches. Writing it under the taken id anyway was not taken either: the rule for the same id twice would park one of the two, possibly the other writer's real edit.
+- Topics: rich-text, rfc-0013, browser, tabs, client-ids

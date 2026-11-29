@@ -280,3 +280,44 @@ test("hiding the page writes at once, and the guard checks deletions against the
     delete (globalThis as { document?: unknown }).document;
   }
 });
+
+// NOC-648: in a browser tab, the tabs layer gives the database up as the
+// page is hidden; the binding writes through the core's hide hook, which
+// the tabs layer calls first and whose write it waits for, not through a
+// listener of its own that would run after the hand-over.
+test("with a core that takes hide hooks, the binding writes through one, and its write is answered when the hook settles", async () => {
+  // The page's listeners; the database's durability report adds its own.
+  const listeners = new Set<() => void>();
+  (globalThis as { document?: unknown }).document = {
+    visibilityState: "visible",
+    addEventListener: (_type: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) =>
+      listeners.delete(listener),
+  };
+  try {
+    const { core, calls } = fake(true);
+    const hooks = new Set<() => Promise<unknown>>();
+    const hooked = Object.assign(core, {
+      onHide: (hook: () => Promise<unknown>) => {
+        hooks.add(hook);
+        return () => hooks.delete(hook);
+      },
+    });
+    const db = await connect(hooked, { model, lock, inMemory: true } as never);
+    const space = await db.spaces.get(SPACE);
+    const before = listeners.size;
+    const body = await space.richText(model.notes, NOTE, "body");
+    expect(listeners.size).toBe(before);
+    expect(hooks.size).toBe(1);
+    const p = new Y.XmlElement("paragraph");
+    p.insert(0, [new Y.XmlText("Typed just before")]);
+    body.doc.getXmlFragment("default").insert(0, [p]);
+    await Promise.all([...hooks].map((hook) => hook()));
+    expect(calls.filter((c) => c.call === "richText.write")).toHaveLength(1);
+    await body.close();
+    expect(hooks.size).toBe(0);
+  } finally {
+    delete (globalThis as { document?: unknown }).document;
+  }
+});

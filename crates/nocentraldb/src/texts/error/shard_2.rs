@@ -106,6 +106,13 @@ pub(crate) const NO_LONGER_MEMBER: &str =
 pub(crate) const ALREADY_ADEVICE: &str =
     "the invitation's member is a device of this account already";
 
+/// `adHocEdgeTwice` (invalidValue): Spaces::create_ad_hoc
+/// (db.spaces.createAdHoc) when two copied edges of one collection get the same
+/// ends in the ad-hoc space, and so the same id (NOC-622 Q4 A).
+pub(crate) fn ad_hoc_edge_twice(first: impl std::fmt::Display, second: impl std::fmt::Display) -> String {
+    format!("the edges {first} and {second} would be one edge in the ad-hoc space, since their copies have the same ends; copy one of them")
+}
+
 /// `richTextNotEmpty` (richTextNotEmpty): RichText::from_markdown written into
 /// a rich-text field that holds content in the copy (RFC 0013, "The first
 /// content").
@@ -132,6 +139,13 @@ pub(crate) const KEY_RECORD_DOES_NOT_OPEN: &str =
 /// declare.
 pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
     "the model declares no such index";
+
+/// `referenceNotStale` (invalidValue): References::follow
+/// (space.references.follow) with a reference that through_traces
+/// (throughTraces) does not list as it is now (RFC 0018, "An end that moves").
+pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
+    format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
+}
 
 /// `noSuchCollection` (notFound): A read or a write that names a collection the
 /// model does not have.

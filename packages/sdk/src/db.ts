@@ -146,6 +146,8 @@ export interface Space {
   ): Promise<{ readonly space: Id; readonly id: Id } | undefined>;
   /** In an ad-hoc space this database created: the copy of the object `source` of `sourceSpace`, or `undefined` when this database copied no such object into it. */
   copyOf(sourceSpace: Id, source: Id): Promise<Id | undefined>;
+  /** The references of this space that this member reads through the trace of a move, and the write that follows them (RFC 0018, "An end that moves"). */
+  readonly references: import("./references.ts").References;
   /** Leaves the space: this member writes its own removal and keeps its copy; the last admin is refused with `lastAdmin` (RFC 0009, "Spaces"). */
   leave(): Promise<{ readonly notice: import("./members.ts").Notice }>;
   /** The audit of this space's erasures; every member may read it, a reader too (RFC 0009, "Erasures"). */
@@ -166,7 +168,7 @@ export interface Space {
    * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `{ $id, $moved: { space } }` and shows no fields (RFC 0016, "What a move is").
    * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
    * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
-   * Gives the notice `objectMoved`, the moved ids in the order given and the number of cleared links.
+   * Gives the notice `objectMoved`, the ids in the new space in the order given, an edge whose ends the move writes with the new space under the id they derive there (RFC 0018, "An end that moves"), and the number of cleared links.
    */
   move(
     objects: readonly object[],
@@ -398,7 +400,7 @@ interface OpenOptions {
   model: Record<string, any>;
   /** `model.lock.json`: the rules the core folds by. */
   lock: unknown;
-  /** The relay's URL, or a function that gives it; without it, the database stays local. A token for the relay belongs in the query string, never in the path, since the sync status shows the path (NOC-495). The SDK calls a function before each connect, so a short-lived token is renewed when it reconnects (NOC-496): while the function throws or gives no `ws://` or `wss://` URL, `db.sync.current().error` is `relay_url_failed` and the SDK calls it again after a backoff. */
+  /** The relay's URL, or a function that gives it; without it, the database stays local. A token for the relay belongs in the query string, never in the path, since the sync status shows the path (NOC-495). The SDK calls a function before each connect, so a short-lived token is renewed when it reconnects (NOC-496): while the function throws, gives no `ws://` or `wss://` URL, or gives none within 30 s, `db.sync.current().error` is `relay_url_failed` and the SDK calls it again after a backoff; an answer after the 30 s is ignored. */
   relay?: string | (() => Promise<string>);
   /** Which database: 1 to 64 of a–z, 0–9, `-` and `_`; `"default"` when left out. */
   name?: string;
