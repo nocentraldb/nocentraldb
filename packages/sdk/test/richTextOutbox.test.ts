@@ -73,19 +73,19 @@ test("an entry's key names the database, the field and the client id, and its va
   );
   const value = encodeEntry(ME, new Uint8Array([1, 2, 250]));
   expect(JSON.parse(value)).toEqual({ v: 1, member: ME, update: "AQL6" });
-  expect(parseEntry("default", outboxKey("default", target, 77), value)).toEqual(
-    {
-      kind: "entry",
-      target,
-      client: 77,
-      member: ME,
-      update: new Uint8Array([1, 2, 250]),
-    },
-  );
+  expect(
+    parseEntry("default", outboxKey("default", target, 77), value),
+  ).toEqual({
+    kind: "entry",
+    target,
+    client: 77,
+    member: ME,
+    update: new Uint8Array([1, 2, 250]),
+  });
   const later = JSON.stringify({ v: 2, member: ME, update: "" });
-  expect(parseEntry("default", outboxKey("default", target, 77), later)).toEqual(
-    { kind: "later" },
-  );
+  expect(
+    parseEntry("default", outboxKey("default", target, 77), later),
+  ).toEqual({ kind: "later" });
   expect(
     parseEntry("default", outboxKey("default", target, 77), "{not json"),
   ).toEqual({ kind: "unreadable", target });
