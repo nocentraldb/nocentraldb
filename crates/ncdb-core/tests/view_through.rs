@@ -167,7 +167,8 @@ fn a_page_walks_the_through_index_without_a_sort() {
 
 #[test]
 fn a_through_index_added_to_a_view_is_filled_from_what_it_holds() {
-    let db = MemDb::new();
+    // A file, so that the view can be closed and opened again.
+    let db = view_support::TempDb::new("through-added");
     {
         let mut holder = Holder::open(&db.0, &lock_with(""));
         let mut projects = holder.project(1, "active", 3);
