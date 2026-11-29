@@ -8,6 +8,7 @@
 
 use ncdb_core::cbor::{Key, Value};
 
+use super::fields::{op, write};
 use super::rich_text::{
     apply, bytes, doc, open, pull, target, type_paragraph, unsigned, with_task, write_update, xml,
 };
@@ -152,4 +153,42 @@ fn open_skips_the_client_ids_it_is_told_to_avoid() {
     );
     let next = ok(&mut bridge, "richText.open", args);
     assert_ne!(unsigned(&next, "client"), client);
+}
+
+#[test]
+fn an_agents_first_edit_skips_the_client_ids_it_is_told_to_avoid() {
+    let (mut bridge, space, id) = with_task();
+    let waiting = open(&mut bridge, &space, &id, "body");
+    let client = unsigned(&waiting, "client");
+    close(&mut bridge, unsigned(&waiting, "lease"));
+
+    let read = ok(&mut bridge, "richText.read", target(&space, &id, "body"));
+    let version = field(&read, "version").expect("a version").clone();
+    let edit = map(&[(
+        "$edit",
+        map(&[
+            ("version", version),
+            (
+                "edits",
+                Value::Array(vec![map(&[("append", Value::Text("Agent".into()))])]),
+            ),
+            ("avoid", Value::Array(vec![Value::Unsigned(client)])),
+        ]),
+    )]);
+    let values = map(&[("body", edit)]);
+    write(
+        &mut bridge,
+        &space,
+        vec![op("update", "tasks", Some(&id), values)],
+    );
+    let asked = with(
+        target(&space, &id, "body"),
+        &[("client", Value::Unsigned(client))],
+    );
+    let again = ok(&mut bridge, "richText.open", asked);
+    assert_eq!(
+        unsigned(&again, "client"),
+        client,
+        "the agent took another id"
+    );
 }
