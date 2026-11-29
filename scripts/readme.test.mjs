@@ -1,5 +1,5 @@
 // Asserts the shape of the README (NOC-61): it opens with a status that says
-// NoCentralDB 0.1 is a pre-release (NOC-361) and links Getting started and
+// NoCentralDB 0.2 is a pre-release (NOC-361) and links Getting started and
 // the RFCs, then has the
 // sections "What it is for", "Install", "Code examples" and "Contributing", in
 // that order; and every code identifier in its examples appears in the code of
@@ -69,7 +69,7 @@ const rfcCode = globSync("docs/rfc/*.md", { cwd: root })
   .join("\n");
 const rfcWords = new Set(rfcCode.match(IDENTIFIER));
 
-test("the README opens with 0.1's status, linking Getting started and the RFCs", () => {
+test("the README opens with 0.2's status, linking Getting started and the RFCs", () => {
   const readme = read("README.md");
   const top = readme.slice(0, readme.indexOf("\n## "));
   const disclaimer = top
@@ -80,7 +80,7 @@ test("the README opens with 0.1's status, linking Getting started and the RFCs",
     disclaimer,
     "the README has no disclaimer block before its first section",
   );
-  assert.match(disclaimer, /0\.1 is a pre-release/);
+  assert.match(disclaimer, /0\.2 is a pre-release/);
   assert.doesNotMatch(disclaimer, /not (yet )?(released|a product)/i);
   assert.match(disclaimer, /\]\(https:\/\/nocentraldb\.io\/docs\/\)/);
   assert.match(disclaimer, /\]\(docs\/rfc\/README\.md\)/);
