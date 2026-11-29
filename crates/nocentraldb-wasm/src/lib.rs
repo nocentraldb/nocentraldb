@@ -95,10 +95,10 @@ mod test_trap {
     }
 }
 
-/// Rich text, with the compiler cfg `ncdb_rich_text` only (NOC-468;
-/// NOC-461): the bridge then answers the editor binding's calls, and the
-/// core exports a marker, which packages/sdk/build.mjs refuses, so the
-/// package never ships a core with rich text before its guard is complete.
+/// Rich text, which every build holds (build.rs; NOC-640; NOC-461): the
+/// bridge answers the editor binding's calls, and the core exports a
+/// marker, without which packages/sdk/build.mjs refuses the module, so the
+/// package never ships a core without rich text (NOC-606).
 #[cfg(ncdb_rich_text)]
 mod rich_text {
     /// The marker, as packages/sdk/richText.mjs holds it; exported on

@@ -70,12 +70,14 @@ pub(crate) fn open(
     object: ObjectId,
     field: &str,
 ) -> Result<Opened, Error> {
-    open_preferring(inner, space, collection, object, field, None)
+    open_preferring(inner, space, collection, object, field, None, &[])
 }
 
 /// Opens as [`open`] does, leasing the client id `prefer` while no writer
 /// holds it: a binding opens again under its own client id once the tab
-/// that owns the database runs a new worker (NOC-647).
+/// that owns the database runs a new worker (NOC-647). It leases none of
+/// `avoid`, the client ids under which an edit waits in a page's outbox
+/// (RFC 0013, "When the page goes away: the outbox"; NOC-655).
 pub(crate) fn open_preferring(
     inner: &mut Inner,
     space: SpaceId,
@@ -83,12 +85,13 @@ pub(crate) fn open_preferring(
     object: ObjectId,
     field: &str,
     prefer: Option<u64>,
+    avoid: &[u64],
 ) -> Result<Opened, Error> {
     let document = document(inner, space, collection, object, field)?;
     let member = inner.member.key().id();
     let lease = inner
         .view
-        .lease_rich_text_preferring(member, space.0, collection, object.0, field, prefer)
+        .lease_rich_text_avoiding(member, space.0, collection, object.0, field, prefer, avoid)
         .map_err(storage)?;
     let other_account = crate::rich_text_account::other_account(inner, space.0);
     let writable = crate::space::writable(inner, space).is_ok()
@@ -163,6 +166,23 @@ pub(crate) fn document(
 pub(crate) fn missing(document: &[u8], state_vector: &[u8]) -> Option<Vec<u8>> {
     let held = StateVector::decode_v1(state_vector).ok()?;
     Some(load(document).transact().encode_state_as_update_v1(&held))
+}
+
+/// Whether `update` adds anything to `document`, items or deletions;
+/// `None` for bytes that are no Yjs update. A replay of a page's outbox
+/// writes no change for an edit the document already holds (RFC 0013,
+/// "When the page goes away: the outbox").
+pub(crate) fn adds(document: &[u8], update: &[u8]) -> Option<bool> {
+    let decoded = Update::decode_v1(update).ok()?;
+    let doc = load(document);
+    let before = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    doc.transact_mut().apply_update(decoded).ok()?;
+    let after = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    Some(before != after)
 }
 
 /// The clock `client` reached in `document`: the next clock it writes.

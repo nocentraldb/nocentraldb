@@ -1,5 +1,7 @@
 //! RFC 0007, "Keys and the person-key store", over a real socket: `keys`
-//! answers a member's key envelopes and the key chain, `put-person-keys`
+//! answers a member's key envelopes, the key chain and every other control
+//! change, in pages after a position of one epoch,
+//! `put-person-keys`
 //! stores records the relay core accepts and answers `ok`, and
 //! `person-keys` reads them back.
 
@@ -39,6 +41,19 @@ fn map(fields: &[(u64, Value)]) -> Value {
     Value::Map(entries.collect())
 }
 
+/// `keys {req, space, epoch, after}`.
+fn keys_request(req: u64, space: SpaceId, epoch: &[u8], after: u64) -> Value {
+    message(
+        "keys",
+        Some(req),
+        &[
+            (3, space_value(space)),
+            (4, Value::Bytes(epoch.to_vec())),
+            (5, Value::Unsigned(after)),
+        ],
+    )
+}
+
 fn put(req: u64, space: SpaceId, records: Vec<Value>) -> Value {
     message(
         "put-person-keys",
@@ -61,7 +76,7 @@ async fn held(client: &mut Client) -> (Space, Vec<Change>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn keys_answers_the_members_envelopes_and_the_key_chain() {
+async fn keys_answers_the_envelopes_the_key_chain_and_every_other_control_change() {
     let (addr, _dir) = server().await;
     let (mut creator, _) = Client::member(addr, CREATOR).await;
     let (mut space, held) = held(&mut creator).await;
@@ -73,12 +88,12 @@ async fn keys_answers_the_members_envelopes_and_the_key_chain() {
         .await;
     assert_eq!(results, [accepted(4), accepted(5), accepted(6)]);
 
-    let (mut writer, _) = Client::member(addr, WRITER).await;
+    let (mut writer, welcome) = Client::member(addr, WRITER).await;
     let keys = writer
-        .ask(&message("keys", Some(7), &[(3, space_value(space.space))]))
+        .ask(&keys_request(7, space.space, &welcome.epoch, 0))
         .await;
     assert_eq!(kind(&keys), "keys", "{keys:?}");
-    assert_eq!(support::keys(&keys), [1, 2, 3, 4, 5]);
+    assert_eq!(support::keys(&keys), [1, 2, 3, 4, 5, 6]);
     assert_eq!(uint(field(&keys, 2)), 7);
     assert_eq!(bytes(field(&keys, 3)), space.space.0);
     let frames = |k: u64| -> Vec<(u64, Vec<u8>)> {
@@ -92,6 +107,58 @@ async fn keys_answers_the_members_envelopes_and_the_key_chain() {
     };
     assert_eq!(frames(4), [(4, to_writer.bytes().to_vec())]);
     assert_eq!(frames(5), [(6, chain.bytes().to_vec())]);
+    // Every other control change: the genesis, the add and the person-key
+    // entry; the envelope at 5 is the creator's own.
+    let controls: Vec<(u64, Vec<u8>)> = (1..=3)
+        .map(|n| (n, held[n as usize - 1].bytes().to_vec()))
+        .chain([(5, to_creator.bytes().to_vec())])
+        .collect();
+    assert_eq!(frames(6), controls);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_comes_in_pages_of_one_message_each_until_one_has_no_next() {
+    let (addr, _dir) = server().await;
+    let (mut creator, welcome) = Client::member(addr, CREATOR).await;
+    let mut space = Space::new(CREATOR);
+    let mut log = vec![space.genesis.clone()];
+    for member in 10..=200u8 {
+        let previous = log.last().expect("a change").clone();
+        log.push(space.add(CREATOR, member, Role::Reader, &[&previous]));
+    }
+    for (n, chunk) in log.chunks(20).enumerate() {
+        let chunk: Vec<&Change> = chunk.iter().collect();
+        creator.push(n as u64 + 1, space.space, &chunk).await;
+    }
+    let (mut reader, _) = Client::member(addr, 10).await;
+    let (mut after, mut positions, mut pages) = (0, Vec::new(), 0u64);
+    loop {
+        let req = 100 + pages;
+        let keys = reader
+            .ask(&keys_request(req, space.space, &welcome.epoch, after))
+            .await;
+        assert_eq!(kind(&keys), "keys", "{keys:?}");
+        assert!(ncdb_core::cbor::encode(&keys).len() <= 23 * 1024);
+        pages += 1;
+        positions.extend(array(field(&keys, 6)).iter().map(|e| uint(field(e, 1))));
+        match get(&keys, 7) {
+            Some(next) => after = uint(next),
+            None => break,
+        }
+    }
+    assert!(pages > 1, "{pages} pages");
+    assert_eq!(positions, (1..=log.len() as u64).collect::<Vec<_>>());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_on_another_epoch_gets_epoch_changed() {
+    let (addr, _dir) = server().await;
+    let (mut creator, _) = Client::member(addr, CREATOR).await;
+    let (space, _) = held(&mut creator).await;
+    let asked = creator
+        .ask(&keys_request(4, space.space, &[0xee; 16], 0))
+        .await;
+    assert_eq!(asked, error(Some(4), "epoch_changed"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -144,10 +211,10 @@ async fn only_current_members_read_keys_and_records() {
     let (addr, _dir) = server().await;
     let (mut creator, _) = Client::member(addr, CREATOR).await;
     let (space, _) = held(&mut creator).await;
-    let (mut stranger, _) = Client::member(addr, STRANGER).await;
+    let (mut stranger, welcome) = Client::member(addr, STRANGER).await;
     let target = space_value(space.space);
     let requests = [
-        message("keys", Some(1), &[(3, target.clone())]),
+        keys_request(1, space.space, &welcome.epoch, 0),
         message("person-keys", Some(2), &[(3, target)]),
         put(
             3,

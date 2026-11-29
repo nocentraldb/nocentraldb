@@ -302,6 +302,19 @@ pub trait RelayStore: Send + Sync {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send;
 
+    /// As [`RelayStore::read_controls`], but it reads no entry past
+    /// `until`: the log's range `(after, until]` bounds what one call reads,
+    /// whatever share of it is control entries, so that one answer to
+    /// `keys` stays within its time limits (RFC 0007, "Keys and the
+    /// person-key store").
+    fn read_controls_until(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send;
+
     /// As [`RelayStore::read`], but it stops before the frames it returns
     /// add up to more than `max_bytes`; the first entry after `after` comes
     /// whatever its size. It loads no frame it does not return.
