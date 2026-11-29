@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::AccountOrigin;
-use crate::db::{Db, OpenOptions};
+use crate::db::{Db, OpenOptions, lock};
 use crate::members::tests::now;
 use crate::pairing::PairKind;
 
@@ -121,6 +121,53 @@ fn a_recovered_device_was_recovered_and_stays_so_after_a_reopen() {
 
     let phone = dir.open(dir.options("phone"));
     assert_eq!(phone.account().origin(), Some(AccountOrigin::Recovered));
+}
+
+/// Makes `db` a database from before the note (NOC-682 Q1): it keeps no
+/// origin.
+fn forget_origin(db: Db) {
+    lock(&db.inner).view.clear_origin().unwrap();
+}
+
+#[test]
+fn an_old_database_that_drew_its_account_reads_created_and_keeps_it() {
+    let dir = Dir::new();
+    forget_origin(dir.open(dir.options("laptop")));
+
+    let laptop = dir.open(dir.options("laptop"));
+    assert_eq!(laptop.account().origin(), Some(AccountOrigin::Created));
+    assert_eq!(
+        lock(&laptop.inner).view.origin().unwrap(),
+        Some(ncdb_core::view::Origin::Created),
+        "worked out once, and written"
+    );
+}
+
+#[test]
+fn an_old_paired_device_that_keeps_its_joined_row_reads_paired_and_keeps_it() {
+    let dir = Dir::new();
+    let laptop = dir.open(dir.options("laptop"));
+    let phone = pair(&dir, "phone", PairKind::Device, &laptop);
+    assert!(lock(&phone.inner).view.joined().unwrap());
+    forget_origin(phone);
+
+    let phone = dir.open(dir.options("phone"));
+    assert_eq!(phone.account().origin(), Some(AccountOrigin::Paired));
+    assert_eq!(
+        lock(&phone.inner).view.origin().unwrap(),
+        Some(ncdb_core::view::Origin::Paired),
+        "worked out once, and written"
+    );
+}
+
+#[test]
+fn an_old_database_that_waits_to_be_paired_keeps_no_origin() {
+    let dir = Dir::new();
+    forget_origin(dir.open(dir.options("phone").pairing()));
+
+    let phone = dir.open(dir.options("phone").pairing());
+    assert_eq!(phone.account().origin(), None);
+    assert_eq!(lock(&phone.inner).view.origin().unwrap(), None);
 }
 
 #[test]
