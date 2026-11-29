@@ -61,7 +61,11 @@ const opened = async () => {
 
 test("a database that waits for no tab reports waitingForTab: false", async () => {
   const { db } = await opened();
-  expect(db.durability.current()).toEqual({ ...CORE, waitingForTab: false });
+  expect(db.durability.current()).toEqual({
+    ...CORE,
+    waitingForTab: false,
+    droppedEdits: [],
+  });
 });
 
 test("while the worker waits for another tab's storage, waitingForTab is true, and false again once it has it", async () => {

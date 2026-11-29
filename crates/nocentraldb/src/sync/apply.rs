@@ -31,12 +31,13 @@ fn sync(inner: &mut Inner) -> &mut SyncState {
 /// The spaces the database syncs: those it created and those the relay
 /// said it belongs to, except those it may no longer read.
 pub(super) fn spaces(inner: &Inner) -> Vec<SpaceId> {
-    let stopped = inner.sync.as_ref().map(|s| &s.stopped);
+    let sync = inner.sync.as_ref();
     let mut spaces: Vec<SpaceId> = inner
         .spaces
         .keys()
         .copied()
-        .filter(|space| stopped.is_none_or(|s| !s.contains(space)))
+        .filter(|space| sync.is_none_or(|s| !s.stopped.contains(space)))
+        .filter(|space| sync.is_none_or(|s| !s.compacted.contains(space)))
         .collect();
     // The account space goes first, so its genesis reaches the relay
     // before any other: on a relay that lets an account it does not list
@@ -183,10 +184,36 @@ pub(super) fn entries(
 /// every other copy (RFC 0008, "A member removed while offline who keeps
 /// writing").
 pub(super) fn removal(inner: &mut Inner, space: SpaceId, removal: Entry) -> Result<(), ViewError> {
+    controls(inner, space, vec![removal])
+}
+
+/// Whether the member joins `space`: it holds no space key that opens the
+/// space's genesis, so it reads the space's control changes through `keys`
+/// before it pulls (RFC 0006, "A space being joined").
+pub(super) fn joining(inner: &Inner, space: SpaceId) -> bool {
+    inner
+        .spaces
+        .get(&space)
+        .is_none_or(|state| state.checks.model_id().is_none())
+}
+
+/// Folds control changes of `space` that the relay served out of the
+/// log's order, as `keys` or an error gives them, and records each one's
+/// relay position. The cursor stays where it is: the pull brings them
+/// again, and the member recognises them by their ids (RFC 0002, "The
+/// cursor").
+pub(super) fn controls(
+    inner: &mut Inner,
+    space: SpaceId,
+    entries: Vec<Entry>,
+) -> Result<(), ViewError> {
     inner.view.take_touched(space);
-    let folded = fold(inner, space, &removal.frame)?;
-    if let Ok(change) = Change::decode(&removal.frame) {
-        inner.view.confirm(space, change.id(), removal.position)?;
+    let mut folded = false;
+    for entry in entries {
+        folded |= fold(inner, space, &entry.frame)?;
+        if let Ok(change) = Change::decode(&entry.frame) {
+            inner.view.confirm(space, change.id(), entry.position)?;
+        }
     }
     if folded {
         folded_remote(inner, space);
@@ -303,6 +330,20 @@ pub(super) fn stop(inner: &mut Inner, space: SpaceId, code: String) {
     }
     sync.live.remove(&space);
     sync.removed = Some(code);
+}
+
+/// The code of a relay that moved a range of a space into the archive
+/// (RFC 0007, "The errors").
+pub(super) const COMPACTED: &str = "compacted";
+
+/// Stops syncing `space` until the database is opened again: the relay
+/// answered `compacted`, and this SDK cannot fetch the archive. The cursor
+/// stays, its unconfirmed changes stay unconfirmed, and the sync status
+/// reports the code (NOC-630).
+pub(super) fn compacted(inner: &mut Inner, space: SpaceId) {
+    let sync = sync(inner);
+    sync.compacted.insert(space);
+    sync.live.remove(&space);
 }
 
 /// The stopped spaces whose unconfirmed changes wait to be pushed once

@@ -16,6 +16,10 @@ pub enum Filter {
     All,
     /// Control entries only: a sealed entry's frame is never loaded.
     Controls,
+    /// Control entries only, and no entry past this position: the `Query`
+    /// reads only the range up to it, so its cost is bounded whatever
+    /// share of the range is control entries.
+    ControlsUntil(Position),
     /// Every entry, until the frames would add up to more than this many
     /// bytes; the first entry comes whatever its size.
     Bytes(u64),
@@ -53,6 +57,12 @@ pub async fn read(
     limit: u32,
     filter: Filter,
 ) -> Result<Vec<Entry>, StoreError> {
+    // DynamoDB refuses a `BETWEEN` whose low end is above its high end.
+    if let Filter::ControlsUntil(until) = filter
+        && after >= until
+    {
+        return Ok(Vec::new());
+    }
     let mut rows: Vec<(Entry, Frame)> = Vec::new();
     let mut bytes: u64 = 0;
     let mut start: Option<Item> = None;
@@ -62,15 +72,22 @@ pub async fn read(
             .db
             .query()
             .table_name(&aws.names.log)
-            .key_condition_expression("#space = :space AND #position > :after")
             .expression_attribute_names("#space", "space")
             .expression_attribute_names("#position", "position")
             .expression_attribute_values(":space", b(&space.0))
-            .expression_attribute_values(":after", n(after))
             .consistent_read(true)
             .set_exclusive_start_key(start.take());
         query = match filter {
-            Filter::Controls => query
+            Filter::ControlsUntil(until) => query
+                .key_condition_expression("#space = :space AND #position BETWEEN :from AND :until")
+                .expression_attribute_values(":from", n(after.saturating_add(1)))
+                .expression_attribute_values(":until", n(until)),
+            _ => query
+                .key_condition_expression("#space = :space AND #position > :after")
+                .expression_attribute_values(":after", n(after)),
+        };
+        query = match filter {
+            Filter::Controls | Filter::ControlsUntil(_) => query
                 .filter_expression("#kind = :control")
                 .expression_attribute_names("#kind", "kind")
                 .expression_attribute_values(":control", n(Kind::CONTROL.0)),

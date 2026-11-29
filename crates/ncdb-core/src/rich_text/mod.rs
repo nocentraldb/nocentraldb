@@ -2,13 +2,13 @@
 //! `docs/rfc/0013-rich-text.md`): one Yjs document per object and field,
 //! changed by operation 5, the rich-text update, and folded with Yrs.
 //!
-//! It is built only with the compiler cfg `ncdb_rich_text`, which the
-//! project's own CI and the build of the npm package `@nocentraldb/sdk`
-//! set (NOC-606); a crate built without it, as from crates.io, leaves the
-//! fold off. Without it, a rich-text field's operations park as "unknown
-//! type" and are kept. Until a dependency update, the fold parks an update
-//! by a member of another account than the space's creating account
-//! (RFC 0013, "Authors of another account, until a dependency update").
+//! Every build of the crate holds it, a build from crates.io included:
+//! build.rs sets the compiler cfg `ncdb_rich_text` the code is written
+//! against (Carsten, 2026-11-29, NOC-628, A; NOC-640), as the build of
+//! the npm package `@nocentraldb/sdk` does (NOC-606). Until a dependency
+//! update, the fold parks an update by a member of another account than
+//! the space's creating account (RFC 0013, "Authors of another account,
+//! until a dependency update").
 //!
 //! The fold (RFC 0013, "Folding"): decoding checks the update's format and
 //! its client ids ([`edit`]); Yrs applies it to the field's document, in
@@ -168,7 +168,7 @@ impl RichText {
         let Ok(update) = placeholder::update(&edit.update, edit.runs()) else {
             return;
         };
-        let Ok(document) = document::apply(&state.document, &update) else {
+        let Ok(document) = document::apply(&state.document, &update, &mut state.loaded.0) else {
             return;
         };
         state.document = document;
@@ -220,7 +220,7 @@ impl RichText {
         if self.fit(state, edit) == Fit::Later {
             return Err(OperationParkReason::MalformedArguments);
         }
-        state.document = document::apply(&state.document, &edit.update)
+        state.document = document::apply(&state.document, &edit.update, &mut state.loaded.0)
             .map_err(|_| OperationParkReason::MalformedArguments)?;
         state.edits.insert(edit.id, Record::of(edit));
         state

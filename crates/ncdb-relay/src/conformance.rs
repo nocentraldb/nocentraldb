@@ -106,6 +106,7 @@ macro_rules! conformance_suite {
             concurrent_person_key_puts_on_one_generation_store_one,
             the_epoch_is_shared_and_a_new_one_differs,
             control_entries_are_read_alone,
+            control_entries_are_read_up_to_a_position,
             a_bounded_read_stops_before_its_byte_budget,
             an_account_records_one_guest_space,
             the_highest_statement_number_is_kept_per_identity,

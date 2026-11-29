@@ -27,6 +27,17 @@
 //! - `read <space> <task>...`: the tasks as JSON, a task's `project` link
 //!   as its object id and its `customer` reference as `{"space", "id"}`;
 //!   `ok <json>`.
+//! - `fingerprint`: this device's account fingerprint, as `members.add`
+//!   shows it with `unknownAccount`; `ok <fingerprint>`.
+//!
+//! Built with the compiler cfg `ncdb_rich_text`, as `scripts/sdk-browser/peer.mjs`
+//! builds it, for a lock whose tasks have a rich-text `body` (NOC-591):
+//!
+//! - `rich <space> <markdown>`: a task whose `body` is a first document
+//!   written with `RichText::from_markdown` from the rest of the line;
+//!   `ok <task>`.
+//! - `markdown <space> <task>`: the task's `body` as Markdown, a JSON string,
+//!   or `null` while nothing was written to it; `ok <json>`.
 
 use std::io::{BufRead, Write};
 use std::str::FromStr;
@@ -260,6 +271,39 @@ fn command(db: &Db, line: &str) -> Result<String, String> {
                 read_.push(read(&project, task(id)?)?);
             }
             Ok(format!("[{}]", read_.join(",")))
+        }
+        ["fingerprint"] => Ok(now(db.invitation()).fingerprint().to_string()),
+        #[cfg(ncdb_rich_text)]
+        ["rich", project, _, ..] => {
+            let markdown = line
+                .trim_start()
+                .strip_prefix("rich")
+                .and_then(|rest| rest.trim_start().strip_prefix(*project))
+                .map(str::trim)
+                .ok_or_else(|| format!("unknown command: {line}"))?;
+            let project = space(db, project)?;
+            let written = now(project.create(
+                "tasks",
+                [("body", nocentraldb::RichText::from_markdown(markdown))],
+            ))
+            .map_err(|e| format!("{e}"))?;
+            Ok(written.ids[0].to_string())
+        }
+        #[cfg(ncdb_rich_text)]
+        ["markdown", project, id] => {
+            let project = space(db, project)?;
+            let object = now(project.get("tasks", task(id)?))
+                .map_err(|e| format!("{e}"))?
+                .ok_or("no such task")?;
+            Ok(
+                match object
+                    .get::<nocentraldb::RichText>("body")
+                    .map_err(|e| format!("body: {e}"))?
+                {
+                    Some(body) => json(body.markdown()),
+                    None => "null".into(),
+                },
+            )
         }
         _ => Err(format!("unknown command: {line}")),
     }
