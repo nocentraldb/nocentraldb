@@ -31,6 +31,10 @@ impl SqlFold<'_> {
         let collection = &operation.collection;
         let name = operation.field.as_deref().expect("a field operation");
         let field = self.model.field(collection, name).expect("a known field");
+        #[cfg(ncdb_rich_text)]
+        if let Field::RichText(t) = field {
+            return self.fold_rich_text(t, origin, operation);
+        }
         let state = load(
             &self.statements,
             self.prefix,
@@ -41,10 +45,6 @@ impl SqlFold<'_> {
             field,
         )?;
         let personal = self.model.person(collection, name).is_some();
-        // A rich-text operation that parks still changes the field's
-        // state: it records the latest operation parked on it.
-        #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
-        let mut parked_state: Option<Vec<u8>> = None;
         let folded = match (field, state) {
             (Field::Basic(t), FieldState::Basic(s)) if personal => apply(t, s, operation, origin)
                 .map(|(bytes, read)| {
@@ -78,44 +78,24 @@ impl SqlFold<'_> {
             (Field::Plugin(t), FieldState::Plugin(s)) => {
                 plugin::apply(t, &s, operation, origin)?.map(|bytes| (bytes, None))
             }
-            #[cfg(ncdb_rich_text)]
-            (Field::RichText(t), FieldState::RichText(s)) => {
-                let folded =
-                    super::rich_text_fold::rich_text(t, s, operation, origin, self.placing);
-                self.displaces.set(folded.refold);
-                parked_state = folded.parked;
-                folded.result.map(|bytes| (bytes, None))
-            }
             _ => unreachable!("a field's state matches its type"),
         };
         // The trace of a moved object keeps no field: the operation is
         // decoded and folded, so that it parks as on every copy, but the
-        // view keeps nothing of it (RFC 0016). Whether a rich-text
-        // operation parks depends on the field's state, so a refold in
-        // stamp order decides it, keeping the state while it runs.
-        let trace = self.flags(operation.object)?.moved
-            && self.refolding != Some((operation.object, name.to_owned()));
-        #[cfg(ncdb_rich_text)]
-        if trace && matches!(field, Field::RichText(_)) {
-            self.displaces.set(true);
-        }
+        // view keeps nothing of it (RFC 0016).
+        let trace = self.flags(operation.object)?.moved;
         Ok(match folded {
             Ok(_) if trace => Ok(()),
             Ok((bytes, read)) => {
                 self.write(collection, name, operation.object, bytes, read)?;
                 Ok(())
             }
-            Err(reason) => {
-                if let Some(bytes) = parked_state.filter(|_| !trace) {
-                    self.write(collection, name, operation.object, bytes, None)?;
-                }
-                Err(reason)
-            }
+            Err(reason) => Err(reason),
         })
     }
 
     /// Writes a field's new state and its read value.
-    fn write(
+    pub(super) fn write(
         &self,
         collection: &str,
         field: &str,

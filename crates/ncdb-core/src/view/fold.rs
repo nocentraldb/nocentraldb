@@ -13,12 +13,14 @@ use rusqlite::{Connection, params};
 use super::Error;
 pub(super) use super::columns::open_personal;
 use super::fold_statements::{FoldWork, Statements};
+use super::kept::Kept;
 #[cfg(ncdb_rich_text)]
 use super::model::Field;
 use super::model::{Model, RESERVED, reserved_name};
 use super::schema::{STAGING, objects_in, rows_in, states_in};
 use super::state::ObjectState;
 use super::trace::{Flags, out_of_indexes};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::change::{Change, Operation};
@@ -83,6 +85,9 @@ pub(super) struct SqlFold<'a> {
     /// Whether the operation folded now is a rejected change's, placed as
     /// placeholders ([`Fold::place`]).
     pub(super) placing: bool,
+    /// The rich-text fields the view keeps between folds, when this fold
+    /// is a receive's into the view's own tables ([`super::kept`]).
+    pub(super) kept: Option<&'a RefCell<Kept>>,
 }
 
 impl<'a> SqlFold<'a> {
@@ -103,6 +108,15 @@ impl<'a> SqlFold<'a> {
             refolds: BTreeSet::new(),
             refolding: None,
             placing: false,
+            kept: None,
+        }
+    }
+
+    /// The same fold, keeping rich-text fields in `kept` between folds.
+    pub(super) fn with_kept(self, kept: &'a RefCell<Kept>) -> SqlFold<'a> {
+        SqlFold {
+            kept: Some(kept),
+            ..self
         }
     }
 

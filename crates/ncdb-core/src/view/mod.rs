@@ -26,6 +26,7 @@ mod fold_field;
 mod fold_statements;
 mod from_lock;
 mod joined;
+mod kept;
 mod lift;
 mod log_table;
 mod logs;
@@ -105,6 +106,8 @@ pub struct View {
     touched: BTreeMap<SpaceId, BTreeSet<(String, ObjectId)>>,
     /// What the folds of the last call that received changes did.
     fold_work: FoldWork,
+    /// The rich-text fields kept decoded between folds (NOC-646).
+    kept: kept::Kept,
 }
 
 impl fmt::Debug for View {
@@ -322,6 +325,7 @@ impl View {
             person_keys: BTreeMap::new(),
             touched: BTreeMap::new(),
             fold_work: FoldWork::default(),
+            kept: kept::Kept::default(),
         })
     }
 
@@ -345,6 +349,8 @@ impl View {
         let Some(rebuild) = self.rebuild.as_mut() else {
             return Ok(None);
         };
+        // The swap replaces the tables the kept fields were read from.
+        self.kept.clear();
         let tx = self.conn.transaction()?;
         let step = rebuild.fold(&tx, &self.logs, frames).and_then(|()| {
             let progress = rebuild.progress(&self.logs);
@@ -390,6 +396,8 @@ impl View {
         space: SpaceId,
         keys: BTreeMap<[u8; 16], PersonKey>,
     ) -> Result<(), Error> {
+        // A field's keys change: what the view keeps of fields goes.
+        self.kept.clear();
         let tx = self.conn.transaction()?;
         fold::open_personal(&tx, &self.model, space, &keys)?;
         derive::fill_resolved_in(&tx, &self.model, space)?;

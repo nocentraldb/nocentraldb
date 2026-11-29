@@ -2,6 +2,9 @@
 //! appends its changes to the log of their space, takes them through the
 //! steps and folds them, all in one SQLite transaction.
 
+use std::cell::RefCell;
+
+use super::kept::Kept;
 use super::*;
 
 impl View {
@@ -72,26 +75,8 @@ impl View {
         checks: &mut impl Checks,
         written_at: Option<u64>,
     ) -> Result<Appended, Error> {
-        self.fold_work = FoldWork::default();
-        let tx = self.conn.transaction()?;
-        let (appended, touched) = append(
-            Target {
-                tx: &tx,
-                model: &self.model,
-                person_keys: &self.person_keys,
-            },
-            &mut self.logs,
-            change,
-            checks,
-            written_at,
-            &mut self.fold_work,
-        )?;
-        tx.commit()?;
-        // Only a committed fold counts (RFC 0006, "Folding", step 6).
-        for (space, its) in touched {
-            self.add_touched(space, its);
-        }
-        Ok(appended)
+        let mut appended = self.receive_in_one(vec![change], checks, written_at)?;
+        Ok(appended.pop().expect("one change, one result"))
     }
 
     /// Receives every frame of `frames`, in order, as [`View::receive`]
@@ -163,7 +148,50 @@ impl View {
         checks: &mut impl Checks,
         written_at: Option<u64>,
     ) -> Result<Vec<Appended>, Error> {
+        self.receive_in_one(changes, checks, written_at)
+    }
+
+    /// Appends and folds `changes`, in order, in one SQLite transaction,
+    /// with the rich-text fields the view keeps between folds
+    /// ([`super::kept`]): their bytes are written before the transaction
+    /// commits, and every field is dropped when it fails.
+    fn receive_in_one(
+        &mut self,
+        changes: Vec<Change>,
+        checks: &mut impl Checks,
+        written_at: Option<u64>,
+    ) -> Result<Vec<Appended>, Error> {
         self.fold_work = FoldWork::default();
+        self.kept.check(&self.conn)?;
+        let kept = RefCell::new(std::mem::take(&mut self.kept));
+        let result = self.fold_in_one(changes, checks, written_at, &kept);
+        self.kept = kept.into_inner();
+        match result {
+            Ok((appended, touched)) => {
+                self.kept.committed(&self.conn)?;
+                // Only committed folds count (RFC 0006, "Folding", step 6).
+                for its in touched {
+                    for (space, its) in its {
+                        self.add_touched(space, its);
+                    }
+                }
+                Ok(appended)
+            }
+            Err(error) => {
+                // The transaction rolled back, and with it what was kept.
+                self.kept.clear();
+                Err(error)
+            }
+        }
+    }
+
+    fn fold_in_one(
+        &mut self,
+        changes: Vec<Change>,
+        checks: &mut impl Checks,
+        written_at: Option<u64>,
+        kept: &RefCell<Kept>,
+    ) -> Result<(Vec<Appended>, Vec<derive::Touched>), Error> {
         let tx = self.conn.transaction()?;
         let mut appended = Vec::with_capacity(changes.len());
         let mut touched = Vec::with_capacity(changes.len());
@@ -173,6 +201,7 @@ impl View {
                     tx: &tx,
                     model: &self.model,
                     person_keys: &self.person_keys,
+                    kept,
                 },
                 &mut self.logs,
                 change,
@@ -183,23 +212,19 @@ impl View {
             appended.push(one);
             touched.push(its);
         }
+        self.fold_work.state_writes += kept.borrow_mut().write_all(&tx)?;
         tx.commit()?;
-        // Only committed folds count (RFC 0006, "Folding", step 6).
-        for its in touched {
-            for (space, its) in its {
-                self.add_touched(space, its);
-            }
-        }
-        Ok(appended)
+        Ok((appended, touched))
     }
 }
 
-/// Where [`append`] folds: the transaction, the model and the person keys
-/// of each space.
+/// Where [`append`] folds: the transaction, the model, the person keys
+/// of each space and the rich-text fields the view keeps.
 struct Target<'a> {
     tx: &'a Connection,
     model: &'a Model,
     person_keys: &'a BTreeMap<SpaceId, fold::PersonKeys>,
+    kept: &'a RefCell<Kept>,
 }
 
 /// Appends `change` to the log of its space inside the transaction `tx`,
@@ -221,10 +246,12 @@ fn append(
         tx,
         model,
         person_keys,
+        kept,
     } = target;
     let keys = person_keys.get(&space).unwrap_or(&fold::NO_KEYS);
     let mut fold = fold::SqlFold::new(tx, model, space)
         .with_keys(keys)
+        .with_kept(kept)
         .for_space(checks.space_model_id());
     let appended = log.receive_change(change, checks, &mut fold);
     work.add(fold.work());
