@@ -66,13 +66,6 @@ jobs:
           rustup toolchain install --no-self-update
           rustup show active-toolchain
 
-      # GTK and WebKitGTK, which Tauri links on Linux: the gate builds and
-      # tests tauri-plugin-nocentraldb (RFC 0020; NOC-672).
-      - name: System libraries of the Tauri plugin
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
-
       # Bounded: actions/cache saves only on a key miss, so an entry holds one
       # build for one toolchain and lockfile. No restore-keys on purpose: a
       # fallback would seed each new entry with the previous target/ and let

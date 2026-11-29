@@ -1,2 +1,19 @@
 language: rust
 layer: library
+
+# Tauri links GTK and WebKitGTK on Linux: on a Linux machine without their
+# headers, lint and test skip and say why (NOC-674, Q2 B), so the gate does
+# not need them. format-check needs none and runs everywhere. The plugin's
+# own CI job, .github/workflows/tauri.yml, runs it on Linux, macOS and
+# Windows.
+tasks:
+  lint:
+    command: "node $workspaceRoot/scripts/tauri-plugin-gate.mjs lint"
+    # Replace the inherited cargo arguments instead of appending them.
+    options:
+      mergeArgs: replace
+  test:
+    command: "node $workspaceRoot/scripts/tauri-plugin-gate.mjs test"
+    # Replace the inherited cargo arguments instead of appending them.
+    options:
+      mergeArgs: replace

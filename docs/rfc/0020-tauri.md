@@ -193,7 +193,7 @@ Every page that can call the plugin reads and writes every database of the app, 
 
 Three layers, each on all three platforms:
 
-1. **The plugin on Tauri's mock runtime.** Rust tests build the plugin into `tauri::test::mock_builder()` and call its commands as a page would. They need no WebView and cover the sessions, the shared database, the refusals, the version check and a session's end. They run with `cargo test` in `pnpm gates` on Linux, and in CI on all three.
+1. **The plugin on Tauri's mock runtime.** Rust tests build the plugin into `tauri::test::mock_builder()` and call its commands as a page would. They need no WebView and cover the sessions, the shared database, the refusals, the version check and a session's end. They run in CI on all three, in the plugin's own job. `pnpm gates` runs them on macOS and Windows, and on a Linux machine that has the WebKitGTK and GTK headers Tauri links; on one without them it skips them and says why, so the gate needs no system package.
 2. **A test app.** `crates/tauri-plugin-nocentraldb/tests/app` is a minimal Tauri app whose page runs the SDK's tests through `core: tauri()`: open, write, read, subscribe, two windows on one database, a reload, a window's close with an unwritten rich-text edit, a quit, and pairing between two apps through a local relay. The page reports each result to the app's Rust side, which ends the process with the outcome. This works on every platform; WebDriver does not, since Tauri's driver has no macOS support.
 3. **The keystores.** The test app runs against each platform's real keystore: the runner's login keychain on macOS, the Credential Manager on Windows, and GNOME Keyring under `dbus-run-session` on Linux. One test runs Linux without a Secret Service and expects `keyStoreUnavailable`.
 
@@ -272,9 +272,11 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 - **2026-11-29 · A page that names another relay than the open database is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-that-names-another-relay-than-the-open-database-is-refused-with-invalidvalue.md))
 - **2026-11-29 · A page whose admission function differs from the open database's is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-whose-admission-function-differs-from-the-open-databases-is-refused-with-invalidvalue.md))
 - **2026-11-29 · `tauri()` returns a `NativeCore`, the opaque type `nc.open` takes as `core`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-tauri-returns-a-nativecore-which-nc-open-takes-as-core.md))
+- **2026-11-29 · The gate skips the plugin on Linux without the WebKitGTK headers, and the plugin's own CI job runs it on three platforms.** ([decision](../../factory/decisions/2026-11-29-NOC-674-the-gate-skips-the-tauri-plugin-on-linux-without-the-webkitgtk-headers-and-its-own-ci-job-runs-it-on-three-platforms.md))
 
 ## History
 
 - 2026-11-29 · First published as a draft (NOC-656)
 - 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672, #571)
 - 2026-11-29 · The refusals of a page with another relay or admission, and the name `NativeCore`, are decided (NOC-673, #574)
+- 2026-11-29 · The gate runs the plugin only where Tauri's Linux headers are, and the plugin's CI job runs it on three platforms (NOC-674, #574)

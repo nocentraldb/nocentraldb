@@ -14,7 +14,8 @@
 #    bus, where open must fail with keyStoreUnavailable.
 #
 # It runs on pull requests that touch the plugin, the bridge or the SDK,
-# and on main; `pnpm gates` runs layer 1 on Linux too. The repository is
+# and on main. `pnpm gates` runs layer 1 only where the WebKitGTK headers
+# are on Linux, and skips it elsewhere (NOC-674). The repository is
 # public, so the three runners cost no money, only CI time.
 # scripts/tauri-workflow.test.mjs asserts these rules.
 name: tauri
