@@ -289,6 +289,87 @@ describe("a pull while a composition is open (NOC-555)", () => {
     await pulled;
     expect(text(body.doc)).toBe(text(core));
   });
+
+  // NOC-627: at the cap, a change with a node or mark the editor lacks
+  // would end the composition (Carsten, 2026-11-28).
+  const known = { nodes: ["paragraph"], marks: ["bold"] };
+  const otherAdds = (core: Y.Doc, change: (root: Y.XmlFragment) => void) => {
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(core));
+    other.transact(() => change(other.getXmlFragment("default")));
+    Y.applyUpdate(core, Y.encodeStateAsUpdate(other));
+  };
+  const paragraphOf = (words: string, marks?: Record<string, unknown>) => {
+    const p = new Y.XmlElement("paragraph");
+    const t = new Y.XmlText();
+    t.insert(0, words, marks);
+    p.insert(0, [t]);
+    return p;
+  };
+
+  test("at the cap, a change the editor can show is applied", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) =>
+      root.insert(0, [paragraphOf("Bold", { bold: true })]),
+    );
+    const pulled = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("at the cap, a change with a node the editor lacks waits for compositionend", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) => {
+      const callout = new Y.XmlElement("callout");
+      callout.insert(0, [paragraphOf("Careful.")]);
+      root.insert(0, [callout]);
+    });
+    let done = false;
+    const pulled = body.folded().then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS * 3);
+    expect(text(body.doc)).toBe("");
+    expect(done).toBe(false);
+    body.composing(false);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("at the cap, a change with a mark the editor lacks waits for compositionend, and so do later folds", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.composing(true);
+    otherAdds(core, (root) =>
+      root.insert(0, [paragraphOf("Lit", { highlight: { color: "red" } })]),
+    );
+    const first = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    otherAdds(core, (root) => root.insert(1, [paragraphOf("Plain")]));
+    const second = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS * 3);
+    expect(text(body.doc)).toBe("");
+    body.composing(false);
+    await Promise.all([first, second]);
+    expect(text(body.doc)).toBe(text(core));
+  });
+
+  test("a placeholder the editor declared counts as a name it knows", async () => {
+    const { core, port } = fakeCore();
+    const body = bind(opened(core), port, () => {}, { known: () => known });
+    body.known({ nodes: ["callout"], marks: [] });
+    body.composing(true);
+    otherAdds(core, (root) => root.insert(0, [new Y.XmlElement("callout")]));
+    const pulled = body.folded();
+    await vi.advanceTimersByTimeAsync(MAX_HOLD_MS);
+    await pulled;
+    expect(text(body.doc)).toBe(text(core));
+  });
 });
 
 test("a lease used before keeps its client id, though the state holds its items", async () => {
