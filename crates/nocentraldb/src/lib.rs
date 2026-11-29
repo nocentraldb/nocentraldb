@@ -134,7 +134,7 @@ mod tx;
 mod value;
 mod view_report;
 
-pub use account::Removed;
+pub use account::{AccountOrigin, Removed};
 pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
