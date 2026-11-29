@@ -10,8 +10,10 @@ use ncdb_core::change::Change;
 use ncdb_core::ids::SpaceId;
 use ncdb_core::membership::{self, Role};
 use ncdb_relay::conformance::block_on;
+use ncdb_relay::page::TokenDownloads;
 use ncdb_relay::sqlite::SqliteStore;
-use ncdb_relay::store::{PersonKeyId, PersonKeyRecord};
+use ncdb_relay::store::{PersonKeyId, PersonKeyRecord, RelayStore};
+use ncdb_relay::wire::{Carried, Item};
 use ncdb_relay::{ErrorCode, Pushed, Relay};
 use support::interleave::Interleave;
 use support::space::{Space, account, id, key, other_account, person, wrapped};
@@ -278,17 +280,31 @@ fn a_member_reads_its_own_key_envelopes_and_every_key_chain_entry() {
     let pushed = push(&relay, CREATOR, space.space, &changes);
     assert!(pushed.iter().all(|p| matches!(p, Pushed::Accepted(_))));
 
-    let keys = block_on(relay.keys(id(READER), space.space)).expect("the reader's keys");
-    let frames = |entries: &[ncdb_relay::store::Entry]| -> Vec<Vec<u8>> {
-        entries.iter().map(|e| e.frame.clone()).collect()
+    let keys = |reader, space| {
+        let downloads = TokenDownloads {
+            relay: &relay,
+            prefix: "",
+        };
+        let epoch = block_on(relay.store().epoch()).expect("the epoch");
+        block_on(relay.keys(&downloads, id(reader), space, epoch, 0, u64::MAX))
+    };
+    let read = keys(READER, space.space).expect("the reader's keys");
+    let frames = |items: &[Item]| -> Vec<Vec<u8>> {
+        items
+            .iter()
+            .map(|item| match &item.carried {
+                Carried::Frame(frame) => frame.clone(),
+                Carried::Download { .. } => panic!("a download"),
+            })
+            .collect()
     };
     assert_eq!(
-        frames(&keys.envelopes),
+        frames(&read.envelopes),
         [to_reader.bytes().to_vec(), rotated.bytes().to_vec()]
     );
-    assert_eq!(frames(&keys.chain), [chain.bytes().to_vec()]);
+    assert_eq!(frames(&read.chain), [chain.bytes().to_vec()]);
     assert_eq!(
-        keys.envelopes
+        read.envelopes
             .iter()
             .map(|e| e.position)
             .collect::<Vec<_>>(),
@@ -296,11 +312,11 @@ fn a_member_reads_its_own_key_envelopes_and_every_key_chain_entry() {
     );
 
     assert_eq!(
-        block_on(relay.keys(id(STRANGER), space.space)).map(|_| ()),
+        keys(STRANGER, space.space).map(|_| ()),
         Err(ErrorCode::NotMember)
     );
     assert_eq!(
-        block_on(relay.keys(id(READER), SpaceId([0xee; 16]))).map(|_| ()),
+        keys(READER, SpaceId([0xee; 16])).map(|_| ()),
         Err(ErrorCode::UnknownSpace)
     );
 }

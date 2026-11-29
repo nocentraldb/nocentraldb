@@ -87,7 +87,12 @@ fn space() -> (Relay<SqliteStore>, TempDir, Space, Vec<Change>) {
     let log = vec![
         genesis, writer, reader, sealed, to_writer, to_reader, person, chain, removal, later,
     ];
-    accepted(&relay, CREATOR, space.space, &log.iter().collect::<Vec<_>>());
+    accepted(
+        &relay,
+        CREATOR,
+        space.space,
+        &log.iter().collect::<Vec<_>>(),
+    );
     (relay, dir, space, log)
 }
 
@@ -136,7 +141,12 @@ fn an_answer_stops_at_the_backend_s_bound_and_names_where_it_stopped() {
 fn an_answer_may_hold_no_entry() {
     let (relay, _dir, mut space, log) = space();
     let sealed: Vec<Change> = (0..5).map(|_| space.sealed(CREATOR, Vec::new())).collect();
-    accepted(&relay, CREATOR, space.space, &sealed.iter().collect::<Vec<_>>());
+    accepted(
+        &relay,
+        CREATOR,
+        space.space,
+        &sealed.iter().collect::<Vec<_>>(),
+    );
     let empty = keys(&relay, WRITER, space.space, log.len() as u64, 3).expect("a page");
     assert_eq!(
         empty,
@@ -156,7 +166,12 @@ fn a_space_with_many_members_comes_in_pages_that_each_fit_one_message() {
         let previous = log.last().expect("a change").clone();
         log.push(space.add(CREATOR, member, Role::Reader, &[&previous]));
     }
-    accepted(&relay, CREATOR, space.space, &log.iter().collect::<Vec<_>>());
+    accepted(
+        &relay,
+        CREATOR,
+        space.space,
+        &log.iter().collect::<Vec<_>>(),
+    );
     let (mut after, mut members, mut pages) = (0, Vec::new(), 0);
     loop {
         let keys = keys(&relay, 10, space.space, after, u64::MAX).expect("a page");

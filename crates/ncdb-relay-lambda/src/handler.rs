@@ -23,6 +23,13 @@ use crate::log::Line;
 /// WebSocket server.
 pub const PAGE: u64 = 256;
 
+/// How many positions of the log one answer to `keys` reads at most. On
+/// DynamoDB the `Query` reads, and bills, every item of the range before it
+/// drops the sealed ones, about 1,000 items of 1 KiB per 1 MB page, so this
+/// bound keeps one answer to about ten `Query` pages, well inside one
+/// invocation's time (RFC 0007, "Joining a space"; NOC-658).
+pub const KEYS_SPAN: u64 = 10_000;
+
 /// How the deployment makes the URLs of large changes (RFC 0007, "Large
 /// changes"): presigned S3 URLs on AWS (`s3::S3Urls`), the harness's own
 /// listener and the core's tokens in tests. Its futures are `Send`.
@@ -366,8 +373,16 @@ where
                 };
                 self.answer(call, req, answer).await
             }
-            Request::Keys { req, space } => {
-                let keys = relay.keys(member, space).await;
+            Request::Keys {
+                req,
+                space,
+                epoch,
+                after,
+            } => {
+                let url = self.downloads();
+                let keys = relay
+                    .keys(&url, member, space, epoch, after, KEYS_SPAN)
+                    .await;
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(call, req, answer).await
             }
