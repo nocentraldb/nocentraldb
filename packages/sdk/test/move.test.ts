@@ -106,7 +106,9 @@ test("space.move sends each object the SDK read, and the destination's id", asyn
   ]);
 });
 
-test("space.move gives the notice, the ids, the cleared links and the conflicts", async () => {
+// `conflicts` waits for the owner's answer on its element's shape (NOC-476,
+// Q1): until then the SDK gives no `conflicts`, which the core answers.
+test("space.move gives the notice, the ids and the cleared links, and no conflicts yet", async () => {
   const { core } = fake();
   const db = await connect(core, { model, lock });
   const old = await db.spaces.get(OLD);
@@ -118,7 +120,7 @@ test("space.move gives the notice, the ids, the cleared links and the conflicts"
   expect(moved.notice).toEqual(MOVED);
   expect(moved.ids).toEqual([TASK]);
   expect(moved.clearedLinks).toBe(2);
-  expect(moved.conflicts).toEqual([{ id: TASK, field: "title" }]);
+  expect(moved).not.toHaveProperty("conflicts");
   expectTypeOf(moved.notice).toEqualTypeOf<Notice>();
   expectTypeOf(moved.ids).toEqualTypeOf<readonly string[]>();
   expectTypeOf(moved.clearedLinks).toEqualTypeOf<number>();
@@ -138,22 +140,17 @@ test("an object the SDK did not read is refused with invalidValue, before the co
   expect(asked(calls, "space.move")).toEqual([]);
 });
 
-test("a read of a trace gives $moved with the new space and no fields", async () => {
+// Whether a trace also carries `$space` and `$deleted`, and how its type
+// reads, waits for the owner's answer (NOC-476, Q3): until then the read is
+// RFC 0016's `{ $id, $moved: { space } }`, and no public type names it.
+test("a read of a trace gives $id and $moved with the new space, and no fields", async () => {
   const { core } = fake();
   const db = await connect(core, { model, lock });
   const old = await db.spaces.get(OLD);
 
   const trace = await old.get(model.tasks, TRACE);
 
-  expect(trace).toEqual({
-    $id: TRACE,
-    $space: OLD,
-    $deleted: false,
-    $moved: { space: NEW },
-  });
-  expectTypeOf(trace?.$moved).toEqualTypeOf<
-    { readonly space: string } | undefined
-  >();
+  expect(trace).toEqual({ $id: TRACE, $moved: { space: NEW } });
 });
 
 test("a read of a live object carries no $moved", async () => {

@@ -83,7 +83,7 @@ test("space.move moves an object the SDK read; the old space reads its trace and
         noticeText: moved.notice.text,
         ids: moved.ids,
         clearedLinks: moved.clearedLinks,
-        conflicts: moved.conflicts,
+        conflicts: "conflicts" in moved,
         there: { title: there?.title, space: there?.$space, project: there?.project ?? null },
         trace,
         write,
@@ -99,15 +99,16 @@ test("space.move moves an object the SDK read; the old space reads its trace and
   assert.match(result.noticeText, /keep the history/);
   assert.deepEqual(result.ids, [result.note]);
   assert.equal(result.clearedLinks, 1, "the project stayed behind");
-  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.conflicts, false, "conflicts waits for the owner (Q1)");
   assert.deepEqual(result.there, {
     title: "A",
     space: result.shared,
     project: null,
   });
-  assert.equal(result.trace.$id, result.note);
-  assert.deepEqual(result.trace.$moved, { space: result.shared });
-  assert.equal("title" in result.trace, false, "a trace shows no fields");
+  assert.deepEqual(result.trace, {
+    $id: result.note,
+    $moved: { space: result.shared },
+  });
   assert.equal(result.write, "moved");
   assert.equal(result.again, "invalidValue");
   assert.equal(result.firstInOld, "none", "the trace left the old space's index");
