@@ -50,7 +50,7 @@ The other terms are the [glossary's](../glossary.md).
 
 **The Rust crate** is `tauri-plugin-nocentraldb`, in `crates/tauri-plugin-nocentraldb`, published to crates.io with the other Rust crates and under the same version. Its name follows Tauri's convention for plugin crates, `tauri-plugin-<name>`, which Tauri's tooling and its users look for. It depends on `nocentraldb` with the feature `bridge`, and on `tauri` 2. The bridge stays a hidden module of `nocentraldb`: the crate's only public names are those of [On the Rust side](#on-the-rust-side), and the message protocol between the plugin and the page stays internal to the two packages.
 
-**The TypeScript side** is a subpath export of the package the page already uses, `@nocentraldb/sdk/tauri`, in `packages/sdk/src/tauri/`. It exports one function, `tauri()`, which gives `nc.open` a Tauri core. It lives in the SDK because it plugs into what the SDK keeps internal, its `Core` and `connect`, so no new internal name becomes public. The subpath keeps Tauri's code out of a browser bundle: an app that never imports it ships none of it. The subpath uses `@tauri-apps/api` for `invoke` and `Channel`, as an optional, exactly pinned entry in `peerDependencies`, as the SDK takes `yjs` (2026-11-27, NOC-564).
+**The TypeScript side** is a subpath export of the package the page already uses, `@nocentraldb/sdk/tauri`, in `packages/sdk/src/tauri/`. It exports one function, `tauri()`, which gives a `NativeCore`: an opaque value that `nc.open` takes as `core`, and that the app passes on as it is. It lives in the SDK because it plugs into what the SDK keeps internal, its `Core` and `connect`, so no new internal name becomes public. The subpath keeps Tauri's code out of a browser bundle: an app that never imports it ships none of it. The subpath uses `@tauri-apps/api` for `invoke` and `Channel`, as an optional, exactly pinned entry in `peerDependencies`, as the SDK takes `yjs` (2026-11-27, NOC-564).
 
 **Both halves come from one release.** The crate reaches the app through Cargo and the subpath through npm, so an app can update one and not the other. The bridge's protocol is not versioned, since the browser SDK ships both of its halves in one build. So the page's `open` sends the SDK's version, and the plugin refuses a page whose version differs from its own with `invalidValue`, and a text that names both versions and says to update both together. A versioned protocol that tolerates a difference was not taken: every later change of a call would need a rule for old pages, and the two packages are released together anyway.
 
@@ -118,7 +118,9 @@ The page never names a path, a key file, `inMemory` or `agent`. The plugin takes
 
 The plugin keeps at most one open `Db` per name for the whole app. The first session that opens a name opens the database with its options. A later session, from the same window or another, joins the open database:
 
-- a session whose lock differs from the open database's is refused with `modelRefused`, and one whose relay differs is refused as a browser tab is ([RFC 0012, "What changes for developers"](0012-multi-tab-browser-storage.md#what-changes-for-developers), points 2 and 3), so two relays never take turns on one database;
+- a session whose lock differs from the open database's is refused with `modelRefused`;
+- a session whose relay differs, a URL against another URL, a function or no relay, is refused with `invalidValue`, and its message names the database and says that every page that opens it names the same relay, so two relays never take turns on one database;
+- a session that gives an admission function where the open database has none, or none where it has one, is refused with `invalidValue` the same way, so no page's function goes uncalled in silence;
 - a session with a relay function gets the relay asks while it is the first session that gave one; when it ends, the next such session gets them.
 
 Every session reads and writes the same database, and each sees the others' writes through its fold events at once. The database closes when its last session ends: its relay connection ends, its subscriptions end, and every write that resolved is committed, as `db.close()` promises ([RFC 0009, "Open and close"](0009-sdk-api.md#open-and-close)). The next `nc.open` opens it again; native SQLite opens in milliseconds.
@@ -267,8 +269,12 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 - **2026-11-29 · The plugin needs the permission `nocentraldb:default` and accepts only pages of the app's own origin.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-needs-the-permission-nocentraldb-default-and-accepts-only-pages-of-the-app-s-own-origin.md))
 - **2026-11-29 · One database per name, shared by every window with a session per page, closed with its last session.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-tauri-app-keeps-one-database-per-name-shared-by-every-window-with-a-session-per-page.md))
 - **2026-11-29 · The plugin, as well as `nocentraldb-wasm`, turns on the hidden feature `bridge`, and the crates release in lockstep.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-also-turns-on-the-hidden-bridge-feature-and-the-crates-release-in-lockstep.md))
+- **2026-11-29 · A page that names another relay than the open database is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-that-names-another-relay-than-the-open-database-is-refused-with-invalidvalue.md))
+- **2026-11-29 · A page whose admission function differs from the open database's is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-whose-admission-function-differs-from-the-open-databases-is-refused-with-invalidvalue.md))
+- **2026-11-29 · `tauri()` returns a `NativeCore`, the opaque type `nc.open` takes as `core`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-tauri-returns-a-nativecore-which-nc-open-takes-as-core.md))
 
 ## History
 
 - 2026-11-29 · First published as a draft (NOC-656)
 - 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672, #571)
+- 2026-11-29 · The refusals of a page with another relay or admission, and the name `NativeCore`, are decided (NOC-673, #574)
