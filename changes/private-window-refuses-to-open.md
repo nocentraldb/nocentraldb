@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-347]
 components: [sdk-ts, sdk-rust]
 ---
+
 ## Problem
 
 In a private window of Safari or Firefox, which has no OPFS, the SDK kept the database in the memory of the tab that owned it. When that tab closed, or was hidden and another tab of the app took the database over, the other tab started with an empty copy. The changes the relay had not confirmed were lost, and `db.durability` then reported none unconfirmed, so the app could not tell.

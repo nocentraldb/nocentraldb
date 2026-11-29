@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-547]
 introduced: 0.1.0
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 After a database was closed and opened again, every personal field read as unset (`null` in TypeScript), while the other fields kept their values. `space.status` said nothing about it.

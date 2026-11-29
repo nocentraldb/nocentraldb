@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-86]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core` built the generation graph, but did not say which generation a writer seals under, whether a removed member may still hold that generation's key, or how two admins' concurrent rotations come together again. Nor could it write or open the encrypted previous keys of a key chain entry.

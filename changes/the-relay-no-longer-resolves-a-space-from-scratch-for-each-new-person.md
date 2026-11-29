@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-427]
 introduced: cycle
 components: [relay]
 ---
+
 ## Symptom
 
 On the relay, pushing a new person's key got slower with every person already in the space. The push of the person-key entry and the put of its record together cost about 55 ms at 100 persons and about 3 s at 800 persons, measured on one full core. The relay's Lambda gets only a fraction of a core, so it is slower there.

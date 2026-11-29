@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-176]
 components: [sdk-ts]
 ---
+
 ## Problem
 
 An app in the browser could write and get objects by id, but could not list them through the indexes its model declares, page through them, or follow what changes.

@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-452]
 introduced: 0.1.0
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 Every device kept every change of every space it held in memory, as long as the database was open: about twice the bytes the relay received, 63 MB for 81,000 records written 500 to a change, growing with the log without a bound. A long-lived space would in time hold more memory than a phone or a browser tab can give it.

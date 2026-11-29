@@ -16,15 +16,15 @@ It builds on [RFC 0007](0007-relay.md), which defines the relay, who may create 
 
 ## Summary
 
-| Question | Answer |
-| --- | --- |
-| By what does the relay admit an account? | By its identity: the recovery key that the certificate's account key statement names, and the account key only for an account whose certificates carry no statement. A recovery or a lost device leaves the identity as it is. |
-| How does a new account get admitted without a redeploy? | With an **admission token**: the app's backend signs it with an admission key whose public half the operator configures on the relay, once per app. The member presents it once, and the relay records the identity. |
-| What does the developer do? | Passes a function to `nc.open` that fetches an admission from the app's backend. The SDK calls it when the relay refuses a new space, and the developer handles a string, never a key. |
-| How long does an admission last? | Until a time the app chooses. The SDK fetches a new one through the same function, so an app withdraws an account by no longer issuing admissions. |
-| What does it cost? | One small item per admitted account and one read on each genesis: below a cent a month for 10,000 accounts. |
-| What limits abuse? | The app's signup bounds who is admitted; each admission bounds the spaces of its identity; throttling holds the project's own relay under 20 USD a month. Quotas on writes are a follow-up. |
-| How should an app cut its spaces? | By who reads: a personal space per user, a space per project, a space per note shared on its own ([How to cut spaces](#how-to-cut-spaces)). |
+| Question                                                | Answer                                                                                                                                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| By what does the relay admit an account?                | By its identity: the recovery key that the certificate's account key statement names, and the account key only for an account whose certificates carry no statement. A recovery or a lost device leaves the identity as it is. |
+| How does a new account get admitted without a redeploy? | With an **admission token**: the app's backend signs it with an admission key whose public half the operator configures on the relay, once per app. The member presents it once, and the relay records the identity.           |
+| What does the developer do?                             | Passes a function to `nc.open` that fetches an admission from the app's backend. The SDK calls it when the relay refuses a new space, and the developer handles a string, never a key.                                         |
+| How long does an admission last?                        | Until a time the app chooses. The SDK fetches a new one through the same function, so an app withdraws an account by no longer issuing admissions.                                                                             |
+| What does it cost?                                      | One small item per admitted account and one read on each genesis: below a cent a month for 10,000 accounts.                                                                                                                    |
+| What limits abuse?                                      | The app's signup bounds who is admitted; each admission bounds the spaces of its identity; throttling holds the project's own relay under 20 USD a month. Quotas on writes are a follow-up.                                    |
+| How should an app cut its spaces?                       | By who reads: a personal space per user, a space per project, a space per note shared on its own ([How to cut spaces](#how-to-cut-spaces)).                                                                                    |
 
 ## The account's identity
 
@@ -75,8 +75,13 @@ The app passes a function that fetches an admission from its backend:
 
 ```ts
 const db = await nc.open({
-  model, lock, relay,
-  admission: (identity) => fetch("/api/ncdb-admission", { method: "POST", body: identity }).then((r) => r.text()),
+  model,
+  lock,
+  relay,
+  admission: (identity) =>
+    fetch("/api/ncdb-admission", { method: "POST", body: identity }).then((r) =>
+      r.text(),
+    ),
 });
 db.account.identity; // the recovery key in hexadecimal, public
 ```
@@ -207,13 +212,13 @@ Between steps 2 and 4, Ben has signed up but sees nothing of P, until a device o
 
 The journey gives the rule: **a space holds the objects that the same members read**. Cut by who reads, not by object type.
 
-| Space | Members | Holds | When |
-| --- | --- | --- | --- |
-| Personal space | The user's own devices | The user's private notes, settings and drafts | One per user, made at the first open |
-| Project space | The project's members, with roles | The project's object and name, its tasks and notes | One per project |
-| Shared-note space | The people the note is shared with | One note, or a small set shared with the same people | Once a note is shared on its own, or from its creation if the app expects that |
-| Account space | The user's devices, all admins | What the SDK needs; the app does not write here | Made by the SDK |
-| Ad-hoc space | An agent and its sub-agent | What one task needs ([RFC 0009, "Sub-agents and ad-hoc spaces"](0009-sdk-api.md#sub-agents-and-ad-hoc-spaces)) | Per task |
+| Space             | Members                            | Holds                                                                                                          | When                                                                           |
+| ----------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Personal space    | The user's own devices             | The user's private notes, settings and drafts                                                                  | One per user, made at the first open                                           |
+| Project space     | The project's members, with roles  | The project's object and name, its tasks and notes                                                             | One per project                                                                |
+| Shared-note space | The people the note is shared with | One note, or a small set shared with the same people                                                           | Once a note is shared on its own, or from its creation if the app expects that |
+| Account space     | The user's devices, all admins     | What the SDK needs; the app does not write here                                                                | Made by the SDK                                                                |
+| Ad-hoc space      | An agent and its sub-agent         | What one task needs ([RFC 0009, "Sub-agents and ad-hoc spaces"](0009-sdk-api.md#sub-agents-and-ad-hoc-spaces)) | Per task                                                                       |
 
 - **Not too coarse.** One space for all of an app's data gives every member every object; a space for a whole team makes every team member a reader of every project. Fine-grained rights come only from small spaces (GENESIS.md).
 - **Not too fine.** Each space costs work on every change of membership: adding a person writes an entry and an envelope in each space, and removing one rotates the key of each space, on the admin's device. A space per task in a project of 300 tasks makes adding a member 300 adds. Split a space when the readers differ, not when the objects do.

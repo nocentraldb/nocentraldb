@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-298]
 components: [sdk-rust]
 ---
+
 ## Problem
 
 A member id could not be written down: `MemberId` had no text form, so an app could not store which member it shows, or name one to remove from another device.

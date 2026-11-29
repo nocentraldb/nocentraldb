@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-421]
 introduced: 0.1.0
 components: [sdk-rust, sdk-ts, core]
 ---
+
 ## Symptom
 
 A write whose change was larger than the relay's limit of 16 MiB, such as about 43,000 creates of small records in one `space.write`, succeeded on the writing device but never reached another device: the relay refused it with `too_large`, and the only sign was `refused` in the sync status.

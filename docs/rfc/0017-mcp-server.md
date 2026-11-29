@@ -16,16 +16,16 @@ It builds on the Rust SDK of [RFC 0009](0009-sdk-api.md) and on the agents and p
 
 ## Summary
 
-| Question | Answer |
-| --- | --- |
-| What is it? | A native Rust binary, `ncdb-mcp`, built on the Rust SDK. One data directory is one database and one member of kind agent, with its key in the platform keystore or a key file, and its own full copy. It shows in every space's member list like any agent. |
-| How does it become a member? | A person runs `ncdb-mcp init` and `ncdb-mcp pair` once, pairs it with their account as an agent from their app, and adds it to the spaces it should see. No tool can pair it, add it to a space or widen its role. |
-| How do clients reach it? | Over stdio, which Claude Code, Codex and Claude Desktop start themselves, and over Streamable HTTP on the loopback interface, with a bearer token and no browser origin. |
-| Which process holds the copy? | Exactly one process per data directory, the **host**. `ncdb-mcp serve` is a host that runs until it is stopped, and an app such as a Tauri app can start it. `ncdb-mcp stdio` forwards to a running host, or becomes the host itself and runs until its last client has gone. |
-| How current is the copy? | The host syncs in the background for as long as it runs. Reads never wait for the network; every tool result says when the copy was last known to be current, per space. A read may ask to wait for the sync, up to 20 s. |
-| Which tools? | The tools the app declares in its model: finds over its declared indexes, gets of one object, and actions, each a fixed set of creates, updates and deletes made from the tool's parameters, all with the app's names and descriptions. `ncdb model build` checks them and writes them into the lock. `list_spaces` is always there. Seven generic tools, such as `find` and `write` over any collection, are listed only with the developer flag `--generic-tools`. Results are structured JSON with a schema. |
-| What does the model see? | Data: the fields the app's tools name, of the objects it reads. Never a key, an invitation, a pairing answer or an SDK cursor. Everything a tool returns goes to the model's provider. |
-| How does it ship? | As a binary per platform on each GitHub release, built and attested by the release workflow, and as the crate `ncdb-mcp` on crates.io for `cargo install`. An app can bundle the binary as a sidecar. |
+| Question                      | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What is it?                   | A native Rust binary, `ncdb-mcp`, built on the Rust SDK. One data directory is one database and one member of kind agent, with its key in the platform keystore or a key file, and its own full copy. It shows in every space's member list like any agent.                                                                                                                                                                                                                                                     |
+| How does it become a member?  | A person runs `ncdb-mcp init` and `ncdb-mcp pair` once, pairs it with their account as an agent from their app, and adds it to the spaces it should see. No tool can pair it, add it to a space or widen its role.                                                                                                                                                                                                                                                                                              |
+| How do clients reach it?      | Over stdio, which Claude Code, Codex and Claude Desktop start themselves, and over Streamable HTTP on the loopback interface, with a bearer token and no browser origin.                                                                                                                                                                                                                                                                                                                                        |
+| Which process holds the copy? | Exactly one process per data directory, the **host**. `ncdb-mcp serve` is a host that runs until it is stopped, and an app such as a Tauri app can start it. `ncdb-mcp stdio` forwards to a running host, or becomes the host itself and runs until its last client has gone.                                                                                                                                                                                                                                   |
+| How current is the copy?      | The host syncs in the background for as long as it runs. Reads never wait for the network; every tool result says when the copy was last known to be current, per space. A read may ask to wait for the sync, up to 20 s.                                                                                                                                                                                                                                                                                       |
+| Which tools?                  | The tools the app declares in its model: finds over its declared indexes, gets of one object, and actions, each a fixed set of creates, updates and deletes made from the tool's parameters, all with the app's names and descriptions. `ncdb model build` checks them and writes them into the lock. `list_spaces` is always there. Seven generic tools, such as `find` and `write` over any collection, are listed only with the developer flag `--generic-tools`. Results are structured JSON with a schema. |
+| What does the model see?      | Data: the fields the app's tools name, of the objects it reads. Never a key, an invitation, a pairing answer or an SDK cursor. Everything a tool returns goes to the model's provider.                                                                                                                                                                                                                                                                                                                          |
+| How does it ship?             | As a binary per platform on each GitHub release, built and attested by the release workflow, and as the crate `ncdb-mcp` on crates.io for `cargo install`. An app can bundle the binary as a sidecar.                                                                                                                                                                                                                                                                                                           |
 
 ## The problem
 
@@ -40,17 +40,17 @@ Without a server of our own, the only path for both would be a remote MCP servic
 
 ## Terms
 
-| Term | Meaning in this RFC |
-| --- | --- |
-| Space, member, agent, change, object, account, pairing | As in [RFC 0009](0009-sdk-api.md), [RFC 0010](0010-accounts.md) and the [glossary](../glossary.md). |
-| Client | The program that calls the server's tools: Claude Code, Codex, Claude Desktop, an agent framework. |
-| Model | In this RFC alone, also the language model behind a client, called "the model" where it cannot be read as the lock's model. Its provider is the company that runs it. |
-| Data directory | The directory the server's database lives in, as the Rust SDK's `path` names it. One data directory is one member. |
-| Host | The one process that has opened a data directory's database and syncs it. |
-| Tool, tool result | MCP's names for a call the client makes and what it gets back. |
-| Declared tool | A tool the app declares in its schema module: a find, a get or an action. |
-| Action | A declared tool that writes: a fixed list of creates, updates and deletes, filled from the tool's parameters, written as one change. |
-| Generic tools | The seven tools over any collection that the server lists only with `--generic-tools`. |
+| Term                                                   | Meaning in this RFC                                                                                                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Space, member, agent, change, object, account, pairing | As in [RFC 0009](0009-sdk-api.md), [RFC 0010](0010-accounts.md) and the [glossary](../glossary.md).                                                                   |
+| Client                                                 | The program that calls the server's tools: Claude Code, Codex, Claude Desktop, an agent framework.                                                                    |
+| Model                                                  | In this RFC alone, also the language model behind a client, called "the model" where it cannot be read as the lock's model. Its provider is the company that runs it. |
+| Data directory                                         | The directory the server's database lives in, as the Rust SDK's `path` names it. One data directory is one member.                                                    |
+| Host                                                   | The one process that has opened a data directory's database and syncs it.                                                                                             |
+| Tool, tool result                                      | MCP's names for a call the client makes and what it gets back.                                                                                                        |
+| Declared tool                                          | A tool the app declares in its schema module: a find, a get or an action.                                                                                             |
+| Action                                                 | A declared tool that writes: a fixed list of creates, updates and deletes, filled from the tool's parameters, written as one change.                                  |
+| Generic tools                                          | The seven tools over any collection that the server lists only with `--generic-tools`.                                                                                |
 
 ## What the server is
 
@@ -136,7 +136,13 @@ The host syncs as the Rust SDK does: one connection to the relay, pulling and pu
 **Every tool result says how current the copy is.** Each result that reads or writes a space carries `sync`:
 
 ```json
-{ "sync": { "connection": "connected", "current": true, "syncedAt": "2026-11-23T09:14:02.118Z" } }
+{
+  "sync": {
+    "connection": "connected",
+    "current": true,
+    "syncedAt": "2026-11-23T09:14:02.118Z"
+  }
+}
 ```
 
 - `connection` is the SDK's `connection`: `connected`, `connecting`, `offline`, `paused` or `none`.
@@ -164,7 +170,9 @@ The app declares its agent tools in its schema module, next to its model. `ncdb 
 ```ts
 import { nc } from "@nocentraldb/sdk";
 
-export const model = nc.model({ /* the task board of RFC 0005 */ });
+export const model = nc.model({
+  /* the task board of RFC 0005 */
+});
 
 export const tools = nc.tools(model, {
   openTasks: nc.tool.find(model.tasks.indexes.byStatusPriority, {
@@ -178,7 +186,9 @@ export const tools = nc.tools(model, {
   }),
   closeTask: nc.tool.action({
     description: "Mark a task as done.",
-    params: { task: nc.param.object(model.tasks).describe("The task to close.") },
+    params: {
+      task: nc.param.object(model.tasks).describe("The task to close."),
+    },
     write: (p) => [nc.op.update(p.task, { status: "done" })],
   }),
   addTask: nc.tool.action({
@@ -188,10 +198,18 @@ export const tools = nc.tools(model, {
       priority: nc.int().optional(),
       tag: nc.string().optional(),
     },
-    write: (p) => [nc.op.create(model.tasks, { title: p.title, priority: p.priority, status: "open", tags: nc.add(p.tag) })],
+    write: (p) => [
+      nc.op.create(model.tasks, {
+        title: p.title,
+        priority: p.priority,
+        status: "open",
+        tags: nc.add(p.tag),
+      }),
+    ],
   }),
   editTaskNotes: nc.tool.action({
-    description: "Change part of a task's notes by quoting the text to replace.",
+    description:
+      "Change part of a task's notes by quoting the text to replace.",
     params: { task: nc.param.object(model.tasks), edits: nc.param.textEdits() },
     write: (p) => [nc.op.update(p.task, { body: p.edits })],
   }),
@@ -218,10 +236,18 @@ export const tools = nc.tools(model, {
       "description": "Mark a task as done.",
       "kind": "action",
       "params": {
-        "task": { "collection": "tasks", "description": "The task to close.", "type": "object" }
+        "task": {
+          "collection": "tasks",
+          "description": "The task to close.",
+          "type": "object"
+        }
       },
       "write": [
-        { "op": "update", "target": { "param": "task" }, "values": { "status": { "value": "done" } } }
+        {
+          "op": "update",
+          "target": { "param": "task" },
+          "values": { "status": { "value": "done" } }
+        }
       ]
     },
     "openTasks": {
@@ -282,15 +308,15 @@ The server lists, for each session:
 - **`list_spaces`,** always: the member's spaces, with each one's id, the member's role, whether the space is of the lock's model, `sync`, and the counts of its parked and rejected changes and its gaps. It belongs to the member, not to the app, and tells the model where it can act and how fresh each space is.
 - **The generic tools,** only with `--generic-tools`, for a developer who builds or tests an app's tools: `describe_model`, `find`, `get`, `inspect`, `write`, `read_rich_text` and `edit_rich_text`, which follow the SDK's calls of the same names over any collection and index of the lock.
 
-| Generic tool | Does | Annotations |
-| --- | --- | --- |
-| `describe_model` | The lock as the model needs it: each collection with its fields, their types and whether they are personal, and its indexes with the fields they fix and the order they sort by. | read-only |
-| `find` | A page of a declared index, as `db.find`, or of one space, as `space.find`: `collection`, `index`, `equal`, `take`, `after`, optionally `space`. | read-only |
-| `get` | One object, as `space.get`: `space`, `collection`, `id`. | read-only |
-| `inspect` | One object's conflicts, lost removals and link states, as `space.inspect`. | read-only |
-| `write` | Creates, updates and deletes in one space, as one `write`: one change. | destructive |
-| `read_rich_text` | A rich-text field as Markdown, and its version, as RFC 0013's `readRichText`. | read-only |
-| `edit_rich_text` | Quoted edits of a rich-text field at a version, as RFC 0013's anchored edits. | destructive |
+| Generic tool     | Does                                                                                                                                                                             | Annotations |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `describe_model` | The lock as the model needs it: each collection with its fields, their types and whether they are personal, and its indexes with the fields they fix and the order they sort by. | read-only   |
+| `find`           | A page of a declared index, as `db.find`, or of one space, as `space.find`: `collection`, `index`, `equal`, `take`, `after`, optionally `space`.                                 | read-only   |
+| `get`            | One object, as `space.get`: `space`, `collection`, `id`.                                                                                                                         | read-only   |
+| `inspect`        | One object's conflicts, lost removals and link states, as `space.inspect`.                                                                                                       | read-only   |
+| `write`          | Creates, updates and deletes in one space, as one `write`: one change.                                                                                                           | destructive |
+| `read_rich_text` | A rich-text field as Markdown, and its version, as RFC 0013's `readRichText`.                                                                                                    | read-only   |
+| `edit_rich_text` | Quoted edits of a rich-text field at a version, as RFC 0013's anchored edits.                                                                                                    | destructive |
 
 The generic tools return every field, personal fields included, and write any field; that is why they wait behind a flag a developer sets. A client shows every tool under the server's name, such as `mcp__ncdb__closeTask` in Claude Code.
 
@@ -373,18 +399,18 @@ Alphas carry no binaries; betas and releases do, as they carry the crates.
 
 ## Agreement with GENESIS.md
 
-| GENESIS.md | How this RFC keeps it |
-| --- | --- |
-| Agents are fast when data is close; avoid MCP as the only way in | The server reads its own full local copy; the SDKs stay the first way in. |
-| Never add a hidden reader | The server is a member of kind agent, in the member list, paired by a person and added per space. |
-| Never give an agent more than its spaces | The host holds only its member's copy, and no tool widens it. |
-| The relay never reads content | Unchanged: the server syncs as any member does. |
-| Never write content, keys or personal fields into logs | The host logs counts, codes and timings only; no tool returns a key or a token. |
-| Never overwrite more than you change | Rich text changes only through quoted edits, in a declared action or the generic `edit_rich_text`; no tool writes a whole document. |
-| Apps read from a computed result, through declared indexes | A declared find reads only through a declared index; no tool scans. |
-| Never put the network on the read path | Reads read the local view; `waitForSync` waits for the background sync, and reads only the view. |
-| Say plainly what it does not do | [What this does not do](#what-this-does-not-do): the model's provider sees what the agent reads, prompt injection, the user's own processes. |
-| A developer doesn't need to care about keys | The keys stay in the SDK's keystore or key file; the person pairs once. |
+| GENESIS.md                                                       | How this RFC keeps it                                                                                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents are fast when data is close; avoid MCP as the only way in | The server reads its own full local copy; the SDKs stay the first way in.                                                                    |
+| Never add a hidden reader                                        | The server is a member of kind agent, in the member list, paired by a person and added per space.                                            |
+| Never give an agent more than its spaces                         | The host holds only its member's copy, and no tool widens it.                                                                                |
+| The relay never reads content                                    | Unchanged: the server syncs as any member does.                                                                                              |
+| Never write content, keys or personal fields into logs           | The host logs counts, codes and timings only; no tool returns a key or a token.                                                              |
+| Never overwrite more than you change                             | Rich text changes only through quoted edits, in a declared action or the generic `edit_rich_text`; no tool writes a whole document.          |
+| Apps read from a computed result, through declared indexes       | A declared find reads only through a declared index; no tool scans.                                                                          |
+| Never put the network on the read path                           | Reads read the local view; `waitForSync` waits for the background sync, and reads only the view.                                             |
+| Say plainly what it does not do                                  | [What this does not do](#what-this-does-not-do): the model's provider sees what the agent reads, prompt injection, the user's own processes. |
+| A developer doesn't need to care about keys                      | The keys stay in the SDK's keystore or key file; the person pairs once.                                                                      |
 
 ## Follow-up tickets
 

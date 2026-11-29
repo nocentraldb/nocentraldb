@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-391]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core`'s `membership::resolve` gave a shred its verdict from the part of its causal past the holder held. A shred accepted over a gap could be rejected once the gap filled, after the person key was already destroyed. RFC 0008 gives a shred its verdict only once the holder holds its whole causal past, so the verdict needs a value for the time before.

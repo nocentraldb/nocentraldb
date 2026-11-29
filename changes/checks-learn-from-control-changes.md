@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-78]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core`'s `SealChecks` learned member keys and space keys only when the caller handed them over, and its membership came from a trait the caller implemented. A change that arrived before the membership entry or the key envelope it needed was not checked again when they arrived.

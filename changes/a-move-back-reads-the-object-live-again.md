@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-562]
 introduced: cycle
 components: [sdk-rust, core]
 ---
+
 ## Symptom
 
 After `Space::move_objects` moved an object from space A to B and back to A, A still read it as a trace that had moved to B, with no fields, and a write to it there was refused with `Moved`.

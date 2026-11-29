@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-401]
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Problem
 
 A shred that arrives before part of its causal past waits for its verdict and has no effect until sync fills the gap. The erasure audit did not list it, so a user who erased a person saw no sign of the erasure on a copy that still lacked changes it depends on.

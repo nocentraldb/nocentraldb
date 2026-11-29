@@ -1,12 +1,16 @@
 ---
+
 type: feature
 tickets: [NOC-70]
 components: [core, sdk-ts, cli]
 ---
+
 ## Problem
+
 A developer could describe a model only on paper: nothing turned a TypeScript schema into `model.lock.json`, and nothing refused a schema change that clients on an older model could not keep.
 
 ## Use
+
 Declare the model with the schema functions of `@nocentraldb/sdk`, then build the lock with `ncdb model build` and check it in CI with `ncdb model check`. Both run the schema with Node.js 24 or later.
 
 ```ts

@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-139, NOC-183]
 introduced: cycle
 components: [core]
 ---
+
 ## Symptom
 
 Two copies of one space could hold different keys for a previous key generation, so one opened the changes sealed under it and the other rejected them as undecryptable.

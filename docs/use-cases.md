@@ -43,12 +43,11 @@ Each use case has five parts:
 ```ts
 export const model = nc.model({
   customers: nc.collection({
-    name: nc.string().personal({ person: "self" }),   // encrypted under the person's key
+    name: nc.string().personal({ person: "self" }), // encrypted under the person's key
     email: nc.string().personal({ person: "self" }),
-    plan: nc.oneOf(["free", "team"]),                  // not personal, stays readable
+    plan: nc.oneOf(["free", "team"]), // not personal, stays readable
   }),
 });
-
 ```
 
 In 0.1, the Rust SDK erases a person, with `Db::erase` and a second account's sign-off ([Erasing a person](https://nocentraldb.io/docs/concepts/erasure/)); every member, in either SDK, reads the erasure audit with `space.erasures.list()`.
@@ -93,10 +92,10 @@ Your data protection officer decides whether destroying a key counts as erasure 
 
 ```ts
 const project = await db.spaces.get(projectId);
-await project.members.add(invitation, { role: "writer" });  // an invitation the agent sent you
+await project.members.add(invitation, { role: "writer" }); // an invitation the agent sent you
 
 // when the engagement ends
-await project.members.remove(memberId);  // rotates the space key
+await project.members.remove(memberId); // rotates the space key
 ```
 
 You add the agent with an invitation it accepted and remove it by its member id, so your app never handles key material ([RFC 0003, "How the SDK hides keys"](rfc/0003-keys-and-cryptography.md#how-the-sdk-hides-keys)).
@@ -117,8 +116,8 @@ You add the agent with an invitation it accepted and remove it by its member id,
 
 ```ts
 const query = model.tasks.indexes.byStatusPriority.where("open").take(50);
-const page = await db.find(query);                       // the first 50 open tasks, by priority
-const more = await db.find(query.after(page.cursor));    // the next 50
+const page = await db.find(query); // the first 50 open tasks, by priority
+const more = await db.find(query.after(page.cursor)); // the next 50
 ```
 
 Ranking the ready tasks by their blockers needs a computed field and a view, which come after 0.1 and are then queried the same way. In 0.1, a query runs on a declared index, here `byStatusPriority` ([RFC 0009, "Queries and indexes"](rfc/0009-sdk-api.md#queries-and-indexes)).
@@ -157,12 +156,12 @@ Ranking the ready tasks by their blockers needs a computed field and a view, whi
 export const model = nc.model({
   proposals: nc.collection({
     title: nc.string(),
-    body: nc.richText(),   // a shared document, for TipTap
+    body: nc.richText(), // a shared document, for TipTap
   }),
 });
 
-const doc = await project.get(model.proposals, proposalId);   // read through the proposal's space
-const editor = new Editor({ extensions: [StarterKit, nc.tiptap(doc.body)] });  // a sketch until the rich-text RFC
+const doc = await project.get(model.proposals, proposalId); // read through the proposal's space
+const editor = new Editor({ extensions: [StarterKit, nc.tiptap(doc.body)] }); // a sketch until the rich-text RFC
 ```
 
 Rich text is one of several field types. In the Rust SDK, you can already define your own field types as plugins, each with its own merge rules, and use them next to the built-in types ([RFC 0011](rfc/0011-plugin-field-types.md)).
@@ -179,9 +178,12 @@ Rich text is one of several field types. In the Rust SDK, you can already define
 
 ```ts
 // in the schema: indexes: { unreadFor: nc.index({ where: ["to", "read"] }) }
-db.subscribe(model.messages.indexes.unreadFor.where(me, false).take(50), (page) => {
-  showUnread(page.items);   // called with the whole page after every fold that may change it
-});
+db.subscribe(
+  model.messages.indexes.unreadFor.where(me, false).take(50),
+  (page) => {
+    showUnread(page.items); // called with the whole page after every fold that may change it
+  },
+);
 ```
 
 **In the cloud, after 0.1.** The same mechanism starts agents only when something relevant happens, through a cloud adapter that comes after 0.1. An AWS adapter sends a space's change stream to EventBridge. A function decrypts each change and compares it with the declared subscriptions. The adapter invokes the agent only on a match. Every part is serverless, so nothing polls and nothing costs money while no changes arrive. The decrypting function is a regular member of the space, with its own key, and it appears in the member list like every other member. NoCentralDB has no hidden "server-readable" mode.
@@ -200,12 +202,14 @@ db.subscribe(model.messages.indexes.unreadFor.where(me, false).take(50), (page) 
 export const model = nc.model({
   messages: nc.collection({
     role: nc.oneOf(["user", "agent"]),
-    content: nc.stream(),   // appended chunk by chunk, complete when closed
+    content: nc.stream(), // appended chunk by chunk, complete when closed
   }),
 });
 
 // the agent, in the space of this conversation
-const { ids: [replyId] } = await conversation.write((tx) => {
+const {
+  ids: [replyId],
+} = await conversation.write((tx) => {
   tx.create(model.messages, { role: "agent" });
 });
 for await (const chunk of chat({ adapter, messages })) {
@@ -213,7 +217,9 @@ for await (const chunk of chat({ adapter, messages })) {
 }
 
 // the UI
-conversation.subscribe(model.messages, replyId, (message) => render(message?.content));
+conversation.subscribe(model.messages, replyId, (message) =>
+  render(message?.content),
+);
 ```
 
 **Tell us.** Should every chunk stay in the log, or should NoCentralDB compact a finished stream into its final text? What would your app need?

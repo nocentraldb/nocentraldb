@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-71]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core` rejected every re-grant: a removed member could not be added again, and a reader could not be raised to writer. Its membership verdict for sealed changes counted a change only under its author's own from generation, so a writer's changes after a key rotation were rejected as "not a member".

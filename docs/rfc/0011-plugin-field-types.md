@@ -16,30 +16,30 @@ It builds on RFC 0004 and RFC 0005, above, and on [RFC 0001](0001-nocentraldb.md
 
 ## Summary
 
-| Question | Answer |
-| --- | --- |
-| What does a plugin author write? | A Rust crate that implements the trait `FieldType` from the crate `ncdb-plugin`, with its own state, operations and read value, and that exports `plugin()`. |
-| What does the core add to RFC 0004's contract? | Two functions: `decode_state`, which reads a state back from its bytes, and `write`, which turns what the app writes into operations. |
-| How do a plugin and the app exchange values? | As `Data`, one type for both SDKs: RFC 0002's CBOR subset of null, booleans, integers, floats, text, bytes, arrays and maps. |
-| How does a type id reach its code? | One crate is one namespace. Its `Plugin` lists its types and the rule versions it implements, and the registry maps each type id and rule to its code. |
-| How does an app hand plugins over? | `OpenOptions::plugin(acme_ncdb_counter::plugin())` in the Rust SDK, once per plugin. |
-| And in TypeScript? | Not in v1: a TypeScript member parks plugin fields. `ncdb core build` comes next and builds an app's own wasm core with its plugins. |
-| What if a type is not registered? | The database opens anyway. The field's operations park as `UnknownType`, the field reads as unset, and a write to it is refused with `unknownType`. |
-| How is a plugin checked? | With `ncdb-harness`, a crate that runs RFC 0004's checks C1 to C7 in the plugin's own CI, published after 0.1. |
+| Question                                       | Answer                                                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| What does a plugin author write?               | A Rust crate that implements the trait `FieldType` from the crate `ncdb-plugin`, with its own state, operations and read value, and that exports `plugin()`. |
+| What does the core add to RFC 0004's contract? | Two functions: `decode_state`, which reads a state back from its bytes, and `write`, which turns what the app writes into operations.                        |
+| How do a plugin and the app exchange values?   | As `Data`, one type for both SDKs: RFC 0002's CBOR subset of null, booleans, integers, floats, text, bytes, arrays and maps.                                 |
+| How does a type id reach its code?             | One crate is one namespace. Its `Plugin` lists its types and the rule versions it implements, and the registry maps each type id and rule to its code.       |
+| How does an app hand plugins over?             | `OpenOptions::plugin(acme_ncdb_counter::plugin())` in the Rust SDK, once per plugin.                                                                         |
+| And in TypeScript?                             | Not in v1: a TypeScript member parks plugin fields. `ncdb core build` comes next and builds an app's own wasm core with its plugins.                         |
+| What if a type is not registered?              | The database opens anyway. The field's operations park as `UnknownType`, the field reads as unset, and a write to it is refused with `unknownType`.          |
+| How is a plugin checked?                       | With `ncdb-harness`, a crate that runs RFC 0004's checks C1 to C7 in the plugin's own CI, published after 0.1.                                               |
 
 ## Terms
 
-| Term | Meaning in this RFC |
-| --- | --- |
-| Field type | A merge rule for one kind of field, as RFC 0004 defines it: a state, operations, apply, read and outcome. |
-| Built-in type | A field type in the namespace `ncdb/`, which the core ships ([RFC 0005, "How a field type is referenced"](0005-schema-and-model-lock.md#how-a-field-type-is-referenced)). |
-| Plugin | A Rust crate that implements the field types of one namespace and exports `plugin()`. |
-| Plugin type | A field type of a plugin, named `<namespace>/<name>` in the lock. |
+| Term          | Meaning in this RFC                                                                                                                                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Field type    | A merge rule for one kind of field, as RFC 0004 defines it: a state, operations, apply, read and outcome.                                                                                                                   |
+| Built-in type | A field type in the namespace `ncdb/`, which the core ships ([RFC 0005, "How a field type is referenced"](0005-schema-and-model-lock.md#how-a-field-type-is-referenced)).                                                   |
+| Plugin        | A Rust crate that implements the field types of one namespace and exports `plugin()`.                                                                                                                                       |
+| Plugin type   | A field type of a plugin, named `<namespace>/<name>` in the lock.                                                                                                                                                           |
 | Type id, rule | The field's `type` and `rule` in the lock, such as `acme/counter` and `2`. Together they name one merge rule, which never changes ([RFC 0004, "The plugin contract"](0004-merge-rules-basic-types.md#the-plugin-contract)). |
-| Config | The field's `config` in the lock: the plugin type's options, as the plugin defines them. |
-| Registry | What the core holds at open: for each type id and rule, the code that implements it. |
-| Write intent | What the app writes to a plugin field, which the plugin's `write` turns into operations. |
-| Registered | A type id and rule the registry holds. |
+| Config        | The field's `config` in the lock: the plugin type's options, as the plugin defines them.                                                                                                                                    |
+| Registry      | What the core holds at open: for each type id and rule, the code that implements it.                                                                                                                                        |
+| Write intent  | What the app writes to a plugin field, which the plugin's `write` turns into operations.                                                                                                                                    |
+| Registered    | A type id and rule the registry holds.                                                                                                                                                                                      |
 
 ## Where things stand today
 
@@ -175,14 +175,14 @@ A plugin is code in the member's process. It sees the decrypted content of its f
 
 ## Agreement with GENESIS.md and the decided RFCs
 
-| [GENESIS.md](../../factory/GENESIS.md#principles-in-priority-order) says | This RFC |
-| --- | --- |
-| Principle 1, "The relay never reads content." | A plugin's operations travel inside the encrypted payload; the relay sees nothing new. |
-| Principle 2, "Every copy converges." | The registry keys a type by its rule; a differing rule or `config` is never folded by other code; `ncdb-harness` checks C1 to C7. |
-| Principle 3, "Nothing is lost silently." | A type without code is parked as `UnknownType` and counted, never dropped, and folded once registered. |
-| Principle 4, "Say plainly what it does not do." | [What this does not do](#what-this-does-not-do) and the limits of the registry and the harness. |
-| "Never write content … into logs." | `Debug` of a plugin's state and values prints `[redacted]`. |
-| "Never break an existing client or stored data." | A plugin keeps every rule version it shipped; `config` never changes under a field. |
+| [GENESIS.md](../../factory/GENESIS.md#principles-in-priority-order) says | This RFC                                                                                                                          |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Principle 1, "The relay never reads content."                            | A plugin's operations travel inside the encrypted payload; the relay sees nothing new.                                            |
+| Principle 2, "Every copy converges."                                     | The registry keys a type by its rule; a differing rule or `config` is never folded by other code; `ncdb-harness` checks C1 to C7. |
+| Principle 3, "Nothing is lost silently."                                 | A type without code is parked as `UnknownType` and counted, never dropped, and folded once registered.                            |
+| Principle 4, "Say plainly what it does not do."                          | [What this does not do](#what-this-does-not-do) and the limits of the registry and the harness.                                   |
+| "Never write content … into logs."                                       | `Debug` of a plugin's state and values prints `[redacted]`.                                                                       |
+| "Never break an existing client or stored data."                         | A plugin keeps every rule version it shipped; `config` never changes under a field.                                               |
 
 **Conflict, accepted by the owner.** Principle 7 says behaviour never forks by platform. In v1 a plugin field is available on a Rust member and not on a TypeScript member. The merge result does not fork, since every member that folds the field folds it the same way, but what an app can show does; `ncdb core build` closes the gap.
 

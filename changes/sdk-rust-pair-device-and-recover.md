@@ -1,12 +1,16 @@
 ---
+
 type: feature
 tickets: [NOC-267]
 components: [sdk-rust]
 ---
+
 ## Problem
+
 A device paired into an account joined none of the account's spaces, and an account whose every device was lost could not come back on a new one.
 
 ## Use
+
 Pairing a device now adds it to every space where the pairing device is an admin, and to the account space, with one `DeviceAdded` notice per space; the spaces it could not add the device to come back for the app to ask their admins:
 
 ```rust

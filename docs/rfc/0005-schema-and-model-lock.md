@@ -22,16 +22,16 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 
 ## Terms
 
-| Term | Meaning in this RFC |
-| --- | --- |
-| Schema | The TypeScript module in which a developer describes the model, with the functions of `@nocentraldb/sdk`. |
-| Model | What the schema describes: the collections, their fields and each field's type. |
-| Lock | The file `model.lock.json`, which `ncdb model build` writes from the schema and the previous lock. The core and both SDKs read only the lock. |
-| Collection | A named kind of object, such as `tasks`. Every object belongs to exactly one collection and one space. |
-| Field | A named, typed value of an object, such as `title`. Each field has exactly one field type. |
-| Field type | How a field stores its value and merges concurrent changes (RFC 0004), identified by a type id and a rule version. |
-| Model version | A whole number that `ncdb model build` raises by one each time the model changes. |
-| Old client | An app or agent whose lock has a lower model version than the lock that wrote some of the changes it receives. |
+| Term          | Meaning in this RFC                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schema        | The TypeScript module in which a developer describes the model, with the functions of `@nocentraldb/sdk`.                                     |
+| Model         | What the schema describes: the collections, their fields and each field's type.                                                               |
+| Lock          | The file `model.lock.json`, which `ncdb model build` writes from the schema and the previous lock. The core and both SDKs read only the lock. |
+| Collection    | A named kind of object, such as `tasks`. Every object belongs to exactly one collection and one space.                                        |
+| Field         | A named, typed value of an object, such as `title`. Each field has exactly one field type.                                                    |
+| Field type    | How a field stores its value and merges concurrent changes (RFC 0004), identified by a type id and a rule version.                            |
+| Model version | A whole number that `ncdb model build` raises by one each time the model changes.                                                             |
+| Old client    | An app or agent whose lock has a lower model version than the lock that wrote some of the changes it receives.                                |
 
 The [glossary](../glossary.md) calls the TypeScript module the app's model in code, and uses "schema" only in general. This RFC keeps the module (the schema) and what it describes (the model) apart, because the lock records the second and not the first.
 
@@ -61,10 +61,20 @@ export const model = nc.model({
       dependsOn: nc.links("tasks"),
     },
     {
-      computed: { blocked: nc.reach("dependsOn", { status: ["open", "in_progress"] }) },
-      views: { ready: nc.view("tasks", { where: { blocked: false }, sort: ["priority"] }) },
+      computed: {
+        blocked: nc.reach("dependsOn", { status: ["open", "in_progress"] }),
+      },
+      views: {
+        ready: nc.view("tasks", {
+          where: { blocked: false },
+          sort: ["priority"],
+        }),
+      },
       indexes: {
-        byStatusPriority: nc.index({ where: ["status"], orderBy: ["priority"] }),
+        byStatusPriority: nc.index({
+          where: ["status"],
+          orderBy: ["priority"],
+        }),
         byPriorityDesc: nc.index({ orderBy: ["-priority"] }),
       },
     },
@@ -76,12 +86,12 @@ export type Task = nc.Infer<typeof model.tasks>;
 
 The schema is functions under one namespace, `nc.*`, with chained modifiers, and the model is one exported value. It is what RFC 0001 shows, needs no compiler setting, and lets TypeScript infer the app's types from the model. The styles not taken:
 
-| Rejected | Why |
-| --- | --- |
-| Reuse a validation library's schema (Zod, Valibot) | They describe the shape of a value, not how it merges, and their types do not map to field types. Wrapping them would still need every concept of this RFC, and tie the public API to another project's releases. |
-| A schema language of our own, in its own file (as Prisma does) | A second language to learn, parse and tool. GENESIS.md says the schema is written in TypeScript, and a developer's editor already understands TypeScript. |
-| Table builders in the style of Drizzle | They describe SQL columns and migrations. Our local view is SQLite, but the developer's model is objects with merging fields, and migrations are what the additive-change rule avoids. |
-| Classes with decorators | Decorators describe one object at a time and need a compiler setting; a model is easier to read, diff and infer types from as one value. |
+| Rejected                                                       | Why                                                                                                                                                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reuse a validation library's schema (Zod, Valibot)             | They describe the shape of a value, not how it merges, and their types do not map to field types. Wrapping them would still need every concept of this RFC, and tie the public API to another project's releases. |
+| A schema language of our own, in its own file (as Prisma does) | A second language to learn, parse and tool. GENESIS.md says the schema is written in TypeScript, and a developer's editor already understands TypeScript.                                                         |
+| Table builders in the style of Drizzle                         | They describe SQL columns and migrations. Our local view is SQLite, but the developer's model is objects with merging fields, and migrations are what the additive-change rule avoids.                            |
+| Classes with decorators                                        | Decorators describe one object at a time and need a compiler setting; a model is easier to read, diff and infer types from as one value.                                                                          |
 
 ### Collections
 
@@ -108,21 +118,21 @@ The TypeScript key is the stored name. There is no alias in v1, so the TypeScrip
 
 Each function returns a field. The functions map to the field types of [RFC 0001, "Field types we ship"](0001-nocentraldb.md#field-types-we-ship) and to the merge rules of RFC 0004:
 
-| Function | Field type in the lock | Merge rule (RFC 0004) | Read value |
-| --- | --- | --- | --- |
-| `nc.string()` | `ncdb/string` | Basic value: the last writer wins, losing writes stay as conflicts | A string, NFC-normalised by the SDK on write |
-| `nc.int()` | `ncdb/int` | Basic value | A signed 64-bit integer |
-| `nc.float()` | `ncdb/float` | Basic value | An IEEE 754 binary64 number |
-| `nc.boolean()` | `ncdb/boolean` | Basic value | `true` or `false` |
-| `nc.oneOf([...])` | `ncdb/choice` | Basic value | One of the listed options, or an unknown option kept as written |
-| `nc.date()` | `ncdb/date` | Basic value whose value is a calendar day ([RFC 0004, "Days and points in time"](0004-merge-rules-basic-types.md#days-and-points-in-time)) | A day, with no time and no time zone |
-| `nc.timestamp()` | `ncdb/timestamp` | Basic value whose value is a point in time to the millisecond, in UTC | A point in time |
-| `nc.set(element)` | `ncdb/set` | Set: add wins, lost removals stay readable | The elements, in the order of their canonical bytes |
-| `nc.link("collection")` | `ncdb/link` | Basic value whose value is an object id | The target, with its resolution status |
-| `nc.links("collection")` | `ncdb/links` | Set of object ids | The targets, each with its resolution status |
-| `nc.ref("collection")` | `ncdb/ref` | Basic value whose value is a space id and an object id ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)) | The target's space id and object id; into its own space, its status is a link's; into another space, its state, ok, not accessible or missing, comes from the member's own copies |
-| `nc.richText({ vocabulary })` | `ncdb/richText` | Rich text, a Yjs document ([RFC 0013](0013-rich-text.md)) | Its Markdown |
-| `nc.stream()` | reserved | Later RFC | Later RFC |
+| Function                      | Field type in the lock | Merge rule (RFC 0004)                                                                                                                      | Read value                                                                                                                                                                        |
+| ----------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nc.string()`                 | `ncdb/string`          | Basic value: the last writer wins, losing writes stay as conflicts                                                                         | A string, NFC-normalised by the SDK on write                                                                                                                                      |
+| `nc.int()`                    | `ncdb/int`             | Basic value                                                                                                                                | A signed 64-bit integer                                                                                                                                                           |
+| `nc.float()`                  | `ncdb/float`           | Basic value                                                                                                                                | An IEEE 754 binary64 number                                                                                                                                                       |
+| `nc.boolean()`                | `ncdb/boolean`         | Basic value                                                                                                                                | `true` or `false`                                                                                                                                                                 |
+| `nc.oneOf([...])`             | `ncdb/choice`          | Basic value                                                                                                                                | One of the listed options, or an unknown option kept as written                                                                                                                   |
+| `nc.date()`                   | `ncdb/date`            | Basic value whose value is a calendar day ([RFC 0004, "Days and points in time"](0004-merge-rules-basic-types.md#days-and-points-in-time)) | A day, with no time and no time zone                                                                                                                                              |
+| `nc.timestamp()`              | `ncdb/timestamp`       | Basic value whose value is a point in time to the millisecond, in UTC                                                                      | A point in time                                                                                                                                                                   |
+| `nc.set(element)`             | `ncdb/set`             | Set: add wins, lost removals stay readable                                                                                                 | The elements, in the order of their canonical bytes                                                                                                                               |
+| `nc.link("collection")`       | `ncdb/link`            | Basic value whose value is an object id                                                                                                    | The target, with its resolution status                                                                                                                                            |
+| `nc.links("collection")`      | `ncdb/links`           | Set of object ids                                                                                                                          | The targets, each with its resolution status                                                                                                                                      |
+| `nc.ref("collection")`        | `ncdb/ref`             | Basic value whose value is a space id and an object id ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references))              | The target's space id and object id; into its own space, its status is a link's; into another space, its state, ok, not accessible or missing, comes from the member's own copies |
+| `nc.richText({ vocabulary })` | `ncdb/richText`        | Rich text, a Yjs document ([RFC 0013](0013-rich-text.md))                                                                                  | Its Markdown                                                                                                                                                                      |
+| `nc.stream()`                 | reserved               | Later RFC                                                                                                                                  | Later RFC                                                                                                                                                                         |
 
 `nc.set` takes one of the basic value functions as its element, except `nc.date()` and `nc.timestamp()`: `nc.set(nc.string())`, `nc.set(nc.oneOf(["bug", "feature"]))`. A set of links is `nc.links`, not `nc.set(nc.link(...))`.
 
@@ -166,16 +176,23 @@ export const model = nc.model({
 `nc.ref` takes one collection name, or a list of them, as `nc.link` does: `nc.ref(["customers", "leads"])`. It stores the target's space id and object id, and merges as a basic value: the last writer wins ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)). A reference reads like a link in the schema and in the lock, and the one thing a developer has to learn is that the target may live in another space. One collection only was not taken, because a field that may point to a customer or a lead would need two fields; nor was `nc.ref()` to any object, with no collection, because the SDK could neither type the target nor check its collection. Adding a collection to `targets` is accepted and removing one is refused, as for links ([The additive-change rule](#the-additive-change-rule)). The lock writes it as a link, with its own type id:
 
 ```json
-{ "customer": { "rule": 1, "since": 1, "targets": ["customers"], "type": "ncdb/ref" } }
+{
+  "customer": {
+    "rule": 1,
+    "since": 1,
+    "targets": ["customers"],
+    "type": "ncdb/ref"
+  }
+}
 ```
 
 `byCustomer` finds all orders of one customer in one equality lookup (see [Indexes](#indexes)). The index holds one column per reference, the space id followed by the object id, 32 bytes compared by their bytes, as stored and whatever its state; an unset reference, and a value that does not fit, index as unset ([RFC 0006, "Declared indexes"](0006-local-view.md#declared-indexes)). So the index is the same on every member of the space. Two columns, the space id and the object id, were not taken, because one field would become two columns, which no other type does; nor was the object id only, because an object id is unique only in its space, so a hostile member could make an order match a customer of another space.
 
 `nc.ref` is the one function for a reference to one object, wherever the target lives ([RFC 0018, "One function, two cases"](0018-model-api-for-placement.md#one-function-two-cases)). A reference field takes `{ space, id }`, an object the SDK read, of which it takes `$space` and `$id`, or a bare object id, which names the written object's own space ([RFC 0009, "Field operations per field type"](0009-sdk-api.md#field-operations-per-field-type)). The value is stored as `[space id, object id]` in every case.
 
-On read, the SDK resolves a reference into the space of the object that holds it as a link, from that space's copy alone: ok, deleted, missing, wrong collection or moved, the same on every member of the space ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)). It resolves a reference into another space from the member's own copies to one of three states: ok, not accessible (the member is not in the target's space) or missing (not arrived, or deleted). That state differs from member to member, so nothing stored depends on it (principle 2): computed fields and views never follow a reference into another space, no index holds a reference's state, and the read object does not carry it ([Types for the app](#types-for-the-app)). `space.inspect` gives the state per reference as `status`: a link's statuses for an in-space reference, `"ok"`, `"notAccessible"` or `"missing"` for a cross-space one, next to the reference's conflicts, and `$conflicts` names the field for its conflicts only, never for its state ([RFC 0009, "Conflicts, lost removals and link states"](0009-sdk-api.md#conflicts-lost-removals-and-link-states)). So a read object stays a function of its own space, and the state appears where a link's status already does. A read object that carries the state was not taken: two members with the same copy of the space would read different objects, and a view could not hold them. Nor does the SDK read the target along with the reference: every read of an order then reads a second space, and the read object would depend on two spaces.
+On read, the SDK resolves a reference into the space of the object that holds it as a link, from that space's copy alone: ok, deleted, missing, wrong collection or moved, the same on every member of the space ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)). It resolves a reference into another space from the member's own copies to one of three states: ok, not accessible (the member is not in the target's space) or missing (not arrived, or deleted). That state differs from member to member, so no shared state depends on it (principle 2): computed fields and views never follow a reference into another space, an index on the reference holds its value and not its state, and the read object does not carry it ([Types for the app](#types-for-the-app)). An index through the reference depends on the state, and is member-local information ([Indexes](#indexes); [RFC 0018, R2](0018-model-api-for-placement.md#r2-an-index-through-a-reference-with-fields-of-the-referenced-object)). `space.inspect` gives the state per reference as `status`: a link's statuses for an in-space reference, `"ok"`, `"notAccessible"` or `"missing"` for a cross-space one, next to the reference's conflicts, and `$conflicts` names the field for its conflicts only, never for its state ([RFC 0009, "Conflicts, lost removals and link states"](0009-sdk-api.md#conflicts-lost-removals-and-link-states)). So a read object stays a function of its own space, and the state appears where a link's status already does. A read object that carries the state was not taken: two members with the same copy of the space would read different objects, and a view could not hold them. Nor does the SDK read the target along with the reference: every read of an order then reads a second space, and the read object would depend on two spaces.
 
-A subscription re-runs when the referencing object changes, not when the target arrives, changes or is deleted, and not when the member joins or leaves the target's space: RFC 0006's notifications carry the objects a fold touched, in the space it folded, and the app already holds the target's id to subscribe to it. A subscription that follows the state would need a reverse map across spaces in the core, and a fold in one space would notify the queries of another. An app that shows the target reads it, and subscribes to it, in the target's space.
+A subscription re-runs when the referencing object changes, not when the target arrives, changes or is deleted, and not when the member joins or leaves the target's space: RFC 0006's notifications carry the objects a fold touched, in the space it folded, and the app already holds the target's id to subscribe to it. An app that shows the target reads it, and subscribes to it, in the target's space. A subscription on an index through the reference is the one exception: the fold of a change to the target fills the values the index reads beside each referencing object, and counts that object as touched, so the query re-runs when the target changes in its own space ([RFC 0018, "Subscriptions"](0018-model-api-for-placement.md#how-the-view-keeps-it)).
 
 A reference gives no access to the target's space, and keeps no referential integrity. [RFC 0004, "What this does not do"](0004-merge-rules-basic-types.md#what-this-does-not-do) states its limits.
 
@@ -210,17 +227,24 @@ export const model = nc.model({
 The lock writes each as a basic value, with its own type id:
 
 ```json
-{ "birthday": { "personal": { "person": "self" }, "rule": 1, "since": 1, "type": "ncdb/date" } }
+{
+  "birthday": {
+    "personal": { "person": "self" },
+    "rule": 1,
+    "since": 1,
+    "type": "ncdb/date"
+  }
+}
 ```
 
 **How the SDKs give them to the app.**
 
-| | Day, `nc.date()` | Point in time, `nc.timestamp()` |
-| --- | --- | --- |
-| TypeScript, read and write | A `string` `"YYYY-MM-DD"`, such as `"2026-11-21"` | A JavaScript `Date` |
-| Rust, read and write | `Date`, with `Date::new(2026, 11, 21)`, `year()`, `month()`, `day()`, and `"2026-11-21"` as its `Display` and `FromStr` | `Timestamp`, with `Timestamp::from_millis(1795288124636)`, `as_millis()`, `TryFrom` conversions from and to `std::time::SystemTime`, and `"2026-11-21T19:08:44.636Z"` as its `Display` |
-| Written with | `{ birthday: "1990-04-02" }`, and in Rust `Value::from(date)` | `{ occurredAt: new Date() }`, and in Rust `Value::from(timestamp)` |
-| Refused with `invalidValue` | A text that is not `YYYY-MM-DD`, a day that does not exist (`"2026-02-30"`), a year outside 1 to 9999, or a `Date` | An invalid `Date` (`new Date("x")`), one outside the years 1 to 9999, or a `string` or `number` |
+|                             | Day, `nc.date()`                                                                                                        | Point in time, `nc.timestamp()`                                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript, read and write  | A `string` `"YYYY-MM-DD"`, such as `"2026-11-21"`                                                                       | A JavaScript `Date`                                                                                                                                                                    |
+| Rust, read and write        | `Date`, with `Date::new(2026, 11, 21)`, `year()`, `month()`, `day()`, and `"2026-11-21"` as its `Display` and `FromStr` | `Timestamp`, with `Timestamp::from_millis(1795288124636)`, `as_millis()`, `TryFrom` conversions from and to `std::time::SystemTime`, and `"2026-11-21T19:08:44.636Z"` as its `Display` |
+| Written with                | `{ birthday: "1990-04-02" }`, and in Rust `Value::from(date)`                                                           | `{ occurredAt: new Date() }`, and in Rust `Value::from(timestamp)`                                                                                                                     |
+| Refused with `invalidValue` | A text that is not `YYYY-MM-DD`, a day that does not exist (`"2026-02-30"`), a year outside 1 to 9999, or a `Date`      | An invalid `Date` (`new Date("x")`), one outside the years 1 to 9999, or a `string` or `number`                                                                                        |
 
 - **A day in TypeScript is a `string`.** The text sorts, compares with `===`, survives `JSON.stringify` unchanged and reads as what it is. A JavaScript `Date` was not taken for a day: a `Date` is a point in time, and which day it falls on depends on a time zone the SDK cannot know, so a birthday written at midnight in Berlin would read as the day before in New York. `Temporal.PlainDate`, the type JavaScript's Temporal adds for exactly this, was not taken for v1: the SDK would need it in every engine it supports, or ship a polyfill. A field function typed `Temporal.PlainDate` can come later, with the same field type `ncdb/date`, as a `bigint` variant of `nc.int` can.
 - **A point in time in TypeScript is a `Date`.** It holds exactly a millisecond in UTC, which is the field's value, and every library that formats dates takes it. The read gives a new `Date` each time, so an app that changes it changes nothing stored. A `number` of milliseconds was not taken: `nc.Infer` could not tell it from an `nc.int`, and an app would write seconds where milliseconds are meant without an error. An ISO text was not taken: an app could write `"2026-11-21T20:08:44+01:00"`, and the SDK would have to choose what that means.
@@ -261,6 +285,7 @@ GENESIS.md's principle 6 says queries run only through declared indexes. The sch
 - The option `scope: "space"` puts the space id before the index's fields, so that a query on it runs in one space, through `space.find` ([RFC 0009, "Queries and indexes"](0009-sdk-api.md#queries-and-indexes)). Without it, an index spans every space of the member. Where the space id goes among the index's columns is RFC 0006's.
 - An index can use basic values (`nc.string`, `nc.int`, `nc.float`, `nc.boolean`, `nc.oneOf`, `nc.date`, `nc.timestamp`), single links (`nc.link`) and references (`nc.ref`). A reference indexes as one column, the target's space id followed by its object id, as stored and whatever its state, so the index is the same on every member of the space ([RFC 0006, "Declared indexes"](0006-local-view.md#declared-indexes)). Sets, many links, rich text, streams and plugin types cannot be indexed in v1: a field with many values, or with no order of its own, needs its own rule for which rows it puts in an index. Computed fields in indexes belong to the computed-fields RFC.
 - A personal field can be indexed. The view holds it in plaintext on the device anyway, and erases it from the view and its indexes after a shred (RFC 0006).
+- An index may name a field of the object a reference names, a through field, written `reference.field`, in `where` and in `orderBy`: `nc.index({ where: ["area", "project.state"], orderBy: ["-project.priority"] })` ([RFC 0018, R2](0018-model-api-for-placement.md#r2-an-index-through-a-reference-with-fields-of-the-referenced-object)). The reference is an `nc.ref` field of the collection, an edge's end or any other. The field is declared, with one field type that an index takes, in every collection the reference names, and it takes one step only: `project.area.name` is refused. A query fixes a through field with a value of the target's field type, and each item of a page carries the targets under `$targets`. Such an index holds only the rows whose every reference it reads through resolves to ok, with the targets' values as this member's copies hold them, so it is member-local information, as a reference's state is: two members of one space can page the same query and find different rows.
 
 Everything else about an index is [RFC 0006, "Declared indexes and ordered pages"](0006-local-view.md#declared-indexes-and-ordered-pages): every index ends with the space id and the object id so its order is total, how values compare (text by its UTF-8 bytes, unset first in ascending order), the one query shape, the check that every query uses its index, and keyset cursors.
 
@@ -282,11 +307,11 @@ ncdb model check            # in CI: fails if the lock is out of date or the cha
 
 The lock is JSON, in one canonical form, so a reviewer reads the change to the model in the pull request, and every runtime parses it the same way. The forms not taken:
 
-| Rejected | Why |
-| --- | --- |
+| Rejected                                                                   | Why                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The SDKs read the TypeScript, or code generated from it, instead of a lock | The Rust core cannot read TypeScript, and generated code has no history. The lock is a small, versioned contract that every runtime reads the same way. Typed code can be generated from the lock later. |
-| A lock without history, only the current model | The build could not tell an added field from a renamed one, so it could not refuse a non-additive change. `since` and deprecated entries are the history the check needs. |
-| YAML or CBOR for the lock | YAML parses differently in different libraries; CBOR, like the changes, is not readable in a pull request. JSON is read the same everywhere and reviewed like code. |
+| A lock without history, only the current model                             | The build could not tell an added field from a renamed one, so it could not refuse a non-additive change. `since` and deprecated entries are the history the check needs.                                |
+| YAML or CBOR for the lock                                                  | YAML parses differently in different libraries; CBOR, like the changes, is not readable in a pull request. JSON is read the same everywhere and reviewed like code.                                      |
 
 ### An example
 
@@ -394,36 +419,36 @@ The hash in the example is computed from the example as shown, without the rich-
 
 At the top:
 
-| Key | Meaning |
-| --- | --- |
-| `format` | The version of the lock's own format. This RFC defines format 1. A reader that does not know the format refuses the lock, because the lock ships with the app and a mismatch is a build error, not data to keep. A later format is a superset of the previous one, and every SDK reads every earlier format. Within a format, a later lock may add an optional key that changes no merge rule, such as a rich-text field's `vocabulary`; a reader ignores a key it does not know, so an older core reads such a lock and folds it as a newer core does. |
-| `model.id` | 128 random bits in hex, drawn by the first `ncdb model build` of the app and never changed. It names the model's lineage, so the SDK can refuse a lock that is not a successor of the newest one it opened the database with (see [Two checks: at build and on the device](#two-checks-at-build-and-on-the-device)). |
-| `model.version` | The model version: 1 for the first build, one higher for each build that changes the model. A build that changes only descriptions keeps the version. |
-| `model.hash` | `sha256:` and the SHA-256 hash of the canonical JSON (RFC 8785) of `format`, `plugins` and `collections`, with every `description` removed. It identifies the model's content: two locks with the same hash describe the same model. It is a fingerprint, not a security feature. |
-| `plugins` | The plugins whose field types the model uses, by namespace (see [How a field type is referenced](#how-a-field-type-is-referenced)). |
-| `collections` | The collections, by name. |
+| Key             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`        | The version of the lock's own format. This RFC defines format 1. A reader that does not know the format refuses the lock, because the lock ships with the app and a mismatch is a build error, not data to keep. A later format is a superset of the previous one, and every SDK reads every earlier format. Within a format, a later lock may add an optional key that changes no merge rule, such as a rich-text field's `vocabulary`; a reader ignores a key it does not know, so an older core reads such a lock and folds it as a newer core does. |
+| `model.id`      | 128 random bits in hex, drawn by the first `ncdb model build` of the app and never changed. It names the model's lineage, so the SDK can refuse a lock that is not a successor of the newest one it opened the database with (see [Two checks: at build and on the device](#two-checks-at-build-and-on-the-device)).                                                                                                                                                                                                                                    |
+| `model.version` | The model version: 1 for the first build, one higher for each build that changes the model. A build that changes only descriptions keeps the version.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `model.hash`    | `sha256:` and the SHA-256 hash of the canonical JSON (RFC 8785) of `format`, `plugins` and `collections`, with every `description` removed. It identifies the model's content: two locks with the same hash describe the same model. It is a fingerprint, not a security feature.                                                                                                                                                                                                                                                                       |
+| `plugins`       | The plugins whose field types the model uses, by namespace (see [How a field type is referenced](#how-a-field-type-is-referenced)).                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `collections`   | The collections, by name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 The number is what a person and an error message can use ("needs model version 7"), the hash says whether two locks describe the same model, the lineage id catches a lock that was started over, and `since` lets an old client say which version it is missing. A content hash only was not taken, because no person can read which version is newer; nor were semantic versions: every accepted change is additive, so a model never has a breaking version, and a whole number that grows by one says all there is.
 
 Per collection: `since` (the model version that added it), `fields`, `computed` and `views` (names only, each with its `since`), `indexes`, `deprecated` and `deprecatedReason` when the collection is deprecated, as for a field, and for an edge collection `edge`, its two end names in the order of `nc.edge`'s `ends`. Each end is a field of type `ncdb/ref`, or `ncdb/link` when it is the `person` of a personal field ([References into another space](#references-into-another-space)), with its index `by` and the end's name on that field alone, `equal` 1. A reader that does not know `edge` reads the collection as a collection with two references and folds it the same way.
 
-Per index: `fields`, an array in index order of `{ "field", "direction" }` with `direction` always written out as `"asc"` or `"desc"`; `equal`, the number of leading fields a query fixes, always written out; `scope`, written as `"space"` for an index with `scope: "space"` and left out for an index that spans every space; and `since`.
+Per index: `fields`, an array in index order of `{ "field", "direction" }`, where `field` is a field of the collection or a through field written as its path, such as `"project.state"`, and `direction` is always written out as `"asc"` or `"desc"`; `equal`, the number of leading fields a query fixes, always written out; `scope`, written as `"space"` for an index with `scope: "space"` and left out for an index that spans every space; and `since`. A field name never holds a dot, so a core that does not know through fields refuses a lock with one as an unknown field, instead of reading the index on a field of its own collection ([RFC 0018, "The form"](0018-model-api-for-placement.md#the-form-2)).
 
 Per field:
 
-| Key | Meaning |
-| --- | --- |
-| `type` | The field type id, such as `ncdb/string` or `acme/counter`. |
-| `rule` | The version of the field type's merge rule (RFC 0004, "The plugin contract"). |
-| `since` | The model version that added the field. |
-| `options` | For `ncdb/choice`: the options, in the order the schema lists them. |
-| `of` | For `ncdb/set`: the element's type, with `options` when the element is a choice. |
-| `targets` | For `ncdb/link`, `ncdb/links` and `ncdb/ref`: the collections a target may be in. |
-| `personal` | For a personal field: `{ "person": "self" }` or `{ "person": "<link field>" }`. |
-| `description` | The text of `.describe()`. |
-| `deprecated` | The model version that deprecated the field, and `deprecatedReason`, the text of `.deprecated()`. |
-| `config` | For a plugin's field type: its options, as the plugin defines them. |
-| `vocabulary` | For `ncdb/richText`: `nodes` and `marks`, the names its editor's schema holds, each sorted; left out when both are empty. |
+| Key           | Meaning                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `type`        | The field type id, such as `ncdb/string` or `acme/counter`.                                                               |
+| `rule`        | The version of the field type's merge rule (RFC 0004, "The plugin contract").                                             |
+| `since`       | The model version that added the field.                                                                                   |
+| `options`     | For `ncdb/choice`: the options, in the order the schema lists them.                                                       |
+| `of`          | For `ncdb/set`: the element's type, with `options` when the element is a choice.                                          |
+| `targets`     | For `ncdb/link`, `ncdb/links` and `ncdb/ref`: the collections a target may be in.                                         |
+| `personal`    | For a personal field: `{ "person": "self" }` or `{ "person": "<link field>" }`.                                           |
+| `description` | The text of `.describe()`.                                                                                                |
+| `deprecated`  | The model version that deprecated the field, and `deprecatedReason`, the text of `.deprecated()`.                         |
+| `config`      | For a plugin's field type: its options, as the plugin defines them.                                                       |
+| `vocabulary`  | For `ncdb/richText`: `nodes` and `marks`, the names its editor's schema holds, each sorted; left out when both are empty. |
 
 ### Canonical form
 
@@ -444,7 +469,7 @@ A field type is referenced by its **type id** and its **rule version**:
 }
 ```
 
-  A field then reads `{ "type": "acme/counter", "rule": 2, "since": 3 }`. The package version is not in the lock: the type id and the rule version are the contract (RFC 0004: a merge rule never changes under the same type id and rule version), and any package version that implements that rule will do.
+A field then reads `{ "type": "acme/counter", "rule": 2, "since": 3 }`. The package version is not in the lock: the type id and the rule version are the contract (RFC 0004: a merge rule never changes under the same type id and rule version), and any package version that implements that rule will do.
 
 A client must run the exact rule version the lock names. Because the build refuses to move an existing field to another rule version (see the next section), an app that opens with its own lock always has the rule for every built-in field in it, and for every plugin field whose plugin it registers. A field whose plugin it does not register is parked, never folded by a guess ([RFC 0011, "A type that is not registered"](0011-plugin-field-types.md#a-type-that-is-not-registered)).
 
@@ -454,41 +479,41 @@ GENESIS.md gives up "free schema changes (rename, retype, delete a field)" so th
 
 ### Accepted
 
-| Change | Why old clients still work |
-| --- | --- |
-| Add a collection | Old clients park operations on it (RFC 0002) and fold them after an upgrade. |
-| Add a field to a collection | The same. Objects written before read the new field as unset. |
-| Add a personal field | As adding a field. |
-| Append an option to a choice, or to a set of choices | Old clients keep the new option as written and read it as an unknown option (RFC 0004). |
+| Change                                                   | Why old clients still work                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a collection                                         | Old clients park operations on it (RFC 0002) and fold them after an upgrade.                                                                                                                                                                                                                                          |
+| Add a field to a collection                              | The same. Objects written before read the new field as unset.                                                                                                                                                                                                                                                         |
+| Add a personal field                                     | As adding a field.                                                                                                                                                                                                                                                                                                    |
+| Append an option to a choice, or to a set of choices     | Old clients keep the new option as written and read it as an unknown option (RFC 0004).                                                                                                                                                                                                                               |
 | Add a node or a mark to a rich-text field's `vocabulary` | The vocabulary is no part of the merge rule, so every client folds the field as before. An older app's editor meets the new name as a node it does not know, and the binding's three measures keep it editing ([RFC 0013, "An editor that cannot show a node"](0013-rich-text.md#an-editor-that-cannot-show-a-node)). |
-| Add a collection to a link's or a reference's `targets` | Old clients keep the link and read its status as **wrong collection** (RFC 0004), and keep the reference and read its state as **missing** ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)), until they upgrade. |
-| Add a computed field or a view (name only, for now) | Computed values are derived locally; they are not in the changes. |
-| Add, change or remove an index, or change its scope | Indexes are built locally from the view (RFC 0006) and never travel in a change. A page cursor names its index and the model hash (RFC 0006), so a cursor from before the change is refused, not misread. |
-| Add, change or remove a description | Descriptions change no data. The model version stays. |
-| Deprecate a field or a collection | It stays in the lock and in the data. The SDK stops offering it to the app. |
-| Use a new plugin type for a new field | As adding a field. |
+| Add a collection to a link's or a reference's `targets`  | Old clients keep the link and read its status as **wrong collection** (RFC 0004), and keep the reference and read its state as **missing** ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)), until they upgrade.                                                                                |
+| Add a computed field or a view (name only, for now)      | Computed values are derived locally; they are not in the changes.                                                                                                                                                                                                                                                     |
+| Add, change or remove an index, or change its scope      | Indexes are built locally from the view (RFC 0006) and never travel in a change. A page cursor names its index and the model hash (RFC 0006), so a cursor from before the change is refused, not misread.                                                                                                             |
+| Add, change or remove a description                      | Descriptions change no data. The model version stays.                                                                                                                                                                                                                                                                 |
+| Deprecate a field or a collection                        | It stays in the lock and in the data. The SDK stops offering it to the app.                                                                                                                                                                                                                                           |
+| Use a new plugin type for a new field                    | As adding a field.                                                                                                                                                                                                                                                                                                    |
 
 Appending options and adding targets are accepted because a task board without a way to add a status is not usable for long, and old clients lose nothing. Only new collections, new fields and descriptions, with options and link targets fixed once added, was not taken. This relies on the reading of GENESIS.md in [Agreement with GENESIS.md](#agreement-with-genesismd).
 
 ### Refused
 
-| Change | Why it is refused |
-| --- | --- |
-| Remove or rename a collection or a field | Changes carry names. Data written under the old name would belong to nothing; an old client would keep writing the old name. Deprecate instead. |
-| Change a field's type | Two clients would merge the same changes by different rules and diverge (principle 2). |
-| Move a field to a new rule version of its type | RFC 0004 allows a new rule version only with a migration that every member runs before the schema uses it. Migrations are a later RFC; until it exists, the build refuses. A new field can use the new rule version at once, and the old field can be deprecated. |
-| Change a plugin field's `config` | A plugin type's `config` is part of its merge rule: two members that fold one field with different options could diverge (principle 2). A `config` that appears or disappears is a change too, since a field folded without options and the same field folded with them could merge differently; configs compare as JSON values, so another key order is no change (NOC-251; [decision](../../factory/decisions/2026-11-12-NOC-251-a-plugin-config-that-appears-or-disappears-is-a-change.md)). Add a new field with the new `config`, and deprecate the old one (2026-11-12, NOC-232; [RFC 0011, "A type that is not registered"](0011-plugin-field-types.md#a-type-that-is-not-registered)). |
-| Remove, rename or reorder an option of a choice | Stored values name options; order may become sort order in views. |
-| Remove a node or a mark from a rich-text field's `vocabulary` | Content written with the name would hold a node or a mark the app no longer declares, and the binding would refuse the editor that still writes it. Keep the name. |
-| Remove a collection from a link's or a reference's `targets` | Existing links would turn from **ok** to **wrong collection**, and references from **ok** to **missing**, on upgraded clients only. |
-| Mark an existing field as personal | The field's earlier values are already in the log in plain form, under the space key only. Destroying a person key would not erase them, and a reader would believe it did (principle 4). Add a new personal field instead. |
-| Unmark a personal field, or change its `person` | Old values stay sealed under person keys; new ones would not be. The field would be half erasable. |
-| Turn a collection into an edge, an edge into a collection, or change an edge's ends or their order | An edge's object id derives from its ends in the order of `edge` ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)); existing objects would no longer be found from their ends, and one pair could hold two edges. Add a new edge collection, and deprecate the old one. |
-| Undeprecate a field | Old clients that stopped writing it would not write it again. Add a new field instead. |
-| An index on a field that cannot be indexed, on an unknown field, or with an `equal` larger than its number of fields | The core could not build it, or no query could use it. |
-| An edge whose two ends share a name, whose end is no reference field, or whose end lacks its index | The SDK could not derive the edge's id from its ends, or find an end's edges with one lookup. |
-| A collection or field name that breaks the naming rules, or collides in case with another name in its scope | The local view could not store it. |
-| A lock with another `model.id` or a lower `model.version` than the previous one | It is not a successor of the previous model. |
+| Change                                                                                                               | Why it is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remove or rename a collection or a field                                                                             | Changes carry names. Data written under the old name would belong to nothing; an old client would keep writing the old name. Deprecate instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Change a field's type                                                                                                | Two clients would merge the same changes by different rules and diverge (principle 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Move a field to a new rule version of its type                                                                       | RFC 0004 allows a new rule version only with a migration that every member runs before the schema uses it. Migrations are a later RFC; until it exists, the build refuses. A new field can use the new rule version at once, and the old field can be deprecated.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Change a plugin field's `config`                                                                                     | A plugin type's `config` is part of its merge rule: two members that fold one field with different options could diverge (principle 2). A `config` that appears or disappears is a change too, since a field folded without options and the same field folded with them could merge differently; configs compare as JSON values, so another key order is no change (NOC-251; [decision](../../factory/decisions/2026-11-12-NOC-251-a-plugin-config-that-appears-or-disappears-is-a-change.md)). Add a new field with the new `config`, and deprecate the old one (2026-11-12, NOC-232; [RFC 0011, "A type that is not registered"](0011-plugin-field-types.md#a-type-that-is-not-registered)). |
+| Remove, rename or reorder an option of a choice                                                                      | Stored values name options; order may become sort order in views.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Remove a node or a mark from a rich-text field's `vocabulary`                                                        | Content written with the name would hold a node or a mark the app no longer declares, and the binding would refuse the editor that still writes it. Keep the name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Remove a collection from a link's or a reference's `targets`                                                         | Existing links would turn from **ok** to **wrong collection**, and references from **ok** to **missing**, on upgraded clients only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Mark an existing field as personal                                                                                   | The field's earlier values are already in the log in plain form, under the space key only. Destroying a person key would not erase them, and a reader would believe it did (principle 4). Add a new personal field instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Unmark a personal field, or change its `person`                                                                      | Old values stay sealed under person keys; new ones would not be. The field would be half erasable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Turn a collection into an edge, an edge into a collection, or change an edge's ends or their order                   | An edge's object id derives from its ends in the order of `edge` ([RFC 0018, "Unique per pair"](0018-model-api-for-placement.md#unique-per-pair)); existing objects would no longer be found from their ends, and one pair could hold two edges. Add a new edge collection, and deprecate the old one.                                                                                                                                                                                                                                                                                                                                                                                         |
+| Undeprecate a field                                                                                                  | Old clients that stopped writing it would not write it again. Add a new field instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| An index on a field that cannot be indexed, on an unknown field, or with an `equal` larger than its number of fields | The core could not build it, or no query could use it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| An edge whose two ends share a name, whose end is no reference field, or whose end lacks its index                   | The SDK could not derive the edge's id from its ends, or find an end's edges with one lookup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| A collection or field name that breaks the naming rules, or collides in case with another name in its scope          | The local view could not store it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| A lock with another `model.id` or a lower `model.version` than the previous one                                      | It is not a successor of the previous model.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 A member that is offline for weeks cannot be shown to run a new rule version, so refusing to move an existing field to one keeps RFC 0004's rule without a large design v1 can avoid. Writing the migrations RFC before v1, and allowing it from the start, was not taken; nor was allowing it once a stated share of members runs the new version, without a migration, which diverges for every member it misses.
 
@@ -582,7 +607,10 @@ export const model = nc.model({
   customers: nc.collection({
     name: nc.string().personal({ person: "self" }),
     address: nc.string().personal({ person: "self" }),
-    birthDate: nc.string().personal({ person: "self" }).describe("ISO 8601 date, YYYY-MM-DD."),
+    birthDate: nc
+      .string()
+      .personal({ person: "self" })
+      .describe("ISO 8601 date, YYYY-MM-DD."),
     segment: nc.oneOf(["lead", "active", "former"]),
   }),
 });
@@ -657,57 +685,57 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 
 **Schema functions** (from `@nocentraldb/sdk`, under the namespace `nc`):
 
-| Name | What it is | Origin |
-| --- | --- | --- |
-| `nc` | The namespace export of `@nocentraldb/sdk` that holds the schema functions | RFC 0001 |
-| `nc.model` | Declares the model: the collections by name | RFC 0001 |
-| `nc.collection` | Declares a collection: its fields, and the places `computed` and `views` | RFC 0001 |
-| `nc.edge` | Declares an edge collection: two ends, fields and options as `nc.collection` takes them | RFC 0018 |
-| `nc.string` | A string, basic value | RFC 0001 |
-| `nc.int` | A signed 64-bit integer, basic value | RFC 0001 |
-| `nc.float` | A binary64 number, basic value | new |
-| `nc.boolean` | A boolean, basic value | new |
-| `nc.oneOf` | A choice from a fixed list of options, basic value | RFC 0001 |
-| `nc.date` | A calendar day, basic value | new |
-| `nc.timestamp` | A point in time to the millisecond, in UTC, basic value | new |
-| `nc.set` | A set of basic values | new |
-| `nc.link` | A link to one object | new |
-| `nc.links` | Links to many objects | RFC 0001 |
-| `nc.ref` | A reference to one object, which may live in another space | new |
-| `nc.richText` | Rich text, with the option `vocabulary` (`nodes`, `marks`) | RFC 0013 |
-| `nc.stream` | A stream | reserved |
-| `nc.reach` | A computed function | RFC 0001, reserved |
-| `nc.view` | A view | RFC 0001, reserved |
-| `nc.Infer` | The TypeScript type of an object of a collection, as the app reads it | new |
-| `.personal(` | Modifier: marks a field personal, with the option `person` (`"self"` or a link field's name) | new |
-| `.describe(` | Modifier: a description, copied into the lock | new |
-| `.deprecated(` | Modifier: keeps a field or a collection in the model and the data, hides it from the app | new |
-| `computed`, `views` | Two places in `nc.collection`'s second argument | RFC 0001 |
-| `indexes` | The place for indexes in `nc.collection`'s second argument | new |
-| `nc.index` | Declares an index: fields in order, with the options `equal` and `scope` (`"space"`, [RFC 0009](0009-sdk-api.md#queries-and-indexes)) and, per field, `field` and `direction` (`"asc"`, `"desc"`) | new |
+| Name                | What it is                                                                                                                                                                                        | Origin             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `nc`                | The namespace export of `@nocentraldb/sdk` that holds the schema functions                                                                                                                        | RFC 0001           |
+| `nc.model`          | Declares the model: the collections by name                                                                                                                                                       | RFC 0001           |
+| `nc.collection`     | Declares a collection: its fields, and the places `computed` and `views`                                                                                                                          | RFC 0001           |
+| `nc.edge`           | Declares an edge collection: two ends, fields and options as `nc.collection` takes them                                                                                                           | RFC 0018           |
+| `nc.string`         | A string, basic value                                                                                                                                                                             | RFC 0001           |
+| `nc.int`            | A signed 64-bit integer, basic value                                                                                                                                                              | RFC 0001           |
+| `nc.float`          | A binary64 number, basic value                                                                                                                                                                    | new                |
+| `nc.boolean`        | A boolean, basic value                                                                                                                                                                            | new                |
+| `nc.oneOf`          | A choice from a fixed list of options, basic value                                                                                                                                                | RFC 0001           |
+| `nc.date`           | A calendar day, basic value                                                                                                                                                                       | new                |
+| `nc.timestamp`      | A point in time to the millisecond, in UTC, basic value                                                                                                                                           | new                |
+| `nc.set`            | A set of basic values                                                                                                                                                                             | new                |
+| `nc.link`           | A link to one object                                                                                                                                                                              | new                |
+| `nc.links`          | Links to many objects                                                                                                                                                                             | RFC 0001           |
+| `nc.ref`            | A reference to one object, which may live in another space                                                                                                                                        | new                |
+| `nc.richText`       | Rich text, with the option `vocabulary` (`nodes`, `marks`)                                                                                                                                        | RFC 0013           |
+| `nc.stream`         | A stream                                                                                                                                                                                          | reserved           |
+| `nc.reach`          | A computed function                                                                                                                                                                               | RFC 0001, reserved |
+| `nc.view`           | A view                                                                                                                                                                                            | RFC 0001, reserved |
+| `nc.Infer`          | The TypeScript type of an object of a collection, as the app reads it                                                                                                                             | new                |
+| `.personal(`        | Modifier: marks a field personal, with the option `person` (`"self"` or a link field's name)                                                                                                      | new                |
+| `.describe(`        | Modifier: a description, copied into the lock                                                                                                                                                     | new                |
+| `.deprecated(`      | Modifier: keeps a field or a collection in the model and the data, hides it from the app                                                                                                          | new                |
+| `computed`, `views` | Two places in `nc.collection`'s second argument                                                                                                                                                   | RFC 0001           |
+| `indexes`           | The place for indexes in `nc.collection`'s second argument                                                                                                                                        | new                |
+| `nc.index`          | Declares an index: fields in order, with the options `equal` and `scope` (`"space"`, [RFC 0009](0009-sdk-api.md#queries-and-indexes)) and, per field, `field` and `direction` (`"asc"`, `"desc"`) | new                |
 
 **CLI** (`ncdb`):
 
-| Name | What it does | Origin |
-| --- | --- | --- |
-| `ncdb model build` | Reads the schema and the previous lock, checks the change, writes `model.lock.json` | RFC 0001 |
-| `ncdb model check` | The same check, writes nothing, fails if the lock is out of date or the change is refused | new |
-| `--model`, `--lock` | The paths of the schema module and the lock; defaults `./model.ts` and `./model.lock.json` | new |
+| Name                | What it does                                                                               | Origin   |
+| ------------------- | ------------------------------------------------------------------------------------------ | -------- |
+| `ncdb model build`  | Reads the schema and the previous lock, checks the change, writes `model.lock.json`        | RFC 0001 |
+| `ncdb model check`  | The same check, writes nothing, fails if the lock is out of date or the change is refused  | new      |
+| `--model`, `--lock` | The paths of the schema module and the lock; defaults `./model.ts` and `./model.lock.json` | new      |
 
 **`model.lock.json`** (an on-disk format):
 
-| Name | Origin |
-| --- | --- |
-| The file name `model.lock.json` | RFC 0001 |
-| Top-level keys `format`, `model` (`id`, `version`, `hash`), `plugins`, `collections` | new |
-| Collection keys `since`, `fields`, `computed`, `views`, `indexes`, `deprecated`, `deprecatedReason` | new |
-| Collection key `edge` | RFC 0018 |
-| Index keys `fields` (`field`, `direction`), `equal`, `scope`, `since` | new |
-| Field keys `type`, `rule`, `since`, `options`, `of`, `targets`, `personal` (`person`), `description`, `deprecated`, `deprecatedReason`, `config` | new |
-| Field key `vocabulary` (`nodes`, `marks`) | RFC 0013 |
-| Plugin keys `npm`, `crate` | new |
-| The type id namespace `ncdb/` and the ids `ncdb/string`, `ncdb/int`, `ncdb/float`, `ncdb/boolean`, `ncdb/choice`, `ncdb/date`, `ncdb/timestamp`, `ncdb/set`, `ncdb/link`, `ncdb/links`, `ncdb/ref` | new |
-| The type id `ncdb/richText` | RFC 0013 |
+| Name                                                                                                                                                                                               | Origin   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| The file name `model.lock.json`                                                                                                                                                                    | RFC 0001 |
+| Top-level keys `format`, `model` (`id`, `version`, `hash`), `plugins`, `collections`                                                                                                               | new      |
+| Collection keys `since`, `fields`, `computed`, `views`, `indexes`, `deprecated`, `deprecatedReason`                                                                                                | new      |
+| Collection key `edge`                                                                                                                                                                              | RFC 0018 |
+| Index keys `fields` (`field`, `direction`), `equal`, `scope`, `since`                                                                                                                              | new      |
+| Field keys `type`, `rule`, `since`, `options`, `of`, `targets`, `personal` (`person`), `description`, `deprecated`, `deprecatedReason`, `config`                                                   | new      |
+| Field key `vocabulary` (`nodes`, `marks`)                                                                                                                                                          | RFC 0013 |
+| Plugin keys `npm`, `crate`                                                                                                                                                                         | new      |
+| The type id namespace `ncdb/` and the ids `ncdb/string`, `ncdb/int`, `ncdb/float`, `ncdb/boolean`, `ncdb/choice`, `ncdb/date`, `ncdb/timestamp`, `ncdb/set`, `ncdb/link`, `ncdb/links`, `ncdb/ref` | new      |
+| The type id `ncdb/richText`                                                                                                                                                                        | RFC 0013 |
 
 ## How this RFC is tested
 
@@ -755,3 +783,4 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - 2026-11-27 · The named index form `nc.index({ where, orderBy })` beside `nc.index(fields, { equal })`, which builds the same lock entry (NOC-563, #516)
 - 2026-11-27 · One reference type: an in-space reference resolves as a link, a reference that names a person is locked as a link, and `nc.ref` over a field locked as `ncdb/link` keeps it, as RFC 0018 decided (NOC-568)
 - 2026-11-28 · `nc.edge(ends, fields, options)`, the collection key `edge`, the end indexes, and the refusal of a change to an edge's ends, as RFC 0018's `nc.edge` decided (NOC-569)
+- 2026-11-29 · An index may name a through field, `reference.field`, which the lock writes as its path, as RFC 0018's R2 decided (NOC-570)

@@ -1,12 +1,16 @@
 ---
+
 type: feature
 tickets: [NOC-445, NOC-446]
 components: [sdk-ts]
 ---
+
 ## Problem
+
 In a Chromium private window, the browser drops a site's OPFS after about ten minutes with no database open, and keeps IndexedDB. The next `nc.open` started an empty copy, and nothing told the app: without a relay, all of its data was gone in silence; with one, the changes the relay had not confirmed.
 
 ## Use
+
 `nc.open` now fails with `storageLost` when this browser had the database open before and its files are gone. Tell the user, then open with `ifStorageLost: "open-empty"`: the database starts empty under the same member key, and fetches again what the relay holds.
 
 ```ts

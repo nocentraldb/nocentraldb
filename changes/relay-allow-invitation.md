@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-257, NOC-239]
 components: [relay]
 ---
+
 ## Problem
 
 The local relay lets a space be created only by members of the accounts it was started with, named by their account keys in hex. The SDK never shows an account key, so a developer who uses only the public API could not start a relay their app may create spaces on.

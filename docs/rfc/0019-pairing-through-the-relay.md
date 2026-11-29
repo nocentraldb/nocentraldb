@@ -16,19 +16,19 @@ It builds on the pairing of [RFC 0010](0010-accounts.md) and the relay protocol 
 
 ## Summary
 
-| Question | Answer |
-| --- | --- |
-| How does a device pair? | Three ways. The two codes of RFC 0010, unchanged. One scan, with the answer through the mailbox. A request through the mailbox without a scan, which the person confirms by typing two fingerprint words. |
-| What is the pairing mailbox? | A place at the relay, one per account, keyed by the account's identity, where a device that is not yet a member waits for its answer, and leaves its request when it pairs without a scan. |
-| How does the new device know the account? | The app gives it the account's identity, `db.account.identity` of an account device, for example from its own backend after the person signed in. The new device takes an answer only from that account. |
-| How is the request sealed? | With HPKE to the account's mailbox key, an X25519 key every device of the account derives from the account key. The account key signs the mailbox key, so the new device checks it against the identity before it seals anything. |
-| How is the answer sealed? | RFC 0010's pairing answer, sealed again with HPKE to the new device's agreement key. The account key inside stays sealed as RFC 0010 seals it. |
-| Who reads the mailbox? | A device of the account that shows its certificate to the relay, while its app follows the mailbox or sends an answer. Agents do not. |
-| Who may post? | Any connection the relay authenticates, one open request or wait per member, at most eight per mailbox. |
-| How long does a request live? | 10 minutes by the relay's clock, then the relay deletes it. |
-| What does the person check? | With one scan, nothing more: the camera ties the pairing to the device in the person's hand. Without a scan, the person types the new device's fingerprint words at two positions the SDK picks, and the full fingerprint stays on both screens to compare. |
-| What does the relay see? | That an account pairs a device, which member waits or asks, from which address, when, and whether it was answered, declined or lapsed. Not the request, not the answer, no key. |
-| What are the words? | The 32 bytes of the fingerprint's SHA-256 digest, one word per byte from the PGP word list, shown in eight blocks of four. |
+| Question                                  | Answer                                                                                                                                                                                                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How does a device pair?                   | Three ways. The two codes of RFC 0010, unchanged. One scan, with the answer through the mailbox. A request through the mailbox without a scan, which the person confirms by typing two fingerprint words.                                                   |
+| What is the pairing mailbox?              | A place at the relay, one per account, keyed by the account's identity, where a device that is not yet a member waits for its answer, and leaves its request when it pairs without a scan.                                                                  |
+| How does the new device know the account? | The app gives it the account's identity, `db.account.identity` of an account device, for example from its own backend after the person signed in. The new device takes an answer only from that account.                                                    |
+| How is the request sealed?                | With HPKE to the account's mailbox key, an X25519 key every device of the account derives from the account key. The account key signs the mailbox key, so the new device checks it against the identity before it seals anything.                           |
+| How is the answer sealed?                 | RFC 0010's pairing answer, sealed again with HPKE to the new device's agreement key. The account key inside stays sealed as RFC 0010 seals it.                                                                                                              |
+| Who reads the mailbox?                    | A device of the account that shows its certificate to the relay, while its app follows the mailbox or sends an answer. Agents do not.                                                                                                                       |
+| Who may post?                             | Any connection the relay authenticates, one open request or wait per member, at most eight per mailbox.                                                                                                                                                     |
+| How long does a request live?             | 10 minutes by the relay's clock, then the relay deletes it.                                                                                                                                                                                                 |
+| What does the person check?               | With one scan, nothing more: the camera ties the pairing to the device in the person's hand. Without a scan, the person types the new device's fingerprint words at two positions the SDK picks, and the full fingerprint stays on both screens to compare. |
+| What does the relay see?                  | That an account pairs a device, which member waits or asks, from which address, when, and whether it was answered, declined or lapsed. Not the request, not the answer, no key.                                                                             |
+| What are the words?                       | The 32 bytes of the fingerprint's SHA-256 digest, one word per byte from the PGP word list, shown in eight blocks of four.                                                                                                                                  |
 
 ## The problem
 
@@ -40,28 +40,28 @@ A relay that carries pairings could also try to pair a device of its own, and so
 
 ## Terms
 
-| Term | Meaning in this RFC |
-| --- | --- |
-| Account, account key, identity, recovery key, account key statement | As in RFC 0010. The identity is the recovery key, 32 bytes, which `db.account.identity` gives in hexadecimal. |
-| Member key, member id, member certificate, invitation | As in RFC 0003. |
-| Pairing, pairing answer, member fingerprint | As in RFC 0010. |
-| Pairing mailbox | The relay's store of one account's open pairing requests, waits and their answers, keyed by the account's identity. |
-| Mailbox key | The X25519 key pair, derived from the account key, to which a new device seals its request. |
-| Mailbox record | The mailbox key's public half, signed by the account key, with the account key statement that names that key. |
-| Pairing request | A new device's invitation, sealed to the mailbox key, that the relay holds for 10 minutes. |
-| Wait | A new device's notice to the relay that it waits for an answer from an account, without a request, after its invitation was scanned. |
-| Follow the mailbox | What a device of the account does while its app watches for pairing requests: the relay sends it each request as it arrives. |
-| Fingerprint words | The 32 words that show a fingerprint's full digest. |
+| Term                                                                | Meaning in this RFC                                                                                                                  |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Account, account key, identity, recovery key, account key statement | As in RFC 0010. The identity is the recovery key, 32 bytes, which `db.account.identity` gives in hexadecimal.                        |
+| Member key, member id, member certificate, invitation               | As in RFC 0003.                                                                                                                      |
+| Pairing, pairing answer, member fingerprint                         | As in RFC 0010.                                                                                                                      |
+| Pairing mailbox                                                     | The relay's store of one account's open pairing requests, waits and their answers, keyed by the account's identity.                  |
+| Mailbox key                                                         | The X25519 key pair, derived from the account key, to which a new device seals its request.                                          |
+| Mailbox record                                                      | The mailbox key's public half, signed by the account key, with the account key statement that names that key.                        |
+| Pairing request                                                     | A new device's invitation, sealed to the mailbox key, that the relay holds for 10 minutes.                                           |
+| Wait                                                                | A new device's notice to the relay that it waits for an answer from an account, without a request, after its invitation was scanned. |
+| Follow the mailbox                                                  | What a device of the account does while its app watches for pairing requests: the relay sends it each request as it arrives.         |
+| Fingerprint words                                                   | The 32 words that show a fingerprint's full digest.                                                                                  |
 
 ## R1. A pairing mailbox per account
 
 ### Three ways to pair
 
-| Way | What the person does | What proves it is the person's device | Does the account key pass the relay? |
-| --- | --- | --- | --- |
-| Two codes ([RFC 0010](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)) | Scans or copies the invitation, then the answer | The scan, or the full fingerprint compared | No. Works in island mode. |
-| One scan, the answer through the mailbox | Scans the new device's invitation with a device of the account | The scan | Yes, sealed |
-| A request without a scan | Types two fingerprint words from the new device into a device of the account | The typed words and the full fingerprint on both screens | Yes, sealed |
+| Way                                                                                | What the person does                                                         | What proves it is the person's device                    | Does the account key pass the relay? |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------ |
+| Two codes ([RFC 0010](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)) | Scans or copies the invitation, then the answer                              | The scan, or the full fingerprint compared               | No. Works in island mode.            |
+| One scan, the answer through the mailbox                                           | Scans the new device's invitation with a device of the account               | The scan                                                 | Yes, sealed                          |
+| A request without a scan                                                           | Types two fingerprint words from the new device into a device of the account | The typed words and the full fingerprint on both screens | Yes, sealed                          |
 
 The two codes stay as RFC 0010 defines them: they work without a relay, and the account key never touches it. The two new ways carry RFC 0010's invitation and answer through the relay, so RFC 0010's pairing, its answer format and its checks do not change. Where a camera and both devices are at hand, one scan is the safest of the new ways; a request without a scan is for a device that cannot be scanned.
 
@@ -73,10 +73,13 @@ const db = await nc.open({ model, lock, relay, pairing: "request" });
 const invitation = await db.invitation();
 const waiting = await db.account.waitForPairing({ identity });
 showQrCode(invitation.toString());
-const { notices } = await waiting.completed;           // the answer arrived and the pairing is complete
+const { notices } = await waiting.completed; // the answer arrived and the pairing is complete
 
 // On a device of the account, after the person scanned the code:
-const { added, askAdmins } = await db.account.pairThroughRelay({ kind: "device", invitation: scanned });
+const { added, askAdmins } = await db.account.pairThroughRelay({
+  kind: "device",
+  invitation: scanned,
+});
 ```
 
 1. **The new device** opens for pairing and draws its member key, as RFC 0010's first step does, connects to the relay and authenticates with its member key ([RFC 0007, "Opening a connection"](0007-relay.md#opening-a-connection)). It tells the relay that it waits for an answer from the account the app named, and shows its invitation as a QR code. It posts nothing to the mailbox: the account's devices see no request.
@@ -92,7 +95,7 @@ The new device needs the identity here too. It takes its answer from the relay, 
 // On the new device:
 const db = await nc.open({ model, lock, relay, pairing: "request" });
 const request = await db.account.requestPairing({ identity });
-show(request.fingerprintWords, request.fingerprint);   // the person reads these from the new device
+show(request.fingerprintWords, request.fingerprint); // the person reads these from the new device
 const { notices } = await request.completed;
 
 // On a device of the account, while the app follows the mailbox:
@@ -100,7 +103,7 @@ const stop = db.account.pairingRequests().subscribe((requests) => {
   for (const r of requests) show(r.kind, r.fingerprintWords, r.fingerprint);
 });
 // For the request the person chose: ask for two words from the new device's screen.
-const [first, second] = chosen.challenge();             // two positions, counted from 1
+const [first, second] = chosen.challenge(); // two positions, counted from 1
 const { added, askAdmins } = await chosen.accept([ask(first), ask(second)]);
 // or: await chosen.decline();
 ```
@@ -191,22 +194,22 @@ Ten minutes leave the person time to take the device they already hold, open the
 
 RFC 0007 gains these messages, numbered by its rule: key 1 the type, key 2 the request id where there is one, then the fields in the order listed ([RFC 0007, "The keys of each message"](0007-relay.md#the-keys-of-each-message)).
 
-| Message | Direction | Keys after key 1 |
-| --- | --- | --- |
-| `mailbox` | member → relay | 2 req, 3 identity |
-| `mailbox` | relay → member | 2 req, 3 identity, 4 mailbox record |
-| `follow-mailbox` | member → relay | 2 req, 3 certificate, 4 mailbox record |
-| `unfollow-mailbox` | member → relay | 2 req |
-| `request-pairing` | member → relay | 2 req, 3 identity, 4 sealed |
-| `wait-pairing` | member → relay | 2 req, 3 identity |
-| `pairing-posted` | relay → member | 2 req, 3 request id, 4 until |
-| `pairing-request` | relay → member | 3 request id, 4 member id, 5 posted at, 6 until, 7 sealed |
-| `answer-pairing` | member → relay | 2 req, 3 request id, 4 sealed (absent: declined) |
-| `send-pairing` | member → relay | 2 req, 3 member id, 4 sealed |
-| `pairing-answer` | relay → member | 2 req (absent when sent live), 3 request id, 4 sealed (absent: declined) |
-| `pairing-closed` | relay → member | 3 request id, 4 reason |
-| `pairing-status` | member → relay | 2 req, 3 request id |
-| `withdraw-pairing` | member → relay | 2 req, 3 request id |
+| Message            | Direction      | Keys after key 1                                                         |
+| ------------------ | -------------- | ------------------------------------------------------------------------ |
+| `mailbox`          | member → relay | 2 req, 3 identity                                                        |
+| `mailbox`          | relay → member | 2 req, 3 identity, 4 mailbox record                                      |
+| `follow-mailbox`   | member → relay | 2 req, 3 certificate, 4 mailbox record                                   |
+| `unfollow-mailbox` | member → relay | 2 req                                                                    |
+| `request-pairing`  | member → relay | 2 req, 3 identity, 4 sealed                                              |
+| `wait-pairing`     | member → relay | 2 req, 3 identity                                                        |
+| `pairing-posted`   | relay → member | 2 req, 3 request id, 4 until                                             |
+| `pairing-request`  | relay → member | 3 request id, 4 member id, 5 posted at, 6 until, 7 sealed                |
+| `answer-pairing`   | member → relay | 2 req, 3 request id, 4 sealed (absent: declined)                         |
+| `send-pairing`     | member → relay | 2 req, 3 member id, 4 sealed                                             |
+| `pairing-answer`   | relay → member | 2 req (absent when sent live), 3 request id, 4 sealed (absent: declined) |
+| `pairing-closed`   | relay → member | 3 request id, 4 reason                                                   |
+| `pairing-status`   | member → relay | 2 req, 3 request id                                                      |
+| `withdraw-pairing` | member → relay | 2 req, 3 request id                                                      |
 
 ```text
 a request without a scan
@@ -241,9 +244,9 @@ relay → new device   pairing-answer    {request id, sealed}
 
 The certificate in `follow-mailbox` is RFC 0003's canonical map, with the account key statement it carries. Sizes stay far below the 23 KiB of one message. RFC 0007's error table gains two codes:
 
-| Code | When | What the member does |
-| --- | --- | --- |
-| `unknown_mailbox` | The relay holds no mailbox record for the identity, so no device of the account could open a request, or it does not serve the account. | The SDK reports it; the app pairs with one scan or the two codes. |
+| Code              | When                                                                                                                                                                                                    | What the member does                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `unknown_mailbox` | The relay holds no mailbox record for the identity, so no device of the account could open a request, or it does not serve the account.                                                                 | The SDK reports it; the app pairs with one scan or the two codes.                |
 | `unknown_request` | The request id names no open request or wait this connection may answer or ask about, or the member id no open wait for the account: it lapsed, was withdrawn or answered, or another member posted it. | The SDK reports a lapsed request or wait; the new device may post or wait again. |
 
 `not_allowed`, `malformed` and `rate_limited` keep their meaning, for a certificate that does not pass the checks above, bytes of the wrong shape or length, and the limits above.

@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-277, NOC-274]
 components: [sdk-rust, core]
 ---
+
 ## Problem
 
 The Rust SDK could not clear a field: a written text, number or link stayed until something else replaced it, though RFC 0009 lets `null` clear one in TypeScript. A page of a query was also capped at 500, while RFC 0009 now allows 1000 in both SDKs.

@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-276]
 introduced: cycle
 components: [sdk-rust, relay]
 ---
+
 ## Symptom
 
 A member that left a space could show a change as unconfirmed forever. `SyncStatus::unconfirmed` stayed at 1 and `error` said `not_member`, though the relay held the change.

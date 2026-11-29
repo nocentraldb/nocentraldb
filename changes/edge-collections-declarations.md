@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-569]
 components: [core]
 ---
+
 ## Problem
 
 Edge collections add to three declarations of `ncdb-core`: `model_lock::Collection` and `model_lock::DraftCollection` gain the field `edge`, `view::Model` gains `edges`, and `model_lock::Refusal` gains `EdgeEndNotReference`, `EdgeEndTwice`, `EdgeEndIndex`, `BecameEdge` and `EdgeEndsChanged`.

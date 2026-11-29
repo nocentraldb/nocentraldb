@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-422]
 components: [core]
 ---
+
 ## Problem
 
 A decoded operation of a change held its value (key 5) as a tree of `cbor::Value`, which takes about twenty times the bytes of its encoding; a large change took many times its size in memory on every device that wrote or received it.

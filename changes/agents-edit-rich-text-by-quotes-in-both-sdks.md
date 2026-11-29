@@ -1,19 +1,26 @@
 ---
+
 type: feature
 tickets: [NOC-464]
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Problem
+
 An agent could read a rich-text field as Markdown, but the SDKs gave it no way to change part of the document: it could only write a whole first document into an empty field, so it could not make a focused edit while a person kept typing.
 
 ## Use
+
 Read the field with a version, then quote the Markdown you read and give what replaces it:
 
 ```ts
 const body = await space.readRichText(model.notes, noteId, "body");
 await space.update(model.notes, noteId, {
   body: nc.richText.edit(body.version, [
-    { quote: "We ship on **Friday**.", replacement: "We ship on **Monday**, after the review." },
+    {
+      quote: "We ship on **Friday**.",
+      replacement: "We ship on **Monday**, after the review.",
+    },
     { after: "Outro.", insert: "A closing line." },
   ]),
 });

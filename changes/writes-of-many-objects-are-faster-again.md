@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-542]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 Writes of 100 or 1,000 objects took longer than in 0.1.0-beta.2. In Chromium, a write of 1,000 objects into a new space took about 610 ms, against 555 ms with beta.2. A write of 100 objects took 89 ms, against 80 ms.

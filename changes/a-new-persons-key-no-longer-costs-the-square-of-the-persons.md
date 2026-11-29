@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-424]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 Creating an object with a personal field got slower with every person already in the space. In the browser it cost about 35 ms per object at 100 persons and about 1.5 s at 800 persons. Objects without personal fields stayed fast.

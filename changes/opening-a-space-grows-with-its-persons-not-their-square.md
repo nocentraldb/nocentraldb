@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-442]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 Opening a database still got much slower as a space gained persons with a personal field, and it held a lot of memory. With 0.1.0-beta.2 in Chromium, opening took about 2.1 s at 1,000 persons, about 70 s at 5,000 and about 6 min at 10,000. Writes in a space with 10,000 persons took the tab above 4 GB.

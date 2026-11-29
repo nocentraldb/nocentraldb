@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-177]
 components: [sdk-ts]
 ---
+
 ## Problem
 
 A browser database could be open in one tab only: `nc.open` in a second tab of the same origin failed with `storageFailed`, because the browser lets one worker at a time hold its OPFS files. Users open apps in several tabs.

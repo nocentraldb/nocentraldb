@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-348, NOC-349]
 introduced: cycle
 components: [sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 A large change, one above 22 KiB such as a task with a 30 KB title, never reached a relay on AWS. `tasks sync` ended with "not synced after 60s", the status went from Connecting to Offline and back, and the relay handed out a new upload URL every few seconds.

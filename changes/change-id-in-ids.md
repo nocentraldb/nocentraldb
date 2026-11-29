@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-248]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core`'s change id, operation id, member id and clock value move to the new crate `ncdb-plugin`, since a plugin field type sees them (RFC 0011). A Rust type's own functions must live in the crate that defines it, so `ChangeId::compute`, which hashes a change, could not stay on it without putting the hash of a change into the plugin's API.

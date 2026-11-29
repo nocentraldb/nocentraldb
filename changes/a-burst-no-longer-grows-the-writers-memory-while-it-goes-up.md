@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-519]
 introduced: 0.1.0
 components: [sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 While a burst of writes went up to the relay, the writing device's memory grew with the changes still waiting to go up: a burst of 300,000 records, 500 to a write, peaked at 139 MB on the writer natively and took 70 MiB of the core's WebAssembly memory in a Chromium tab.

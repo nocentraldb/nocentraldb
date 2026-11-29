@@ -1,12 +1,16 @@
 ---
+
 type: feature
 tickets: [NOC-507]
 components: [relay, sdk-rust]
 ---
+
 ## Problem
+
 An app or engine that embeds the Rust SDK could test its sync only against a mock: the relay the SDK's own tests start was not public, and no relay crate was on crates.io.
 
 ## Use
+
 Add `ncdb-relay-server` to your dev-dependencies and start a test relay on SQLite in memory and a free port. It stops when dropped:
 
 ```rust

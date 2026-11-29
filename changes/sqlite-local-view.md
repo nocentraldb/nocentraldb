@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-69, NOC-77, NOC-81]
 components: [core]
 ---
+
 ## Problem
 
 `ncdb-core` folded received changes only into in-memory test doubles. A member had no local view on disk: no SQLite database holding its log and the objects and field values folded from it, as RFC 0006 defines.

@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-176]
 components: [sdk-ts]
 ---
+
 ## Problem
 
 An app in the browser could declare its model with `@nocentraldb/sdk`, but could not open a database, write or read: the TypeScript SDK had only the schema functions.

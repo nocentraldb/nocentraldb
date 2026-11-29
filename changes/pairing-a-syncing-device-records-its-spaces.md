@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-337]
 introduced: cycle
 components: [sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 A new device that synced with the relay while it waited to be paired did not write its records into the account space after `complete_pairing`. The other devices of the account did not learn which spaces it belongs to until the new device was opened again.

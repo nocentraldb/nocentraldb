@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-422]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
+
 ## Symptom
 
 A large write took memory far beyond its size: a write of 40,000 records, a change of 15.5 MB, peaked at 1.1 GB on the writing device and at 610 MB on a device that received it, and grew a Chromium tab by about 1 GB. A change near the relay's 16 MiB limit could run a browser tab or a phone out of memory. After a new device caught up a burst, SQLite's write-ahead log also stayed at about the size of the database until the database closed.

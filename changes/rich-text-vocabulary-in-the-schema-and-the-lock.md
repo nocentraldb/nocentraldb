@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-554]
 components: [core, sdk-ts, cli]
 ---
+
 ## Problem
 
 The editor's extensions alone decided what a rich-text field may hold: adding an extension silently widened the field, and nothing in the data model recorded it.
@@ -15,7 +17,10 @@ A rich-text field declares its vocabulary, the names of the nodes and marks its 
 export const model = nc.model({
   notes: nc.collection({
     body: nc.richText({
-      vocabulary: { nodes: ["paragraph", "heading", "callout"], marks: ["bold", "link"] },
+      vocabulary: {
+        nodes: ["paragraph", "heading", "callout"],
+        marks: ["bold", "link"],
+      },
     }),
   }),
 });

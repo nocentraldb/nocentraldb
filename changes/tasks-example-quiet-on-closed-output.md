@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-340]
 introduced: cycle
 components: [sdk-rust]
 ---
+
 ## Symptom
 
 The Rust example app `tasks` panicked with "failed printing to stdout: Broken pipe" and a backtrace when the program it wrote to stopped reading, as in the README's `tasks … invitation | head -1`.

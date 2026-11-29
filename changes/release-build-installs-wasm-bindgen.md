@@ -1,9 +1,11 @@
 ---
+
 type: fix
 tickets: [NOC-407]
 introduced: cycle
 components: [sdk-ts]
 ---
+
 ## Symptom
 
 The release workflow failed in its `build` job for every beta and release, in the dry run and on the tag, with `target/tools/bin/wasm-bindgen is missing: run moon run repo:wasm-runner`. No beta or release could be published.

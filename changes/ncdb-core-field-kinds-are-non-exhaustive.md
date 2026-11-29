@@ -1,8 +1,10 @@
 ---
+
 type: breaking
 tickets: [NOC-441]
 components: [core]
 ---
+
 ## Problem
 
 Every new field type added a variant to `ncdb_core::basic::Kind` and `ncdb_core::model_lock::Kind`, so each one was a breaking change of `ncdb-core`, and Rust code that matched on these enums stopped compiling.

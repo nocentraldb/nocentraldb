@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-568]
 components: [sdk-rust]
 ---
+
 ## Problem
 
 A reference between two objects moved together kept naming the old space. A member that holds only the new space read it as not accessible, where a link between the same objects reads ok.

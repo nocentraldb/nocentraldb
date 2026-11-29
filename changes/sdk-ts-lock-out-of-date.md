@@ -1,8 +1,10 @@
 ---
+
 type: feature
 tickets: [NOC-323]
 components: [sdk-ts]
 ---
+
 ## Problem
 
 A developer who changed the TypeScript model and did not run `ncdb model build` got types the database did not keep: `nc.open` opened with the old lock, and writes to a new field had no rule in it.

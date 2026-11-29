@@ -2,26 +2,26 @@
 
 NoCentralDB is designed in the open. Each RFC here describes one part of the design. It says at its top whether it is a draft or decided, and it states the current design as one complete text. Its "History" section starts with its publication and lists by date what changed since, and in which pull request.
 
-| RFC | Title |
-| --- | --- |
-| [0001](0001-nocentraldb.md) | NoCentralDB: the whole design on a few pages. Start here. |
-| [0002](0002-change-and-log-format.md) | The change and the log format |
-| [0003](0003-keys-and-cryptography.md) | Keys and cryptography |
-| [0004](0004-merge-rules-basic-types.md) | Merge rules for basic values, sets and links |
-| [0005](0005-schema-and-model-lock.md) | The schema language and `model.lock.json` |
-| [0006](0006-local-view.md) | The local view on SQLite, natively and in the browser |
-| [0007](0007-relay.md) | The relay protocol and its AWS backend |
-| [0008](0008-membership.md) | Membership, roles and the first change of a space |
-| [0009](0009-sdk-api.md) | The SDK API for apps |
-| [0010](0010-accounts.md) | Accounts: the account key, the recovery code, adding and linking devices |
-| [0011](0011-plugin-field-types.md) | Plugin field types: how a field type is written, registered and loaded |
-| [0012](0012-multi-tab-browser-storage.md) | Several tabs on one browser database, without one owning tab |
-| [0013](0013-rich-text.md) | Rich text as a field type: Yjs updates in a change, TipTap, anchored edits |
-| [0015](0015-relay-admission.md) | Who may create spaces on a relay, without a redeploy |
-| [0016](0016-moving-an-object.md) | Moving an object to another space, so a single note can be shared |
-| [0017](0017-mcp-server.md) | The ncdb MCP server: an agent's own member, serving the tools an app declares |
-| [0018](0018-model-api-for-placement.md) | The model API for an app that decides placement: named indexes, one reference type, edges, indexes through a reference |
-| [0019](0019-pairing-through-the-relay.md) | Pairing a device through the relay: an account's pairing mailbox, and the fingerprint as words |
+| RFC                                       | Title                                                                                                                  |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [0001](0001-nocentraldb.md)               | NoCentralDB: the whole design on a few pages. Start here.                                                              |
+| [0002](0002-change-and-log-format.md)     | The change and the log format                                                                                          |
+| [0003](0003-keys-and-cryptography.md)     | Keys and cryptography                                                                                                  |
+| [0004](0004-merge-rules-basic-types.md)   | Merge rules for basic values, sets and links                                                                           |
+| [0005](0005-schema-and-model-lock.md)     | The schema language and `model.lock.json`                                                                              |
+| [0006](0006-local-view.md)                | The local view on SQLite, natively and in the browser                                                                  |
+| [0007](0007-relay.md)                     | The relay protocol and its AWS backend                                                                                 |
+| [0008](0008-membership.md)                | Membership, roles and the first change of a space                                                                      |
+| [0009](0009-sdk-api.md)                   | The SDK API for apps                                                                                                   |
+| [0010](0010-accounts.md)                  | Accounts: the account key, the recovery code, adding and linking devices                                               |
+| [0011](0011-plugin-field-types.md)        | Plugin field types: how a field type is written, registered and loaded                                                 |
+| [0012](0012-multi-tab-browser-storage.md) | Several tabs on one browser database, without one owning tab                                                           |
+| [0013](0013-rich-text.md)                 | Rich text as a field type: Yjs updates in a change, TipTap, anchored edits                                             |
+| [0015](0015-relay-admission.md)           | Who may create spaces on a relay, without a redeploy                                                                   |
+| [0016](0016-moving-an-object.md)          | Moving an object to another space, so a single note can be shared                                                      |
+| [0017](0017-mcp-server.md)                | The ncdb MCP server: an agent's own member, serving the tools an app declares                                          |
+| [0018](0018-model-api-for-placement.md)   | The model API for an app that decides placement: named indexes, one reference type, edges, indexes through a reference |
+| [0019](0019-pairing-through-the-relay.md) | Pairing a device through the relay: an account's pairing mailbox, and the fingerprint as words                         |
 
 ## Giving feedback
 

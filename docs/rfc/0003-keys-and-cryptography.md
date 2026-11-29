@@ -62,13 +62,13 @@ It does not protect against:
 
 ## The keys
 
-| Key | Kind | Who creates it | Where it lives | What it can do |
-| --- | --- | --- | --- | --- |
-| Member key | Ed25519 signing key and X25519 key-agreement key | The member (device or agent), on itself | The member's platform keystore, or a key file that a headless agent names; never leaves the member | Sign the member's changes; receive wrapped space keys |
-| Account key | Ed25519 signing key | The person's first device, when the account is created; a new one after a device is lost | The account's devices | Certify the account's member keys; sign off irreversible work orders |
-| Recovery key | Ed25519 signing key, the account's identity | Derived from the recovery code, on the device where the code is entered | Held by no device: it is derived when needed and forgotten, and the devices keep only its public half | Sign the account key statement that names the current account key |
-| Space key | 256-bit random symmetric key, one per generation | The member that creates the space, then the member that rotates it | Wrapped to each member key in the space's key envelopes; unwrapped only inside each member | Encrypt and decrypt the space's changes |
-| Person key | 256-bit random symmetric key | The member that first writes a personal field for that person in that space | The space's person-key store, wrapped under the current space key; unwrapped only inside each member | Encrypt and decrypt that person's personal fields; destroying it erases them |
+| Key          | Kind                                             | Who creates it                                                                           | Where it lives                                                                                        | What it can do                                                               |
+| ------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Member key   | Ed25519 signing key and X25519 key-agreement key | The member (device or agent), on itself                                                  | The member's platform keystore, or a key file that a headless agent names; never leaves the member    | Sign the member's changes; receive wrapped space keys                        |
+| Account key  | Ed25519 signing key                              | The person's first device, when the account is created; a new one after a device is lost | The account's devices                                                                                 | Certify the account's member keys; sign off irreversible work orders         |
+| Recovery key | Ed25519 signing key, the account's identity      | Derived from the recovery code, on the device where the code is entered                  | Held by no device: it is derived when needed and forgotten, and the devices keep only its public half | Sign the account key statement that names the current account key            |
+| Space key    | 256-bit random symmetric key, one per generation | The member that creates the space, then the member that rotates it                       | Wrapped to each member key in the space's key envelopes; unwrapped only inside each member            | Encrypt and decrypt the space's changes                                      |
+| Person key   | 256-bit random symmetric key                     | The member that first writes a personal field for that person in that space              | The space's person-key store, wrapped under the current space key; unwrapped only inside each member  | Encrypt and decrypt that person's personal fields; destroying it erases them |
 
 ![Which key protects which: the account key certifies member keys; a member key receives each space key generation in a key envelope; a generation encrypts the previous generations in the key chain, derives the content key and wraps the person keys; the content key encrypts a change's payload, a person key encrypts that person's personal fields inside the payload, and the member key signs the change](0003-which-key-wraps-which.svg)
 
@@ -89,16 +89,16 @@ Where no keystore is reachable and no key file is named, the SDK does not open t
 
 **The key record.** The keystore entry and the key file hold the same **key record**, the same in the keystore and in a key file. It starts with the 16 ASCII bytes `nocentraldb-keys` and a format byte. **Format 2** (2026-11-12, NOC-285) holds the member key, the account state of the database and, until the person stored it, the recovery code ([RFC 0010, "The recovery code"](0010-accounts.md#the-recovery-code)):
 
-| Offset | Length | Field | Bytes |
-| --- | --- | --- | --- |
-| 0 | 16 | magic | the ASCII bytes `nocentraldb-keys` |
-| 16 | 1 | format | `2` |
-| 17 | 32 | member signing secret | the member key's Ed25519 secret |
-| 49 | 32 | member agreement secret | the member key's X25519 secret |
-| 81 | 1 | account | `0`: no account yet, a database opened for pairing that has not completed it, or none ever, a sub-agent's database (2026-11-15, NOC-320); `1`: the database holds the account key; `2`: an agent, which holds only its certificate |
-| then | 136 | with account `1` | the account secret (32), the recovery key (32), the account key statement's number (8, big-endian) and its signature (64) |
-| then | 200 | with account `2` | the account key (32), the certificate signature (64), the recovery key (32), the statement's number (8, big-endian) and its signature (64) |
-| then | 1 | code | `0`, or `1` and the recovery code's 16 bytes, which the record keeps until the person confirmed they stored the code |
+| Offset | Length | Field                   | Bytes                                                                                                                                                                                                                              |
+| ------ | ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0      | 16     | magic                   | the ASCII bytes `nocentraldb-keys`                                                                                                                                                                                                 |
+| 16     | 1      | format                  | `2`                                                                                                                                                                                                                                |
+| 17     | 32     | member signing secret   | the member key's Ed25519 secret                                                                                                                                                                                                    |
+| 49     | 32     | member agreement secret | the member key's X25519 secret                                                                                                                                                                                                     |
+| 81     | 1      | account                 | `0`: no account yet, a database opened for pairing that has not completed it, or none ever, a sub-agent's database (2026-11-15, NOC-320); `1`: the database holds the account key; `2`: an agent, which holds only its certificate |
+| then   | 136    | with account `1`        | the account secret (32), the recovery key (32), the account key statement's number (8, big-endian) and its signature (64)                                                                                                          |
+| then   | 200    | with account `2`        | the account key (32), the certificate signature (64), the recovery key (32), the statement's number (8, big-endian) and its signature (64)                                                                                         |
+| then   | 1      | code                    | `0`, or `1` and the recovery code's 16 bytes, which the record keeps until the person confirmed they stored the code                                                                                                               |
 
 A record is 83 bytes waiting to be paired, 219 with the account key, or 235 while it also holds the code, and 283 for an agent. With the account key, the member's certificate is signed again from the account secret when it is needed, since an Ed25519 signature is deterministic; the statement's account key is the account secret's public key, and an agent's is the account key it holds. **Format 1**, 113 bytes, is the format byte `1` and the member signing secret, the member key-agreement secret and the account secret, 32 bytes each, from before accounts were built. The SDK still reads it and writes the record again as format 2 on the next open, with a recovery code and statement number 1 for the account key it holds ([RFC 0010, "The recovery code"](0010-accounts.md#the-recovery-code)). It reads no other format. `docs/rfc/vectors/0003/` holds a record of each state, written by `key_record.py`. The text and the format byte let a later version tell its own records apart. Fixed bytes fit one buffer whole, and the SDK holds the record in memory only in a buffer it wipes when it drops it. A canonical CBOR map, the project's encoding (RFC 0002), was not taken, because the core's CBOR values copy the secrets into memory that is never wiped; nor were the raw 96 bytes of the three secrets with no text and no format, which are shorter but leave nothing a later version could change without a guess. The SDK creates a key file only when none exists, with mode 0600 on Unix, so only the user the agent runs as can read or write it; it does not check the file's permissions when it reads it, and on Windows the file takes the directory's default access. [RFC 0009, "The Rust SDK"](0009-sdk-api.md#the-rust-sdk) names the keystore entry that holds the record.
 
@@ -154,15 +154,15 @@ Two simpler stores were not taken. Unsigned records that any member may overwrit
 
 Each primitive is a published construction, used in widely deployed systems, with a maintained, pure-Rust crate that builds for `wasm32-unknown-unknown`. This RFC names the crates. The implementation pins every version, and the pin check in `pnpm gates` keeps them pinned. For content encryption and subkey derivation the versions are `chacha20poly1305 =0.11.0` and `hkdf =0.13.0`, with the same `sha2 =0.11.1` that computes change ids. The ChaCha20-Poly1305 cipher core the 2020 NCC Group review covered has not changed since, and security fixes land only in the current line; the pinned versions themselves have no audit of their own. The older line the review covered, `chacha20poly1305 0.10.1` and `hkdf 0.12`, was not taken: it is no longer maintained and brings a second `sha2`. Nor was libsodium through bindings, for the reason given for sealed boxes below.
 
-| Purpose | Construction | Crate | Audit | `wasm32-unknown-unknown` |
-| --- | --- | --- | --- | --- |
-| Signatures | Ed25519 (RFC 8032), strict verification | `ed25519-dalek` 2.x on `curve25519-dalek` 4.x | Quarkslab, 2019: in-depth on `curve25519-dalek`, a lighter look at `ed25519-dalek` and `x25519-dalek`; only minor findings | Yes, pure Rust; the backend is chosen automatically |
-| Key agreement and key wrapping | HPKE (RFC 9180), base mode, suite DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305 | `hpke`, on `x25519-dalek` | No paid audit known to its authors; Cloudflare reviewed version 0.8 | Yes, pure Rust, `no_std` |
-| Content encryption | XChaCha20-Poly1305: ChaCha20-Poly1305 (RFC 8439) with a 192-bit nonce through HChaCha20 | `chacha20poly1305` (RustCrypto) | NCC Group, 2020: no significant findings | Yes, pure Rust |
-| Subkey derivation | HKDF (RFC 5869) with SHA-256 | `hkdf`, `sha2` (RustCrypto) | No dedicated audit we know of; HKDF-SHA256 is also inside the HPKE suite above | Yes, pure Rust |
-| Hash H, for member ids and change ids | SHA-256 (FIPS 180-4), 32-byte output, always with a context string in front of the input | `sha2` (RustCrypto) | No dedicated audit we know of | Yes, pure Rust |
-| Randomness | The operating system's generator; `crypto.getRandomValues` in the browser | `getrandom`, with its `wasm_js` backend in the browser | Not applicable: it calls the platform | Yes, through the `wasm_js` backend |
-| Secret hygiene | Wipe key bytes from memory when dropped | `zeroize` | Not applicable | Yes |
+| Purpose                               | Construction                                                                                 | Crate                                                  | Audit                                                                                                                      | `wasm32-unknown-unknown`                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Signatures                            | Ed25519 (RFC 8032), strict verification                                                      | `ed25519-dalek` 2.x on `curve25519-dalek` 4.x          | Quarkslab, 2019: in-depth on `curve25519-dalek`, a lighter look at `ed25519-dalek` and `x25519-dalek`; only minor findings | Yes, pure Rust; the backend is chosen automatically |
+| Key agreement and key wrapping        | HPKE (RFC 9180), base mode, suite DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305 | `hpke`, on `x25519-dalek`                              | No paid audit known to its authors; Cloudflare reviewed version 0.8                                                        | Yes, pure Rust, `no_std`                            |
+| Content encryption                    | XChaCha20-Poly1305: ChaCha20-Poly1305 (RFC 8439) with a 192-bit nonce through HChaCha20      | `chacha20poly1305` (RustCrypto)                        | NCC Group, 2020: no significant findings                                                                                   | Yes, pure Rust                                      |
+| Subkey derivation                     | HKDF (RFC 5869) with SHA-256                                                                 | `hkdf`, `sha2` (RustCrypto)                            | No dedicated audit we know of; HKDF-SHA256 is also inside the HPKE suite above                                             | Yes, pure Rust                                      |
+| Hash H, for member ids and change ids | SHA-256 (FIPS 180-4), 32-byte output, always with a context string in front of the input     | `sha2` (RustCrypto)                                    | No dedicated audit we know of                                                                                              | Yes, pure Rust                                      |
+| Randomness                            | The operating system's generator; `crypto.getRandomValues` in the browser                    | `getrandom`, with its `wasm_js` backend in the browser | Not applicable: it calls the platform                                                                                      | Yes, through the `wasm_js` backend                  |
+| Secret hygiene                        | Wipe key bytes from memory when dropped                                                      | `zeroize`                                              | Not applicable                                                                                                             | Yes                                                 |
 
 Why each, and what was not taken:
 
@@ -338,18 +338,18 @@ People compare it as 60 digits in twelve blocks of five: the 32-byte hash read a
 
 A member's invitation carries its public identity to an admin of a space, over any channel the app has: a link, a QR code, a message ([Sharing a space key with a new member](#sharing-a-space-key-with-a-new-member), step 1). It travels as text: the prefix `ncdb-invite-1:` followed by base64url ([RFC 4648, section 5](https://www.rfc-editor.org/rfc/rfc4648#section-5)) of the bytes below, without padding (2026-11-10, NOC-141). It holds only public data.
 
-| Offset | Length | Field | Bytes |
-| --- | --- | --- | --- |
-| 0 | 1 | version | `1` |
-| 1 | 32 | signing key | the member's Ed25519 public key |
-| 33 | 32 | agreement key | the member's X25519 public key |
-| 65 | 32 | account key | key 1 of the [member certificate](#member-certificate) |
-| 97 | 1 | kind | key 3 of the certificate: `1` device or `2` agent |
-| 98 | 64 | certificate signature | key 5 of the certificate |
-| 162 | 1 | statement | `0`: the certificate carries no [account key statement](#account-key-statement); `1`: the three fields below follow |
-| 163 | 32 | recovery key | key 1 of the statement |
-| 195 | 8 | number | key 3 of the statement, big-endian, at least 1 |
-| 203 | 64 | statement signature | key 4 of the statement |
+| Offset | Length | Field                 | Bytes                                                                                                               |
+| ------ | ------ | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 0      | 1      | version               | `1`                                                                                                                 |
+| 1      | 32     | signing key           | the member's Ed25519 public key                                                                                     |
+| 33     | 32     | agreement key         | the member's X25519 public key                                                                                      |
+| 65     | 32     | account key           | key 1 of the [member certificate](#member-certificate)                                                              |
+| 97     | 1      | kind                  | key 3 of the certificate: `1` device or `2` agent                                                                   |
+| 98     | 64     | certificate signature | key 5 of the certificate                                                                                            |
+| 162    | 1      | statement             | `0`: the certificate carries no [account key statement](#account-key-statement); `1`: the three fields below follow |
+| 163    | 32     | recovery key          | key 1 of the statement                                                                                              |
+| 195    | 8      | number                | key 3 of the statement, big-endian, at least 1                                                                      |
+| 203    | 64     | statement signature   | key 4 of the statement                                                                                              |
 
 An invitation of version 1 is 163 bytes without a statement and 267 bytes with one, about 230 and 370 characters as text. A reader rebuilds the rest: the member id from the two public keys ([The member key](#the-member-key)), which is key 2 of the certificate; the certificate's key 4 is absent, since only a device or an agent invites itself, and a sub-agent is added by its parent ([Sub-agents get an ad-hoc space](#sub-agents-get-an-ad-hoc-space)); the statement's key 2 is the certificate's key 1, the account key it names; and the [account fingerprint](#account-fingerprint) comes from the recovery key, or from the account key while there is no statement. Stored once each, no field can contradict another.
 
@@ -357,22 +357,22 @@ A reader refuses the text with `invalidValue`, and reads nothing from it, when t
 
 **Version 2: a member waiting to be paired.** A database opened for pairing has no certificate yet ([RFC 0010, "Adding a device or an agent to an account"](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)), so its invitation is version 2, under the same prefix (2026-11-12, NOC-285):
 
-| Offset | Length | Field | Bytes |
-| --- | --- | --- | --- |
-| 0 | 1 | version | `2` |
-| 1 | 32 | signing key | the member's Ed25519 public key |
-| 33 | 32 | agreement key | the member's X25519 public key |
-| 65 | 1 | kind | `1` device or `2` agent, the kind it asks to be paired as |
+| Offset | Length | Field         | Bytes                                                     |
+| ------ | ------ | ------------- | --------------------------------------------------------- |
+| 0      | 1      | version       | `2`                                                       |
+| 1      | 32     | signing key   | the member's Ed25519 public key                           |
+| 33     | 32     | agreement key | the member's X25519 public key                            |
+| 65     | 1      | kind          | `1` device or `2` agent, the kind it asks to be paired as |
 
 It is 66 bytes, about 90 characters as text, and a reader refuses it with `invalidValue` when its kind is not `1` or `2` or its length is not 66. Only pairing accepts it: an admin's `members.add` refuses it with `invalidCertificate`, because a member without a certificate cannot join a space. Version 1 stays as it is. Changing version 1, with a byte after the kind that says whether a certificate follows, was not taken: readers already written would refuse the new form.
 
 **Version 3: a sub-agent before its parent adds it.** A sub-agent's database holds no account and no certificate; its parent agent signs its certificate when it adds it to a space ([Sub-agents get an ad-hoc space](#sub-agents-get-an-ad-hoc-space); [Member certificate](#member-certificate)). Its invitation is version 3, under the same prefix (2026-11-15, NOC-320 Q1):
 
-| Offset | Length | Field | Bytes |
-| --- | --- | --- | --- |
-| 0 | 1 | version | `3` |
-| 1 | 32 | signing key | the member's Ed25519 public key |
-| 33 | 32 | agreement key | the member's X25519 public key |
+| Offset | Length | Field         | Bytes                           |
+| ------ | ------ | ------------- | ------------------------------- |
+| 0      | 1      | version       | `3`                             |
+| 1      | 32     | signing key   | the member's Ed25519 public key |
+| 33     | 32     | agreement key | the member's X25519 public key  |
 
 It is 65 bytes, about 90 characters as text, and a reader refuses it with `invalidValue` when its length is not 65. It carries no kind: version 3 is always a sub-agent. Its fingerprint is the member's own, as version 2's is, since its account is its parent's and the parent compares nothing. Only an agent's `members.add` takes it, refusing it on a device's or a sub-agent's database with `notAllowed`; pairing refuses it, because a sub-agent is never paired into an account. Version 2 with kind `3` was not taken: version 2 means a member asking to be paired, which pairing would then have to refuse by its kind rather than by its version.
 
@@ -502,14 +502,14 @@ A developer works with spaces, members and work orders. The SDK does everything 
 ```ts
 import { nc } from "@nocentraldb/sdk";
 
-const db = await nc.open({ model, lock });           // creates this member's key on first open
-const project = await db.spaces.create();            // creates the space key
+const db = await nc.open({ model, lock }); // creates this member's key on first open
+const project = await db.spaces.create(); // creates the space key
 
-await project.members.add(invitation, { role: "writer" });       // checks the certificate, writes the envelope
-const removal = await project.members.remove(memberId);          // rotates the space key
+await project.members.add(invitation, { role: "writer" }); // checks the certificate, writes the envelope
+const removal = await project.members.remove(memberId); // rotates the space key
 removal.notice; // "The removed member keeps its copy of everything it received before now."
 
-await db.workOrders.erase({ person: customerId });   // shreds the person key after a second account signs off
+await db.workOrders.erase({ person: customerId }); // shreds the person key after a second account signs off
 ```
 
 The names are [RFC 0009](0009-sdk-api.md)'s, except `db.workOrders.erase`, which stays a sketch until the work-order RFC. In 0.1 an erasure runs through `Db::erase` of the Rust SDK, an interim call that the work-order RFC will replace (2026-11-20, NOC-362). A space has no name in the SDK: the app keeps a name in its own model ([RFC 0009, "Spaces"](0009-sdk-api.md#spaces)). What the SDK does underneath:
@@ -536,17 +536,17 @@ No key, no content and no personal field is ever written to a log, an error mess
 
 We compared existing protocols for distributing a group key rather than designing a new one. The three candidates:
 
-| | Per-member wrapped space key | Sender keys | MLS (RFC 9420) |
-| --- | --- | --- | --- |
-| Used by | Keybase teams, 1Password vaults, many end-to-end encrypted file stores | Signal and WhatsApp groups | Webex, Wire, XMTP; via OpenMLS in Rust |
-| Cost to add a member | 1 envelope | 1 envelope per sender to the new member, n in total | O(log n) path update |
-| Cost to remove a member | n-1 envelopes | Every remaining sender re-sends its key: O(n²) messages | O(log n) path update |
-| Forward secrecy | No, within a generation | Yes, per message | Yes, per epoch |
-| Recovery after a member's key leaks | At the next rotation | At the next re-keying | At the next commit |
-| A new member reads history | Yes, through the key chain | No, by design | No, by design |
-| Concurrent changes to membership | Both rotations stay valid; deterministic pick | Works, but messy | Needs one total order of commits per group; two islands fork the group |
-| What the relay must do | Store envelopes and serve each member its own | Relay pairwise messages | Act as the delivery service and order every commit; it still holds no key |
-| Rust crate | Built from the primitives above | Built from the primitives above | `openmls` (audited by SRLabs; one high-severity finding, fixed) |
+|                                     | Per-member wrapped space key                                           | Sender keys                                             | MLS (RFC 9420)                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Used by                             | Keybase teams, 1Password vaults, many end-to-end encrypted file stores | Signal and WhatsApp groups                              | Webex, Wire, XMTP; via OpenMLS in Rust                                    |
+| Cost to add a member                | 1 envelope                                                             | 1 envelope per sender to the new member, n in total     | O(log n) path update                                                      |
+| Cost to remove a member             | n-1 envelopes                                                          | Every remaining sender re-sends its key: O(n²) messages | O(log n) path update                                                      |
+| Forward secrecy                     | No, within a generation                                                | Yes, per message                                        | Yes, per epoch                                                            |
+| Recovery after a member's key leaks | At the next rotation                                                   | At the next re-keying                                   | At the next commit                                                        |
+| A new member reads history          | Yes, through the key chain                                             | No, by design                                           | No, by design                                                             |
+| Concurrent changes to membership    | Both rotations stay valid; deterministic pick                          | Works, but messy                                        | Needs one total order of commits per group; two islands fork the group    |
+| What the relay must do              | Store envelopes and serve each member its own                          | Relay pairwise messages                                 | Act as the delivery service and order every commit; it still holds no key |
+| Rust crate                          | Built from the primitives above                                        | Built from the primitives above                         | `openmls` (audited by SRLabs; one high-severity finding, fixed)           |
 
 **NoCentralDB uses the per-member wrapped space key**, with generations and a key chain. It is the only one of the three that gives a new member the full history, which NoCentralDB promises (every member keeps the complete log). It needs no ordering of membership changes, so island mode keeps working. And it costs the relay only storage of opaque envelopes. Its price is no forward secrecy within a generation and a removal cost that grows with the number of members, which is acceptable because spaces are meant to be small and removals rare.
 
