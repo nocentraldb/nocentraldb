@@ -57,15 +57,34 @@ impl View {
         object: ObjectId,
         field: &str,
     ) -> Result<Lease, Error> {
+        self.lease_rich_text_preferring(member, space, collection, object, field, None)
+    }
+
+    /// Leases a client id as [`View::lease_rich_text`] does, `prefer`
+    /// first while no writer holds it: a binding whose worker gave its lease
+    /// back takes its own client id again (NOC-647), since the tab that owns
+    /// the database runs a new worker once its page is shown again
+    /// (NOC-332).
+    pub fn lease_rich_text_preferring(
+        &mut self,
+        member: MemberId,
+        space: SpaceId,
+        collection: &str,
+        object: ObjectId,
+        field: &str,
+        prefer: Option<u64>,
+    ) -> Result<Lease, Error> {
         self.conn.execute(TABLE, [])?;
         let tx = self.conn.transaction()?;
+        // A preferred id that is no SQLite integer is no id the table holds.
+        let prefer = prefer.and_then(|client| i64::try_from(client).ok());
         let free: Option<(i64, Vec<u8>, i64)> = tx
             .query_row(
                 "SELECT client_id, nonce, clock FROM rich_text_clients
                  WHERE space_id = ?1 AND object_id = ?2 AND collection = ?3 AND field = ?4
                    AND leased = 0
-                 ORDER BY client_id LIMIT 1",
-                params![space.0, object.0, collection, field],
+                 ORDER BY client_id IS NOT ?5, client_id LIMIT 1",
+                params![space.0, object.0, collection, field, prefer],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
