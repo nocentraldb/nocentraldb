@@ -20,7 +20,7 @@ use std::fmt;
 
 use crate::change::{Change, ChangeError, Header, HeaderFields, Kind, Operation, Payload};
 use crate::field_op::{self, Origin};
-use crate::ids::{ChangeId, ObjectId, SpaceId};
+use crate::ids::{ChangeId, MemberId, ObjectId, SpaceId};
 use crate::log::{
     AppendError, Appended, Log, OperationParkReason, ParkReason, ParkedOperation, RejectReason,
     State,
@@ -111,6 +111,17 @@ pub trait Checks {
     fn may_unfold(&self, _fields: &HeaderFields) -> bool {
         true
     }
+    /// Whether a sealed change with these header fields, rejected as "no
+    /// key" and so past steps 2 to 4 when it was, would stop at step 5 as
+    /// "no key" again now: its author is still a member at its generation,
+    /// and the generation still has no key. The log then keeps its state
+    /// without reading or checking the change again (NOC-638), which
+    /// gives the state a check would. It may say so only when
+    /// [`Checks::is_member`] and [`Checks::open`] would; the default never
+    /// does, so every such change is checked again.
+    fn still_no_key(&self, _fields: &HeaderFields) -> bool {
+        false
+    }
     /// The `model.id` the space's genesis names, once the checks can read
     /// it (RFC 0008, "What it names"). A sealed change of a space whose
     /// genesis names another model than [`Fold::model_id`] is parked whole
@@ -119,6 +130,21 @@ pub trait Checks {
     /// `None`, which checks nothing.
     fn space_model_id(&self) -> Option<[u8; 16]> {
         None
+    }
+    /// Whether the fold parks the rich-text updates of a sealed change with
+    /// these header fields, because its author belongs to another account
+    /// than the space's creating account (RFC 0013, "Authors of another
+    /// account, until a dependency update"). Checks that hold no control
+    /// state, or a core that has lifted the rule, keep the default, which
+    /// parks none.
+    fn other_account(&self, _fields: &HeaderFields) -> bool {
+        false
+    }
+    /// The members whose changes' [`Checks::other_account`] verdict may
+    /// have changed since the last call, as control changes arrived. The
+    /// log folds again the rich-text fields their folded changes touch.
+    fn take_accounts_changed(&mut self) -> BTreeSet<MemberId> {
+        BTreeSet::new()
     }
     /// Adds a control change that passed steps 1 to 4 to the control state.
     /// Adding a control change the checks already hold changes nothing, so
@@ -159,8 +185,17 @@ impl<C: Checks + ?Sized> Checks for Box<C> {
     fn may_unfold(&self, fields: &HeaderFields) -> bool {
         (**self).may_unfold(fields)
     }
+    fn still_no_key(&self, fields: &HeaderFields) -> bool {
+        (**self).still_no_key(fields)
+    }
     fn space_model_id(&self) -> Option<[u8; 16]> {
         (**self).space_model_id()
+    }
+    fn other_account(&self, fields: &HeaderFields) -> bool {
+        (**self).other_account(fields)
+    }
+    fn take_accounts_changed(&mut self) -> BTreeSet<MemberId> {
+        (**self).take_accounts_changed()
     }
     fn add_control(&mut self, change: &Change) {
         (**self).add_control(change)
@@ -193,6 +228,12 @@ pub trait Fold {
     /// registered"). Only a fold that reads a lock knows; others say no.
     fn unregistered(&self, _collection: &str, _field: &str) -> bool {
         false
+    }
+    /// Whether the member's model folds the field of the collection as rich
+    /// text, `ncdb/richText`: the one type that keeps placeholders, so the
+    /// default asks [`Fold::keeps_placeholders`].
+    fn is_rich_text(&self, collection: &str, field: &str) -> bool {
+        self.keeps_placeholders(collection, field)
     }
     /// Folds one operation on a field the model knows into the view, after
     /// decoding it with the field type's [`field_op::Encoding`], or says
@@ -244,6 +285,18 @@ pub trait Fold {
     /// fit, leaves the field as it was: the change stays rejected either
     /// way.
     fn place(&mut self, _origin: Origin, _operation: &Operation) {}
+    /// Whether `placeholder`, an operation of a rejected change in a field
+    /// that [`Fold::keeps_placeholders`], gives way to one of `operations`,
+    /// the field's others, because one adds one of its ids: a refold then
+    /// leaves it out (RFC 0013, "Un-folding a rejected change"). A fold
+    /// without placeholders says no.
+    fn gives_way(
+        &self,
+        _placeholder: (Origin, &Operation),
+        _operations: &[(Origin, Operation)],
+    ) -> bool {
+        false
+    }
     /// The change `id` of `space` as the store this fold folds into keeps
     /// its frame, for a log that released the change's bytes (NOC-452).
     /// A fold without such a store keeps the default, `None`: its log
@@ -315,6 +368,8 @@ impl Log {
         for control in self.folded_controls() {
             checks.add_control(control);
         }
+        // Control changes held before change no verdict this call made.
+        checks.take_accounts_changed();
         let appended = self.append(change).map_err(|error| match error {
             AppendError::WrongSpace => ReceiveError::WrongSpace,
         })?;
@@ -333,6 +388,8 @@ impl Log {
             if control_passed {
                 self.check_rejected_again(checks, fold);
                 crate::unfold::unfold(self, checks, fold);
+                let authors = checks.take_accounts_changed();
+                crate::unfold::rejudge_accounts(self, checks, fold, &authors);
             }
             // A revived field folds first: it can displace operations a
             // refold then folds again in stamp order.
@@ -354,6 +411,9 @@ impl Log {
         loop {
             let mut control_passed = false;
             for id in self.rejected() {
+                if self.still_no_key(id, checks) {
+                    continue;
+                }
                 let Some(change) = self.change(id, fold).map(Cow::into_owned) else {
                     continue;
                 };
@@ -371,6 +431,18 @@ impl Log {
             }
         }
         crate::unfold::refold_placed(self, checks, fold, &placed);
+    }
+
+    /// Whether the change `id` waits as "no key" and checking it again
+    /// would give "no key" again, by its header fields alone: a control
+    /// change that gives no key for its generation, such as the add of a
+    /// new member that receives the log before its key envelope, then
+    /// reads, verifies and opens none of those changes again (NOC-638).
+    fn still_no_key(&self, id: ChangeId, checks: &impl Checks) -> bool {
+        self.state(id) == Some(&State::Rejected(RejectReason::NoKey))
+            && self
+                .fields(id)
+                .is_some_and(|fields| checks.still_no_key(&fields))
     }
 }
 
@@ -440,8 +512,8 @@ fn check(
             author: header.author,
             stamp: payload.clock,
         };
-        let folded = understand(operation, fold).and_then(|()| fold_one(operation, origin, fold));
-        if let Err(reason) = folded {
+        let other = checks.other_account(&HeaderFields::from(header));
+        if let Err(reason) = fold_checked(operation, origin, other, fold) {
             parked.push(ParkedOperation { position, reason });
         }
     }
@@ -451,6 +523,37 @@ fn check(
     };
     (State::Folded { parked }, Some(opened))
 }
+
+/// Folds one operation, as [`understand`] and [`fold_one`] do, but parks a
+/// rich-text update whose change's author belongs to another account than
+/// the space's creating account (`other`) before it is decoded (RFC 0013,
+/// "Authors of another account, until a dependency update").
+pub(crate) fn fold_checked(
+    operation: &Operation,
+    origin: Origin,
+    other: bool,
+    fold: &mut impl Fold,
+) -> Result<(), OperationParkReason> {
+    understand(operation, fold)?;
+    if other && parks_for_account(operation, fold) {
+        return Err(OperationParkReason::RichTextOtherAccount);
+    }
+    fold_one(operation, origin, fold)
+}
+
+/// Whether `operation` is a rich-text update, operation 5 on a field the
+/// model folds as rich text: the operations the rule for authors of
+/// another account parks.
+pub(crate) fn parks_for_account(operation: &Operation, fold: &impl Fold) -> bool {
+    operation.op == RICH_TEXT_UPDATE
+        && operation
+            .field
+            .as_deref()
+            .is_some_and(|field| fold.is_rich_text(&operation.collection, field))
+}
+
+/// Operation 5, the rich-text update (RFC 0013, "Operation 5").
+const RICH_TEXT_UPDATE: u64 = 5;
 
 /// Folds one operation the model knows, a create, a delete, a move or a
 /// set of `$movedFrom` of its object, or a field operation, through the

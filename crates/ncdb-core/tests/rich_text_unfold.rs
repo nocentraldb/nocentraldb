@@ -72,16 +72,14 @@ fn text(state: &State) -> String {
     plain_text(state.document())
 }
 
-/// A state that folded `folded` and placed `placed`, in that order.
+/// A state that folded `folded` and placed `placed`, all in stamp order,
+/// as the view folds them.
 fn fold(folded: &[&Edit], placed: &[&Edit]) -> State {
-    let mut state = State::default();
-    for edit in folded {
-        RichText.try_apply(&mut state, edit).unwrap();
-    }
-    for edit in placed {
-        RichText.place(&mut state, edit);
-    }
-    state
+    let all: Vec<&Edit> = folded.iter().chain(placed).copied().collect();
+    let placed: Vec<usize> = (folded.len()..all.len()).collect();
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by_key(|&i| all[i].order());
+    rich_text_support::as_the_view_folds_placing(&all, &order, &placed)
 }
 
 /// RFC 0013's example: Alice writes "Base.", Carol " Carol." after it,
@@ -126,20 +124,13 @@ fn a_rejected_changes_items_stay_as_placeholders_that_later_edits_are_placed_nex
 #[test]
 fn a_placeholder_folds_to_the_same_state_in_any_order() {
     let e = example();
-    let orders: [&[&Edit]; 3] = [
-        &[&e.base, &e.carol, &e.bob],
-        &[&e.bob, &e.carol, &e.base],
-        &[&e.carol, &e.bob, &e.base],
-    ];
+    // The base, Carol's rejected change and Bob's, arriving in three
+    // orders.
+    let all = [&e.base, &e.carol, &e.bob];
+    let orders: [[usize; 3]; 3] = [[0, 1, 2], [2, 1, 0], [1, 2, 0]];
     let mut ends = Vec::new();
     for order in orders {
-        let mut state = State::default();
-        for edit in order {
-            match edit.id == e.carol.id {
-                true => RichText.place(&mut state, edit),
-                false => RichText.try_apply(&mut state, edit).unwrap(),
-            }
-        }
+        let state = rich_text_support::as_the_view_folds_placing(&all, &order, &[1]);
         assert_eq!(text(&state), "Base. Bob after Carol.");
         ends.push(RichText.state_bytes(&state));
     }

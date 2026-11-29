@@ -11,6 +11,14 @@ pub(crate) fn anchor_unsupported(edit: impl std::fmt::Display) -> String {
     format!("edit {edit}: the core does not make this edit")
 }
 
+/// `anchorInsideMarkup`: When edit {edit}'s quote occurs in the version read,
+/// but nowhere with both ends on text. An agent's anchored rich-text edit (RFC
+/// 0013, "An agent: anchored edits"); the SDKs name it anchorInsideMarkup
+/// (Carsten, 2026-11-27, NOC-565).
+pub(crate) fn anchor_inside_markup(edit: impl std::fmt::Display) -> String {
+    format!("edit {edit}: an end of the quote falls inside markup; quote the markup whole")
+}
+
 /// `pluginNamespaceTwice`: The whole error of opening with plugins
 /// (OpenOptions::plugin; invalidValue), when two plugins name one namespace.
 /// Rust only: TypeScript's nc.open takes no plugins.
@@ -51,6 +59,15 @@ pub(crate) const VALUE_OUTSIDE_SCHEMA: &str =
 /// today, the SDK names it (NOC-565).
 pub(crate) const ANCHOR_LEASE_BEHIND: &str =
     "the version is behind the lease";
+
+/// `anchorInvalidValue`: When edit {edit}'s Markdown holds an ncdb: link that
+/// is not a mention's form [@](ncdb:<space id>/<object id>), which a first
+/// document from Markdown refuses too (NOC-536). An agent's anchored rich-text
+/// edit (RFC 0013, step 5), behind the cfg ncdb_rich_text; not shown to a
+/// developer today, the SDK returns it as invalidValue (NOC-565).
+pub(crate) fn anchor_invalid_value(edit: impl std::fmt::Display) -> String {
+    format!("edit {edit}: an ncdb: link is not a mention")
+}
 
 /// `anchorAmbiguous`: When edit {edit}'s quote occurs more than once in the
 /// version read. An agent's anchored rich-text edit (RFC 0013, step 5), behind

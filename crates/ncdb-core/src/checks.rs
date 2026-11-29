@@ -107,6 +107,13 @@ pub struct SealChecks {
     /// [`SealChecks::model_id`], read again after every control change, so
     /// that the check of every sealed change costs no decryption.
     space_model: Option<[u8; 16]>,
+    /// Whether the fold parks rich-text updates by members of another
+    /// account than the creating one: until a dependency update lifts it.
+    other_account_rule: bool,
+    /// [`Resolved::admission_verdicts`] of the last resolve, and the
+    /// members whose verdicts it changed since the last
+    /// [`Checks::take_accounts_changed`].
+    accounts: (membership::AdmissionVerdicts, BTreeSet<MemberId>),
 }
 
 impl SealChecks {
@@ -127,7 +134,19 @@ impl SealChecks {
             resolver: membership::Resolver::new(space),
             resolves: 0,
             space_model: None,
+            other_account_rule: true,
+            accounts: Default::default(),
         }
+    }
+
+    /// These checks without the rule for authors of another account (RFC
+    /// 0013, "Authors of another account, until a dependency update"): the
+    /// checks of the core that lifts it with the dependency update, and of
+    /// the tests that show what lifting it folds. A view opened with them
+    /// folds the updates the rule parked.
+    pub fn without_other_account_rule(mut self) -> SealChecks {
+        self.other_account_rule = false;
+        self
     }
 
     /// The control state of the control changes that passed.
@@ -372,6 +391,17 @@ impl Checks for SealChecks {
         !self.resolved.admits(fields) || replaced || self.space_key(generation).is_none()
     }
 
+    /// The author's keys are known, since the change verified when it was
+    /// rejected as "no key" and keys are never dropped; the author is
+    /// still admitted at the generation, and the generation still has no
+    /// [`SealChecks::space_key`].
+    fn still_no_key(&self, fields: &HeaderFields) -> bool {
+        fields.kind != Kind::CONTROL
+            && self.keys.contains_key(&fields.author)
+            && self.resolved.admits(fields)
+            && self.space_key(fields.key_generation).is_none()
+    }
+
     /// With the key held now, else with each key held for the generation
     /// before.
     fn open_folded(&self, change: &Change) -> Result<Payload, Stop> {
@@ -385,6 +415,17 @@ impl Checks for SealChecks {
             .flatten()
             .find_map(|key| seal::open(change, &author, key).ok())
             .ok_or(stop)
+    }
+
+    fn other_account(&self, fields: &HeaderFields) -> bool {
+        self.other_account_rule && self.resolved.other_account(fields)
+    }
+
+    fn take_accounts_changed(&mut self) -> BTreeSet<MemberId> {
+        match self.other_account_rule {
+            true => std::mem::take(&mut self.accounts.1),
+            false => BTreeSet::new(),
+        }
     }
 
     fn add_control(&mut self, change: &Change) {
@@ -428,7 +469,18 @@ impl SealChecks {
     /// Resolves the control changes held, and derives the keys and the
     /// space's model from the result.
     fn settle(&mut self) {
-        self.resolved = self.resolver.resolve(self.controls.values());
+        let before = std::mem::replace(
+            &mut self.resolved,
+            self.resolver.resolve(self.controls.values()),
+        );
+        let generations = |resolved: &Resolved| -> BTreeSet<u64> {
+            resolved.generations().map(|(id, _)| id).collect()
+        };
+        let verdicts = self.resolved.admission_verdicts();
+        let graph = generations(&before) != generations(&self.resolved);
+        let changed = membership::accounts_changed(&self.accounts.0, &verdicts, graph);
+        self.accounts.1.extend(changed);
+        self.accounts.0 = verdicts;
         self.resolves += 1;
         self.walk_key_chain();
         self.hold_keys();

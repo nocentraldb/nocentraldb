@@ -66,6 +66,10 @@
 //! ad-hoc spaces"), in `ad_hoc.rs`: `spaces.createAdHoc`,
 //! `space.sourceOf` and `space.copyOf`.
 //!
+//! The call of NOC-476, moving objects (RFC 0016, "The SDK call and its
+//! notice"), in `moves.rs`: `space.move`. A `get` of a trace also
+//! answers `"$moved": {"space": id}`.
+//!
 //! The call of NOC-315, slice 2, in `erasures.rs`: `erasures.list`
 //! `{"space": id}`, the audit of the space's erasures (RFC 0009,
 //! "Erasures").
@@ -108,7 +112,9 @@
 //! failed (`asks.rs`).
 //!
 //! `open` also answers `"richText"`: whether this core holds rich text,
-//! which only a build with the compiler cfg `ncdb_rich_text` does.
+//! which only a build with the compiler cfg `ncdb_rich_text` does. With
+//! it, `richText.read` reads a field for an agent's anchored edits, which
+//! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
 //! For RFC 0015's `db.account.identity` (NOC-469), `open` and
 //! `account.completePairing` also answer `"identity"`: the account's
@@ -124,6 +130,11 @@
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
 //! "notice": notice}], "askAdmins": [id], "notice": notice}`.
 //!
+//! The call of NOC-582, in `account.rs`: `account.pairingFingerprint`
+//! `{"invitation": text}` answers the invitation's fingerprint as text,
+//! the member's own while it waits to be paired (Carsten, 2026-11-27,
+//! NOC-583).
+//!
 //! With the compiler cfg `ncdb_rich_text` only (NOC-468), the calls of the
 //! rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -133,8 +144,13 @@
 //! update a binding with that state vector lacks; `richText.write`
 //! `{"lease": n, "update": bytes}` writes the update as one change and
 //! answers `{"change": id}`; `richText.close` `{"lease": n}` gives the
-//! client id back with the clock it reached. `close` gives back every
-//! lease still open. A binding learns that a field may have changed from
+//! client id back with the clock it reached. `richText.open` takes
+//! `"client": n` to ask for that client id while no writer holds it, and
+//! the other three take `"client": n` beside `"lease"`: a handle whose
+//! binding holds another client id takes nothing. A binding needs both once
+//! the tab that owns the database runs a new worker (NOC-332), which leases
+//! afresh, since the old one gave every lease back (NOC-647). `close`
+//! gives back every lease still open. A binding learns that a field may have changed from
 //! the `folded` event of its collection. A read gives a rich-text field as
 //! its Markdown, a text, or `null` while nothing was written to it; a
 //! write of `{"$markdown": text}` to one writes a first document (RFC
@@ -163,6 +179,8 @@ mod erase;
 mod erasures;
 mod events;
 mod members;
+mod moves;
+mod references;
 mod reports;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
@@ -174,7 +192,7 @@ mod values;
 
 pub use events::Events;
 use events::{space_list, space_status, sync_status};
-use values::{equal, fields, read};
+use values::{equal, fields, items, read};
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -320,10 +338,14 @@ impl Bridge {
             "spaces.createAdHoc" => ad_hoc::create(&db, args).await,
             "space.sourceOf" => ad_hoc::source_of(&db, args).await,
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
+            "references.throughTraces" => references::through_traces(&db, args).await,
+            "references.follow" => references::follow(&db, args).await,
+            "space.move" => moves::move_objects(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,
             "account.pair" => account::pair(&db, args).await,
+            "account.pairingFingerprint" => account::pairing_fingerprint(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "admission.answer" => match &self.events {
@@ -403,6 +425,8 @@ impl Bridge {
             "richText.write" => self.rich_text.write(&db, args).await,
             #[cfg(ncdb_rich_text)]
             "richText.close" => self.rich_text.close(&db, args),
+            #[cfg(ncdb_rich_text)]
+            "richText.read" => rich_text::read(&db, args).await,
             "get" => {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let collection = text(args, "collection")?;
@@ -445,7 +469,7 @@ impl Bridge {
         match get(args, "relay") {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {
-                options.relay = Some(crate::relay::Relay::Given(asks.relay()));
+                options.relay = Some(crate::relay::Relay::given(asks.relay()));
             }
             _ => {}
         }
@@ -530,7 +554,8 @@ impl Bridge {
             Some(_) => db.spaces().get(space_id(args)?).await?.find(&built).await?,
             None => db.find(&built).await?,
         };
-        let cursor = match page.cursor {
+        let targets = built.targets(&db.lock(), &page)?;
+        let cursor = match page.cursor.clone() {
             Some(cursor) => {
                 self.next_cursor += 1;
                 self.cursors.insert(self.next_cursor, cursor);
@@ -539,7 +564,7 @@ impl Bridge {
             None => Value::Null,
         };
         Ok(entries([
-            ("items", Value::Array(page.items.iter().map(read).collect())),
+            ("items", Value::Array(items(&page, &targets))),
             ("cursor", cursor),
             ("hasMore", Value::Bool(page.has_more)),
         ]))

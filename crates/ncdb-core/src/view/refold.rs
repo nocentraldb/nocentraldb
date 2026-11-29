@@ -55,5 +55,5 @@ pub(super) fn run<C: Checks>(
             log_table::update(conn, &log, id)?;
         }
     }
-    Ok(())
+    super::derive::fill_all(conn, model)
 }

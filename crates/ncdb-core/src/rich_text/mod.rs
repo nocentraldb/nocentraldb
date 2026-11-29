@@ -2,10 +2,13 @@
 //! `docs/rfc/0013-rich-text.md`): one Yjs document per object and field,
 //! changed by operation 5, the rich-text update, and folded with Yrs.
 //!
-//! It is built only with the compiler cfg `ncdb_rich_text`, which only the
-//! project's own CI sets: the fold stays off in every published build until
-//! its guard is complete (NOC-468). Without it, a rich-text field's
-//! operations park as "unknown type" and are kept.
+//! It is built only with the compiler cfg `ncdb_rich_text`, which the
+//! project's own CI and the build of the npm package `@nocentraldb/sdk`
+//! set (NOC-606); a crate built without it, as from crates.io, leaves the
+//! fold off. Without it, a rich-text field's operations park as "unknown
+//! type" and are kept. Until a dependency update, the fold parks an update
+//! by a member of another account than the space's creating account
+//! (RFC 0013, "Authors of another account, until a dependency update").
 //!
 //! The fold (RFC 0013, "Folding"): decoding checks the update's format and
 //! its client ids ([`edit`]); Yrs applies it to the field's document, in
@@ -173,6 +176,37 @@ impl RichText {
         state
             .clients
             .extend(edit.clients.iter().map(|(c, n)| (*c, *n)));
+    }
+
+    /// Records in `state` that `edit` parked on the field, when it is the
+    /// latest in stamp order to have parked.
+    pub fn note_parked(&self, state: &mut State, edit: &Edit) {
+        if state.parked.is_none_or(|parked| parked < edit.order()) {
+            state.parked = Some(edit.order());
+        }
+    }
+
+    /// Whether `edit` is earlier in stamp order than an operation the
+    /// state folded, holds as placeholders, or recorded as parked: then
+    /// the view folds the field again in stamp order (RFC 0013,
+    /// "Folding").
+    pub fn later_than(&self, state: &State, edit: &Edit) -> bool {
+        let order = edit.order();
+        state.parked.is_some_and(|parked| parked > order)
+            || state
+                .edits
+                .iter()
+                .chain(&state.placeholders)
+                .any(|(id, record)| *id != edit.id && record.order(*id) > order)
+    }
+
+    /// Whether `placeholder`, an operation of a rejected change, gives way
+    /// to one of `edits`, because one adds one of its ids: then it is not
+    /// placed (RFC 0013, "Un-folding a rejected change").
+    pub fn gives_way(&self, placeholder: &Edit, edits: &[Edit]) -> bool {
+        edits.iter().any(|edit| {
+            edit.id != placeholder.id && placeholder::overlap(edit.runs(), placeholder.runs())
+        })
     }
 
     /// Applies `edit` to `state`, or says why it parks: an edit that is

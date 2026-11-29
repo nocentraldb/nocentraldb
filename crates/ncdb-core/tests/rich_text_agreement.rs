@@ -1,6 +1,7 @@
 //! Yjs and Yrs agree (RFC 0013, "How rich text meets the plugin contract",
-//! C3): the updates Yjs 13.6.33 wrote for two members, applied by the core
-//! with Yrs in any order, reach the document a Yjs document reaches, and
+//! C3): the updates Yjs 13.6.33 wrote for two members, folded by the core
+//! with Yrs as the view folds them, in stamp order whatever order they
+//! arrive in, reach the document a Yjs document reaches, and
 //! read as the XML Yjs writes of it, in Markdown and as plain text,
 //! because the editor shows Yjs's result while every member folds with
 //! Yrs. The same document: the same items with the same
@@ -102,6 +103,30 @@ fn edits() -> Vec<ncdb_core::rich_text::Edit> {
         .collect()
 }
 
+/// The field after `edits` arrive in `order`, as the view folds it: each
+/// as it arrives, and the whole field again in stamp order when one
+/// arrives that is earlier than one received before (RFC 0013, "Folding").
+fn as_the_view_folds(edits: &[ncdb_core::rich_text::Edit], order: &[usize]) -> State {
+    let mut received: Vec<usize> = Vec::new();
+    let mut state = State::default();
+    for &i in order {
+        let earlier = received
+            .iter()
+            .any(|&r| edits[r].order() > edits[i].order());
+        received.push(i);
+        if earlier {
+            received.sort_by_key(|&r| edits[r].order());
+            state = State::default();
+            for &r in &received {
+                RichText.apply(&mut state, &edits[r]);
+            }
+        } else {
+            RichText.apply(&mut state, &edits[i]);
+        }
+    }
+    state
+}
+
 #[test]
 fn yrs_reaches_yjss_state_and_reads_as_its_xml_in_every_order() {
     let edits = edits();
@@ -113,10 +138,7 @@ fn yrs_reaches_yjss_state_and_reads_as_its_xml_in_every_order() {
         (0..n).step_by(2).chain((1..n).step_by(2)).collect(),
     ];
     for order in orders {
-        let mut state = State::default();
-        for i in &order {
-            RichText.apply(&mut state, &edits[*i]);
-        }
+        let state = as_the_view_folds(&edits, &order);
         let ours = update::read(state.document()).unwrap();
         let yjs = update::read(&hex(STATE)).unwrap();
         assert_eq!(ours, yjs, "order {order:?}");

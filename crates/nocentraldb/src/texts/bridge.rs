@@ -71,6 +71,12 @@ pub(crate) const RECOVERY_ANSWERS: &str =
 pub(crate) const COPY_IS_ALIST: &str =
     "copy is a list of objects, each with space, collection and id";
 
+/// `bridgeNotAnAnchoredEdit` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write of $edit that nc.richText.edit did not make
+/// (NOC-464).
+pub(crate) const NOT_AN_ANCHORED_EDIT: &str =
+    "an anchored edit is a version of 32 hex digits and a list of edits, each a quote and a replacement, an after and an insert, or an append";
+
 /// `bridgeEqualIsAnArray` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: find given equal values that are not an array.
 pub(crate) const EQUAL_IS_AN_ARRAY: &str =
@@ -205,6 +211,17 @@ pub(crate) const FIELD_NAME_IS_TEXT: &str =
 /// number, or with an admission that is not text or null.
 pub(crate) const ADMISSION_ANSWER_TAKES_AREQUEST: &str =
     "admission.answer takes a request number and an admission text or null";
+
+/// `bridgeObjectsIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: space.move given objects that are not such a list.
+pub(crate) const OBJECTS_IS_ALIST: &str =
+    "objects is a list of objects, each with space, collection and id";
+
+/// `bridgeStaleIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: references.follow given stale references that are not such a
+/// list.
+pub(crate) const STALE_IS_ALIST: &str =
+    "stale is a list of references, each with collection, id, field and now, a space and an id";
 
 /// `bridgeInvitationIsText` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: members.add given an invitation that is not text.

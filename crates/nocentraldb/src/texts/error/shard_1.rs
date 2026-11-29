@@ -109,6 +109,14 @@ pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
 }
 
+/// `followPluginLater` (notAllowed): References::follow
+/// (space.references.follow) on an end of an edge with a set plugin field:
+/// following replaces the edge, and a plugin's read is no value its write takes
+/// (NOC-622 Q2 A).
+pub(crate) fn follow_plugin_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
+    format!("the edge {id} has a value in the plugin field {name}, and a plugin's value cannot be copied to the edge of the new ends yet")
+}
+
 /// `personLinkUnset` (noPerson): A write of a personal field whose person link
 /// is unset, so the SDK cannot tell whose data it is.
 pub(crate) fn person_link_unset(link: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
@@ -204,6 +212,17 @@ pub(crate) const KEYSTORE_KEYS_MISSING: &str =
 /// core's reason follows.
 pub(crate) fn not_apairing_answer(why: impl std::fmt::Display) -> String {
     format!("the text is not a pairing answer: {why}")
+}
+
+/// `anchoredEditRefused` (anchorNotFound | anchorAmbiguous | anchorInsideMarkup
+/// | versionExpired | editNotSupported | storageFailed): An agent's anchored
+/// edit, nc.richText.edit or RichTextEdit, that the core refuses; {reason} is
+/// the core's core.anchor* text, which names the edit and the number of
+/// matches, never the quote (RFC 0013, "An agent: anchored edits"; NOC-565).
+/// storageFailed when the agent's client id does not match the version, which
+/// the SDK does not let happen.
+pub(crate) fn anchored_edit_refused(field: impl std::fmt::Display, collection: impl std::fmt::Display, reason: impl std::fmt::Display) -> String {
+    format!("the rich-text field {field} of {collection} is not edited: {reason}")
 }
 
 /// `equalityPrefix` (invalidValue): A query that does not give one value per

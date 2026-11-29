@@ -1,0 +1,7 @@
+{
+  "id": "error.richTextOtherAccount",
+  "kind": "error",
+  "code": "richTextOtherAccount",
+  "text": "until a dependency update, only members of the account that created the space write its rich text, so the rich-text field {field} of {collection} is not written",
+  "when": "A rich-text write by a member of another account than the space's creating account: the binding's write, nc.richText.edit and nc.richText.fromMarkdown, RichTextEdit and RichText::from_markdown (RFC 0013, \"A member of another account\"; Carsten, 2026-11-28, NOC-608)."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "error.edgeEndNotGiven",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a create of the edge {collection} gives no reference for its end {end}; its id derives from both ends",
+  "when": "A create of an edge that leaves out an end, clears it, or gives it a value that is neither a reference nor an object id (RFC 0018, \"Unique per pair\")."
+}

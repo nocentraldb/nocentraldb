@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeStaleIsAList",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "stale is a list of references, each with collection, id, field and now, a space and an id",
+  "when": "The bridge, on a request from the TypeScript SDK: references.follow given stale references that are not such a list."
+}

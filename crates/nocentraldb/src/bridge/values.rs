@@ -66,7 +66,8 @@ pub(super) fn equal(
 /// "Days and points in time"). A rich-text field takes
 /// `{"$markdown": text}`, a first document from that Markdown (RFC 0013,
 /// "The first content"), which the core reads into a document as it does
-/// for `RichText::from_markdown`.
+/// for `RichText::from_markdown`, and `{"$edit": ...}`, an agent's
+/// anchored edits as `super::rich_text::edit` reads them.
 fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<Field, Failed> {
     let kind = model.field(collection, name);
     match (kind, value) {
@@ -76,6 +77,9 @@ fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<F
                 (map.len(), map.get(&Key::Text("$markdown".into())))
             {
                 return Ok(crate::RichText::from_markdown(markdown.as_str()));
+            }
+            if let (1, Some(edit)) = (map.len(), map.get(&Key::Text("$edit".into()))) {
+                return super::rich_text::edit(edit);
             }
         }
         (Some(ModelField::Ref(_)), _) => return as_reference(value),
@@ -246,10 +250,39 @@ fn value_of(field: &Field) -> Value {
         // "Reading"); one nothing was written to reads unset, as above.
         #[cfg(ncdb_rich_text)]
         Repr::RichTextRead(read) => Value::Text(read.markdown().to_owned()),
-        // Nor a first document from Markdown, which only a write holds.
+        // Nor a first document from Markdown or an anchored edit, which
+        // only a write holds.
         #[cfg(ncdb_rich_text)]
-        Repr::Markdown(_) => Value::Null,
+        Repr::Markdown(_) | Repr::Anchored(_) => Value::Null,
     }
+}
+
+/// The items of a page as `find` answers them: each as `get` answers it,
+/// and for an index through a reference with `$targets`, each target it
+/// reads through by its reference's name, as its collection and the
+/// object as `get` answers it (RFC 0018, "The form").
+pub(super) fn items(page: &crate::Page, targets: &[crate::query::Targets]) -> Vec<Value> {
+    page.items
+        .iter()
+        .enumerate()
+        .map(|(at, object)| {
+            let mut item = read(object);
+            if let (Some(targets), Value::Map(map)) = (targets.get(at), &mut item) {
+                let targets = targets
+                    .iter()
+                    .map(|(reference, collection, target)| {
+                        let target = entries([
+                            ("collection", Value::Text(collection.clone())),
+                            ("object", read(target)),
+                        ]);
+                        (Key::Text(reference.clone()), target)
+                    })
+                    .collect();
+                map.insert(Key::Text("$targets".into()), Value::Map(targets));
+            }
+            item
+        })
+        .collect()
 }
 
 /// An object as `get` answers it.
@@ -262,10 +295,16 @@ pub(super) fn read(object: &Object) -> Value {
             (Key::Text(name.clone()), value)
         })
         .collect();
-    entries([
+    let mut read = vec![
         ("$id", Value::Text(object.id().to_string())),
         ("$space", Value::Text(object.space().to_string())),
         ("$deleted", Value::Bool(object.deleted())),
         ("fields", Value::Map(fields)),
-    ])
+    ];
+    // A trace names the space its object moved to (RFC 0016, "The SDK
+    // call and its notice").
+    if let Some(to) = object.moved_to() {
+        read.push(("$moved", entries([("space", Value::Text(to.to_string()))])));
+    }
+    entries(read)
 }

@@ -12,13 +12,17 @@ mod ad_hoc;
 #[cfg(not(target_arch = "wasm32"))]
 mod admission;
 mod dates;
+mod edges;
 mod erase;
 mod erasures;
 mod fields;
 mod find;
 mod find_equal;
 mod members;
+mod moves;
+mod references;
 mod refs;
+mod through;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
@@ -26,6 +30,8 @@ mod reports;
 // Rich text is built only with the compiler cfg `ncdb_rich_text` (NOC-468).
 #[cfg(ncdb_rich_text)]
 mod rich_text;
+#[cfg(ncdb_rich_text)]
+mod rich_text_edit;
 #[cfg(ncdb_rich_text)]
 mod rich_text_read;
 mod spaces;

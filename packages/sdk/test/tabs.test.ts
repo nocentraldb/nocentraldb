@@ -430,3 +430,86 @@ test("the worker's wait for another tab's storage reaches only its own tab, neve
   ]);
   expect(second.heard).toEqual([{ event: "folded", folds: [] }]);
 });
+
+// NOC-648: what a page writes as it goes hidden, such as a rich-text
+// binding's unwritten edits, reaches the worker before the tab gives the
+// database up. A page that goes away for good (a reload, a closed tab)
+// runs no later owner, so a write queued for one is lost.
+
+test("a hide hook's write reaches the owner's own worker before it stops", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  let written: Promise<unknown> | undefined;
+  first.core.onHide?.(() => {
+    written = ask(first.core, "write", { space: "s", ops: [] });
+    return written;
+  });
+  first.hide();
+  expect(((await written) as { ok?: unknown }).ok).toEqual({
+    change: "c",
+    ids: [],
+  });
+  expect(first.log).toEqual(["open", "write"]);
+  await until(() => first.worker()?.stopped() === true);
+});
+
+test("an owner whose hide hooks write nothing still gives the database up before the page can freeze", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  first.core.onHide?.(async () => {});
+  first.hide();
+  // Only microtasks run before a phone freezes the page.
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+test("a hide hook whose page is shown again before its write is answered keeps the database", async () => {
+  const { tab } = origin();
+  const first = await tab(new Set(["write"]));
+  await ask(first.core, "open", { lock: LOCK });
+  first.core.onHide?.(() => ask(first.core, "write", { space: "s", ops: [] }));
+  first.hide();
+  await until(() => first.log.includes("write"));
+  first.show();
+  first.worker()?.release();
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  expect(first.log).toEqual(["open", "write"]);
+});
+
+test("a follower's hide hook sends its write to the owner", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  const second = await tab();
+  await ask(second.core, "open", { lock: LOCK });
+  let written: Promise<unknown> | undefined;
+  second.core.onHide?.(() => {
+    written = ask(second.core, "write", { space: "s", ops: [] });
+    return written;
+  });
+  second.hide();
+  expect(((await written) as { ok?: unknown }).ok).toEqual({
+    change: "c",
+    ids: [],
+  });
+  expect(first.log).toContain("write");
+});
+
+test("a hook removed is not called on hide", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  let called = 0;
+  const stop = first.core.onHide?.(async () => {
+    called += 1;
+  });
+  stop?.();
+  first.hide();
+  expect(called).toBe(0);
+  expect(first.worker()?.stopped()).toBe(true);
+});
