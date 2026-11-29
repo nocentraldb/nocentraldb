@@ -199,19 +199,16 @@ test("a paragraph typed just before a tab closes reaches the tab that stays open
     tab.waitForEvent("close"),
     tab.close({ runBeforeUnload: true }),
   ]);
-  const body = await stays.tab.evaluate(
-    async ({ space, note }) => {
-      const { model, db } = window;
-      const opened = await db.spaces.get(space);
-      for (let tries = 0; tries < 100; tries += 1) {
-        const body = (await opened.get(model.tasks, note))?.body;
-        if (body?.includes("Typed just before")) return body;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      return (await opened.get(model.tasks, note))?.body;
-    },
-    note,
-  );
+  const body = await stays.tab.evaluate(async ({ space, note }) => {
+    const { model, db } = window;
+    const opened = await db.spaces.get(space);
+    for (let tries = 0; tries < 100; tries += 1) {
+      const body = (await opened.get(model.tasks, note))?.body;
+      if (body?.includes("Typed just before")) return body;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return (await opened.get(model.tasks, note))?.body;
+  }, note);
   assert.equal(body, BOTH.join("\n\n"));
   assert.deepEqual([...errors, ...stays.errors], []);
   await context.close();
