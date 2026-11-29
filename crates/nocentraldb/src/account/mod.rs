@@ -39,6 +39,7 @@ mod reopen_tests;
 pub use handle::Removed;
 pub(crate) use handle::take_new_key;
 pub use origin::AccountOrigin;
+pub(crate) use origin::settle;
 #[cfg(test)]
 pub(crate) use renew::{new_key, renew, statements, wrapped_to};
 

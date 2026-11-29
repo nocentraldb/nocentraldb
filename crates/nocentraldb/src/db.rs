@@ -465,6 +465,8 @@ impl Db {
             agent: Default::default(),
         };
         let mut inner = inner;
+        // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
+        crate::account::settle(&mut inner)?;
         crate::account::reconcile(&mut inner)?;
         crate::moving::resume(&mut inner)?;
         let inner = Arc::new(Mutex::new(inner));
