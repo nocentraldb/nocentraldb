@@ -141,7 +141,7 @@ export const DATABASE_CLOSED = "the database is closed";
 
 /** `reservedFieldType`: ncdb model build, on a model with nc.stream, whose field type a later RFC designs. */
 export const reservedFieldType = (path: unknown, type: unknown): string =>
-  `${path}: ${type} is reserved; its field type comes after 0.1 (RFC 0005).`;
+  `${path}: ${type} is reserved; a later RFC designs its field type (RFC 0005).`;
 
 /** `richTextNotSupported` (notSupported): space.richText, and a create or an update that carries nc.richText.fromMarkdown (NOC-590 2a), on a core built without the compiler cfg ncdb_rich_text, which the npm package's build sets (NOC-538, Q5; NOC-606). */
 export const RICH_TEXT_NOT_SUPPORTED = "this build of the SDK's core does not hold rich text; the npm package's core holds it, built with the compiler cfg ncdb_rich_text";
