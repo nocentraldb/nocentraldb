@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS pending_links (
 CREATE TABLE IF NOT EXISTS joined (
     id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS origin (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    origin TEXT NOT NULL CHECK (origin IN ('created', 'paired', 'recovered'))
+) STRICT;
 CREATE TABLE IF NOT EXISTS ad_hoc_copies (
     space_id BLOB NOT NULL,
     copy_id BLOB NOT NULL,

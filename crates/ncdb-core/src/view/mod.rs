@@ -32,6 +32,7 @@ mod log_table;
 mod logs;
 pub use log_table::StoredFrames;
 mod migrate;
+mod origin;
 pub mod model;
 mod pending_links;
 mod pending_moves;
@@ -79,6 +80,7 @@ pub use model::{
     Direction, Field, FieldState, Index, Invalid, Model, PluginField, RESERVED, Reserved, Scope,
     reserved_name,
 };
+pub use origin::Origin;
 pub use pending_moves::PendingMove;
 pub use person_key_records::PersonKeyRecord;
 pub use query::{Cursor, Page, QueryError};
