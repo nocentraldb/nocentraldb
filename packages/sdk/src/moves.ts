@@ -24,10 +24,13 @@ export const movesOf = (
     const named = objects.map((object) =>
       read.sourceOf(object, texts.MOVE_NOT_READ),
     );
-    return (await ask("space.move", {
+    const { notice, ids, clearedLinks } = (await ask("space.move", {
       space,
       objects: named,
       destination: destination.id,
     })) as Awaited<ReturnType<Space["move"]>>;
+    // The core also answers `conflicts`, `[{ id, field }]`; the SDK gives
+    // it once the owner decides its shape (NOC-476, Q1).
+    return { notice, ids, clearedLinks };
   },
 });

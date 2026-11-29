@@ -84,7 +84,11 @@ test("space.move moves an object the SDK read; the old space reads its trace and
         ids: moved.ids,
         clearedLinks: moved.clearedLinks,
         conflicts: "conflicts" in moved,
-        there: { title: there?.title, space: there?.$space, project: there?.project ?? null },
+        there: {
+          title: there?.title,
+          space: there?.$space,
+          project: there?.project ?? null,
+        },
         trace,
         write,
         again,
@@ -111,6 +115,10 @@ test("space.move moves an object the SDK read; the old space reads its trace and
   });
   assert.equal(result.write, "moved");
   assert.equal(result.again, "invalidValue");
-  assert.equal(result.firstInOld, "none", "the trace left the old space's index");
+  assert.equal(
+    result.firstInOld,
+    "none",
+    "the trace left the old space's index",
+  );
   assert.deepEqual(errors, []);
 });

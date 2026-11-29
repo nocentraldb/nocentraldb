@@ -14,9 +14,8 @@ const moved = await personal.move([note], shared);
 moved.notice;       // { code: "objectMoved", text }
 moved.ids;          // the moved ids, in the order given
 moved.clearedLinks; // links to objects left behind, cleared in the new space
-moved.conflicts;    // [{ id, field }]: the fields whose conflict the move resolved
 
-await personal.get(model.notes, note.$id); // the trace: { $id, $space, $deleted, $moved: { space } }, no fields
+await personal.get(model.notes, note.$id); // the trace: { $id, $moved: { space } }, no fields
 await personal.update(model.notes, note.$id, { title: "x" }); // refused with `moved`
 ```
 
