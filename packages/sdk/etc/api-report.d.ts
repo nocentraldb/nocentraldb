@@ -212,6 +212,7 @@ export interface Db {
     };
     readonly account: {
         readonly identity: string | null;
+        readonly origin: "created" | "paired" | "recovered" | null;
         recoveryCode(): Promise<RecoveryCode | null>;
         recovered(): Promise<import("./members.ts").Notice | null>;
         pair(request: {

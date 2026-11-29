@@ -20,6 +20,16 @@ const identityOf = (answer: unknown): string | null => {
   return typeof identity === "string" ? identity : null;
 };
 
+/** How a database came to its account (NOC-586). */
+type Origin = "created" | "paired" | "recovered";
+const ORIGINS: readonly unknown[] = ["created", "paired", "recovered"];
+
+/** The `origin` of an answer of `open` or `account.completePairing`, or null for none, or one this SDK does not know. */
+const originOf = (answer: unknown): Origin | null => {
+  const origin = (answer as { origin?: unknown } | null)?.origin;
+  return ORIGINS.includes(origin) ? (origin as Origin) : null;
+};
+
 /** A recovery code whose words only `words()` gives: its string, JSON and Node's inspect forms are redacted (RFC 0009). `challenge` holds the two positions the core picked (NOC-502). */
 const recoveryCodeOf = (
   words: readonly string[],
@@ -47,12 +57,16 @@ const recoveryCodeOf = (
   return Object.freeze(code);
 };
 
-/** `db.account` for the core `ask` speaks to; `identity` is the one the core answered on open (RFC 0015, "In the SDK"). */
+/** `db.account` for the core `ask` speaks to; `identity` and `origin` are the ones the core answered on open (RFC 0015, "In the SDK"; NOC-586). */
 export const accountOf = (ask: Ask, opened: Cbor) => {
   let identity = identityOf(opened);
+  let origin = originOf(opened);
   return {
     get identity(): string | null {
       return identity;
+    },
+    get origin(): Origin | null {
+      return origin;
     },
     recoveryCode: async (): Promise<RecoveryCode | null> => {
       const answer = (await ask("account.recoveryCode", {})) as {
@@ -99,6 +113,7 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
         answer: String(answer),
       })) as unknown as { readonly notices: readonly Notice[] };
       identity = identityOf(completed);
+      origin = originOf(completed);
       return { notices: completed.notices };
     },
     removeMember: async (member: string, { recover }: { recover: string }) =>
