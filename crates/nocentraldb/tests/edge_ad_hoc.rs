@@ -1,8 +1,8 @@
 //! An edge copied into an ad-hoc space (RFC 0018, "Unique per pair";
 //! Carsten, 2026-11-29, NOC-622 Q4 A): the copy gets the id its ends in
 //! the ad-hoc space derive, so a later create of the same pair there finds
-//! it. Its ends name the copies when both ends were copied, and the
-//! sources when neither was.
+//! it. Each end names its target's copy when the target was copied too,
+//! and the source otherwise (NOC-649 Q1 A).
 
 mod support;
 

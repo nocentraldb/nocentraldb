@@ -168,11 +168,11 @@ pub(crate) fn moved_id(
 
 /// The ends of the copy of the edge `object` in the ad-hoc space `ad_hoc`,
 /// in the order of `edge` in the lock, where `copies` maps each copied
-/// source, by its space and id, to its copy (Carsten, 2026-11-29, NOC-622
-/// Q4 A): the copies when both ends were copied, the sources when neither
-/// was. `None` when only one end was copied, or an end is not set, and for
-/// an object of any other collection: such a copy keeps a fresh id, and
-/// its ends are not copied.
+/// source, by its space and id, to its copy: each end names its target's
+/// copy when the target was copied, and the source otherwise (Carsten,
+/// 2026-11-29, NOC-622 Q4 A, NOC-649 Q1 A). `None` when an end is not set,
+/// and for an object of any other collection: such a copy keeps a fresh
+/// id.
 pub(crate) fn copied_ends(
     model: &Model,
     object: &Object,
@@ -181,14 +181,10 @@ pub(crate) fn copied_ends(
 ) -> Option<[(CoreSpaceId, CoreObjectId); 2]> {
     let ends = model.edges.get(object.collection())?;
     let space = object.space().0;
-    let source = |end: &String| {
+    let copied = |end: &String| {
         let value = object.fields().get(end)?.as_ref()?;
-        target(value, Some(space))
+        let source = target(value, Some(space))?;
+        Some(copies.get(&source).map_or(source, |copy| (ad_hoc, *copy)))
     };
-    let sources = [source(&ends[0])?, source(&ends[1])?];
-    match sources.map(|end| copies.get(&end).copied()) {
-        [Some(first), Some(second)] => Some([(ad_hoc, first), (ad_hoc, second)]),
-        [None, None] => Some(sources),
-        _ => None,
-    }
+    Some([copied(&ends[0])?, copied(&ends[1])?])
 }

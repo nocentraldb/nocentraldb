@@ -240,7 +240,7 @@ An edge's object id derives from its ends, so creating an edge that exists chang
 
 The same pair in two spaces is two edges, as an object id is unique only in its space ([RFC 0002, "Object ids"](0002-change-and-log-format.md#object-ids)).
 
-**An edge copied into an ad-hoc space** gets the id its ends there derive, as any create of the edge would, so a later create of the same pair in the ad-hoc space finds the copy (Carsten, 2026-11-29, NOC-622 Q4 A; [decision](../../factory/decisions/2026-11-29-NOC-622-an-edge-copied-into-an-ad-hoc-space-gets-the-id-its-ends-there-derive.md)). Its ends name the copies when both ends were copied, and the sources when neither was. Two copied edges whose copies would have the same ends, such as the same pair in two spaces, would be one edge there, so `createAdHoc` refuses them with `invalidValue`. With the sources as its ends, the copy has the id of its source, which a member who knows both ends can compute anyway.
+**An edge copied into an ad-hoc space** gets the id its ends there derive, as any create of the edge would, so a later create of the same pair in the ad-hoc space finds the copy (Carsten, 2026-11-29, NOC-622 Q4 A; [decision](../../factory/decisions/2026-11-29-NOC-622-an-edge-copied-into-an-ad-hoc-space-gets-the-id-its-ends-there-derive.md)). Each end names its target's copy when that target was copied too, and the source otherwise (Carsten, 2026-11-29, NOC-649 Q1 A; [decision](../../factory/decisions/2026-11-29-NOC-649-each-end-of-a-copied-edge-names-its-targets-copy-when-the-target-was-copied-and-the-source-otherwise.md)). Two copied edges whose copies would have the same ends, such as the same pair in two spaces, would be one edge there, so `createAdHoc` refuses them with `invalidValue`. With both sources as its ends, the copy has the id of its source, which a member who knows both ends can compute anyway.
 
 ### An end that is deleted or missing
 
@@ -362,6 +362,7 @@ Stated plainly (principle 4):
 - **An object that many edges name makes its changes slower to fold.** The cost grows with the number of edges, on every device that holds them, a few milliseconds for 10,000 ([What it costs](#what-it-costs)).
 - **Nothing keeps a target alive.** Deleting a project leaves every edge to it; the edges leave the through indexes, and stay in the end's index and in the space.
 - **References to a moved object do not follow by themselves.** A member that does not hold the old space reads them as **not accessible** until a member writes them with the new space, and only a member that holds the old space finds them with `space.references.throughTraces()`.
+- **A reference to a moved edge by its old id reads missing.** A move that gives the edge a new id leaves its trace under the old id, and that trace leads to the new space, which holds no object with the old id (Carsten, 2026-11-29, NOC-649 Q2 A).
 - **Following an edge's end makes another edge.** The edge of the new ends has another id, so an app that keeps the old id, in its own tables or in a reference, finds the deleted edge.
 - **Uniqueness per pair holds for honest writers.** A hostile member can write another end into an edge, which then holds a pair its id does not match.
 - **A field locked as `ncdb/link` stays in its space.** Writing `nc.ref` for it changes the app's code, not what the field can hold.

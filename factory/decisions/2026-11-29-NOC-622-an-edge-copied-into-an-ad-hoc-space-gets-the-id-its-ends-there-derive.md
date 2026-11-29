@@ -5,4 +5,4 @@
 - Instead of: Keeping a random id and saying so in RFC 0018.
 - Topics: rfc-0018, rfc-0009, edges, ad-hoc-spaces, ids
 
-This decides edge ends only; NOC-619, the rule for other references among copied objects, stays open. Which ends an edge with only one end copied names is open with the owner; until then it is copied as before, with a fresh id and its ends cleared. Two edges whose copies would be one are refused with invalidValue (NOC-623).
+This decides edge ends only; NOC-619, the rule for other references among copied objects, stays open. An edge with only one end copied follows NOC-649 Q1 A (2026-11-29-NOC-649-each-end-of-a-copied-edge-names-its-targets-copy-when-the-target-was-copied-and-the-source-otherwise.md). Two edges whose copies would be one are refused with invalidValue (NOC-623).

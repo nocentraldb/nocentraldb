@@ -23,4 +23,4 @@ let written = personal.references().follow(&stale).await?;
 
 An end of an edge cannot change, so `follow` replaces the edge: it deletes it and creates the edge of the new ends with the edge's other fields, and `ids` gives the new edge's id. A reference that is not on the list as it is now is refused with `invalidValue`.
 
-An edge moved with its ends gets the id its new ends derive in the new space, and the move's `ids` give it; the trace in the old space keeps the old id. An edge copied into an ad-hoc space gets the id its ends there derive, with its ends naming the copies when both ends were copied and the sources when neither was, so a later create of the pair finds it.
+An edge moved with its ends gets the id its new ends derive in the new space, and the move's `ids` give it; the trace in the old space keeps the old id. An edge copied into an ad-hoc space gets the id its ends there derive, each end naming its target's copy when that target was copied too and the source otherwise, so a later create of the pair finds it.
