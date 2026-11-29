@@ -37,6 +37,8 @@ const slowPort = () => {
       refuse = true;
     },
     answer: async () => {
+      // The binding sends its write a microtask after it was asked to.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const now = pending;
       pending = [];
       for (const go of now) go();
@@ -51,9 +53,10 @@ const opened = (core: Y.Doc) => ({
   writable: true,
 });
 
-/** What `update` shows in a fresh document. */
-const shown = (update: Uint8Array | undefined) => {
+/** What `update` shows on top of `base`, or in a fresh document. */
+const shown = (update: Uint8Array | undefined, base?: Y.Doc) => {
   const doc = new Y.Doc();
+  if (base) Y.applyUpdate(doc, Y.encodeStateAsUpdate(base));
   if (update) Y.applyUpdate(doc, update);
   return doc.getXmlFragment("default").toString();
 };
@@ -72,7 +75,8 @@ test("the edits that wait and the write in flight are unanswered until the core 
   expect(shown(body.unanswered())).toBe("Sent and waiting");
   await fake.answer();
   await sent;
-  expect(shown(body.unanswered())).toBe(" and waiting");
+  expect(shown(body.unanswered(), fake.core)).toBe("Sent and waiting");
+  expect(shown(undefined, fake.core)).toBe("Sent");
   expect(answered).toBe(0);
   const rest = body.hidden();
   await fake.answer();

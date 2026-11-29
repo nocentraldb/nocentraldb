@@ -85,6 +85,10 @@ export interface Binding extends RichTextBinding {
   hidden(): Promise<void>;
   /** The binding's lease was opened again, under a new worker (NOC-647): the document writes on under the client id the new lease holds. */
   leased(client: number): void;
+  /** Every edit the core has not answered, the write in flight and those that wait, as one update; undefined when there is none (NOC-655). */
+  unanswered(): Uint8Array | undefined;
+  /** Calls `listener` each time the core has answered every write, accepted or refused, and nothing waits (NOC-655). */
+  onAnswered(listener: () => void): () => void;
 }
 
 /** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
@@ -171,6 +175,19 @@ export const bind = (
   };
 
   let unwritten: Uint8Array[] = [];
+  // The writes sent and not answered yet, for the outbox (NOC-655).
+  const inFlight = new Set<Uint8Array>();
+  const answeredListeners = new Set<() => void>();
+  const answeredAll = () => {
+    if (inFlight.size > 0 || unwritten.length > 0) return;
+    for (const listener of [...answeredListeners]) {
+      try {
+        listener();
+      } catch {
+        // A listener's error is the listener's.
+      }
+    }
+  };
   let pause: ReturnType<typeof setTimeout> | undefined;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
@@ -306,6 +323,7 @@ export const bind = (
     const names = deletes;
     deletes = [];
     unwritten = [];
+    answeredAll();
     trips += 1;
     if (trips > 1) {
       stopped = true;
@@ -328,15 +346,24 @@ export const bind = (
     if (stopped || unwritten.length === 0) return writing;
     const update = Y.mergeUpdates(unwritten);
     unwritten = [];
+    inFlight.add(update);
     writing = writing.then(async () => {
-      if (stopped) return;
+      if (stopped) {
+        inFlight.delete(update);
+        answeredAll();
+        return;
+      }
       try {
         await port.write(update);
+        inFlight.delete(update);
+        answeredAll();
       } catch (error) {
+        inFlight.delete(update);
         stopped = true;
         unwritten = [];
         report(readOnly(otherAccount(error) ? OTHER_ACCOUNT : opened.readOnly));
         refused(error);
+        answeredAll();
         // The editor must not show text no change holds (RFC 0013, "A
         // reader"): the document is loaded again from the core.
         await reload();
@@ -397,6 +424,16 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    unanswered: () => {
+      // What the guard would refuse is never kept: it is not written.
+      const waiting = deletes.length > 0 || stopped ? [] : unwritten;
+      const all = [...inFlight, ...waiting];
+      return all.length === 0 ? undefined : Y.mergeUpdates(all);
+    },
+    onAnswered: (listener) => {
+      answeredListeners.add(listener);
+      return () => answeredListeners.delete(listener);
+    },
     leased: (client) => {
       // Yjs writes new items under the new id; those written keep theirs.
       if (doc.clientID !== client) doc.clientID = client;
