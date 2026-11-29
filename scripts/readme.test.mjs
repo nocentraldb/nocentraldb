@@ -101,11 +101,11 @@ test("the README has its sections in order", () => {
   );
 });
 
-test("the examples say they use the API of 0.1", () => {
+test("the examples say they use the API of 0.2", () => {
   const body = section(read("README.md"), "Code examples");
   assert.ok(body, "the README has no section Code examples");
   const intro = body.slice(0, body.indexOf("```"));
-  assert.match(intro, /0\.1/);
+  assert.match(intro, /0\.2/);
   assert.doesNotMatch(intro, /planned/i);
 });
 

@@ -101,7 +101,7 @@ test("the docs use the glossary's terms", () => {
   assert.deepEqual(found, []);
 });
 
-test("getting started says what work orders are, that 0.1 runs none, and that erasure has its own path", () => {
+test("getting started says what work orders are, that 0.2 runs none, and that erasure has its own path", () => {
   const words = text("docs/index.html");
   assert.match(
     words,
@@ -111,10 +111,10 @@ test("getting started says what work orders are, that 0.1 runs none, and that er
     words,
     /compaction, which moves old history into a signed, encrypted archive/,
   );
-  assert.match(words, /0\.1 runs none of them/);
+  assert.match(words, /0\.2 runs none of them/);
   assert.match(
     words,
-    /Erasing a person, which also needs a second account['’]s sign-off, works in 0\.1 through its own path/,
+    /Erasing a person, which also needs a second account['’]s sign-off, works in 0\.2 through its own path, in both SDKs/,
   );
   const html = readFileSync(join(dist, "docs/index.html"), "utf8");
   assert.ok(
@@ -190,8 +190,8 @@ test("How NoCentralDB works runs one example, projects, tasks and people, throug
     "unset",
   ])
     assert.ok(words.includes(decision), decision);
-  // what 0.1 cannot do yet is said on the page, not hidden
-  assert.match(words, /0\.1 has no call that reports a reference['’]s state/);
+  // what 0.2 cannot do yet is said on the page, not hidden
+  assert.match(words, /0\.2 has no call that reports a reference['’]s state/);
   const md = readFileSync(
     join(dist, "..", "src", "content", "docs", "docs", "how-it-works.md"),
     "utf8",
