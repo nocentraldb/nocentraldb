@@ -172,6 +172,8 @@ mod shred_gap_tests;
 mod split_sync_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod split_tests;
+#[cfg(test)]
+mod through_tests;
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests;
 #[cfg(test)]

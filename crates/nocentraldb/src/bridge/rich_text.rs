@@ -25,7 +25,8 @@ pub(super) struct Bindings {
 
 impl Bindings {
     /// `richText.open` `{"space": id, "collection": text, "id": id,
-    /// "field": text}`: leases a client id for the field and answers
+    /// "field": text}`, with `"client": n` to ask for that client id while
+    /// no writer holds it (NOC-647): leases a client id for the field and answers
     /// `{"lease": n, "client": n, "clock": n, "writable": bool, "state":
     /// bytes}`, the field's document as a Yjs update, and `"readOnly":
     /// "richTextOtherAccount"` when the member writes there as another
@@ -38,7 +39,13 @@ impl Bindings {
         let object = object_id(args, "id")?;
         let mut inner = db.lock();
         held(&inner, space)?;
-        let opened = rich_text::open(&mut inner, space, collection, object, field)?;
+        let prefer = match get(args, "client") {
+            None => None,
+            Some(Value::Unsigned(client)) => Some(*client),
+            Some(_) => return Err(invalid(crate::texts::bridge::argument_is_anumber("client"))),
+        };
+        let opened =
+            rich_text::open_preferring(&mut inner, space, collection, object, field, prefer)?;
         self.next += 1;
         let lease = opened.binding.lease;
         self.open.insert(self.next, opened.binding);
@@ -103,6 +110,7 @@ impl Bindings {
     /// `richText.close` `{"lease": n}`: gives the binding's client id
     /// back, with the clock it reached. Answers `null`.
     pub(super) fn close(&mut self, db: &Db, args: &Value) -> Result<Value, Failed> {
+        self.binding(args)?;
         let handle = lease(args)?;
         let binding = self
             .open
@@ -121,9 +129,19 @@ impl Bindings {
         }
     }
 
+    /// The binding of the handle `{"lease": n}`. A call names its client
+    /// id beside it, `"client": n`, and a handle whose binding holds
+    /// another one takes nothing: once the tab that owns the database runs
+    /// a new worker (NOC-332), a handle of the stopped worker may name
+    /// another binding in the new one (NOC-647).
     fn binding(&self, args: &Value) -> Result<&Binding, Failed> {
         let handle = lease(args)?;
-        self.open.get(&handle).ok_or_else(|| no_binding(handle))
+        let binding = self.open.get(&handle).ok_or_else(|| no_binding(handle))?;
+        match get(args, "client") {
+            None => Ok(binding),
+            Some(Value::Unsigned(client)) if *client == binding.lease.client => Ok(binding),
+            Some(_) => Err(no_binding(handle)),
+        }
     }
 }
 

@@ -212,6 +212,11 @@ pub(crate) const FIELD_NAME_IS_TEXT: &str =
 pub(crate) const ADMISSION_ANSWER_TAKES_AREQUEST: &str =
     "admission.answer takes a request number and an admission text or null";
 
+/// `bridgeObjectsIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: space.move given objects that are not such a list.
+pub(crate) const OBJECTS_IS_ALIST: &str =
+    "objects is a list of objects, each with space, collection and id";
+
 /// `bridgeStaleIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: references.follow given stale references that are not such a
 /// list.

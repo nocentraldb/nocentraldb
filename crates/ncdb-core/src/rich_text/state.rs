@@ -12,6 +12,8 @@ mod codec;
 mod reference;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod two_devices_tests;
 
 use std::collections::BTreeMap;
 use std::fmt;

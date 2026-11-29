@@ -390,3 +390,31 @@ test("a lease used before keeps its client id, though the state holds its items"
   ];
   expect(clients).toEqual([CLIENT]);
 });
+
+// NOC-647: a pull that fails is not silent. The editor then does not show
+// all the core holds, so the binding reports it as not fully shown, with
+// the reason, and as shown again once a pull succeeds. It stays writable:
+// what it writes merges with what it missed.
+test("a pull that fails reports the document as not fully shown, and the next that succeeds as shown", async () => {
+  const { core, port } = fakeCore();
+  let fail = true;
+  const failing: RichTextPort = {
+    ...port,
+    pull: async (stateVector) => {
+      if (fail) throw new Error("the worker is gone");
+      return port.pull(stateVector);
+    },
+  };
+  const body = bind(opened(core), failing);
+  await expect(body.folded()).rejects.toThrow("the worker is gone");
+  expect(body.status).toEqual({
+    status: "notFullyShown",
+    reason: "the latest changes could not be loaded: the worker is gone",
+  });
+  expect(body.writable).toBe(true);
+  fail = false;
+  type(core, "Hello");
+  await body.folded();
+  expect(body.status).toEqual({ status: "shown" });
+  expect(text(body.doc)).toBe("Hello");
+});

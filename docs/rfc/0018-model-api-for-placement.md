@@ -8,7 +8,7 @@ It builds on the schema of [RFC 0005](0005-schema-and-model-lock.md), the links 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0018 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-11-27. [R3](#r3-named-equality-and-order-in-an-index), [R4](#r4-one-reference-type) and [R1](#r1-ncedge), with `space.references`, are built; [R2](#r2-an-index-through-a-reference-with-fields-of-the-referenced-object) is not. The [follow-up tickets](#follow-up-tickets) build each requirement on its own.
+**Status.** Decided, 2026-11-27. [R3](#r3-named-equality-and-order-in-an-index), [R4](#r4-one-reference-type), [R1](#r1-ncedge), with `space.references`, and [R2](#r2-an-index-through-a-reference-with-fields-of-the-referenced-object) are built, R2 with `$targets` in TypeScript only (the Rust form is open, NOC-643). The [follow-up tickets](#follow-up-tickets) build each requirement on its own.
 
 **At 0.1.** Not built. Release 0.1 has today's index form (`nc.index(fields, { equal })` and `.equal(...)`), `nc.link` and `nc.ref` as two field types, no edge collection and no index through a reference.
 
@@ -23,7 +23,7 @@ It builds on the schema of [RFC 0005](0005-schema-and-model-lock.md), the links 
 | R1. `nc.edge` | A collection with two reference ends, optional fields and one index per end. Either end may live in another space. An edge is unique per pair: its id derives from its ends, so creating it again changes nothing, and an edge moved or copied with its ends takes the id they derive there. An end that is deleted, missing or moved leaves the edge as written; `space.references` lists an end that moved and replaces the edge to follow it. |
 | R2. An index through a reference | `nc.index({ where: ["area", "project.state"], orderBy: ["project.priority"] })` sorts an edge by fields of the object an end names. The core keeps the target's fields beside the edge in the view and updates them when the target changes, in any space. A target that does not resolve leaves the index. Such an index is member-local, as a reference's state is. |
 | What the relay sees | Nothing new: every value is in sealed payloads, and every index is local. |
-| What it costs a device | Measured: about 0.1 ms more to fold a change to an object two edges name, 24 ms for one that 10,000 edges name; a page of 100 out of thousands in 0.2 ms ([What it costs](#what-it-costs)). |
+| What it costs a device | Measured natively and in Chromium: a change to an object that 10,002 edges name folds in 2.3 ms natively and 6.8 ms in the browser; a page of 100 out of thousands is one walk of the index, 0.1 ms ([What it costs](#what-it-costs)). |
 
 ## The problem
 
@@ -314,7 +314,7 @@ RFC 0006 builds every index from the view, and gives step 4 of the fold, Derive,
 - **Through columns.** For each through field, the referencing collection's table gets a column that holds the target's value, and one column for whether every reference the index reads through resolves. The SQLite index is built on those columns, as on any other, with the condition that the row resolves, as it leaves deleted objects out today ([RFC 0006, "Declared indexes"](0006-local-view.md#declared-indexes)). The columns are the view's, never in the log, and are rebuilt with it.
 - **When the referencing object changes.** Folding a change to the edge, a create, a delete, a restore or an end, reads the target where it resolves and fills the columns.
 - **When the target changes.** Folding a change that touches an indexed field of a target, its deletion, its collection or its move, in any space, finds the rows that reference it through an SQLite index on the reference's column, and fills their columns again. An edge's end index serves; for any other reference the core adds an index of its own. A trace leads the core from each space the traces name to the rows that reference the object there.
-- **When the member joins or leaves a space.** A space's rows arrive by folds, so joining fills the columns as targets arrive. Leaving deletes the space's rows; the rows that reference that space are found by the 16-byte prefix of their reference column, and leave the index.
+- **When the member joins a space, or a space's copy goes away.** A space's rows arrive by folds, so joining fills the columns as targets arrive. When a space's copy goes away, the rows that reference that space are found by their reference column and leave the index, as for any target that no longer resolves. Nothing in the core removes a space's copy yet: a member that leaves keeps it ([RFC 0008](0008-membership.md)), and its rows stay in the index.
 - **A shred** erases a person's fields in the target's space ([RFC 0006, "Control changes and changes that wait for them"](0006-local-view.md#control-changes-and-changes-that-wait-for-them)); a through column that held one is filled again in the same transaction, so an erased value leaves every index it was in.
 - **A rebuild** fills every through column in one pass after the swap. Un-folding refolds a target's fields and runs Derive as any fold does.
 
@@ -324,21 +324,23 @@ The columns are a function of the rows of the view the member holds, filled from
 
 ### What it costs
 
-A through index costs the device three things, which a few edges keep small and an object that many edges name makes large. Measured on SQLite 3.53 natively, with 10,000 projects and 30,000 edges, the derived values in a table of their own:
+A through index costs the device three things, which a few edges keep small and an object that many edges name makes large. Measured with RFC 0018's example, 10,001 projects in a shared space and 30,000 edges in a private one, all in the index `active`: one project named by 10,002 edges, 9,999 by two each and one by none. Natively in a release build on the build machine, with the SQLite the core pins, on a file; in the browser in Chromium, in a dedicated Web Worker on OPFS (`opfs-sahpool`), from the same code built for wasm32. Each time is the median of 51 runs, 11 for the project of 10,002 edges.
 
-| What | Measured |
-| --- | --- |
-| A change to a project that 2 edges name, against no edges | 0.22 ms against 0.14 ms |
-| A change to a project that 10,002 edges name | 24 ms |
-| A page of 100 active projects of one area, with the projects | 0.18 ms; `SEARCH ... USING COVERING INDEX`, no sort |
-| Storage per edge, the values and the index | 178 bytes |
-| Filling every edge's values again after a rebuild | 122 ms for 30,000 edges |
+| What | Natively | In Chromium |
+| --- | --- | --- |
+| A change to a project that no edge names, against one that 2 edges name | 0.53 ms against 0.55 ms | 2.6 ms against 2.8 ms |
+| A change to a project that 10,002 edges name | 2.3 ms | 6.8 ms |
+| A page of 100 active projects of one area: the walk of the index | 0.07 ms; `SEARCH ... USING INDEX`, no sort | 0.1 ms |
+| The same page, with each edge and its project read as `space.get` reads them | 4.2 ms | 7.1 ms |
+| Storage per edge, the values and the index | 153 bytes | 147 bytes |
+| Filling every edge's values when the index is added, with the open around it | 396 ms for 30,000 edges, of which 24 ms the open | 857 ms, of which 127 ms the open |
 
-- **The fold grows with the edges that name the changed object.** One write per such edge, inside the fold's transaction. An object named by 10,000 edges, such as a project every person files, adds about 24 ms to each change of it natively; in a browser it is estimated at two to three times that, and is measured when it is built. An object named by 100,000 edges would add about a quarter of a second natively.
-- **The storage grows with the edges and the through fields.** One column and one index entry per edge and through field: under 200 bytes per edge for the example, measured with the values in a table of their own, which keeps its own copy of the ids; columns on the edge's own row take less.
-- **A read costs its result.** The page is one walk of the index, plus one row of each target, read by its primary key.
+- **The fold grows with the targets a change touches, not with the edges that name them.** The core resolves the changed object once for the edges in its own space and once for those in every other space, and writes their values in one statement each. A change to a project that 10,002 edges name adds about 2 ms natively and 4 ms in the browser; the difference between no edge and two is inside the noise of a fold.
+- **The storage grows with the edges and the through fields.** One column per edge for where its reference resolves, one per through field, and one index entry: about 150 bytes per edge for the example, natively and in the browser.
+- **A read costs its result.** The page is one walk of the index; reading the 100 edges and their projects as `space.get` does costs more than the walk itself.
+- **A fill reads every target once.** Adding a through index to a view that holds 30,000 edges, or rebuilding the view, fills every edge's values once per target the edges name.
 
-These numbers are the measurements of a script against SQLite in Python on the build machine; the implementation measures them again, natively and in the browser, as RFC 0006's spike did.
+`crates/ncdb-core/examples/through_cost.rs` takes these steps, and `scripts/through-cost/measure.mjs` runs it natively and in each installed Playwright engine; Firefox and WebKit were not measured.
 
 ### Options not taken
 
@@ -357,7 +359,7 @@ Stated plainly (principle 4):
 
 - **A through index differs from member to member.** It holds only targets in spaces this member holds. Two members of one space can page the same query and see different rows.
 - **A through index leaves out what the member cannot read.** An action whose note lives in a private space is in no index through the note for the other members of the action's space; an index on the action's own fields still holds it.
-- **An object that many edges name makes its changes slower to fold.** The cost grows with the number of edges, on every device that holds them ([What it costs](#what-it-costs)).
+- **An object that many edges name makes its changes slower to fold.** The cost grows with the number of edges, on every device that holds them, a few milliseconds for 10,000 ([What it costs](#what-it-costs)).
 - **Nothing keeps a target alive.** Deleting a project leaves every edge to it; the edges leave the through indexes, and stay in the end's index and in the space.
 - **References to a moved object do not follow by themselves.** A member that does not hold the old space reads them as **not accessible** until a member writes them with the new space, and only a member that holds the old space finds them with `space.references.throughTraces()`.
 - **Following an edge's end makes another edge.** The edge of the new ends has another id, so an app that keeps the old id, in its own tables or in a reference, finds the deleted edge.
@@ -400,4 +402,5 @@ It adds an index form and through fields to [RFC 0005](0005-schema-and-model-loc
 - 2026-11-27 · Decided: the owner answered its open choices (NOC-552, #515)
 - 2026-11-28 · `nc.edge` is built, apart from "An end that moves" (NOC-569)
 - 2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, as the owner decided (NOC-620)
+- 2026-11-29 · An index through a reference is built, with `$targets` in TypeScript, and measured natively and in Chromium (NOC-570)
 - 2026-11-29 · "An end that moves" and `space.references` are built: an edge moved or copied with its ends takes the id they derive, and `follow` replaces an edge to follow its end, as the owner decided (NOC-622, NOC-623)

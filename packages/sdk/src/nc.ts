@@ -46,12 +46,19 @@ interface Field<T = unknown, D extends boolean = false> extends Value<T, D> {
 }
 
 /** A reference field, deprecated when `D` is true: it takes `describe` and `deprecated`, and cannot be personal (RFC 0005, "References into another space"). */
-interface Ref<D extends boolean = false> extends Value<Target, D> {
+interface Ref<D extends boolean = false, T extends string = string>
+  extends Value<Target, D> {
+  /** The collections the reference may name, which an index through it reads (RFC 0018, "An index through a reference"). */
+  readonly "nc.targets": T;
   /** Adds a description, which is copied into the lock. */
-  describe(text: string): Ref<D>;
+  describe(text: string): Ref<D, T>;
   /** Hides the field from the app, and keeps it in the model and the data. */
-  deprecated(reason: string): Ref<true>;
+  deprecated(reason: string): Ref<true, T>;
 }
+
+/** The names of the collections `nc.ref` takes: one, or a list. */
+type TargetNames<T extends string | readonly string[]> =
+  T extends readonly (infer N extends string)[] ? N : T & string;
 
 /** A rich-text field, deprecated when `D` is true: it reads as its Markdown, takes `describe` and `deprecated`, and cannot be personal (RFC 0013, "The field in the schema and the lock"). */
 interface RichText<D extends boolean = false> extends Value<string, D> {
@@ -71,16 +78,17 @@ interface Collection<
   D extends boolean = false,
   I extends Indexes = Indexes,
   E extends boolean = boolean,
+  M = unknown,
 > {
   readonly "nc.collection": F;
   readonly "nc.deprecated": D;
   readonly "nc.edge": E;
   /** A query of every declared index, by name (RFC 0009, "Queries and indexes"). */
   readonly indexes: {
-    readonly [K in keyof I]: Query<Item<F>, EqualOf<F, I[K]>>;
+    readonly [K in keyof I]: Query<ItemOf<F, I[K], M>, EqualOf<F, I[K], M>>;
   };
   /** Hides the collection from the app, and keeps it in the model and the data. */
-  deprecated(reason: string): Collection<F, true, I, E>;
+  deprecated(reason: string): Collection<F, true, I, E, M>;
 }
 
 /** The declared indexes of a collection, by name. */
@@ -105,6 +113,7 @@ type EqualValues<
   F extends Fields,
   K extends readonly string[],
   N extends number,
+  M,
   Taken extends readonly unknown[] = [],
 > = Taken["length"] extends N
   ? Taken
@@ -116,13 +125,73 @@ type EqualValues<
         F,
         R,
         N,
-        [...Taken, Exclude<F[H & keyof F]["nc.reads"], undefined> | null]
+        M,
+        [...Taken, Exclude<KeyReads<F, H, M>, undefined> | null]
       >
     : Taken;
 
-/** The values `.equal` takes for the index `X` of a collection with the fields `F`. */
-type EqualOf<F extends Fields, X> =
-  X extends Index<infer K, infer N> ? EqualValues<F, K, N> : readonly [];
+/** What the index key `H` of a collection with the fields `F` reads as: its own field's type, or for a through key `reference.field` the type of that field in the collections the reference names, in the model `M` (RFC 0018, "An index through a reference"). */
+type KeyReads<
+  F extends Fields,
+  H extends string,
+  M,
+> = H extends `${infer R}.${infer G}`
+  ? unknown extends M
+    ? unknown
+    : TargetFields<M, RefTargets<F, R>>[G &
+        keyof TargetFields<M, RefTargets<F, R>>]["nc.reads"]
+  : F[H & keyof F]["nc.reads"];
+
+/** The collections the reference field `R` of `F` may name. */
+type RefTargets<F extends Fields, R extends string> =
+  F[R & keyof F] extends Ref<boolean, infer T> ? T : never;
+
+/** The fields of the collections `T` of the model `M`. */
+type TargetFields<M, T> = FieldsOf<M[T & keyof M]>;
+
+/** The fields of a collection. */
+type FieldsOf<C> =
+  C extends Collection<infer F, boolean, Indexes, boolean, unknown>
+    ? F
+    : Fields;
+
+/** The references the keys `K` of an index read through. */
+type ThroughRefs<K extends readonly string[]> = K[number] extends infer H
+  ? H extends `${infer R}.${string}`
+    ? R
+    : never
+  : never;
+
+/** An object of a page of the index `X` of a collection with the fields `F`, in the model `M`: for an index through a reference, with each target under `$targets`, as a read of it gives it (RFC 0018, "The form"). */
+type ItemOf<F extends Fields, X, M> =
+  X extends Index<infer K>
+    ? [ThroughRefs<K>] extends [never]
+      ? Item<F>
+      : Item<F> & {
+          readonly $targets: {
+            readonly [R in ThroughRefs<K>]: Item<
+              TargetFields<M, RefTargets<F, R>>
+            >;
+          };
+        }
+    : Item<F>;
+
+/** The values `.equal` takes for the index `X` of a collection with the fields `F`, in the model `M`. */
+type EqualOf<F extends Fields, X, M = unknown> =
+  X extends Index<infer K, infer N> ? EqualValues<F, K, N, M> : readonly [];
+
+/** The collections `C` of a model, each knowing the model `M`, so that an index through a reference reads its target's fields. */
+type InModel<C, M> = {
+  [K in keyof C]: C[K] extends Collection<
+    infer F,
+    infer D,
+    infer I,
+    infer E,
+    unknown
+  >
+    ? Collection<F, D, I, E, M>
+    : C[K];
+};
 
 /** The collections of a model without the deprecated ones, which the app does not see. */
 type Visible<C> = {
@@ -221,13 +290,13 @@ const targets = (target: string | readonly string[]): string[] =>
 /** Declares the model: the collections, by name. */
 export function model<C extends Record<string, Collection<Fields, boolean>>>(
   collections: C,
-): Visible<C> {
+): InModel<Visible<C>, C> {
   const declared = { ...collections };
   Object.defineProperty(declared, DESCRIBE, {
     value: () => describeModel(declared),
     enumerable: false,
   });
-  return declared as Visible<C>;
+  return declared as unknown as InModel<Visible<C>, C>;
 }
 
 /** Declares a collection: its fields by name, and its computed fields, views and indexes. */
@@ -254,7 +323,9 @@ export function collection<
 type Ends = Record<string, string | readonly string[]>;
 
 /** The end fields of an edge with the ends `E`: each an `nc.ref` field of its name. */
-type EndFields<E extends Ends> = { [K in keyof E]: Ref };
+type EndFields<E extends Ends> = {
+  [K in keyof E]: Ref<false, TargetNames<E[K]>>;
+};
 
 /** The end indexes of an edge with the ends `E`: `by` and each end's name with a capital first letter, each `nc.index({ where: [end] })`. */
 type EndIndexes<E extends Ends> = {
@@ -367,7 +438,9 @@ export const links = (target: string | readonly string[]): Field<ObjectId[]> =>
     spec: { kind: "link", type: "ncdb/links", targets: targets(target) },
   });
 /** A reference to one object, which may live in another space, in one collection or in one of several (RFC 0005, "References into another space"). */
-export const ref = (target: string | readonly string[]): Ref =>
+export const ref = <const T extends string | readonly string[]>(
+  target: T,
+): Ref<false, TargetNames<T>> =>
   unpersonal({
     spec: { kind: "link", type: "ncdb/ref", targets: targets(target) },
   });
