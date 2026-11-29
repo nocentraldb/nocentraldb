@@ -86,6 +86,9 @@ export const edgeFieldTakesEndName = (collection: unknown, field: unknown): stri
 /** `notAnErasureRequest` (invalidValue): nc.erasureRequest, given a text that does not start with ncdb-erase-1: or is not unpadded base64url. */
 export const NOT_AN_ERASURE_REQUEST = "the text is not an erasure request, which is ncdb-erase-1: followed by unpadded base64url";
 
+/** `moveNotRead` (invalidValue): space.move, given an object the SDK of this database did not read, such as a spread of one or an object of another database. */
+export const MOVE_NOT_READ = "space.move takes objects this database read, as space.get, find or subscribe gives them, not a copy of one";
+
 /** `edgeIndexTakesEndIndexName`: ncdb model build, on a model whose nc.edge declares an index named by and the name of one of its ends, the name of the index the build adds for that end (RFC 0018, "The form"). */
 export const edgeIndexTakesEndIndexName = (collection: unknown, index: unknown, end: unknown): string =>
   `${collection}.${index}: the index takes the name of the index of the end ${end}, which the build adds; name it otherwise.`;

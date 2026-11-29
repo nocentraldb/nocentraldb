@@ -128,6 +128,11 @@ export interface Space {
         current(): SpaceStatus;
         subscribe(listener: (status: SpaceStatus) => void): Stop;
     };
+    move(objects: readonly object[], destination: Space): Promise<{
+        readonly notice: import("./members.ts").Notice;
+        readonly ids: readonly Id[];
+        readonly clearedLinks: number;
+    }>;
     write(record: (tx: Tx) => void): Promise<Written>;
     richText(collection: AnyCollection, id: Id, field: string): Promise<import("./editor.ts").RichTextBinding>;
     readRichText(collection: AnyCollection, id: Id, field: string): Promise<RichTextReading>;

@@ -163,6 +163,20 @@ export interface Space {
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
   /**
+   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `{ $id, $moved: { space } }` and shows no fields (RFC 0016, "What a move is").
+   * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
+   * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
+   * Gives the notice `objectMoved`, the moved ids in the order given and the number of cleared links.
+   */
+  move(
+    objects: readonly object[],
+    destination: Space,
+  ): Promise<{
+    readonly notice: import("./members.ts").Notice;
+    readonly ids: readonly Id[];
+    readonly clearedLinks: number;
+  }>;
+  /**
    * Records the writes of `record` and turns them into one change of this space.
    *
    * A write whose change would exceed the relay's limit of 16 MiB is split, between objects, into several changes, each within the limit (NOC-431). On this device it stays atomic: every part is folded in one transaction. **On other devices it is not atomic**: the parts arrive and fold one by one, so another member can see part of the write before the rest arrives, and a part the relay refuses leaves the others standing. One operation, or the operations of one object, that do not fit into one change are refused with `tooLarge`, before anything is written. A write well below the limit, such as a few hundred objects, is always one change.
