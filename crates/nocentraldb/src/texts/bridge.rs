@@ -212,6 +212,12 @@ pub(crate) const FIELD_NAME_IS_TEXT: &str =
 pub(crate) const ADMISSION_ANSWER_TAKES_AREQUEST: &str =
     "admission.answer takes a request number and an admission text or null";
 
+/// `bridgeStaleIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: references.follow given stale references that are not such a
+/// list.
+pub(crate) const STALE_IS_ALIST: &str =
+    "stale is a list of references, each with collection, id, field and now, a space and an id";
+
 /// `bridgeInvitationIsText` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: members.add given an invitation that is not text.
 pub(crate) const INVITATION_IS_TEXT: &str =
