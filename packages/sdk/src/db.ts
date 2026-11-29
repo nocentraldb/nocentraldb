@@ -305,8 +305,10 @@ export interface Db {
     /** Calls `listener` after each fold, once per collection it touched. */
     subscribe(listener: (change: Change) => void): Stop;
   };
-  /** This member's invitation, with its account's fingerprint, for an admin to add it to a space (RFC 0009, "Invitations and members"). */
+  /** This member's invitation, with its account's fingerprint and its member id, for an admin to add it to a space (RFC 0009, "Invitations and members"). */
   invitation(): Promise<Invitation>;
+  /** This database's own member id, 64 lowercase hex digits: readable as soon as the database is open, before any space holds the member, and the id an admin's `members.list()` shows once it added it. It is public (RFC 0009, "Invitations and members"; Carsten, 2026-11-29, NOC-661). */
+  readonly member: string;
   /** The relay connection, as a report (RFC 0009, "Sync and status"). */
   readonly sync: {
     /** The report as it is now. */
