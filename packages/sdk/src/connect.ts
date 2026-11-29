@@ -29,7 +29,9 @@ import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
+import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
+import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
 import { richTextOf } from "./richText/space.ts";
@@ -54,6 +56,13 @@ export interface Core {
   terminate(): void;
   /** Gives the core's events, such as `{event: "folded", folds}`, to `listener`. */
   listen(listener: (event: Uint8Array) => void): void;
+  /**
+   * Calls `hook` when the page is hidden, before the core gives the
+   * database up, and keeps the database until the calls it makes are
+   * answered; answers what removes it. A browser tab's core has it
+   * (tabs.ts, NOC-648); without it, the page's `visibilitychange` is used.
+   */
+  onHide?(hook: () => Promise<unknown>): () => void;
 }
 
 type OpenOptions = Parameters<typeof open>[0];
@@ -505,10 +514,12 @@ export const connect = async (
           reopenListeners.add(l);
           return () => reopenListeners.delete(l);
         },
+        (hook) => (core.onHide ? core.onHide(hook) : onPageHidden(hook)),
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       ...movesOf(ask, read, id, dated),
+      references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;

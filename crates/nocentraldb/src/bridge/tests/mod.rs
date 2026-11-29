@@ -21,6 +21,7 @@ mod find_equal;
 mod later_edits;
 mod members;
 mod moves;
+mod references;
 mod refs;
 mod through;
 // Runs a relay on a tokio runtime, which wasm32 has none of.

@@ -181,6 +181,7 @@ mod erasures;
 mod events;
 mod members;
 mod moves;
+mod references;
 mod reports;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
@@ -338,6 +339,8 @@ impl Bridge {
             "spaces.createAdHoc" => ad_hoc::create(&db, args).await,
             "space.sourceOf" => ad_hoc::source_of(&db, args).await,
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
+            "references.throughTraces" => references::through_traces(&db, args).await,
+            "references.follow" => references::follow(&db, args).await,
             "space.move" => moves::move_objects(&db, args).await,
             "space.moves.laterEdits" => moves::later_edits(&db, args).await,
             "space.moves.carryOver" => moves::carry_over(&db, args).await,

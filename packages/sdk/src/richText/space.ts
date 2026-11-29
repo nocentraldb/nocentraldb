@@ -10,6 +10,12 @@
 // an open binding opens its lease again, asking for its own client id,
 // pulls what it missed, and writes again a call the new worker refused
 // meanwhile, under the new lease (NOC-647).
+//
+// When the page is hidden, the binding writes what is still unwritten
+// through the core's hide hook, which the tab calls before it gives the
+// database up and whose write it waits for: a page that goes away for
+// good, by a reload, a closed tab or a navigation, runs no later worker
+// that could write it (NOC-648).
 
 import type { Vocabulary } from "../editor.ts";
 import { NcError } from "../error.ts";
@@ -51,6 +57,7 @@ export const richTextOf =
     supported: () => boolean,
     onChange: (listener: (change: Change) => void) => () => void,
     onReopened: (listener: () => void) => () => void,
+    onHide: (hook: () => Promise<unknown>) => () => void,
   ) =>
   async (collection: object, id: string, field: string): Promise<Binding> => {
     if (!supported()) {
@@ -96,20 +103,9 @@ export const richTextOf =
       // guard knows the vocabulary's.
       { vocabulary, known: () => vocabulary },
     );
-    // The page hidden, the binding writes at once (RFC 0013, "An editor: the binding").
-    const page = (
-      globalThis as {
-        document?: {
-          visibilityState: string;
-          addEventListener(type: string, listener: () => void): void;
-          removeEventListener(type: string, listener: () => void): void;
-        };
-      }
-    ).document;
-    const hidden = () => {
-      if (page?.visibilityState === "hidden") body.hidden().catch(() => {});
-    };
-    page?.addEventListener("visibilitychange", hidden);
+    // The page hidden, the binding writes at once (RFC 0013, "An editor:
+    // the binding"), before the tab gives the database up (NOC-648).
+    const stopHidden = onHide(() => body.hidden());
     const stopChanges = onChange((change) => {
       if (
         change.space === space &&
@@ -135,7 +131,7 @@ export const richTextOf =
     stop = () => {
       stopChanges();
       stopReopened();
-      page?.removeEventListener("visibilitychange", hidden);
+      stopHidden();
     };
     return body;
   };
