@@ -114,6 +114,9 @@ tasks:
     # scripts/landing-snippets.test.mjs type-checks the TypeScript code of
     # the landing page's "Get started", site/src/components/code-ts.md
     # (NOC-371).
+    # scripts/vitest-gate.test.mjs runs the test task of .moon/tasks/typescript.yml
+    # with the repository's vitest in a throwaway workspace and checks that
+    # each project keeps its own module cache (NOC-615).
     command: "node --test 'scripts/*.test.mjs' 'scripts/release/**/*.test.mjs'"
     deps: ["~:rust-toolchain"]
     inputs:

@@ -116,15 +116,13 @@
 //! `ncdb_rich_text` (NOC-640). `richText.read` reads a field for an agent's anchored edits, which
 //! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
-//! For RFC 0015's `db.account.identity` (NOC-469), `open` and
-//! `account.completePairing` also answer `"identity"`: the account's
-//! recovery key in hex, or `null` while the database waits to be paired.
-//!
 //! The calls of NOC-316, slice 2, in `account.rs`: `account.pair` `{"kind":
 //! "device" | "agent", "invitation": text}` answers `{"answer": text,
 //! "added": [{"space": id, "notice": notice}], "askAdmins": [id]}`;
 //! `account.completePairing` `{"answer": text}` answers `{"notices":
-//! [notice], "identity": text}`.
+//! [notice], "identity": text, "origin": "paired"}`. `open` answers
+//! `"identity"` and `"origin"` too, each `null` while the database waits
+//! to be paired (`db.account.identity` and `.origin`; NOC-469, NOC-586).
 //!
 //! The call of NOC-316, slice 3, in `account.rs`: `account.removeMember`
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
@@ -510,10 +508,11 @@ impl Bridge {
             asks,
             session: self.session,
         });
-        let identity = account::identity(&db);
+        let (identity, origin) = (account::identity(&db), account::origin(&db));
         self.db = Some(db);
         Ok(entries([
             ("identity", identity),
+            ("origin", origin),
             ("sync", sync_status(&status)),
             ("durability", reports::durability(&durability)),
             ("view", reports::view(&view)),
