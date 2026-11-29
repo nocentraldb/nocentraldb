@@ -16,7 +16,7 @@ path = "src/main.rs"
 # language does the same with its own Ed25519, SHA-256 and base64url. The
 # versions the SDK and the core pin.
 [dependencies]
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
 sha2 = { version = "=0.11.1", default-features = false }
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
 getrandom = { version = "=0.4.3", default-features = false }
