@@ -111,6 +111,17 @@ pub trait Checks {
     fn may_unfold(&self, _fields: &HeaderFields) -> bool {
         true
     }
+    /// Whether a sealed change with these header fields, rejected as "no
+    /// key" and so past steps 2 to 4 when it was, would stop at step 5 as
+    /// "no key" again now: its author is still a member at its generation,
+    /// and the generation still has no key. The log then keeps its state
+    /// without reading or checking the change again (NOC-638), which
+    /// gives the state a check would. It may say so only when
+    /// [`Checks::is_member`] and [`Checks::open`] would; the default never
+    /// does, so every such change is checked again.
+    fn still_no_key(&self, _fields: &HeaderFields) -> bool {
+        false
+    }
     /// The `model.id` the space's genesis names, once the checks can read
     /// it (RFC 0008, "What it names"). A sealed change of a space whose
     /// genesis names another model than [`Fold::model_id`] is parked whole
@@ -173,6 +184,9 @@ impl<C: Checks + ?Sized> Checks for Box<C> {
     }
     fn may_unfold(&self, fields: &HeaderFields) -> bool {
         (**self).may_unfold(fields)
+    }
+    fn still_no_key(&self, fields: &HeaderFields) -> bool {
+        (**self).still_no_key(fields)
     }
     fn space_model_id(&self) -> Option<[u8; 16]> {
         (**self).space_model_id()
@@ -397,6 +411,9 @@ impl Log {
         loop {
             let mut control_passed = false;
             for id in self.rejected() {
+                if self.still_no_key(id, checks) {
+                    continue;
+                }
                 let Some(change) = self.change(id, fold).map(Cow::into_owned) else {
                     continue;
                 };
@@ -414,6 +431,18 @@ impl Log {
             }
         }
         crate::unfold::refold_placed(self, checks, fold, &placed);
+    }
+
+    /// Whether the change `id` waits as "no key" and checking it again
+    /// would give "no key" again, by its header fields alone: a control
+    /// change that gives no key for its generation, such as the add of a
+    /// new member that receives the log before its key envelope, then
+    /// reads, verifies and opens none of those changes again (NOC-638).
+    fn still_no_key(&self, id: ChangeId, checks: &impl Checks) -> bool {
+        self.state(id) == Some(&State::Rejected(RejectReason::NoKey))
+            && self
+                .fields(id)
+                .is_some_and(|fields| checks.still_no_key(&fields))
     }
 }
 
