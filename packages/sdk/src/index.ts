@@ -29,6 +29,8 @@ export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 /** An invitation, and the notice a membership call returns (RFC 0009, "Invitations and members"; NOC-176 slice 4b). */
 export type { Invitation, Notice } from "./members.ts";
+/** A core that runs outside the page, natively, as `tauri()` from `@nocentraldb/sdk/tauri` gives it for `nc.open`'s `core` (RFC 0020). */
+export type { NativeCore } from "./nativeCore.ts";
 /** The schema functions of RFC 0005: `nc.model`, `nc.collection`, the field types and `nc.index`, and the types `nc.Infer` and `nc.Unknown`. */
 export * as nc from "./nc.ts";
 /** Why a rich-text binding is read-only for a member whose role writes: `richTextOtherAccount`, until a dependency update (RFC 0013, "A member of another account"; NOC-606). */

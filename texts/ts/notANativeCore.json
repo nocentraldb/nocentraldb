@@ -1,0 +1,7 @@
+{
+  "id": "ts.notANativeCore",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "core takes what tauri() from @nocentraldb/sdk/tauri gives, as it is",
+  "when": "nc.open given a core option that no native core of the SDK made, such as a copy or a spread of one."
+}
