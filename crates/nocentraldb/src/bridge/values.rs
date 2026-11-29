@@ -261,13 +261,13 @@ fn value_of(field: &Field) -> Value {
 /// and for an index through a reference with `$targets`, each target it
 /// reads through by its reference's name, as its collection and the
 /// object as `get` answers it (RFC 0018, "The form").
-pub(super) fn items(page: &crate::Page) -> Vec<Value> {
+pub(super) fn items(page: &crate::Page, targets: &[crate::query::Targets]) -> Vec<Value> {
     page.items
         .iter()
         .enumerate()
         .map(|(at, object)| {
             let mut item = read(object);
-            if let (Some(targets), Value::Map(map)) = (page.targets.get(at), &mut item) {
+            if let (Some(targets), Value::Map(map)) = (targets.get(at), &mut item) {
                 let targets = targets
                     .iter()
                     .map(|(reference, collection, target)| {

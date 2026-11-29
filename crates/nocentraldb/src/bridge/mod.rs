@@ -540,6 +540,7 @@ impl Bridge {
             Some(_) => db.spaces().get(space_id(args)?).await?.find(&built).await?,
             None => db.find(&built).await?,
         };
+        let targets = built.targets(&db.lock(), &page)?;
         let cursor = match page.cursor.clone() {
             Some(cursor) => {
                 self.next_cursor += 1;
@@ -549,7 +550,7 @@ impl Bridge {
             None => Value::Null,
         };
         Ok(entries([
-            ("items", Value::Array(items(&page))),
+            ("items", Value::Array(items(&page, &targets))),
             ("cursor", cursor),
             ("hasMore", Value::Bool(page.has_more)),
         ]))

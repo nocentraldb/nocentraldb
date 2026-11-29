@@ -50,11 +50,6 @@ pub struct Page {
     pub cursor: Option<Cursor>,
     /// Whether the index holds objects after this page.
     pub has_more: bool,
-    /// For an index through a reference, per item, the targets it reads
-    /// through, each with its reference's name and its collection, as a read gives them in
-    /// their own space (RFC 0018, "The form"); empty for any other index.
-    /// The bridge gives them to the TypeScript SDK as `$targets`.
-    pub(crate) targets: Vec<Targets>,
 }
 
 impl std::fmt::Debug for Query {
@@ -139,13 +134,27 @@ impl Query {
                 })
             })
             .collect::<Result<_, _>>()?;
-        let targets = targets(inner, self, &page.rows)?;
         Ok(Page {
             items,
             cursor: page.next.map(Cursor),
             has_more,
-            targets,
         })
+    }
+}
+
+impl Query {
+    /// For an index through a reference, per item of `page`, a page of
+    /// this query, the targets it reads through, where they resolve (RFC
+    /// 0018, "The form"); empty for any other index. The bridge gives them
+    /// to the TypeScript SDK as `$targets`; the Rust page has no public
+    /// form of them yet (NOC-643).
+    pub(crate) fn targets(&self, inner: &Inner, page: &Page) -> Result<Vec<Targets>, Error> {
+        let rows: Vec<_> = page
+            .items
+            .iter()
+            .map(|item| (item.space().0, item.id().0))
+            .collect();
+        targets(inner, self, &rows)
     }
 }
 
