@@ -8,7 +8,7 @@
 //! the cursor stays where it is.
 //!
 //! **What this does not do.** It is a shortcut, never a source the space
-//! depends on: an answer without the membership entries, an older relay's
+//! depends on: an answer without key 6, an older relay's
 //! error, a download that fails or a relay that stops naming a later
 //! position all end it, and the pull then brings every control change
 //! again in position order, as it did before.
@@ -33,7 +33,7 @@ impl<T: Transport> Session<'_, T> {
             self.send(wire::keys(req, space, self.epoch, after)).await?;
             let Answer::Keys {
                 entries,
-                members,
+                controls,
                 next,
                 ..
             } = self.ask(req).await?
@@ -45,7 +45,7 @@ impl<T: Transport> Session<'_, T> {
             let (entries, complete) = large::fetch(entries).await;
             with(self.db, |inner| apply::controls(inner, space, entries))?.map_err(|_| lost())?;
             match next {
-                Some(next) if members && complete && next > after => after = next,
+                Some(next) if controls && complete && next > after => after = next,
                 _ => return Ok(()),
             }
         }
