@@ -267,10 +267,16 @@ pub(super) fn read(object: &Object) -> Value {
             (Key::Text(name.clone()), value)
         })
         .collect();
-    entries([
+    let mut read = vec![
         ("$id", Value::Text(object.id().to_string())),
         ("$space", Value::Text(object.space().to_string())),
         ("$deleted", Value::Bool(object.deleted())),
         ("fields", Value::Map(fields)),
-    ])
+    ];
+    // A trace names the space its object moved to (RFC 0016, "The SDK
+    // call and its notice").
+    if let Some(to) = object.moved_to() {
+        read.push(("$moved", entries([("space", Value::Text(to.to_string()))])));
+    }
+    entries(read)
 }

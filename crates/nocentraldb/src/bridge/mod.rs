@@ -66,6 +66,10 @@
 //! ad-hoc spaces"), in `ad_hoc.rs`: `spaces.createAdHoc`,
 //! `space.sourceOf` and `space.copyOf`.
 //!
+//! The call of NOC-476, moving objects (RFC 0016, "The SDK call and its
+//! notice"), in `moves.rs`: `space.move`. A `get` of a trace also
+//! answers `"$moved": {"space": id}`.
+//!
 //! The call of NOC-315, slice 2, in `erasures.rs`: `erasures.list`
 //! `{"space": id}`, the audit of the space's erasures (RFC 0009,
 //! "Erasures").
@@ -170,6 +174,7 @@ mod erase;
 mod erasures;
 mod events;
 mod members;
+mod moves;
 mod reports;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
@@ -327,6 +332,7 @@ impl Bridge {
             "spaces.createAdHoc" => ad_hoc::create(&db, args).await,
             "space.sourceOf" => ad_hoc::source_of(&db, args).await,
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
+            "space.move" => moves::move_objects(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,
