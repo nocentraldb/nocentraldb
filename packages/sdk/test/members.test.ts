@@ -8,7 +8,7 @@ import { expect, expectTypeOf, test } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
 import { NcError } from "../src/error.ts";
-import { nc } from "../src/index.ts";
+import { type Invitation, nc } from "../src/index.ts";
 
 const model = nc.model({
   tasks: nc.collection({ title: nc.string() }),
@@ -43,7 +43,7 @@ const fake = (
       const ok = (value: unknown) => encode({ id, ok: value });
       switch (call) {
         case "invitation":
-          return ok({ text: TEXT, fingerprint: FINGERPRINT });
+          return ok({ text: TEXT, fingerprint: FINGERPRINT, member: MEMBER });
         case "spaces.create":
           return ok(SPACE);
         case "members.add":
@@ -82,10 +82,25 @@ test("db.invitation() gives this member's invitation: its text and its account's
   expect(invitation.fingerprint).toBe(FINGERPRINT);
 });
 
-test("nc.invitation(text) reads an invitation's text back, without its fingerprint", () => {
+test("db.member and db.invitation().member give this member's id before any space holds it (NOC-661 C)", async () => {
+  const { core, calls } = fake();
+  const db = await connect(core, { model, lock });
+  expect(calls.some((c) => c.call.startsWith("members."))).toBe(false);
+  expect(db.member).toBe(MEMBER);
+  expect((await db.invitation()).member).toBe(MEMBER);
+  // The id an admin's list shows for it.
+  const project = await db.spaces.create();
+  const [listed] = await project.members.list();
+  expect(listed?.id).toBe(db.member);
+  expectTypeOf(db.member).toEqualTypeOf<string>();
+  expectTypeOf<Invitation["member"]>().toEqualTypeOf<string | undefined>();
+});
+
+test("nc.invitation(text) reads an invitation's text back, without its fingerprint or member id", () => {
   const invitation = nc.invitation(` ${TEXT}\n`);
   expect(invitation.toString()).toBe(TEXT);
   expect(invitation.fingerprint).toBeUndefined();
+  expect(invitation.member).toBeUndefined();
 });
 
 test("nc.invitation refuses a text that is not an invitation with invalidValue", () => {
