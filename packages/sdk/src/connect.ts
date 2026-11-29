@@ -28,6 +28,7 @@ import { lockOutOfDate } from "./lockCheck.ts";
 import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
+import { movesOf } from "./moves.ts";
 import { Cursor, queryState } from "./query.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
@@ -484,6 +485,7 @@ export const connect = async (
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
+      ...movesOf(ask, read, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;

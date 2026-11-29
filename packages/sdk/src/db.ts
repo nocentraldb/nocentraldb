@@ -62,6 +62,8 @@ type Read<C> = C extends AnyCollection
       readonly $id: Id;
       readonly $space: Id;
       readonly $deleted: boolean;
+      /** On a trace, the object moved to another space: that space; a trace shows no fields (RFC 0016, "The SDK call and its notice"). */
+      readonly $moved?: { readonly space: Id };
     }
   : never;
 
@@ -162,6 +164,21 @@ export interface Space {
     /** Calls `listener` with the report at once, and again whenever it changes. */
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
+  /**
+   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `$moved` and shows no fields (RFC 0016, "What a move is").
+   * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
+   * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
+   * Gives the notice `objectMoved`, the moved ids in the order given, the number of cleared links and the fields that held a conflict, which the move resolved.
+   */
+  move(
+    objects: readonly object[],
+    destination: Space,
+  ): Promise<{
+    readonly notice: import("./members.ts").Notice;
+    readonly ids: readonly Id[];
+    readonly clearedLinks: number;
+    readonly conflicts: readonly { readonly id: Id; readonly field: string }[];
+  }>;
   /**
    * Records the writes of `record` and turns them into one change of this space.
    *
