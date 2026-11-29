@@ -170,8 +170,14 @@ async fn joins_after(rotations: usize) {
     let rotated = Rotated::push(&relay, rotations).await;
     assert_eq!(rotated.generations.len(), rotations + 1);
     let db = open(ME, &relay.url()).await;
-    eventually("the envelope to me", || {
+    // The envelope's relay position comes with `keys`, before the pull
+    // (NOC-658): the copy has the admin's tasks once the pull caught up.
+    let copy = handle(&db, rotated.space.space);
+    eventually("the envelope to me, and the pull caught up", || {
+        let status = copy.status().current();
         pulled(&db, &rotated.space, &rotated.last)
+            && status.initial_sync_complete
+            && status.behind == 0
     })
     .await;
 
