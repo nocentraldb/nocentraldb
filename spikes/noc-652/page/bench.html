@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NOC-652 bench</title>
+<script type="module">
+// Runs bench-worker.js once per (vfs, phase), each in a fresh worker, so a
+// "reopen" phase sees only what a previous worker left in storage.
+const q = new URLSearchParams(location.search);
+const vfses = (q.get('vfs') || 'memory,relaxed-idb,opfs-sahpool').split(',');
+const phases = (q.get('phases') || 'write,reopen').split(',');
+const flushMs = +(q.get('flushMs') ?? 2000);
+const args = { flushMs, single: +(q.get('single') || 500), batch: +(q.get('batch') || 10000), blobMb: +(q.get('blobMb') || 20) };
+const report = (data) => fetch('/report', { method: 'POST', body: JSON.stringify(data) });
+const once = (vfs, phase) => new Promise((resolve) => {
+  const w = new Worker('bench-worker.js', { type: 'module' });
+  w.onmessage = (e) => { w.terminate(); resolve(e.data); };
+  w.onerror = (e) => { w.terminate(); resolve({ vfs, phase, error: String(e.message) }); };
+  w.postMessage({ vfs, phase, ...args });
+});
+for (const vfs of vfses) {
+  if (phases.includes('write')) await report(await once(vfs, 'write'));
+  // relaxed-idb commits to IndexedDB asynchronously after COMMIT
+  if (phases.includes('reopen') && vfs !== 'memory') {
+    await new Promise((r) => setTimeout(r, flushMs));
+    await report(await once(vfs, 'reopen'));
+  }
+}
+await report({ done: true });
+</script>

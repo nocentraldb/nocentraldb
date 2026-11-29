@@ -1,0 +1,30 @@
+# NOC-652 spike: SQLite VFS bench for a browser worker. Standalone, not a
+# workspace member. sqlite-wasm-vfs 0.2.0 is the last release that ships the
+# IndexedDB-backed `relaxed-idb` VFS (0.3.0, which the core pins, ships only
+# `sahpool`).
+[package]
+name = "noc652-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["idb", "sah"]
+idb = []
+sah = []
+
+[dependencies]
+sqlite-wasm-rs = { version = "=0.5.2", default-features = false }
+sqlite-wasm-vfs = { version = "=0.2.0" }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
