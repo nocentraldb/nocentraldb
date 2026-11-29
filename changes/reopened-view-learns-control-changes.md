@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-104]
 introduced: cycle
 components: [core]
 ---
-
 ## Symptom
 
 A view reopened on an existing database rejected new changes from existing members as "unknown author", or as "no key".

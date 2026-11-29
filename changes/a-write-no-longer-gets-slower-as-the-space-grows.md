@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-439]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
-
 ## Symptom
 
 Writing got slower with every change a space held. In the browser, a write of one object took about 6 ms in a new database, 16 ms at 30,000 objects and about 60 ms at 60,000, so 100,000 objects written one at a time would have taken well over an hour.

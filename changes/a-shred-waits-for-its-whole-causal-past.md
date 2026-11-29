@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-391]
 introduced: cycle
 components: [core, sdk-rust, relay]
 ---
-
 ## Symptom
 
 A device or the relay could destroy a person's key for an erasure that every copy holding all of the space's changes rejects. The erasure cannot be undone, so the person's fields stayed unreadable although the erasure was not valid.

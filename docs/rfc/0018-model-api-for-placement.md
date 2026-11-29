@@ -16,14 +16,14 @@ It builds on the schema of [RFC 0005](0005-schema-and-model-lock.md), the links 
 
 ## Summary
 
-| Requirement                      | Answer                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R3. Named equality and order     | `nc.index({ where: ["status"], orderBy: ["order"] })`, with `"-field"` for a descending order, and `.where(...)` in a query. It writes the same lock as today's form, byte for byte, so no lock, cursor or model hash changes, and today's form stays valid.                                                                                                          |
-| R4. One reference type           | `nc.ref` names a target in its own space or in another. A reference into its own space resolves as a link does, so nothing a link gives is lost. A field locked as `ncdb/link` keeps its type and reads as a reference, with no data or lock migration. A move writes references among the moved objects with the new space.                                          |
-| R1. `nc.edge`                    | A collection with two reference ends, optional fields and one index per end. Either end may live in another space. An edge is unique per pair: its id derives from its ends, so creating it again changes nothing. An end that is deleted, missing or moved leaves the edge as written.                                                                               |
+| Requirement | Answer |
+| --- | --- |
+| R3. Named equality and order | `nc.index({ where: ["status"], orderBy: ["order"] })`, with `"-field"` for a descending order, and `.where(...)` in a query. It writes the same lock as today's form, byte for byte, so no lock, cursor or model hash changes, and today's form stays valid. |
+| R4. One reference type | `nc.ref` names a target in its own space or in another. A reference into its own space resolves as a link does, so nothing a link gives is lost. A field locked as `ncdb/link` keeps its type and reads as a reference, with no data or lock migration. A move writes references among the moved objects with the new space. |
+| R1. `nc.edge` | A collection with two reference ends, optional fields and one index per end. Either end may live in another space. An edge is unique per pair: its id derives from its ends, so creating it again changes nothing. An end that is deleted, missing or moved leaves the edge as written. |
 | R2. An index through a reference | `nc.index({ where: ["area", "project.state"], orderBy: ["project.priority"] })` sorts an edge by fields of the object an end names. The core keeps the target's fields beside the edge in the view and updates them when the target changes, in any space. A target that does not resolve leaves the index. Such an index is member-local, as a reference's state is. |
-| What the relay sees              | Nothing new: every value is in sealed payloads, and every index is local.                                                                                                                                                                                                                                                                                             |
-| What it costs a device           | Measured natively and in Chromium: a change to an object that 10,002 edges name folds in 2.3 ms natively and 6.8 ms in the browser; a page of 100 out of thousands is one walk of the index, 0.1 ms ([What it costs](#what-it-costs)).                                                                                                                                |
+| What the relay sees | Nothing new: every value is in sealed payloads, and every index is local. |
+| What it costs a device | Measured natively and in Chromium: a change to an object that 10,002 edges name folds in 2.3 ms natively and 6.8 ms in the browser; a page of 100 out of thousands is one walk of the index, 0.1 ms ([What it costs](#what-it-costs)). |
 
 ## The problem
 
@@ -40,17 +40,17 @@ The model wants three collections, `areas`, `projects` and `projectAreas`, and o
 
 ## Terms
 
-| Term                                             | Meaning in this RFC                                                                                                                      |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Space, member, change, object, collection, field | As in RFC 0002 and RFC 0005.                                                                                                             |
-| Link, reference                                  | As in RFC 0004: `nc.link` (`ncdb/link`) points into its own space by object id; `nc.ref` (`ncdb/ref`) names a space id and an object id. |
-| In-space reference                               | A reference whose space id is the space of the object that holds it.                                                                     |
-| Cross-space reference                            | A reference whose space id names another space.                                                                                          |
-| Edge                                             | An object of an edge collection: two ends and optional fields.                                                                           |
-| End                                              | One of an edge's two reference fields.                                                                                                   |
-| Through field                                    | A field of the object a reference names, used in an index of the referencing collection, written `reference.field`.                      |
-| Through index                                    | An index with at least one through field.                                                                                                |
-| Equality prefix                                  | The leading fields of an index that a query fixes with equality (RFC 0006).                                                              |
+| Term | Meaning in this RFC |
+| --- | --- |
+| Space, member, change, object, collection, field | As in RFC 0002 and RFC 0005. |
+| Link, reference | As in RFC 0004: `nc.link` (`ncdb/link`) points into its own space by object id; `nc.ref` (`ncdb/ref`) names a space id and an object id. |
+| In-space reference | A reference whose space id is the space of the object that holds it. |
+| Cross-space reference | A reference whose space id names another space. |
+| Edge | An object of an edge collection: two ends and optional fields. |
+| End | One of an edge's two reference fields. |
+| Through field | A field of the object a reference names, used in an index of the referencing collection, written `reference.field`. |
+| Through index | An index with at least one through field. |
+| Equality prefix | The leading fields of an index that a query fixes with equality (RFC 0006). |
 
 ## R3. Named equality and order in an index
 
@@ -76,9 +76,7 @@ indexes: {
 A query fixes the prefix with `.where(...)`, one value per `where` field, in that order, which TypeScript checks for count and type as it checks `.equal(...)` today:
 
 ```ts
-const page = await db.find(
-  model.tasks.indexes.byStatusOrder.where("open").take(50),
-);
+const page = await db.find(model.tasks.indexes.byStatusOrder.where("open").take(50));
 ```
 
 ### The lock does not change
@@ -86,10 +84,10 @@ const page = await db.find(
 The named form is a second spelling of the same index. `ncdb model build` writes it as RFC 0005 writes today's form: `fields` is the `where` fields, each ascending, followed by the `orderBy` fields with their directions, and `equal` is the number of `where` fields.
 
 ```ts
-nc.index({ where: ["status"], orderBy: ["priority"] });
-nc.index(["status", "priority"], { equal: 1 }); // the same lock entry
-nc.index({ orderBy: ["-occurredOn"] });
-nc.index([{ field: "occurredOn", direction: "desc" }]); // the same lock entry
+nc.index({ where: ["status"], orderBy: ["priority"] })
+nc.index(["status", "priority"], { equal: 1 })            // the same lock entry
+nc.index({ orderBy: ["-occurredOn"] })
+nc.index([{ field: "occurredOn", direction: "desc" }])    // the same lock entry
 ```
 
 So a model that moves to the named form builds the same `model.lock.json` byte for byte, keeps its model hash, and every cursor stays valid ([RFC 0006, "Ordered pages"](0006-local-view.md#ordered-pages)). Every existing lock reads as it does, the core needs no change, and an app switches index by index. An index whose equality fields are declared descending in today's form, which changes no result since the query fixes them, builds a different lock entry in the named form; the build reports it as a changed index, which is accepted, and its old cursors are refused, as for any changed index ([RFC 0005, "Accepted"](0005-schema-and-model-lock.md#accepted)).
@@ -115,19 +113,19 @@ No release has a range query: a query fixes the equality prefix and pages ([RFC 
 
 RFC 0004 and RFC 0016 decide links and references apart. The differences, from the decided text and the core:
 
-|                                         | `nc.link` (`ncdb/link`)                                                                                                                                                                                                    | `nc.ref` (`ncdb/ref`)                                                                                                                                                                                                                                                                      |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Where the target lives                  | In the object's own space; the SDK refuses another ([RFC 0004, "Links"](0004-merge-rules-basic-types.md#links))                                                                                                            | In any space, its own included ([RFC 0004, "The value and its encoding"](0004-merge-rules-basic-types.md#the-value-and-its-encoding))                                                                                                                                                      |
-| Value                                   | The object id, 17 bytes of CBOR                                                                                                                                                                                            | `[space id, object id]`, 35 bytes                                                                                                                                                                                                                                                          |
-| Index column                            | 16 bytes                                                                                                                                                                                                                   | 32 bytes, the space id first                                                                                                                                                                                                                                                               |
-| How it resolves                         | From the space's copy alone: **ok**, **deleted**, **missing**, **wrong collection**, **moved**                                                                                                                             | From the member's copies: **ok**, **not accessible**, **missing**; a deleted target and one in a collection the field does not name both read **missing**; a trace is followed, up to 8 ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)) |
-| Same on every member                    | Yes: a function of the space's changes, so it is shared state                                                                                                                                                              | No: it depends on which spaces the member holds, so it is local information                                                                                                                                                                                                                |
-| Followed by computed fields and views   | Yes, once the computed-fields RFC designs them (`nc.reach`)                                                                                                                                                                | Never                                                                                                                                                                                                                                                                                      |
-| The `person` of a personal field        | Yes (`person: "assignee"`)                                                                                                                                                                                                 | No ([RFC 0005, "References into another space"](0005-schema-and-model-lock.md#references-into-another-space))                                                                                                                                                                              |
-| Many targets in one field               | `nc.links`, a set                                                                                                                                                                                                          | None in v1                                                                                                                                                                                                                                                                                 |
-| Read cost                               | One row of the same copy                                                                                                                                                                                                   | A lookup of the named space's copy, then one row, and one more per trace                                                                                                                                                                                                                   |
-| In a move                               | Kept among objects moved together; a link to an object left behind is cleared in the new space and counted in `clearedLinks` ([RFC 0016, "Links in the moved object"](0016-moving-an-object.md#links-in-the-moved-object)) | Kept as written, naming the space it names                                                                                                                                                                                                                                                 |
-| A link or reference to the moved object | Reads **moved**, with the new space                                                                                                                                                                                        | Follows the trace for a member that holds the old space; **not accessible** for one that does not                                                                                                                                                                                          |
+| | `nc.link` (`ncdb/link`) | `nc.ref` (`ncdb/ref`) |
+| --- | --- | --- |
+| Where the target lives | In the object's own space; the SDK refuses another ([RFC 0004, "Links"](0004-merge-rules-basic-types.md#links)) | In any space, its own included ([RFC 0004, "The value and its encoding"](0004-merge-rules-basic-types.md#the-value-and-its-encoding)) |
+| Value | The object id, 17 bytes of CBOR | `[space id, object id]`, 35 bytes |
+| Index column | 16 bytes | 32 bytes, the space id first |
+| How it resolves | From the space's copy alone: **ok**, **deleted**, **missing**, **wrong collection**, **moved** | From the member's copies: **ok**, **not accessible**, **missing**; a deleted target and one in a collection the field does not name both read **missing**; a trace is followed, up to 8 ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)) |
+| Same on every member | Yes: a function of the space's changes, so it is shared state | No: it depends on which spaces the member holds, so it is local information |
+| Followed by computed fields and views | Yes, once the computed-fields RFC designs them (`nc.reach`) | Never |
+| The `person` of a personal field | Yes (`person: "assignee"`) | No ([RFC 0005, "References into another space"](0005-schema-and-model-lock.md#references-into-another-space)) |
+| Many targets in one field | `nc.links`, a set | None in v1 |
+| Read cost | One row of the same copy | A lookup of the named space's copy, then one row, and one more per trace |
+| In a move | Kept among objects moved together; a link to an object left behind is cleared in the new space and counted in `clearedLinks` ([RFC 0016, "Links in the moved object"](0016-moving-an-object.md#links-in-the-moved-object)) | Kept as written, naming the space it names |
+| A link or reference to the moved object | Reads **moved**, with the new space | Follows the trace for a member that holds the old space; **not accessible** for one that does not |
 
 So a reference into its own space loses three things a link has: the statuses **deleted** and **wrong collection**, being followed by computed fields, and naming a person. These all hold for a link only because its target lives in its own space, where every member holds it. A reference whose space id is its own space has the same property.
 
@@ -207,9 +205,7 @@ projectOrganizations: nc.edge(
 An edge collection is a collection: it has a name in the model, its objects live in a space, and it is read, written, moved and deleted as any other. The build adds one index per end, named `by` and the end's name with a capital first letter, `byProject` and `byArea`, each `nc.index({ where: [end] })`, so "every edge of this project" is one lookup:
 
 ```ts
-const filings = await db.find(
-  model.projectAreas.indexes.byArea.where(area).take(50),
-);
+const filings = await db.find(model.projectAreas.indexes.byArea.where(area).take(50));
 ```
 
 An index name the app declares may not take one of these names. In the lock, an edge collection is a collection with the key `edge`, its two end names in order, beside its fields and indexes:
@@ -255,8 +251,8 @@ When an end's target moves ([RFC 0016](0016-moving-an-object.md)), the edge stay
 A member that holds the old space follows the trace, so nothing changes for it. A member that holds only the new space reads the end as **not accessible**. So the SDK lists, per space, the references in this member's copies whose target it reads through a trace, and the app or a person writes them with the new space:
 
 ```ts
-const stale = await personal.references.throughTraces(); // [{ collection, id, field, now: { space, id } }]
-await personal.references.follow(stale); // one write: each field gets the space it names now
+const stale = await personal.references.throughTraces();  // [{ collection, id, field, now: { space, id } }]
+await personal.references.follow(stale);                   // one write: each field gets the space it names now
 ```
 
 `follow` writes each listed reference with the space its trace leads to, as one `write` in this space, and refuses a reference that is not on the list with `invalidValue`. The list is computed from the member's copies when the app asks, as RFC 0016 computes later edits. An edge to a moved end works without it for every member that holds the old space.
@@ -284,11 +280,9 @@ projectAreas: nc.edge({ project: "projects", area: "areas" }, {}, {
 ```
 
 ```ts
-const page = await db.find(
-  model.projectAreas.indexes.active.where(area, "active").take(100),
-);
-page.items[0]; // the edge: { $id, $space, project, area }
-page.items[0].$targets.project; // the project, as space.get reads it in its own space
+const page = await db.find(model.projectAreas.indexes.active.where(area, "active").take(100));
+page.items[0];                     // the edge: { $id, $space, project, area }
+page.items[0].$targets.project;    // the project, as space.get reads it in its own space
 ```
 
 - **The reference** is an `nc.ref` field of the collection, an edge's end or any other. The rule is the same for every collection; edges are where it is needed first.
@@ -321,13 +315,13 @@ The columns are a function of the rows of the view the member holds, filled from
 
 A through index costs the device three things, which a few edges keep small and an object that many edges name makes large. Measured with RFC 0018's example, 10,001 projects in a shared space and 30,000 edges in a private one, all in the index `active`: one project named by 10,002 edges, 9,999 by two each and one by none. Natively in a release build on the build machine, with the SQLite the core pins, on a file; in the browser in Chromium, in a dedicated Web Worker on OPFS (`opfs-sahpool`), from the same code built for wasm32. Each time is the median of 51 runs, 11 for the project of 10,002 edges.
 
-| What                                                                         | Natively                                         | In Chromium                      |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------- |
-| A change to a project that no edge names, against one that 2 edges name      | 0.53 ms against 0.55 ms                          | 2.6 ms against 2.8 ms            |
-| A change to a project that 10,002 edges name                                 | 2.3 ms                                           | 6.8 ms                           |
-| A page of 100 active projects of one area: the walk of the index             | 0.07 ms; `SEARCH ... USING INDEX`, no sort       | 0.1 ms                           |
-| The same page, with each edge and its project read as `space.get` reads them | 4.2 ms                                           | 7.1 ms                           |
-| Storage per edge, the values and the index                                   | 153 bytes                                        | 147 bytes                        |
+| What | Natively | In Chromium |
+| --- | --- | --- |
+| A change to a project that no edge names, against one that 2 edges name | 0.53 ms against 0.55 ms | 2.6 ms against 2.8 ms |
+| A change to a project that 10,002 edges name | 2.3 ms | 6.8 ms |
+| A page of 100 active projects of one area: the walk of the index | 0.07 ms; `SEARCH ... USING INDEX`, no sort | 0.1 ms |
+| The same page, with each edge and its project read as `space.get` reads them | 4.2 ms | 7.1 ms |
+| Storage per edge, the values and the index | 153 bytes | 147 bytes |
 | Filling every edge's values when the index is added, with the open around it | 396 ms for 30,000 edges, of which 24 ms the open | 857 ms, of which 127 ms the open |
 
 - **The fold grows with the targets a change touches, not with the edges that name them.** The core resolves the changed object once for the edges in its own space and once for those in every other space, and writes their values in one statement each. A change to a project that 10,002 edges name adds about 2 ms natively and 4 ms in the browser; the difference between no edge and two is inside the noise of a fold.

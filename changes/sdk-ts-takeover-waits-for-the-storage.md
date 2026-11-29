@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-352]
 introduced: cycle
 components: [sdk-ts]
 ---
-
 ## Symptom
 
 In Safari, a write in the visible tab failed with `storageFailed` right after the tab that owned the database was hidden, or it waited until that tab was shown again.

@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-412]
 components: [core, sdk-rust, sdk-ts, cli]
 ---
-
 ## Problem
 
 An app could keep a date only as text, such as `"2026-11-21"` in an `nc.string()` field. Nothing checked the text, so `"21.11.2026"` or `"2026-02-30"` could sit in the same field, and an index sorted the dates by their characters, not in time order.
@@ -20,11 +18,7 @@ export const model = nc.model({
   }),
   events: nc.collection(
     { occurredAt: nc.timestamp() },
-    {
-      indexes: {
-        latest: nc.index([{ field: "occurredAt", direction: "desc" }]),
-      },
-    },
+    { indexes: { latest: nc.index([{ field: "occurredAt", direction: "desc" }]) } },
   ),
 });
 

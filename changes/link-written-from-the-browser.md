@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-353]
 introduced: cycle
 components: [sdk-ts]
 ---
-
 ## Symptom
 
 A write from the TypeScript SDK in the browser that set a link failed with `invalidValue`, "the value does not fit the field project of tasks". `tx.create(model.tasks, { project: id })` could not link a task to its project, an update could not move the link, and `nc.add(id)` on many links failed the same way. A personal field sealed under the person a link names could not be written in the same transaction as that link.

@@ -50,24 +50,19 @@ So "trust the server" no longer has to be the default security model. Many apps 
 import { nc } from "@nocentraldb/sdk";
 
 export const model = nc.model({
-  tasks: nc.collection(
-    {
-      title: nc.string(),
-      status: nc.oneOf(["open", "in_progress", "done"]),
-      priority: nc.int(),
-      dependsOn: nc.links("tasks"),
-    },
-    {
-      indexes: {
-        byStatusPriority: nc.index(["status", "priority"], { equal: 1 }),
-      },
-    },
-  ),
+  tasks: nc.collection({
+    title: nc.string(),
+    status: nc.oneOf(["open", "in_progress", "done"]),
+    priority: nc.int(),
+    dependsOn: nc.links("tasks"),
+  }, {
+    indexes: { byStatusPriority: nc.index(["status", "priority"], { equal: 1 }) },
+  }),
 });
 
 const query = model.tasks.indexes.byStatusPriority.equal("open").take(50);
-const page = await db.find(query); // the first 50 open tasks, by priority
-const more = await db.find(query.after(page.cursor)); // the next 50, when needed
+const page = await db.find(query);                       // the first 50 open tasks, by priority
+const more = await db.find(query.after(page.cursor));    // the next 50, when needed
 ```
 
 Computed fields and views, such as the ready tasks that nothing blocks, in rank order, keep their reserved names `nc.reach` and `nc.view` until a later RFC designs them; they are then queried the same way, with `take` and `after`. Until then, the example queries a declared index ([RFC 0009, "Queries and indexes"](0009-sdk-api.md#queries-and-indexes)).

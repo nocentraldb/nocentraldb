@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-206]
 introduced: cycle
 components: [sdk-rust]
 ---
-
 ## Symptom
 
 A person-key record the admin wrote could be lost: the relay never stored it, so other members never held the person key, until the admin wrote a correct record again.

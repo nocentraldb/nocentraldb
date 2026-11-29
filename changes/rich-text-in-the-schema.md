@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-458]
 components: [core, sdk-ts, cli]
 ---
-
 ## Problem
 
 A schema could not declare a rich-text field: `ncdb model build` refused `nc.richText()` as reserved, so an app could not prepare its model for rich text (RFC 0013).

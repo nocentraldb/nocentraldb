@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-435]
 introduced: cycle
 components: [relay]
 ---
-
 ## Symptom
 
 On the relay, each put of person-key records read every person-key record the space stores, so its cost grew with the persons in the space. On the AWS backend each such put was a DynamoDB query over all of the space's records, which used read capacity for every person.

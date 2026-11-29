@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-518]
 introduced: 0.1.0
 components: [core, sdk-rust, sdk-ts]
 ---
-
 ## Symptom
 
 An open space kept about 1.4 KB of memory for each change in its log, whatever the change's size. Written one record to a change, 81,000 records held 120 MB of the Rust SDK's heap and 131 MiB of a Chromium tab's core memory, and 300,000 held 459 MB and 448 MiB: more than a phone or a browser tab can give one space.

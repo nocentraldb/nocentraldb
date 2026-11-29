@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-277]
 components: [sdk-rust]
 ---
-
 ## Problem
 
 The Rust SDK could delete an object but not restore it, though RFC 0009 lets a deletion be undone. It also had no one-call shorthands: an app wrote even a single create, update or delete through `space.write` and a closure.

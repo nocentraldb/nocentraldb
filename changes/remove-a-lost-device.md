@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-268, NOC-236]
 components: [sdk-rust]
 ---
-
 ## Problem
-
 A person who lost a phone or a laptop had no way to take back what it could do. The lost device stayed a member of every space it was in. Its copy of the account key could go on certifying new members and signing off erasures in the person's name.
 
 ## Use
-
 On another device of the account, call `remove_member` with the lost device's member id and the recovery code:
 
 ```rust

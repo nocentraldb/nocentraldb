@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-438]
 introduced: cycle
 components: [core, sdk-rust, sdk-ts]
 ---
-
 ## Symptom
 
 Opening a database took longer and longer as more persons in a space had a personal field. With 0.1.0-beta.1 in Chromium, opening took about 22 s at 300 persons, and the reported time at 700 persons was 245 s.

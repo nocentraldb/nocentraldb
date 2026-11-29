@@ -32,13 +32,13 @@ The sections below define each rule and say why it was chosen.
 
 ## Summary
 
-| Type                                                                          | State                                                    | Read value                                         | Concurrent writes                                              | What stays visible to the app                                        |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Basic value (string, number, boolean, choice from a list, day, point in time) | The writes no other write has replaced                   | The write with the highest stamp: last writer wins | One wins by stamp order; the others stay as conflicts          | Each losing write, with its value, author and stamp                  |
-| Set                                                                           | The additions no removal has seen, and the removals      | The elements with at least one live addition       | An addition wins over a removal that did not see it (add wins) | Each removal that lost to a concurrent addition                      |
-| Link (one target)                                                             | A basic value whose value is an object id                | The winning target, with its resolution status     | As for basic values                                            | As for basic values; plus a target that is deleted, moved or missing |
-| Links (many targets)                                                          | A set of object ids                                      | The targets, each with its resolution status       | As for sets                                                    | As for sets; plus each target that is deleted, moved or missing      |
-| Reference (one target, in any space)                                          | A basic value whose value is a space id and an object id | The winning reference, with its resolution state   | As for basic values                                            | As for basic values; plus a target that is not accessible or missing |
+| Type                                                      | State                                                         | Read value                                         | Concurrent writes                                                 | What stays visible to the app                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Basic value (string, number, boolean, choice from a list, day, point in time) | The writes no other write has replaced                        | The write with the highest stamp: last writer wins | One wins by stamp order; the others stay as conflicts             | Each losing write, with its value, author and stamp              |
+| Set                                                       | The additions no removal has seen, and the removals           | The elements with at least one live addition       | An addition wins over a removal that did not see it (add wins)    | Each removal that lost to a concurrent addition                  |
+| Link (one target)                                         | A basic value whose value is an object id                     | The winning target, with its resolution status     | As for basic values                                               | As for basic values; plus a target that is deleted, moved or missing |
+| Links (many targets)                                      | A set of object ids                                           | The targets, each with its resolution status       | As for sets                                                       | As for sets; plus each target that is deleted, moved or missing |
+| Reference (one target, in any space)                      | A basic value whose value is a space id and an object id      | The winning reference, with its resolution state   | As for basic values                                               | As for basic values; plus a target that is not accessible or missing |
 
 In one sentence: every field's state is a pure function of the set of changes a copy has received, so the order in which they arrive cannot matter; and no change disappears without either a later writer having seen it or the app being able to read that it lost.
 
@@ -112,13 +112,13 @@ What "late" means here: the converged state cannot record **when** a change arri
 
 Keeping the losing writes is what keeps RFC 0001's promise and principle 3 together. The rules not taken:
 
-| Rejected                                                                                   | Why                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plain last writer wins, losing writes kept only in the log and the archive                 | Simpler state, but the app cannot see the loss: a week-old offline edit disappears without a trace. Breaks principle 3 ("nothing is lost silently").                 |
+| Rejected | Why |
+| --- | --- |
+| Plain last writer wins, losing writes kept only in the log and the archive | Simpler state, but the app cannot see the loss: a week-old offline edit disappears without a trace. Breaks principle 3 ("nothing is lost silently"). |
 | A multi-value register as the read value (the app always gets a list of concurrent values) | Every app must handle several values for every field. RFC 0001 promises the last writer wins. The multi-value state stays underneath, and the read gives one winner. |
-| Wall-clock time alone as the stamp                                                         | Not causal: a member with a slow clock can correct a value and still lose to the value it corrected. O3 rules it out.                                                |
-| First or last writer by arrival order                                                      | Arrival order differs per member, so copies diverge. This is the broken fixture the convergence harness uses.                                                        |
-| Recording "arrived late" in the converged state                                            | Arrival differs per member, so copies diverge. Lost-to-a-write-not-seen is the convergent form of "late".                                                            |
+| Wall-clock time alone as the stamp | Not causal: a member with a slow clock can correct a value and still lose to the value it corrected. O3 rules it out. |
+| First or last writer by arrival order | Arrival order differs per member, so copies diverge. This is the broken fixture the convergence harness uses. |
+| Recording "arrived late" in the converged state | Arrival differs per member, so copies diverge. Lost-to-a-write-not-seen is the convergent form of "late". |
 
 ### Value rules per kind
 
@@ -135,22 +135,22 @@ The merge is the same for every kind. The kind only constrains the value:
 
 Apps store dates: when a task was done, a person's birthday, when an event occurred. Stored as text, such as `"2026-11-21"`, a date sorts by its bytes, which is right for one format and wrong for the next, and nothing stops `"21.11.2026"` or `"2026-02-30"` in the same field. So two field types hold dates, and they answer two different questions (2026-11-21, NOC-412):
 
-| Type          | Type id                  | Answers                                                                | Value                                                         | CBOR                          | Range                                                                                    |
-| ------------- | ------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
-| Day           | `ncdb/date`, rule 1      | Which calendar day? A birthday, a due date, the day something was done | Days since 1970-01-01, a signed integer                       | an integer, major type 0 or 1 | −719162 (0001-01-01) to 2932896 (9999-12-31)                                             |
-| Point in time | `ncdb/timestamp`, rule 1 | When exactly? An event, a measurement, a deadline at a time of day     | Milliseconds since 1970-01-01T00:00:00.000Z, a signed integer | an integer, major type 0 or 1 | −62135596800000 (0001-01-01T00:00:00.000Z) to 253402300799999 (9999-12-31T23:59:59.999Z) |
+| Type | Type id | Answers | Value | CBOR | Range |
+| --- | --- | --- | --- | --- | --- |
+| Day | `ncdb/date`, rule 1 | Which calendar day? A birthday, a due date, the day something was done | Days since 1970-01-01, a signed integer | an integer, major type 0 or 1 | −719162 (0001-01-01) to 2932896 (9999-12-31) |
+| Point in time | `ncdb/timestamp`, rule 1 | When exactly? An event, a measurement, a deadline at a time of day | Milliseconds since 1970-01-01T00:00:00.000Z, a signed integer | an integer, major type 0 or 1 | −62135596800000 (0001-01-01T00:00:00.000Z) to 253402300799999 (9999-12-31T23:59:59.999Z) |
 
 Both are basic values, written only by **set** (1) with set's arguments `{1: value, 2: replaces}`; `null` clears the field. Add, remove and delete are not defined on them, so a member parks them as "unknown operation" ([Operations a member does not understand](#operations-a-member-does-not-understand)). Like `ncdb/ref`, each is a type id of its own with no merge rule of its own: the operation table stays as it is, the merge needs no new proof, and an old client that does not know the type id parks its operations instead of misreading them. A day is not a point in time with the time left out: a birthday is the same day in Berlin and in Tokyo, while every point in time falls on two different days somewhere on Earth. One type for both, a point in time at midnight UTC standing for a day, was not taken, because an app that shows it in a time zone west of UTC shows the day before.
 
 **The encoding.** The value is a plain CBOR integer in RFC 0002's profile, in its shortest form, so each value has one encoding: 2026-11-21 is day 20778, written `19 512a`, three bytes; the point in time 2026-11-21T19:08:44.636Z is 1795288124636, written `1b 000001a1ff82ccdc`, nine bytes. A day or a point in time before 1970 is a negative integer. The forms not taken:
 
-| Rejected                                                           | Why                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CBOR's date tags (tag 1, tag 100, tag 1004)                        | RFC 0002's profile allows no tags, and a payload that holds one does not decode, so an old client would park the whole change, not just the operation.                                                                                                                                              |
-| Text, `"2026-11-21"` or RFC 3339's `"2026-11-21T19:08:44.636Z"`    | Three to four times the bytes, a format every reader must parse and check (`"2026-02-30"` is text but no day), and for points in time several texts for one instant (`Z`, `+00:00`, `.6` or `.600`), so a value would have more than one encoding.                                                  |
-| A day as the integer `20261121`                                    | It reads like the date, but most integers name no day, so every reader needs the same check text needs, and the difference between two days is no longer a subtraction.                                                                                                                             |
-| A point in time as `[seconds, nanoseconds]`, or to the microsecond | The owner chose the millisecond: it is what a JavaScript `Date` and the clock of RFC 0002 carry, and one integer sorts and compares as it is.                                                                                                                                                       |
-| A point in time with its time zone or UTC offset                   | Two writes of one instant with different offsets would be two values, a conflict where nothing differs, and zone rules change after the fact. The value is the instant; an app that needs the zone a person meant stores it in a field of its own, such as `nc.string()` holding `"Europe/Berlin"`. |
+| Rejected | Why |
+| --- | --- |
+| CBOR's date tags (tag 1, tag 100, tag 1004) | RFC 0002's profile allows no tags, and a payload that holds one does not decode, so an old client would park the whole change, not just the operation. |
+| Text, `"2026-11-21"` or RFC 3339's `"2026-11-21T19:08:44.636Z"` | Three to four times the bytes, a format every reader must parse and check (`"2026-02-30"` is text but no day), and for points in time several texts for one instant (`Z`, `+00:00`, `.6` or `.600`), so a value would have more than one encoding. |
+| A day as the integer `20261121` | It reads like the date, but most integers name no day, so every reader needs the same check text needs, and the difference between two days is no longer a subtraction. |
+| A point in time as `[seconds, nanoseconds]`, or to the microsecond | The owner chose the millisecond: it is what a JavaScript `Date` and the clock of RFC 0002 carry, and one integer sorts and compares as it is. |
+| A point in time with its time zone or UTC offset | Two writes of one instant with different offsets would be two values, a conflict where nothing differs, and zone rules change after the fact. The value is the instant; an app that needs the zone a person meant stores it in a field of its own, such as `nc.string()` holding `"Europe/Berlin"`. |
 
 **The range.** Years 1 to 9999 of the proleptic Gregorian calendar. Every value in it prints as RFC 3339 with a four-digit year, and every target holds every value exactly: a JavaScript `Date` holds points in time up to 8.64 × 10^15 milliseconds from 1970, a JavaScript `number` holds every integer of the range, and Rust's `i64` holds them all. The whole 64-bit range was not taken: a JavaScript `Date` cannot hold it, and years beyond 9999 print in a form most parsers refuse. A point in time counts every day as 86,400,000 milliseconds, as Unix time, a JavaScript `Date` and RFC 3339 printers do: a leap second has no value of its own.
 
@@ -187,11 +187,11 @@ Alice removes "urgent" from a task's tags. At the same time, offline, Bob adds "
 
 Add wins because a lost removal is cheap to repeat and easy to show, while a lost addition is data that is gone. No addition is lost, and a lost removal stays readable. The rules not taken:
 
-| Rejected                                                        | Why                                                                                                                                                                   |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Remove wins                                                     | A removal from a device that was offline for a week silently undoes additions others made meanwhile. A lost removal is cheaper to show and redo than a lost addition. |
-| Two-phase set (a removed element can never come back)           | A tag removed once can never be added again; users expect to re-add.                                                                                                  |
-| Last-writer-wins element set (add and remove compared by stamp) | Whether an element survives depends on clocks, and the losing addition is lost silently.                                                                              |
+| Rejected | Why |
+| --- | --- |
+| Remove wins | A removal from a device that was offline for a week silently undoes additions others made meanwhile. A lost removal is cheaper to show and redo than a lost addition. |
+| Two-phase set (a removed element can never come back) | A tag removed once can never be added again; users expect to re-add. |
+| Last-writer-wins element set (add and remove compared by stamp) | Whether an element survives depends on clocks, and the losing addition is lost silently. |
 
 ### Late changes stay identifiable
 
@@ -216,13 +216,13 @@ The convergence argument is therefore the one above. What is new is how a link *
 
 Resolution is not part of the link's state. The link keeps the object id as written, whatever happens to the target. The core works out the status when the app reads the link, from the same copy it reads everything else from:
 
-| Status               | Meaning                                                                                                                                                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **ok**               | The copy holds the target, it is not deleted, and it is in the collection the schema names.                                                                                                  |
-| **deleted**          | The copy holds the target and it is deleted.                                                                                                                                                 |
-| **missing**          | The copy holds no object with this id. The target may not have arrived yet, may never have been created, or may live in another space (see below).                                           |
-| **wrong collection** | The copy holds the target, but in a collection the schema does not allow for this field.                                                                                                     |
-| **moved**            | The copy holds the target as a trace: a move took it to another space, which the status names ([RFC 0016, "Links to the moved object"](0016-moving-an-object.md#links-to-the-moved-object)). |
+| Status                | Meaning                                                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **ok**                | The copy holds the target, it is not deleted, and it is in the collection the schema names.                                                  |
+| **deleted**           | The copy holds the target and it is deleted.                                                                                                  |
+| **missing**           | The copy holds no object with this id. The target may not have arrived yet, may never have been created, or may live in another space (see below). |
+| **wrong collection**  | The copy holds the target, but in a collection the schema does not allow for this field.                                                      |
+| **moved**             | The copy holds the target as a trace: a move took it to another space, which the status names ([RFC 0016, "Links to the moved object"](0016-moving-an-object.md#links-to-the-moved-object)). |
 
 A target that was moved reads **moved**, even when it was also deleted after the move, since a delete written after the move is a later edit and the object lives on in the new space. Reading a moved target as **deleted** was not taken: the app could not tell a moved object from a deleted one. Because the status is a function of the copy, two copies that hold the same set of changes compute the same status. Before they hold the same set, they may differ, as any other value does during sync. Computed fields and views that follow links (RFC 0001's `nc.reach`) will read these statuses; how they treat each status belongs to the computed-fields RFC.
 
@@ -246,10 +246,10 @@ Every copy computes this from the set of creates and writes alone, so the rule c
 
 The link stays as written, with status **missing**. When the target's changes arrive, the status becomes **ok** (or **deleted**, or **wrong collection**) without any change to the link. A link is never refused or dropped because its target is unknown: in island mode, a member may receive a task's `dependsOn` before the task it depends on, and dropping the link would lose data and make copies diverge. The link is never lost, and an app can show that data is still arriving. The options not taken:
 
-| Rejected                                                     | Why                                                                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| Hiding such links from reads until the target arrives        | The same state, but an app cannot show "waiting for data".                                                      |
-| Dropping links whose target is missing or deleted            | The target may arrive later or be restored; dropping loses data and makes copies diverge during sync.           |
+| Rejected | Why |
+| --- | --- |
+| Hiding such links from reads until the target arrives | The same state, but an app cannot show "waiting for data". |
+| Dropping links whose target is missing or deleted | The target may arrive later or be restored; dropping loses data and makes copies diverge during sync. |
 | Refusing a link to an unknown target (referential integrity) | Needs one place that sees every write before it is accepted. NoCentralDB has none (RFC 0001, "What it is not"). |
 
 A link cannot point into another space: the SDK refuses to write one. If a change still names an object of another space (a bug, or a hostile member), the target is never found in this space, so the link reads **missing** forever. A copy cannot tell "not arrived yet" from "will never arrive"; the status says what the copy knows, no more. Members of the other space do not learn anything from this, since the link is encrypted in this space. A reference into another space is a field type of its own, `nc.ref`, which [References](#references) defines.
@@ -258,11 +258,11 @@ A link cannot point into another space: the SDK refuses to write one. If a chang
 
 Rights come from many small spaces (GENESIS.md), so related data often lives in different spaces: customers in one space, the orders that name them in another. A link points only into its own space ([Links](#links)). A **reference** points into any space, and is written `nc.ref("collection")` in the schema ([RFC 0005, "References into another space"](0005-schema-and-model-lock.md#references-into-another-space)). It stores the target's space id and its object id, and merges like a basic value. On read, the SDK resolves a reference into the space of the object that holds it as a link, from that space's copy alone, and a reference into another space from the member's own copies to one of three states ([How a reference resolves](#how-a-reference-resolves)). It can be indexed. Computed fields and views never follow a reference into another space, so every member of the space computes the same state (principle 2). It gives no access to the target's space ([What this does not do](#what-this-does-not-do)). Rights come from many small spaces, so related data often lives in different spaces, and the SDK should know of the relation instead of every app building it again. The options not taken:
 
-| Rejected                                                                            | Why                                                                                                                                                            |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No new type: the app stores the target's id as a plain value                        | The SDK would know nothing of the relation, could not say whether the target is readable, and every app would build the same thing again.                      |
-| Cross-space links that computed fields and views follow, for members of both spaces | Two members of the orders' space with different memberships would compute different values from the same changes: principle 2 broken by design.                |
-| Letting `nc.link` point into another space                                          | It changes what a shipped type's value means, and computed fields follow links (RFC 0001's `nc.reach`), which a reference into another space must never allow. |
+| Rejected | Why |
+| --- | --- |
+| No new type: the app stores the target's id as a plain value | The SDK would know nothing of the relation, could not say whether the target is readable, and every app would build the same thing again. |
+| Cross-space links that computed fields and views follow, for members of both spaces | Two members of the orders' space with different memberships would compute different values from the same changes: principle 2 broken by design. |
+| Letting `nc.link` point into another space | It changes what a shipped type's value means, and computed fields follow links (RFC 0001's `nc.reach`), which a reference into another space must never allow. |
 
 ### State and operations
 
@@ -284,11 +284,11 @@ As for a link, the state is not part of the reference: the reference keeps the s
 
 **A cross-space reference resolves from the member's own copies** of the spaces it holds. A readable target is **ok** here, the working name links use ([Late changes stay identifiable](#late-changes-stay-identifiable)); RFC 0005 names the states for the app: `"ok"`, `"notAccessible"` and `"missing"` ([References into another space](0005-schema-and-model-lock.md#references-into-another-space)).
 
-| State              | Meaning                                                                                                                                                                                                                          |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **ok**             | The member holds a copy of the target's space, and that copy holds the target, not deleted, in a collection the schema names for the field.                                                                                      |
-| **not accessible** | The member holds no copy of the target's space: it never joined it, or it left and its rows of the space were deleted ([RFC 0006](0006-local-view.md)).                                                                          |
-| **missing**        | The member holds a copy of the target's space, but the copy holds no object with that id, or holds it deleted, or in a collection the schema does not name for the field. An erased target reads missing, as a deleted one does. |
+| State                | Meaning                                                                                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **ok**               | The member holds a copy of the target's space, and that copy holds the target, not deleted, in a collection the schema names for the field.                                                                                             |
+| **not accessible**   | The member holds no copy of the target's space: it never joined it, or it left and its rows of the space were deleted ([RFC 0006](0006-local-view.md)).                                                                 |
+| **missing**          | The member holds a copy of the target's space, but the copy holds no object with that id, or holds it deleted, or in a collection the schema does not name for the field. An erased target reads missing, as a deleted one does. |
 
 **A moved target.** When the member's copy of the named space holds the target as a trace ([RFC 0016, "References to the moved object"](0016-moving-an-object.md#references-to-the-moved-object)), resolution follows the trace into the space it names, and on through each further trace, up to 8 in a row, so that a cycle of moves ends. The reference resolves to the state it finds where the object is now: **ok** at the first copy that holds the target live, **not accessible** at a space the member holds no copy of, and **missing** otherwise, a ninth trace included. The read gives the space where it found the object, so an app that wants the reference to name the new space writes it once. A member that holds no copy of the named space cannot follow the trace and reads **not accessible**, even when it holds the new space. The reference itself stays as written. Reading the reference as **missing** until an app rewrites it was not taken: every reference to a moved object would break until a member of the referencing space rewrote it.
 
@@ -350,13 +350,13 @@ Stated plainly (principle 4):
 
 The rules in this RFC depend on RFC 0002's clock and ids only through the properties below, so that a later clock that keeps them needs no change here. RFC 0002 defines the clock: a 64-bit hybrid logical clock in every change's payload, 48 bits of milliseconds and a 16-bit counter.
 
-| #   | Property                                                                                                                                                                                             | Why this RFC needs it                                                                                                |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| O1  | Every change has an id that no two changes share, and every member computes the same id for the same change.                                                                                         | Duplicates are recognised by id (idempotence). Set additions use it as their tag.                                    |
-| O2  | The stamp is computed from the change alone, and comparing two stamps gives the same answer on every member and platform, native and WebAssembly.                                                    | Stamp order must be the same everywhere, or two copies pick different winners.                                       |
-| O3  | If the author of change b had seen change a before making b, then a's stamp is lower than b's.                                                                                                       | A write must win over the writes its author replaced. Without O3 a correction can lose to the value it corrected.    |
+| #   | Property                                                                                                                                                                         | Why this RFC needs it                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| O1  | Every change has an id that no two changes share, and every member computes the same id for the same change.                                                                     | Duplicates are recognised by id (idempotence). Set additions use it as their tag.               |
+| O2  | The stamp is computed from the change alone, and comparing two stamps gives the same answer on every member and platform, native and WebAssembly.                                | Stamp order must be the same everywhere, or two copies pick different winners.                 |
+| O3  | If the author of change b had seen change a before making b, then a's stamp is lower than b's.                                                                                   | A write must win over the writes its author replaced. Without O3 a correction can lose to the value it corrected. |
 | O4  | The stamp carries the author's wall-clock time (as a hybrid logical clock does), so that among concurrent writes the one made later in real time usually wins. Wanted, not required for convergence. | "Last writer wins" should mean roughly what a user expects. A pure counter would let the busiest member win instead. |
-| O5  | Every value has exactly one canonical encoding: equal values encode to equal bytes, different values to different bytes.                                                                             | Set elements are compared by their canonical bytes.                                                                  |
+| O5  | Every value has exactly one canonical encoding: equal values encode to equal bytes, different values to different bytes.                                                         | Set elements are compared by their canonical bytes.                                              |
 
 [RFC 0002](0002-change-and-log-format.md) guarantees all five.
 
@@ -380,15 +380,15 @@ RFC 0001 lets developers add field types as plugins, and the core runs them next
 
 ### What it must prove, and how the harness checks it
 
-| #   | Property                                                                                                                                                                                                                                              | How the convergence harness (NOC-9) checks it                                                                                                                                                         |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | **Converges in any order.** For any set of operations, every order of arrival yields equal states. This is commutativity and associativity of apply over arbitrary orders, not only over concurrent operations: no type may assume causal delivery.   | Generates operations from several members, delivers them to at least three copies in different random orders, and compares the copies' canonical state bytes.                                         |
-| C2  | **Idempotent.** Applying an operation that the state already holds changes nothing.                                                                                                                                                                   | Adds random duplicates to every delivery, and applies the whole set twice to one copy.                                                                                                                |
-| C3  | **Deterministic everywhere.** apply, read and outcome are pure functions: no wall clock, no randomness, no arrival time, no iteration order of a hash map, no platform-dependent float behaviour. Native and WebAssembly builds give identical bytes. | Runs the same seed natively and as wasm32 (NOC-10) and compares the state bytes.                                                                                                                      |
-| C4  | **Nothing lost silently.** Every operation's outcome is one of: visible in the read value, replaced by an operation whose author had seen it, or lost and readable as lost. All copies give the same outcome for the same operation.                  | Checks every generated operation's outcome on every copy. The generator knows what each member had seen, so it checks that **replaced** only names operations whose author had seen the replaced one. |
-| C5  | **Robust.** Any operation, including malformed ones (unknown ids, cycles, values outside the schema), is applied without a panic, and the state still converges.                                                                                      | Mixes arbitrary operations into the generated sets.                                                                                                                                                   |
-| C6  | **The checks fire.** The type's broken fixtures fail C1 to C5.                                                                                                                                                                                        | Runs every broken fixture and expects a failure; a fixture that passes fails the gate.                                                                                                                |
-| C7  | **Tested reads.** read and outcome are the only way the app sees the state, so they are checked as part of the state: two copies with equal state bytes give equal reads.                                                                             | Compares read values and outcomes, not only state bytes.                                                                                                                                              |
+| #   | Property                                                                                                                                                                                                                                                                          | How the convergence harness (NOC-9) checks it                                                                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | **Converges in any order.** For any set of operations, every order of arrival yields equal states. This is commutativity and associativity of apply over arbitrary orders, not only over concurrent operations: no type may assume causal delivery.                                 | Generates operations from several members, delivers them to at least three copies in different random orders, and compares the copies' canonical state bytes. |
+| C2  | **Idempotent.** Applying an operation that the state already holds changes nothing.                                                                                                                                                                                                | Adds random duplicates to every delivery, and applies the whole set twice to one copy.                                                                      |
+| C3  | **Deterministic everywhere.** apply, read and outcome are pure functions: no wall clock, no randomness, no arrival time, no iteration order of a hash map, no platform-dependent float behaviour. Native and WebAssembly builds give identical bytes.                               | Runs the same seed natively and as wasm32 (NOC-10) and compares the state bytes.                                                                            |
+| C4  | **Nothing lost silently.** Every operation's outcome is one of: visible in the read value, replaced by an operation whose author had seen it, or lost and readable as lost. All copies give the same outcome for the same operation.                                                | Checks every generated operation's outcome on every copy. The generator knows what each member had seen, so it checks that **replaced** only names operations whose author had seen the replaced one. |
+| C5  | **Robust.** Any operation, including malformed ones (unknown ids, cycles, values outside the schema), is applied without a panic, and the state still converges.                                                                                                                   | Mixes arbitrary operations into the generated sets.                                                                                                         |
+| C6  | **The checks fire.** The type's broken fixtures fail C1 to C5.                                                                                                                                                                                                                     | Runs every broken fixture and expects a failure; a fixture that passes fails the gate.                                                                      |
+| C7  | **Tested reads.** read and outcome are the only way the app sees the state, so they are checked as part of the state: two copies with equal state bytes give equal reads.                                                                                                        | Compares read values and outcomes, not only state bytes.                                                                                                     |
 
 The harness runs in `pnpm gates` and is deterministic for a seed, which it prints on failure. A built-in field type that does not pass it does not ship in the core; a plugin's author runs it in the plugin's CI.
 
@@ -430,24 +430,24 @@ The frame, the header and the rest of the payload do not change. Every byte of t
 
 The arguments sit in key 5 as a map with small integer keys, because RFC 0002's map then stays as it is, key 5 already belongs to the field type, and the map leaves room for arguments the way RFC 0002's maps do. The layouts not taken:
 
-| Rejected                                                                          | Why                                                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | New keys in RFC 0002's operation map for `replaces` and `observed` (keys 6 and 7) | Changes RFC 0002's map for every field type to carry two of this RFC's concepts. Key 5 already belongs to the field type, and a core that does not know the new keys would park them as unknown "must understand" keys. |
-| The arguments as a positional array, `[value, replaces]`                          | One byte smaller per argument, but no room for a "may ignore" argument, and a new argument changes what every position means.                                                                                           |
+| The arguments as a positional array, `[value, replaces]` | One byte smaller per argument, but no room for a "may ignore" argument, and a new argument changes what every position means. |
 
 ### Operation numbers
 
-| Number    | Operation                    | Field types                                                                                     | Arguments                                                                                            |
-| --------- | ---------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 0         | create the object (RFC 0002) | none: it names a collection, not a field                                                        | none: keys 3 and 5 are absent                                                                        |
-| 1         | **set**                      | basic value (string, number, boolean, choice, day, point in time), link (one target), reference | `{1: value, 2: replaces}`                                                                            |
-| 2         | **add**                      | set, links (many targets)                                                                       | `{1: element, 2: replaces}`                                                                          |
-| 3         | **remove**                   | set, links (many targets)                                                                       | `{1: element, 3: observed}`                                                                          |
-| 4         | **delete**                   | none: it writes whether the object is deleted                                                   | `{1: true or false, 2: replaces}`; key 3 absent                                                      |
-| 5         | **rich-text update**         | rich text (`ncdb/richText`)                                                                     | defined by [RFC 0013](0013-rich-text.md)                                                             |
-| 6         | **move**                     | none: it writes the space the object moved to                                                   | `{1: destination or null, 2: replaces}`; key 3 absent ([RFC 0016](0016-moving-an-object.md#formats)) |
-| 7 to 63   | reserved                     | later built-in types, such as streams                                                           | defined by their RFCs                                                                                |
-| 64 and up | reserved for plugin types    | each plugin type numbers its own operations                                                     | defined by the plugin                                                                                |
+| Number    | Operation                     | Field types                                                      | Arguments                             |
+| --------- | ----------------------------- | ---------------------------------------------------------------- | ------------------------------------- |
+| 0         | create the object (RFC 0002)  | none: it names a collection, not a field                         | none: keys 3 and 5 are absent         |
+| 1         | **set**                       | basic value (string, number, boolean, choice, day, point in time), link (one target), reference | `{1: value, 2: replaces}`             |
+| 2         | **add**                       | set, links (many targets)                                        | `{1: element, 2: replaces}`           |
+| 3         | **remove**                    | set, links (many targets)                                        | `{1: element, 3: observed}`           |
+| 4         | **delete**                    | none: it writes whether the object is deleted                    | `{1: true or false, 2: replaces}`; key 3 absent |
+| 5         | **rich-text update**          | rich text (`ncdb/richText`)                                      | defined by [RFC 0013](0013-rich-text.md) |
+| 6         | **move**                      | none: it writes the space the object moved to                    | `{1: destination or null, 2: replaces}`; key 3 absent ([RFC 0016](0016-moving-an-object.md#formats)) |
+| 7 to 63   | reserved                      | later built-in types, such as streams                            | defined by their RFCs                 |
+| 64 and up | reserved for plugin types     | each plugin type numbers its own operations                      | defined by the plugin                 |
 
 The rules for the numbers:
 
@@ -458,22 +458,22 @@ The rules for the numbers:
 
 So an operation sent to the wrong type is parked, not misread, and a number names an operation without the field's type. The numberings not taken:
 
-| Rejected                                                                    | Why                                                                                                                                                                                         |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | Numbers per type, each starting at 1 (set 1 on basic values, add 1 on sets) | Fewer reserved numbers, but an operation sent to the wrong type is misread as that type's operation 1 instead of being parked, and a log cannot name an operation without the field's type. |
-| Operation names as text (`"set"`, `"add"`)                                  | RFC 0002 makes key 4 an unsigned integer, and text costs bytes in every operation.                                                                                                          |
+| Operation names as text (`"set"`, `"add"`) | RFC 0002 makes key 4 an unsigned integer, and text costs bytes in every operation. |
 
 ### The arguments of each operation
 
 An argument key means the same in every operation that uses it:
 
-| Key       | Name           | CBOR                            | Meaning                                                                                                                                                  |
-| --------- | -------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1         | value, element | any value in RFC 0002's profile | set: the value written, `null` to clear. add and remove: the element. For links: the target's object id, 16 bytes.                                       |
-| 2         | replaces       | list of operation ids           | set: the writes the author's copy held as the field's state, the winner and every conflict. add: the lost removals of this element in the author's copy. |
-| 3         | observed       | list of operation ids           | remove: the tags of the live additions of this element in the author's copy.                                                                             |
-| 4 to 63   | reserved       | "must understand"               | A member that does not know the key parks the operation.                                                                                                 |
-| 64 and up | reserved       | "may ignore"                    | A member that does not know the key applies the operation as if the key were absent. Such a key must not change state, read or outcome.                  |
+| Key       | Name           | CBOR                                    | Meaning                                                                                                                    |
+| --------- | -------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 1         | value, element | any value in RFC 0002's profile         | set: the value written, `null` to clear. add and remove: the element. For links: the target's object id, 16 bytes.        |
+| 2         | replaces       | list of operation ids                   | set: the writes the author's copy held as the field's state, the winner and every conflict. add: the lost removals of this element in the author's copy. |
+| 3         | observed       | list of operation ids                   | remove: the tags of the live additions of this element in the author's copy.                                              |
+| 4 to 63   | reserved       | "must understand"                       | A member that does not know the key parks the operation.                                                                   |
+| 64 and up | reserved       | "may ignore"                            | A member that does not know the key applies the operation as if the key were absent. Such a key must not change state, read or outcome. |
 
 Per operation:
 
@@ -489,12 +489,12 @@ A reader treats such a list as a set: it accepts a list that is unsorted or name
 
 This form is plain CBOR with one encoding per operation, and its sort order is this RFC's tie-break order. The forms not taken:
 
-| Rejected                                                               | Why                                                                                                                                                                                             |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | An operation id as one byte string, change id followed by the position | Three bytes smaller per id, but a hand-written binary layout inside CBOR, with its own integer encoding: the risk [RFC 0002's encoding](0002-change-and-log-format.md#the-cbor-profile) avoids. |
-| An operation id shortened to a prefix of the change id, or hashed      | Two operations could share it, and a member could not check an operation id by recomputing it.                                                                                                  |
-| Leaving an empty `replaces` out                                        | Two bytes smaller per first write, but two encodings of the same operation if readers accept both, and a "required key" check that fails on the most common write.                              |
-| Rejecting an unsorted or repeating list                                | A new failure mode that buys no convergence: the state depends on the set of ids only.                                                                                                          |
+| An operation id shortened to a prefix of the change id, or hashed | Two operations could share it, and a member could not check an operation id by recomputing it. |
+| Leaving an empty `replaces` out | Two bytes smaller per first write, but two encodings of the same operation if readers accept both, and a "required key" check that fails on the most common write. |
+| Rejecting an unsorted or repeating list | A new failure mode that buys no convergence: the state depends on the set of ids only. |
 
 **The value.** Any value of RFC 0002's profile, inside the depth limit below. Whether it fits the field's kind, such as a text in an integer field, an option the reader's schema does not list, or a link target that is not 16 bytes, is not a question of encoding. The operation is applied, and the field type decides how the read shows the value, as this RFC does for choices ("unknown option") and as NOC-16 does for a value of the wrong kind (kept on arrival). A link target that is not a 16-byte byte string names no object, so it resolves as **missing**.
 
@@ -529,11 +529,11 @@ Rules for delete:
 
 Deletion travels as an operation of its own, with set's arguments: it is the boolean basic value above with no new rule, and a client that does not know deletion parks it as an unknown operation instead of misreading it. The forms not taken:
 
-| Rejected                                                                  | Why                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | Deletion as a set (number 1) on a reserved field name, such as `$deleted` | No new number, and [RFC 0005](0005-schema-and-model-lock.md) already reserves names that start with `$` for the core, so the name is free; but no `model.lock.json` declares the field, so every member would special-case one name in its field lookup, and a member without that case would park a deletion as a write to an unknown field. |
-| Deletion as a set (number 1) without a field (key 3 absent)               | No new number, but the meaning of set would depend on whether key 3 is there; a client that knows set but not deletion would misread it instead of parking it.                                                                                                                                                                                |
-| Separate delete and restore operations                                    | Two numbers for one boolean value; a restore would need to name the deletes it undoes anyway, which is what `replaces` already does.                                                                                                                                                                                                          |
+| Deletion as a set (number 1) without a field (key 3 absent) | No new number, but the meaning of set would depend on whether key 3 is there; a client that knows set but not deletion would misread it instead of parking it. |
+| Separate delete and restore operations | Two numbers for one boolean value; a restore would need to name the deletes it undoes anyway, which is what `replaces` already does. |
 
 Everything else about deletion, such as who may delete or restore, what an app sees of a deleted object, and how deletion meets compaction and erasure, belongs to a later RFC on deletion.
 
@@ -541,23 +541,23 @@ Everything else about deletion, such as who may delete or restore, what an app s
 
 RFC 0002 parks per operation, in step 7 of [What a member does with a change it receives](0002-change-and-log-format.md#what-a-member-does-with-a-change-it-receives). This section adds the cases of an operation on a field the member's model knows:
 
-| The operation                                                                                                                                                                        | The member                                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| has a number the field's type does not define, for example 9 on a basic value, or 3 (remove) on a basic value                                                                        | parks it, with the reason "unknown operation"; the rest of the change is folded |
-| has an argument key from 4 to 63 that the operation does not define                                                                                                                  | parks it, with the reason "unknown argument"                                    |
-| has an argument key from 64 up that the operation does not define                                                                                                                    | applies it as if the key were absent                                            |
-| has malformed arguments: key 5 missing or not a map, a required key missing, a list that is not an array, or an item of a list that is not `[32-byte byte string, unsigned integer]` | parks it, with the reason "malformed arguments"                                 |
-| has a value outside the field's kind                                                                                                                                                 | applies it (see "The value" above)                                              |
-| names ids it never saw, or forms a cycle with another operation                                                                                                                      | applies it, as [Why it converges](#why-it-converges) says                       |
+| The operation                                                                                                                       | The member                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| has a number the field's type does not define, for example 9 on a basic value, or 3 (remove) on a basic value                       | parks it, with the reason "unknown operation"; the rest of the change is folded  |
+| has an argument key from 4 to 63 that the operation does not define                                                                 | parks it, with the reason "unknown argument"                                     |
+| has an argument key from 64 up that the operation does not define                                                                   | applies it as if the key were absent                                             |
+| has malformed arguments: key 5 missing or not a map, a required key missing, a list that is not an array, or an item of a list that is not `[32-byte byte string, unsigned integer]` | parks it, with the reason "malformed arguments" |
+| has a value outside the field's kind                                                                                                | applies it (see "The value" above)                                               |
+| names ids it never saw, or forms a cycle with another operation                                                                     | applies it, as [Why it converges](#why-it-converges) says                        |
 
 Each case depends only on the operation's bytes and the member's `model.lock.json`, never on the order of arrival or the time, so two members with the same changes and the same model park the same operations (principle 2). The SDK reports parked operations with their reasons (RFC 0002, Versioning); these three reasons join [RFC 0005](0005-schema-and-model-lock.md)'s unknown collection, unknown field and unknown type ([Data from a newer model](0005-schema-and-model-lock.md#data-from-a-newer-model)), so none is ignored silently (principle 3). A parked operation is folded after an upgrade, in the total order, as if it had just arrived (RFC 0002). Parking is how the fold meets C5 of [the plugin contract](#the-plugin-contract) for an operation it cannot decode: deterministic, without a panic, the same on every copy.
 
 Malformed arguments are parked because that needs no new state, is deterministic on every member, and applies nothing the reader had to guess. The options not taken:
 
-| Rejected                                                                         | Why                                                                                                                                                                         |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reading malformed arguments leniently, for example a missing `replaces` as empty | Converges, but a write without `replaces` would silently turn into a conflict, and each version of the core could be lenient in other ways.                                 |
-| Rejecting the whole change for one malformed operation                           | Rejected is for RFC 0002's checks (signature, membership, key), which cover the whole change. One bad operation would hide its change's other operations from every member. |
+| Rejected | Why |
+| --- | --- |
+| Reading malformed arguments leniently, for example a missing `replaces` as empty | Converges, but a write without `replaces` would silently turn into a conflict, and each version of the core could be lenient in other ways. |
+| Rejecting the whole change for one malformed operation | Rejected is for RFC 0002's checks (signature, membership, key), which cover the whole change. One bad operation would hide its change's other operations from every member. |
 
 **What this does not do.** A malformed operation stays parked on every version, because no upgrade can read it. And while an old client parks an operation that a newer client applies, the two show different values for that field: a set the old client parks also leaves the writes it replaced live as conflicts there. This is RFC 0002's reading of principle 2 for parked data ([Versioning](0002-change-and-log-format.md#versioning-old-clients-keep-what-they-do-not-understand)): every member that understands all the operations it holds ends in the same state.
 

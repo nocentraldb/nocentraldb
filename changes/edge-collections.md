@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-569]
 components: [core, sdk-rust, sdk-ts, cli]
 ---
-
 ## Problem
 
 A many-to-many relation, such as a project filed under several areas, was a collection the app built by hand: two reference fields, two indexes, and nothing that kept two devices from filing one project under one area twice.

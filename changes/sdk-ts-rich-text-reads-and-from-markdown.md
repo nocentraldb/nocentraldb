@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-578, NOC-589]
 components: [sdk-ts]
 ---
-
 ## Problem
 
 In TypeScript, a rich-text field read as `null` even after content was written to it, and an app could not write a first document into one, although RFC 0013 says that a read gives the field's Markdown and that `nc.richText.fromMarkdown` writes a first document.

@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-372]
 components: [sdk-rust, cli, core]
 ---
-
 ## Problem
-
 Rust users had to depend on the repository's git tag to use the Rust SDK or the `ncdb` CLI, because no crate went to crates.io.
 
 ## Use
-
 From this beta on, the Rust SDK and the CLI are on crates.io, with the core crates they need, `ncdb-core` and `ncdb-plugin`:
 
 ```sh

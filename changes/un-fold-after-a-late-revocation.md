@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-49]
 components: [core]
 ---
-
 ## Problem
 
 When a revocation reached a member after it had folded the revoked member's changes, `ncdb-core` kept those changes folded, even the ones above the revocation's cutoff. Two members that held the same changes could show different data, depending on whether the revocation arrived first.

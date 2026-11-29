@@ -37,20 +37,20 @@ The sections below define each of these precisely.
 
 ## Terms
 
-| Term      | Meaning in this RFC                                                                                                                                                                                                                                                                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Space     | The unit of sharing, membership and keys. Every object belongs to exactly one space, and every change belongs to exactly one space.                                                                                                                                                                                                                             |
-| Member    | A person's device, an agent or a sub-agent that holds a key in a space and a full copy of its log.                                                                                                                                                                                                                                                              |
-| Author    | The member whose key signed a change.                                                                                                                                                                                                                                                                                                                           |
-| Change    | One signed, encrypted unit that a member appends to a space's log: one local `write`.                                                                                                                                                                                                                                                                           |
-| Header    | The part of a change the relay can read: enough to route, check and store the change. RFC 0003 uses the same word. Not to be confused with RFC 0003's _key envelope_, a space key wrapped for one member. RFC 0001 says the relay sees a work order as "an opaque envelope"; this RFC uses "envelope" only for key envelopes, so that the word means one thing. |
-| Payload   | The part of a change only members can read: what was changed, and the ordering metadata.                                                                                                                                                                                                                                                                        |
-| Operation | One edit inside a payload: one operation on one field of one object.                                                                                                                                                                                                                                                                                            |
-| Log       | The append-only sequence of changes of one space, on one member or on the relay.                                                                                                                                                                                                                                                                                |
-| Fold      | Applying the changes of the log to the local SQLite view.                                                                                                                                                                                                                                                                                                       |
-| Cursor    | A position in the relay's log of a space, from which a member asks for the changes after it.                                                                                                                                                                                                                                                                    |
-| Parked    | Kept in the log but not folded, because the client does not understand it yet, and folded after an upgrade; or because another model wrote it, and then kept for good. A change or a single operation can be parked.                                                                                                                                            |
-| Rejected  | Kept in the log but not folded, because it failed a check: signature, membership or decryption. Checked again when a control change of its space arrives.                                                                                                                                                                                                       |
+| Term | Meaning in this RFC |
+| --- | --- |
+| Space | The unit of sharing, membership and keys. Every object belongs to exactly one space, and every change belongs to exactly one space. |
+| Member | A person's device, an agent or a sub-agent that holds a key in a space and a full copy of its log. |
+| Author | The member whose key signed a change. |
+| Change | One signed, encrypted unit that a member appends to a space's log: one local `write`. |
+| Header | The part of a change the relay can read: enough to route, check and store the change. RFC 0003 uses the same word. Not to be confused with RFC 0003's *key envelope*, a space key wrapped for one member. RFC 0001 says the relay sees a work order as "an opaque envelope"; this RFC uses "envelope" only for key envelopes, so that the word means one thing. |
+| Payload | The part of a change only members can read: what was changed, and the ordering metadata. |
+| Operation | One edit inside a payload: one operation on one field of one object. |
+| Log | The append-only sequence of changes of one space, on one member or on the relay. |
+| Fold | Applying the changes of the log to the local SQLite view. |
+| Cursor | A position in the relay's log of a space, from which a member asks for the changes after it. |
+| Parked | Kept in the log but not folded, because the client does not understand it yet, and folded after an upgrade; or because another model wrote it, and then kept for good. A change or a single operation can be parked. |
+| Rejected | Kept in the log but not folded, because it failed a check: signature, membership or decryption. Checked again when a control change of its space arrives. |
 
 ## A change at a glance
 
@@ -212,12 +212,12 @@ An object id is 16 bytes (128 bits) from the platform's cryptographically secure
 
 A member that wants to create two objects with the same id on purpose can do so: it is the author, and it can write what it likes. The fold then sees two "create" operations for one id and treats them as RFC 0004 defines in "Two creates of one object id": one object, whose collection is a converged value with the other create as a readable conflict. It cannot affect objects in a space it is not a member of.
 
-| Rejected                                                          | Why                                                                                                                                                                                              |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| UUIDv7 (48-bit time plus random)                                  | Puts the creation time into every id, and ids travel into links, URLs and exports; members learn when every object was made. The index locality it buys matters little at the size of one space. |
-| Derived from the creating change (hash of change id and position) | The ids are needed inside the payload before the change exists and is hashed, so the derivation is circular.                                                                                     |
-| Derived from author member id and author sequence                 | Collides after a device is restored from a backup and reuses a sequence number.                                                                                                                  |
-| Sequential ids from the relay                                     | Needs a coordinator, so it breaks island mode.                                                                                                                                                   |
+| Rejected | Why |
+| --- | --- |
+| UUIDv7 (48-bit time plus random) | Puts the creation time into every id, and ids travel into links, URLs and exports; members learn when every object was made. The index locality it buys matters little at the size of one space. |
+| Derived from the creating change (hash of change id and position) | The ids are needed inside the payload before the change exists and is hashed, so the derivation is circular. |
+| Derived from author member id and author sequence | Collides after a device is restored from a backup and reuses a sequence number. |
+| Sequential ids from the relay | Needs a coordinator, so it breaks island mode. |
 
 ### Change ids
 
@@ -233,20 +233,20 @@ H is SHA-256, with 32 bytes of output, as RFC 0003 names it. Change ids use SHA-
 
 The id does not change when a member forwards a change, and it identifies the exact bytes: a member can check that the change it holds is the change another member refers to. It is unique without a coordinator, every party computes it on its own, and a backup restore cannot make two changes share it.
 
-| Rejected                              | Why                                                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | Author member id plus author sequence | Two changes share it when a device is restored from a backup and writes again under a sequence number it already used. |
-| A random id chosen by the author      | Does not bind the id to the content, so a member cannot check a reference by recomputing it.                           |
+| A random id chosen by the author | Does not bind the id to the content, so a member cannot check a reference by recomputing it. |
 
 ### Operation ids
 
 An operation is identified by its change's id and its position in the change's operation array, counted from 0. Field types use it where they need to name one operation, for example as the tag of a set addition (RFC 0004). It is unique because change ids are, and every member computes it the same way.
 
-| Rejected                              | Why                                                                                                                                      |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Author member id plus author sequence | Not unique when a device is restored from a backup and writes again under a sequence number it already used.                             |
-| A random id chosen by the author      | Does not bind the id to the content, so two different changes can claim one id, and a member cannot check a reference by recomputing it. |
-| An id assigned by the relay           | Needs the relay, so it breaks island mode, and the relay could hand out the same id twice.                                               |
+| Rejected | Why |
+| --- | --- |
+| Author member id plus author sequence | Not unique when a device is restored from a backup and writes again under a sequence number it already used. |
+| A random id chosen by the author | Does not bind the id to the content, so two different changes can claim one id, and a member cannot check a reference by recomputing it. |
+| An id assigned by the relay | Needs the relay, so it breaks island mode, and the relay could hand out the same id twice. |
 
 ## Ordering metadata
 
@@ -273,7 +273,7 @@ The dependencies make the changes of a space a directed acyclic graph. A change 
 Principle 3 of GENESIS.md asks that a change which arrives late and loses to a newer change stays identifiable as such. With the clock and the dependencies, every member identifies it the same way, whatever order the changes arrived in:
 
 - When one change overwrites another and **saw it** (the winner depends on the loser), the loser was simply overwritten. Its author's intent was replaced knowingly.
-- When the winner **did not see** the loser (the two are concurrent), the loser is a **concurrent loser** (RFC 0004 calls this outcome _lost_). The fold records it as such, next to the field, and the SDK can show it. The change stays in the log; nothing is dropped.
+- When the winner **did not see** the loser (the two are concurrent), the loser is a **concurrent loser** (RFC 0004 calls this outcome *lost*). The fold records it as such, next to the field, and the SDK can show it. The change stays in the log; nothing is dropped.
 
 How each field type tells the two cases apart is RFC 0004's: a write may name the writes it replaces, and the dependencies give every field type the causal order of the whole space.
 
@@ -283,12 +283,12 @@ The classic late change is a laptop that edits a field while offline for weeks. 
 
 **What the clock does not do.** A member whose wall clock runs ahead writes changes with later clocks, so for "the last writer wins" its writes win until the other clocks catch up, and every member's clock follows it forward. Convergence holds, but "last" then means "latest by that member's clock". The core warns when a received clock is more than a minute ahead of the local wall clock. It does not reject the change, because rejecting it on some members and not on others would break convergence. Nor does the writing core refuse to create a change: it cannot tell that its own clock is wrong, only that it disagrees with another member's. So stamps far in the future are not refused, neither by the writing member, nor by a receiving member, nor by the relay, which cannot see the clock; RFC 0004's merge rules do not need them to be, and RFC 0004 states the same limit.
 
-| Rejected                             | Why                                                                                                                                                                                                                                                                           |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lamport clocks alone                 | Converge, but "last" then means "most causally advanced", not "latest in time": a member that wrote a lot wins over a member that wrote later. Users expect the later edit to win.                                                                                            |
-| Version vectors on every change      | Grow with every key that ever wrote in the space, and devices, agents and ad-hoc sub-agent spaces add keys all the time. The dependency list stays at one or two ids in the common case, and a member can still compute a version vector locally when a field type needs one. |
-| Wall-clock time alone                | Two writes in the same millisecond tie, and a clock that jumps backwards makes a member's own later write lose to its earlier one.                                                                                                                                            |
-| The relay's order as the total order | Differs from the order members see in island mode, so members would not converge.                                                                                                                                                                                             |
+| Rejected | Why |
+| --- | --- |
+| Lamport clocks alone | Converge, but "last" then means "most causally advanced", not "latest in time": a member that wrote a lot wins over a member that wrote later. Users expect the later edit to win. |
+| Version vectors on every change | Grow with every key that ever wrote in the space, and devices, agents and ad-hoc sub-agent spaces add keys all the time. The dependency list stays at one or two ids in the common case, and a member can still compute a version vector locally when a field type needs one. |
+| Wall-clock time alone | Two writes in the same millisecond tie, and a clock that jumps backwards makes a member's own later write lose to its earlier one. |
+| The relay's order as the total order | Differs from the order members see in island mode, so members would not converge. |
 
 ## The canonical encoding
 
@@ -313,12 +313,12 @@ A decoder accepts only canonical bytes. After decoding, the core encodes the val
 
 The implementation (NOC-14) commits test vectors: changes as bytes, with their ids, checked by the native core and by the WebAssembly build alike.
 
-| Rejected                              | Why                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| postcard                              | Compact and fast, but not self-describing: a reader needs the exact schema to skip a field. An old client could not skip a field it does not know, so it could not keep data it does not understand yet. Its encoding also follows Rust types, which the TypeScript side would have to mirror by hand. |
-| A hand-written binary format          | Needs its own specification, its own encoders in two languages and its own decoder hardening, all for what deterministic CBOR already gives. The risk of a subtle difference between the two encoders is the very risk this RFC must avoid.                                                            |
-| JSON with a canonical form (RFC 8785) | No byte strings, so ciphertexts, ids and Yrs updates need base64 and grow by a third. Number handling differs between JavaScript and Rust.                                                                                                                                                             |
-| Protocol Buffers                      | Its encoding is not deterministic across implementations, by its own documentation.                                                                                                                                                                                                                    |
+| Rejected | Why |
+| --- | --- |
+| postcard | Compact and fast, but not self-describing: a reader needs the exact schema to skip a field. An old client could not skip a field it does not know, so it could not keep data it does not understand yet. Its encoding also follows Rust types, which the TypeScript side would have to mirror by hand. |
+| A hand-written binary format | Needs its own specification, its own encoders in two languages and its own decoder hardening, all for what deterministic CBOR already gives. The risk of a subtle difference between the two encoders is the very risk this RFC must avoid. |
+| JSON with a canonical form (RFC 8785) | No byte strings, so ciphertexts, ids and Yrs updates need base64 and grow by a third. Number handling differs between JavaScript and Rust. |
+| Protocol Buffers | Its encoding is not deterministic across implementations, by its own documentation. |
 
 ### Versioning: old clients keep what they do not understand
 
@@ -364,10 +364,10 @@ A change the member writes itself enters the log at once, folded and without a r
 
 The member also keeps when it wrote each of its own changes, `written at`, in milliseconds since the Unix epoch by its own clock, so the SDK can say how old the oldest change is that exists only on this device ([RFC 0006, "What the SDK reports"](0006-local-view.md#what-the-sdk-reports)). It is null for every change it received, and for one it wrote before the log kept the time; a duplicate keeps the time it had. The column is additive: a database from before gains it, null in every row, and the view format version stays 2, as for the stored lock (2026-11-12, NOC-231). Reading the time from the change itself was not taken: the clock in a sealed payload is the member's to open, but a control change carries none.
 
-| Rejected                                                   | Why                                                                                                                                                                                |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rejected | Why |
+| --- | --- |
 | Separate append-only segment files next to the SQLite view | Needs two kinds of storage to agree after a crash, and the browser has no portable append-only file. One SQLite database works the same natively and in the browser (principle 7). |
-| Storing the decrypted payload instead of the frame         | The signature and the id need the exact ciphertext. A copy of decrypted content would also be one more copy that erasure has to reach.                                             |
+| Storing the decrypted payload instead of the frame | The signature and the id need the exact ciphertext. A copy of decrypted content would also be one more copy that erasure has to reach. |
 
 ### On the relay
 
@@ -384,26 +384,26 @@ The relay accepts a change when the frame is well-formed and canonical, the sign
 
 The relay's log is a transport, not the truth. Every member holds the same changes, and the members, not the relay, decide what the space contains.
 
-| Rejected                                                   | Why                                                                                                               |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Timestamps as cursors                                      | Two changes accepted in the same instant would be ambiguous, and a clock that moves backwards would skip changes. |
-| A cursor made of the member's version vector               | Needs the relay to read dependencies, which are encrypted on purpose.                                             |
-| Positions with gaps (for example from a database sequence) | A member could not tell a gap from a lost change.                                                                 |
+| Rejected | Why |
+| --- | --- |
+| Timestamps as cursors | Two changes accepted in the same instant would be ambiguous, and a clock that moves backwards would skip changes. |
+| A cursor made of the member's version vector | Needs the relay to read dependencies, which are encrypted on purpose. |
+| Positions with gaps (for example from a database sequence) | A member could not tell a gap from a lost change. |
 
 ## What a member does with a change it receives
 
 A member takes every change through the same steps, in this order. A change stops at the first step it does not pass, and its state says where it stopped.
 
-| Step                            | Fails when                                                                                                                                                                                                                                                                                               | State, and its reason                                                                                                             |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Decode                       | The frame is not well-formed or not canonical ([The CBOR profile](#the-cbor-profile)).                                                                                                                                                                                                                   | Not appended: without canonical bytes there is no stable change id. The member reports it, with the relay or member that sent it. |
-| 2. Understand the header        | The suite, the kind, the header format or a "must understand" header key is unknown.                                                                                                                                                                                                                     | Parked: unknown suite, kind or format.                                                                                            |
-| 3. Verify the signature         | The author's signing key is not known yet, because no membership entry the member holds names the author; or the signature does not verify.                                                                                                                                                              | Rejected: unknown author, or bad signature.                                                                                       |
-| 4. Check membership             | The control changes the member holds do not give the author the right to write the change under its key generation and author sequence ([RFC 0008, "Sealed changes"](0008-membership.md#sealed-changes)).                                                                                                | Rejected: not a member.                                                                                                           |
-| 5. Decrypt                      | The member holds no key envelope for the change's key generation; or the AEAD fails.                                                                                                                                                                                                                     | Rejected: no key, or undecryptable.                                                                                               |
-| 5a. Decode the payload          | The payload decrypts, but the plaintext is not a payload map this core can read: a value nests deeper than the decoder's limit, the bytes are not canonical, a key that payload format 1 requires is missing or has the wrong type, or it is a newer payload format that format 1's decoder cannot read. | Parked: unknown payload format ([A payload that decrypts but does not decode](#a-payload-that-decrypts-but-does-not-decode)).     |
-| 6. Understand the payload       | In this order: the payload format is unknown; or payload key 64 names a `model.id` other than the one of the member's `model.lock.json`, or does not hold a model id and a model version ([The writer's model](#the-writers-model)); or a "must understand" payload key is unknown.                      | Parked: unknown format; or parked: another model; or parked: unknown format.                                                      |
-| 7. Fold, operation by operation | An operation names a collection or field the member's `model.lock.json` does not know, or carries an unknown "must understand" key.                                                                                                                                                                      | The change is folded; that operation is parked, with its reason.                                                                  |
+| Step | Fails when | State, and its reason |
+| --- | --- | --- |
+| 1. Decode | The frame is not well-formed or not canonical ([The CBOR profile](#the-cbor-profile)). | Not appended: without canonical bytes there is no stable change id. The member reports it, with the relay or member that sent it. |
+| 2. Understand the header | The suite, the kind, the header format or a "must understand" header key is unknown. | Parked: unknown suite, kind or format. |
+| 3. Verify the signature | The author's signing key is not known yet, because no membership entry the member holds names the author; or the signature does not verify. | Rejected: unknown author, or bad signature. |
+| 4. Check membership | The control changes the member holds do not give the author the right to write the change under its key generation and author sequence ([RFC 0008, "Sealed changes"](0008-membership.md#sealed-changes)). | Rejected: not a member. |
+| 5. Decrypt | The member holds no key envelope for the change's key generation; or the AEAD fails. | Rejected: no key, or undecryptable. |
+| 5a. Decode the payload | The payload decrypts, but the plaintext is not a payload map this core can read: a value nests deeper than the decoder's limit, the bytes are not canonical, a key that payload format 1 requires is missing or has the wrong type, or it is a newer payload format that format 1's decoder cannot read. | Parked: unknown payload format ([A payload that decrypts but does not decode](#a-payload-that-decrypts-but-does-not-decode)). |
+| 6. Understand the payload | In this order: the payload format is unknown; or payload key 64 names a `model.id` other than the one of the member's `model.lock.json`, or does not hold a model id and a model version ([The writer's model](#the-writers-model)); or a "must understand" payload key is unknown. | Parked: unknown format; or parked: another model; or parked: unknown format. |
+| 7. Fold, operation by operation | An operation names a collection or field the member's `model.lock.json` does not know, or carries an unknown "must understand" key. | The change is folded; that operation is parked, with its reason. |
 
 Steps 2 to 6, step 5a included, decide for the change as a whole. Step 7 decides per operation. A control change (kind 1) stops after step 4: it has no payload to decrypt, and RFC 0003 and RFC 0008 say what it does.
 
@@ -553,20 +553,20 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0481a5015011111111111111111111
 
 ## Summary of the choices
 
-| Question                                     | This RFC's answer                                                                                                                                                                                                        |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| What is a change?                            | A signed frame around a header the relay reads and an AEAD payload it cannot. One change is one write in one space, checked as a whole; only an operation the client's model does not know is parked on its own.         |
-| What happens to a change that fails a check? | It is kept as rejected, with its reason, and checked again when a control change of its space arrives.                                                                                                                   |
-| How are objects identified?                  | 128 random bits, generated by the member that creates the object.                                                                                                                                                        |
-| How are changes identified?                  | The hash of the signed header bytes.                                                                                                                                                                                     |
-| How are changes ordered?                     | A hybrid logical clock for the total order, which carries into the next millisecond when its counter is full, and dependencies on the author's heads for the causal order.                                               |
-| How does a late change stay identifiable?    | A loser that its winner never saw is a concurrent loser, the same on every member.                                                                                                                                       |
-| How is a change encoded?                     | Deterministic CBOR, restricted further, at most 32 levels deep, and checked by re-encoding.                                                                                                                              |
-| How do old clients keep new data?            | Fixed frame, "must understand" and "may ignore" keys, and parked changes that fold after an upgrade.                                                                                                                     |
-| Which model wrote a change?                  | Payload key 64 names the writer's `model.id` and model version; a member parks a change of another model, whole.                                                                                                         |
-| How does a member store its log?             | Append-only, in the SQLite database of the local view, as exact frames.                                                                                                                                                  |
-| What does the relay hand out?                | Changes after a cursor: a dense position per space.                                                                                                                                                                      |
-| What does the relay see?                     | Membership, who writes when and how much, sizes and rhythm, who reads what, and what the control changes say: roles, cutoffs, control dependencies and accounts. No content, and no ordering metadata of sealed changes. |
+| Question | This RFC's answer |
+| --- | --- |
+| What is a change? | A signed frame around a header the relay reads and an AEAD payload it cannot. One change is one write in one space, checked as a whole; only an operation the client's model does not know is parked on its own. |
+| What happens to a change that fails a check? | It is kept as rejected, with its reason, and checked again when a control change of its space arrives. |
+| How are objects identified? | 128 random bits, generated by the member that creates the object. |
+| How are changes identified? | The hash of the signed header bytes. |
+| How are changes ordered? | A hybrid logical clock for the total order, which carries into the next millisecond when its counter is full, and dependencies on the author's heads for the causal order. |
+| How does a late change stay identifiable? | A loser that its winner never saw is a concurrent loser, the same on every member. |
+| How is a change encoded? | Deterministic CBOR, restricted further, at most 32 levels deep, and checked by re-encoding. |
+| How do old clients keep new data? | Fixed frame, "must understand" and "may ignore" keys, and parked changes that fold after an upgrade. |
+| Which model wrote a change? | Payload key 64 names the writer's `model.id` and model version; a member parks a change of another model, whole. |
+| How does a member store its log? | Append-only, in the SQLite database of the local view, as exact frames. |
+| What does the relay hand out? | Changes after a cursor: a dense position per space. |
+| What does the relay see? | Membership, who writes when and how much, sizes and rhythm, who reads what, and what the control changes say: roles, cutoffs, control dependencies and accounts. No content, and no ordering metadata of sealed changes. |
 
 ## How this RFC relates to the others
 

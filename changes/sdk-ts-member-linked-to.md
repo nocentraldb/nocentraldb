@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-269, NOC-307]
 components: [sdk-ts]
 ---
-
 ## Problem
-
 In TypeScript, `members.list()` showed a member whose old account is linked into the person's account as an account like any other.
 
 ## Use
-
 Each member has `linkedTo`: the fingerprint of the account its `account` is linked into, when this database knows the link, or `null`:
 
 ```ts

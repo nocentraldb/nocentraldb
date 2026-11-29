@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-48]
 components: [core]
 ---
-
 ## Problem
 
 `ncdb-core`'s member log took received changes through the steps of RFC 0002 Amendment 1, but nothing verified their signatures or decrypted them: only test doubles implemented `receive::Checks`.

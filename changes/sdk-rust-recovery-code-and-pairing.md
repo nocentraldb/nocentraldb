@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-267, NOC-285]
 components: [sdk-rust, core]
 ---
-
 ## Problem
-
 Each database drew an account of its own, with no recovery code and no way to make a second device or an agent part of the same account. A person's laptop, phone and agents were unrelated accounts.
 
 ## Use
-
 The first open of a database creates its account and recovery code. Show the code until the person confirms they stored it; `Display` and `Debug` print `RecoveryCode(redacted)`:
 
 ```rust

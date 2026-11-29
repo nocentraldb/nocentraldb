@@ -16,17 +16,17 @@ It builds on the object model of [RFC 0002](0002-change-and-log-format.md) and [
 
 ## Summary
 
-| Question                                   | Answer                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What is a move?                            | Two changes, one in each space. The new space gets the object's current state as a create; the old space gets a **move**, an operation on the object that says where it went. A change never spans two spaces, so a move is not atomic, and the SDK writes the new space first.                                                                                                                                       |
-| Does the object keep its id?               | Yes. The id stays; only the space changes. The old space keeps a **trace** under the same id, which reads as moved and names the new space.                                                                                                                                                                                                                                                                           |
-| What happens to its history?               | It stays in the old space's log, signed as it was. The new space's history starts at the move. Edits to the object that the old space receives after the move, from members that had not seen it, are **later edits**: every member of the old space identifies them the same way, and the app can carry them over.                                                                                                   |
-| Its links and references?                  | Links between objects moved together stay, and references between them are written with the new space. A link to an object left behind is cleared in the new space and counted; a reference to one keeps naming the old space. A link, or a reference in the same space, to the moved object reads `moved`, with the new space. A reference from another space follows the trace when the member holds the old space. |
-| Its personal fields?                       | Sealed again under a person key of the new space, for the same person id, so one erasure still finds every copy. The person's own object must move along or already be in the new space. They are built after the rest.                                                                                                                                                                                               |
-| Its rich-text fields?                      | Re-created in the new space: the mover writes the document its copy reads as one new rich-text update, under a client id of its own. The text, its marks and its nodes arrive; who wrote which part stays in the old space's log.                                                                                                                                                                                     |
-| Erasure?                                   | An erasure that reaches both spaces shreds the person's key in each. A move erases nothing in the old space: the values it held stay sealed there under the old person key.                                                                                                                                                                                                                                           |
-| What do the members of the old space keep? | Everything they received up to the move: the history and the state at the move, in their log. Their view shows the trace without fields. They receive no change made after the move. The move returns a notice that says so.                                                                                                                                                                                          |
-| Who may move?                              | A member that may write sealed changes in both spaces: a writer or an admin.                                                                                                                                                                                                                                                                                                                                          |
+| Question | Answer |
+| --- | --- |
+| What is a move? | Two changes, one in each space. The new space gets the object's current state as a create; the old space gets a **move**, an operation on the object that says where it went. A change never spans two spaces, so a move is not atomic, and the SDK writes the new space first. |
+| Does the object keep its id? | Yes. The id stays; only the space changes. The old space keeps a **trace** under the same id, which reads as moved and names the new space. |
+| What happens to its history? | It stays in the old space's log, signed as it was. The new space's history starts at the move. Edits to the object that the old space receives after the move, from members that had not seen it, are **later edits**: every member of the old space identifies them the same way, and the app can carry them over. |
+| Its links and references? | Links between objects moved together stay, and references between them are written with the new space. A link to an object left behind is cleared in the new space and counted; a reference to one keeps naming the old space. A link, or a reference in the same space, to the moved object reads `moved`, with the new space. A reference from another space follows the trace when the member holds the old space. |
+| Its personal fields? | Sealed again under a person key of the new space, for the same person id, so one erasure still finds every copy. The person's own object must move along or already be in the new space. They are built after the rest. |
+| Its rich-text fields? | Re-created in the new space: the mover writes the document its copy reads as one new rich-text update, under a client id of its own. The text, its marks and its nodes arrive; who wrote which part stays in the old space's log. |
+| Erasure? | An erasure that reaches both spaces shreds the person's key in each. A move erases nothing in the old space: the values it held stay sealed there under the old person key. |
+| What do the members of the old space keep? | Everything they received up to the move: the history and the state at the move, in their log. Their view shows the trace without fields. They receive no change made after the move. The move returns a notice that says so. |
+| Who may move? | A member that may write sealed changes in both spaces: a writer or an admin. |
 
 ## The problem
 
@@ -47,15 +47,15 @@ The sub-agents' ad-hoc spaces copy objects in the same way and keep the source o
 
 ## Terms
 
-| Term                                     | Meaning in this RFC                                                                                  |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Space, member, change, operation, object | As in RFC 0002.                                                                                      |
-| Old space, new space                     | The space the object leaves and the space it goes to.                                                |
-| Mover                                    | The member that moves the object.                                                                    |
-| Move                                     | The operation the mover writes on the object in the old space: where the object went.                |
-| Trace                                    | What the old space keeps of a moved object: its id, its move and its log.                            |
-| Later edit                               | An operation on a moved object in the old space that is not in the causal past of the move that won. |
-| Carry over                               | Writing later edits into the new space, as a new `write` there.                                      |
+| Term | Meaning in this RFC |
+| --- | --- |
+| Space, member, change, operation, object | As in RFC 0002. |
+| Old space, new space | The space the object leaves and the space it goes to. |
+| Mover | The member that moves the object. |
+| Move | The operation the mover writes on the object in the old space: where the object went. |
+| Trace | What the old space keeps of a moved object: its id, its move and its log. |
+| Later edit | An operation on a moved object in the old space that is not in the causal past of the move that won. |
+| Carry over | Writing later edits into the new space, as a new `write` there. |
 
 ## What a move is
 
@@ -229,12 +229,12 @@ const shared = await db.spaces.create();
 await shared.members.add(bensInvitations, { role: "writer" });
 
 const moved = await personal.move([note], shared);
-moved.notice; // { code: "objectMoved", text: "The members of the old space keep the history of these objects and their state at the move, and see no change after it. The members of the new space read them from the move on, not their history." }
-moved.ids; // the moved ids, in the order given
+moved.notice;       // { code: "objectMoved", text: "The members of the old space keep the history of these objects and their state at the move, and see no change after it. The members of the new space read them from the move on, not their history." }
+moved.ids;          // the moved ids, in the order given
 moved.clearedLinks; // 0
-moved.conflicts; // fields that held a conflict, resolved by the move
+moved.conflicts;    // fields that held a conflict, resolved by the move
 
-const later = await personal.moves.laterEdits(); // [{ id, edits }]
+const later = await personal.moves.laterEdits();   // [{ id, edits }]
 await personal.moves.carryOver(later[0].edits);
 ```
 

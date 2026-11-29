@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-267, NOC-291]
 components: [sdk-rust]
 ---
-
 ## Problem
-
 A database opened with an account of its own, such as one an app created before the person had an account, could not be paired into the person's account: pairing refused its invitation.
 
 ## Use
-
 Pair it as any device. The answer links its account to the person's, and the device gets an `AccountLinked` notice beside `DevicePaired`:
 
 ```rust

@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-250, NOC-84]
 components: [sdk-rust, core]
 ---
-
 ## Problem
-
 The core could fold a plugin field, but the Rust SDK had no way to hand it a plugin, to write such a field or to read it. A field whose plugin was missing stayed parked even after the plugin was added.
 
 ## Use
-
 Hand each plugin to `OpenOptions::plugin`, once per plugin, as the plugin's crate exports it from `plugin()` (RFC 0011). A plugin field reads as `Data` and is written with a `Data` intent, which the plugin's `write` turns into operations:
 
 ```rust

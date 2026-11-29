@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-318]
 components: [sdk-rust]
 ---
-
 ## Problem
 
 An agent that hands part of its task to a sub-agent had no way to give the sub-agent an identity of its own: the sub-agent would have needed the agent's member key, or an account it must never hold.

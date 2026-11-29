@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-318]
 components: [sdk-ts]
 ---
-
 ## Problem
 
 An app in the browser could not create an ad-hoc space, which the Rust SDK already could: a space with a fresh key holding copies of only the objects a sub-agent's task needs.

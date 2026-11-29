@@ -16,34 +16,34 @@ It builds on [RFC 0003](0003-keys-and-cryptography.md), which defines the accoun
 
 ## Summary
 
-| Question                                   | Answer                                                                                                                                                                         |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| What is an account?                        | A key pair that answers for members: it signs the certificates of its devices and agents, and the sign-off of an erasure. It is not a login, and no server holds it.           |
-| Where does the account key live?           | On every device of the account, in the platform keystore next to the member key, as RFC 0003 decided. Never on an agent, never at the relay.                                   |
-| What is the account's identity?            | A recovery key that only the recovery code holds. It signs a statement naming the current account key, so a lost device is answered with a new account key.                    |
-| What is the recovery code?                 | Twelve words that hold 128 random bits; the recovery key derives from them.                                                                                                    |
-| What does it restore?                      | The account, not the spaces: a new device under the account, which other members then add to their spaces.                                                                     |
-| How does a device join?                    | Two codes: the new device shows its invitation, a device of the account reads it, the person confirms, and the answer carries the certificate and the sealed account key back. |
-| How are per-database accounts linked?      | A database with its own account pairs like a new device; both account keys sign a link; the old key is deleted; memberships already written keep their certificate.            |
-| What does a certificate mean for RFC 0008? | Who answers for a member. It is checked once, when the member enters a space, and gives no right of its own.                                                                   |
+| Question | Answer |
+| --- | --- |
+| What is an account? | A key pair that answers for members: it signs the certificates of its devices and agents, and the sign-off of an erasure. It is not a login, and no server holds it. |
+| Where does the account key live? | On every device of the account, in the platform keystore next to the member key, as RFC 0003 decided. Never on an agent, never at the relay. |
+| What is the account's identity? | A recovery key that only the recovery code holds. It signs a statement naming the current account key, so a lost device is answered with a new account key. |
+| What is the recovery code? | Twelve words that hold 128 random bits; the recovery key derives from them. |
+| What does it restore? | The account, not the spaces: a new device under the account, which other members then add to their spaces. |
+| How does a device join? | Two codes: the new device shows its invitation, a device of the account reads it, the person confirms, and the answer carries the certificate and the sealed account key back. |
+| How are per-database accounts linked? | A database with its own account pairs like a new device; both account keys sign a link; the old key is deleted; memberships already written keep their certificate. |
+| What does a certificate mean for RFC 0008? | Who answers for a member. It is checked once, when the member enters a space, and gives no right of its own. |
 
 ## Terms
 
-| Term                          | Meaning in this RFC                                                                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Member, member key, member id | As in RFC 0003 and RFC 0008: a device, an agent or a sub-agent, its two key pairs, and the id that covers both public keys.                                           |
-| Account                       | Whatever answers for a set of members: a recovery key, and the account key it names.                                                                                  |
-| Account key                   | The Ed25519 signing key that signs member certificates and erasure sign-offs (RFC 0003).                                                                              |
-| Recovery key                  | The account's identity: an Ed25519 key derived from the recovery code, held by no device, that names the current account key.                                         |
-| Account key statement         | The recovery key's signature on "the account key is K, number n".                                                                                                     |
-| Recovery code                 | What the person keeps on paper or in a password manager to recover the account when every device is lost.                                                             |
-| Device                        | A member of kind 1 in its certificate: an app's database on a phone, a laptop or in a browser, run by a person.                                                       |
-| Agent                         | A member of kind 2: software that runs for an account. It never holds the account key.                                                                                |
-| Pairing                       | Adding a device or an agent to an account: it receives a certificate, and a device also receives the account key.                                                     |
-| Account space                 | An ordinary space whose members are the account's devices, holding the account's own objects.                                                                         |
-| Per-database account          | The account key each database drew for itself on first open before this RFC was built ([RFC 0003, "The account key"](0003-keys-and-cryptography.md#the-account-key)). |
-| Linking                       | Turning a per-database account into a part of another account.                                                                                                        |
-| Fingerprint                   | A short, readable digest of the account's identity, which people compare once.                                                                                        |
+| Term | Meaning in this RFC |
+| --- | --- |
+| Member, member key, member id | As in RFC 0003 and RFC 0008: a device, an agent or a sub-agent, its two key pairs, and the id that covers both public keys. |
+| Account | Whatever answers for a set of members: a recovery key, and the account key it names. |
+| Account key | The Ed25519 signing key that signs member certificates and erasure sign-offs (RFC 0003). |
+| Recovery key | The account's identity: an Ed25519 key derived from the recovery code, held by no device, that names the current account key. |
+| Account key statement | The recovery key's signature on "the account key is K, number n". |
+| Recovery code | What the person keeps on paper or in a password manager to recover the account when every device is lost. |
+| Device | A member of kind 1 in its certificate: an app's database on a phone, a laptop or in a browser, run by a person. |
+| Agent | A member of kind 2: software that runs for an account. It never holds the account key. |
+| Pairing | Adding a device or an agent to an account: it receives a certificate, and a device also receives the account key. |
+| Account space | An ordinary space whose members are the account's devices, holding the account's own objects. |
+| Per-database account | The account key each database drew for itself on first open before this RFC was built ([RFC 0003, "The account key"](0003-keys-and-cryptography.md#the-account-key)). |
+| Linking | Turning a per-database account into a part of another account. |
+| Fingerprint | A short, readable digest of the account's identity, which people compare once. |
 
 ## Where things stand today
 
@@ -123,7 +123,7 @@ Pairing uses two codes and no server. It reuses RFC 0009's invitation as the fir
 ```ts
 // 1. On the new device, a database opened for pairing shows its invitation:
 const db = await nc.open({ model, lock, pairing: "request" });
-const invitation = await db.invitation(); // public: member id, public keys, kind; no certificate yet
+const invitation = await db.invitation();      // public: member id, public keys, kind; no certificate yet
 // The app shows it as a QR code (a device) or as text (an agent in a terminal).
 
 // 2. On a device of the account, after the person scanned it and confirmed:
@@ -131,7 +131,7 @@ const answer = await db.account.pair({ kind: "device", invitation });
 // The app shows the answer as a QR code or text.
 
 // 3. Back on the new device:
-await db.account.completePairing(answer); // certificate, and for a device the account key
+await db.account.completePairing(answer);       // certificate, and for a device the account key
 ```
 
 RFC 0009 named `db.account.pair` and `nc.open({ pairing })` and left the rest to this RFC, which names the others. Linking uses the same calls, because linking is pairing a database that already has data, so one flow and one set of names covers both, without a separate `db.account.link`. `nc.open({ model, lock, recover: words })` recovers an account on a new device.
@@ -151,20 +151,20 @@ On pairing, the account key passes neither through the relay nor through the acc
 
 The answer travels as text, as the invitation does: the prefix `ncdb-pair-1:` followed by base64url, without padding, of the bytes below, which a QR code or a copy-paste carries (2026-11-12, NOC-273). It is a fixed layout, as [RFC 0003, "Invitation"](0003-keys-and-cryptography.md#invitation) is, for the same reasons: compact enough for a QR code and one way to write each answer.
 
-| Offset | Length | Field                 | Bytes                                                                                                                                                      |
-| ------ | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0      | 1      | version               | `1`                                                                                                                                                        |
-| 1      | 1      | kind                  | key 3 of the certificate: `1` device or `2` agent                                                                                                          |
-| 2      | 32     | account key           | key 1 of the certificate                                                                                                                                   |
-| 34     | 64     | certificate signature | key 5 of the certificate                                                                                                                                   |
-| 98     | 32     | recovery key          | key 1 of the account key statement                                                                                                                         |
-| 130    | 8      | number                | key 3 of the statement, big-endian, at least 1                                                                                                             |
-| 138    | 64     | statement signature   | key 4 of the statement                                                                                                                                     |
-| 202    | 1      | sealed key            | `0` for an agent; `1` for a device, and the two fields below follow                                                                                        |
-| 203    | 32     | HPKE encapsulated key | the sender's ephemeral X25519 public key                                                                                                                   |
-| 235    | 48     | sealed account key    | the 32-byte Ed25519 seed of the account key and the 16-byte tag, sealed as [RFC 0003, "Pairing answer"](0003-keys-and-cryptography.md#pairing-answer) says |
-| then   | 1      | link                  | `0`, or `1` when the invitation carried another account's certificate, and the field below follows                                                         |
-| then   | 64     | link signature        | the account key's half of the [link statement](#the-link-statement)                                                                                        |
+| Offset | Length | Field | Bytes |
+| --- | --- | --- | --- |
+| 0 | 1 | version | `1` |
+| 1 | 1 | kind | key 3 of the certificate: `1` device or `2` agent |
+| 2 | 32 | account key | key 1 of the certificate |
+| 34 | 64 | certificate signature | key 5 of the certificate |
+| 98 | 32 | recovery key | key 1 of the account key statement |
+| 130 | 8 | number | key 3 of the statement, big-endian, at least 1 |
+| 138 | 64 | statement signature | key 4 of the statement |
+| 202 | 1 | sealed key | `0` for an agent; `1` for a device, and the two fields below follow |
+| 203 | 32 | HPKE encapsulated key | the sender's ephemeral X25519 public key |
+| 235 | 48 | sealed account key | the 32-byte Ed25519 seed of the account key and the 16-byte tag, sealed as [RFC 0003, "Pairing answer"](0003-keys-and-cryptography.md#pairing-answer) says |
+| then | 1 | link | `0`, or `1` when the invitation carried another account's certificate, and the field below follows |
+| then | 64 | link signature | the account key's half of the [link statement](#the-link-statement) |
 
 A device's answer is 284 bytes and an agent's 204, 64 more each with a link: about 391 and 284 characters as text, 476 and 370 with a link. The new device rebuilds the rest: its member id, which is key 2 of the certificate, from its own keys, and the statement's key 2 from the certificate's key 1. It refuses the text with `invalidValue`, and reads nothing from it, when the prefix is not `ncdb-pair-1:`, the rest is not unpadded base64url, the version is not one it knows, the kind is not `1` or `2`, the sealed key byte does not match the kind, the number is 0, or the length is not the one the bytes give. Completing the pairing then checks the certificate against its own member id and the statement against the recovery key, and refuses one that does not hold with `invalidCertificate`. A CBOR map was not taken, as for the invitation: the certificate's own map would carry its keys a second time, and the text needs a prefix anyway. Nor was an answer without the statement, which the device would have to fetch from somewhere before its certificate means anything.
 
@@ -176,13 +176,13 @@ The account's devices need objects they share: which devices and agents the acco
 
 **Its model** is one the SDK ships, with its own `model.lock.json` and a `model.id` of its own that every account space's genesis names, so the account spaces of different apps and versions are one space for one account (2026-11-12, NOC-273). Its collections, each object sealed as any content is:
 
-| Collection    | Fields                                                                                                                                        | What an object is                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `members`     | `memberId` (string, 64 hex digits), `kind` (choice: `device`, `agent`), `removed` (boolean)                                                   | A device or an agent the account certified.                                                                           |
-| `memberships` | `member` (link to `members`), `space` (string, 32 hex digits), `role` (choice: `reader`, `writer`, `admin`)                                   | That a member of the account belongs to a space, with its role, which each device writes when it joins or leaves one. |
-| `links`       | `account` (string, 64 hex digits, the old account key), `statement` (string, base64url of the [link statement](#the-link-statement))          | An account drawn per database that is part of this one.                                                               |
-| `statements`  | `number` (int), `statement` (string, base64url of the canonical [account key statement](0003-keys-and-cryptography.md#account-key-statement)) | Each account key statement of the account.                                                                            |
-| `wrappedKeys` | `member` (link to `members`), `number` (int), `sealed` (string, base64url of the HPKE encapsulated key and the sealed seed)                   | A new account key, sealed to one device as a pairing answer seals it.                                                 |
+| Collection | Fields | What an object is |
+| --- | --- | --- |
+| `members` | `memberId` (string, 64 hex digits), `kind` (choice: `device`, `agent`), `removed` (boolean) | A device or an agent the account certified. |
+| `memberships` | `member` (link to `members`), `space` (string, 32 hex digits), `role` (choice: `reader`, `writer`, `admin`) | That a member of the account belongs to a space, with its role, which each device writes when it joins or leaves one. |
+| `links` | `account` (string, 64 hex digits, the old account key), `statement` (string, base64url of the [link statement](#the-link-statement)) | An account drawn per database that is part of this one. |
+| `statements` | `number` (int), `statement` (string, base64url of the canonical [account key statement](0003-keys-and-cryptography.md#account-key-statement)) | Each account key statement of the account. |
+| `wrappedKeys` | `member` (link to `members`), `number` (int), `sealed` (string, base64url of the HPKE encapsulated key and the sealed seed) | A new account key, sealed to one device as a pairing answer seals it. |
 
 Ids and sealed bytes are strings because RFC 0005 has no field type for bytes. Each device keeps its own records current and must find them again in any copy, also one it reopens or pulls fresh, so a record's object id derives from what it records: a member record's id is the first 16 bytes of SHA-256 of `"nocentraldb/account-member"` and the member id, and a membership record's, of `"nocentraldb/account-membership"`, the member id and the space id. A device that leaves a space deletes its record, and restores the same object when it joins again. The model has one index per collection, through which the SDK reads the records: `byMemberId` on `members`, `bySpace` on `memberships`, `byAccount` on `links`, and `byNumber` on `statements` and on `wrappedKeys` (NOC-266; [decision](../../factory/decisions/2026-11-12-NOC-266-account-space-records-have-ids-derived-from-what-they-record.md)). Random ids with a lookup by field were not taken: every write would need the index to answer "is my record there", and two writes racing on a device could leave two records for one membership.
 
@@ -252,14 +252,14 @@ It learns no key. The account key travels sealed between two devices, mostly not
 
 ## Agreement with GENESIS.md and the decided RFCs
 
-| GENESIS.md says                                                               | This RFC                                                                                                 |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| "The relay never reads content."                                              | No key reaches the relay; the account space is sealed content; pairing passes beside it.                 |
-| "Never invent cryptography."                                                  | Ed25519, HKDF-SHA256 and HPKE as RFC 0003 uses them; BIP-39 only as a word list. No short-code protocol. |
-| "Never give an agent more than its spaces."                                   | An agent never holds the account key and joins no space automatically.                                   |
-| "A developer doesn't need to care about keys."                                | The app handles invitations, answers and a recovery code it shows once; never key bytes.                 |
-| "Never claim more than the design delivers."                                  | [What this does not do](#what-this-does-not-do) lists what recovery, removal and linking do not reach.   |
-| "Never change how permissions or spaces behave without telling them plainly." | Every automatic add returns a notice; the status says when losing a device loses a space.                |
+| GENESIS.md says | This RFC |
+| --- | --- |
+| "The relay never reads content." | No key reaches the relay; the account space is sealed content; pairing passes beside it. |
+| "Never invent cryptography." | Ed25519, HKDF-SHA256 and HPKE as RFC 0003 uses them; BIP-39 only as a word list. No short-code protocol. |
+| "Never give an agent more than its spaces." | An agent never holds the account key and joins no space automatically. |
+| "A developer doesn't need to care about keys." | The app handles invitations, answers and a recovery code it shows once; never key bytes. |
+| "Never claim more than the design delivers." | [What this does not do](#what-this-does-not-do) lists what recovery, removal and linking do not reach. |
+| "Never change how permissions or spaces behave without telling them plainly." | Every automatic add returns a notice; the status says when losing a device loses a space. |
 
 **Conflicts.** None with GENESIS.md.
 

@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-354]
 components: [sdk-rust, sdk-ts]
 ---
-
 ## Problem
 
 An `nc.ref` field, a reference to an object in any space, could not be written from either SDK, and it read as unset. The Rust SDK had no value for a reference. In the browser, `{ space, id }` was refused with `invalidValue`, "a map value is $add or $remove with a list".
@@ -14,9 +12,7 @@ An `nc.ref` field, a reference to an object in any space, could not be written f
 In TypeScript, write the `{ space, id }` a read gives, or `null` to clear it:
 
 ```ts
-await orders.update(model.orders, orderId, {
-  customer: { space: customers.id, id: customerId },
-});
+await orders.update(model.orders, orderId, { customer: { space: customers.id, id: customerId } });
 (await orders.get(model.orders, orderId))?.customer; // { space, id }
 ```
 

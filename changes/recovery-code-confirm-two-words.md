@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-502]
 components: [sdk-rust, sdk-ts]
 ---
-
 ## Problem
 
 Confirming the recovery code took one tap. A person who never wrote the words down learned it only once every device was lost, and then the account was gone, because the SDK had already forgotten the code.

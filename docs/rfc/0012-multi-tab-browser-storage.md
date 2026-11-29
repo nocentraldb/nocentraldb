@@ -18,14 +18,14 @@ It builds on [RFC 0006](0006-local-view.md), which puts the view on SQLite in a 
 
 ## Summary
 
-| Question                           | Answer                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does the note's diagnosis hold?    | Yes. WebKit does not reliably fire `visibilitychange` before it suspends a page or when a tab is closed from the tab overview (WebKit bugs 207256 and 205942, both open), a suspended page keeps its Web Locks, and WebKit frees a worker's OPFS access handles only once its page runs again (NOC-352).                                                                                                  |
-| Does a VFS from the note solve it? | Not as the note says. wa-sqlite's `OPFSCoopSyncVFS` keeps its handles after a transaction and gives them up only when another tab asks, which a frozen tab cannot answer: TanStack DB #1883 is that hang. `opfs-wl` needs COOP and COEP, and did not open a database in WebKit in our spike. Both are a second SQLite module behind JavaScript, which RFC 0006 rejected.                                  |
-| What does solve most of it?        | Taking the database per transaction with the VFS we already ship: `opfs-sahpool`, resumed before and paused after each transaction under a Web Lock. Then a frozen tab blocks the others only if it froze inside a transaction. Measured in WebKit: it works across two tabs. A small write costs about 8 ms through our Rust VFS (5 ms through the official build) against 1.5 ms with the handles held. |
-| Does the outbox work?              | Its mechanics do: in all three engines a tab wrote to IndexedDB while another tab held the database, and the replay applied each entry exactly once, a crash between replay and delete included. Its meaning for NoCentralDB is the hard part: an entry cannot be a signed change, so it is an intent that is signed later, which changes what a resolved write promises.                                 |
-| What is the cost for the core?     | Large. The core keeps each space's log state, tips, membership checks, clock and person keys in memory. A core that holds the database only per transaction has to bring that memory up to date each time another tab has written.                                                                                                                                                                        |
-| Which option?                      | Option B, chosen by the owner (2026-11-16): a lock per transaction on `opfs-sahpool`, one tab syncing at a time, no outbox. Keeping one owning tab (A) is not taken. The outbox (C) is deferred until telemetry, gathered with the app's consent, shows whether it is needed (NOC-364).                                                                                                                   |
+| Question | Answer |
+| --- | --- |
+| Does the note's diagnosis hold? | Yes. WebKit does not reliably fire `visibilitychange` before it suspends a page or when a tab is closed from the tab overview (WebKit bugs 207256 and 205942, both open), a suspended page keeps its Web Locks, and WebKit frees a worker's OPFS access handles only once its page runs again (NOC-352). |
+| Does a VFS from the note solve it? | Not as the note says. wa-sqlite's `OPFSCoopSyncVFS` keeps its handles after a transaction and gives them up only when another tab asks, which a frozen tab cannot answer: TanStack DB #1883 is that hang. `opfs-wl` needs COOP and COEP, and did not open a database in WebKit in our spike. Both are a second SQLite module behind JavaScript, which RFC 0006 rejected. |
+| What does solve most of it? | Taking the database per transaction with the VFS we already ship: `opfs-sahpool`, resumed before and paused after each transaction under a Web Lock. Then a frozen tab blocks the others only if it froze inside a transaction. Measured in WebKit: it works across two tabs. A small write costs about 8 ms through our Rust VFS (5 ms through the official build) against 1.5 ms with the handles held. |
+| Does the outbox work? | Its mechanics do: in all three engines a tab wrote to IndexedDB while another tab held the database, and the replay applied each entry exactly once, a crash between replay and delete included. Its meaning for NoCentralDB is the hard part: an entry cannot be a signed change, so it is an intent that is signed later, which changes what a resolved write promises. |
+| What is the cost for the core? | Large. The core keeps each space's log state, tips, membership checks, clock and person keys in memory. A core that holds the database only per transaction has to bring that memory up to date each time another tab has written. |
+| Which option? | Option B, chosen by the owner (2026-11-16): a lock per transaction on `opfs-sahpool`, one tab syncing at a time, no outbox. Keeping one owning tab (A) is not taken. The outbox (C) is deferred until telemetry, gathered with the app's consent, shows whether it is needed (NOC-364). |
 
 ## The problem in NoCentralDB today
 
@@ -43,42 +43,42 @@ So a write in another tab waits (NOC-352; NOC-355 reports it as `waitingForTab`)
 
 Each claim was checked against the source the note gives. "Holds" means the source says it; "corrected" means the source says something narrower or different; "not verified" means no source we could reach says it.
 
-| Claim in the note                                                                                          | Result                       | What the source says                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SQLite-WASM has a VFS `opfs-wl`, since 3.53, that needs `SharedArrayBuffer`, so COOP/COEP.                 | Holds, partly by inference   | [sqlite.org, persistence.md](https://sqlite.org/wasm/doc/tip/persistence.md), "OPFS with Web Locks": "Added in 3.53.0", it "works identically to the "opfs" vfs" except that it "uses Web Locks for locking" and "requires Atomics.waitAsync()". The page says `opfs` needs `SharedArrayBuffer` and the headers; it does not say so of `opfs-wl` separately.                                                                                   |
-| `opfs-wl` holds the file only for a transaction.                                                           | Not verified                 | The page does not say it for `opfs-wl`. Of `opfs` it says "sqlite3 only acquires a write-mode handle when the database API requires a lock".                                                                                                                                                                                                                                                                                                   |
-| Unlock-ASAP is "up to 4× slower" on I/O-heavy work.                                                        | Corrected                    | The page, "Unlock-ASAP Mode": "up to 400% run time increase in I/O-heavy benchmarks", which is up to five times the run time. It calls the mode a "last-ditch measure" and, as of 2026-03, "never proven to be especially necessary".                                                                                                                                                                                                          |
-| wa-sqlite's `OPFSCoopSyncVFS` needs no COOP/COEP.                                                          | Holds                        | [wa-sqlite's VFS table](https://github.com/rhashimoto/wa-sqlite/tree/master/src/examples): "No COOP/COEP requirements ✅".                                                                                                                                                                                                                                                                                                                     |
-| `OPFSCoopSyncVFS` takes the handle only for a transaction.                                                 | Corrected                    | [Its source](https://github.com/rhashimoto/wa-sqlite/blob/master/src/examples/OPFSCoopSyncVFS.js) and README: it "closes them lazily … to support multiple connections while retaining performance with a single connection". After an unlock it keeps the handles until another connection asks over a `BroadcastChannel`. A frozen holder cannot answer.                                                                                     |
-| PowerSync recommends `OPFSCoopSyncVFS` for Safari and iOS.                                                 | Holds, conditionally         | [PowerSync's storage docs](https://docs.powersync.com/client-sdks/reference/javascript-web-storage): "If your app has a significant number of Safari users, use OPFSCoopSyncVFS until a known Safari issue is fixed." [Docs PR 66](https://github.com/powersync-ja/powersync-docs/pull/66) (merged 2025-01-28) says multiple tabs do not work in Safari with their default VFS.                                                                |
-| powersync-js PR 786 adds timeouts against deadlocks.                                                       | Holds, narrower              | [PR 786](https://github.com/powersync-ja/powersync-js/pull/786), "[Fix] OPFS Multitab Deadlocks", merged 2026-01-05: "a 10-second timeout" for opening database connections. Its main fix is reopening a closed connection elsewhere, and it says Safari freezing is "not solved entirely".                                                                                                                                                    |
-| TanStack DB #1883: a frozen tab blocks open.                                                               | Holds                        | [Issue 1883](https://github.com/TanStack/db/issues/1883), "openBrowserWASQLiteOPFSDatabase() never settles while a frozen tab holds the database", with `OPFSCoopSyncVFS`, reproduced by freezing a tab over Chrome DevTools; a second report shows the same hang on Mobile Safari 26.6, with two frames of one app instead of a frozen tab. Closed by PR #1936, which the issue does not describe.                                            |
-| componentor/fs documents Safari's sync-handle limits.                                                      | Holds                        | [SAFARI-SYNC-LIMITATIONS.md](https://github.com/componentor/fs/blob/main/SAFARI-SYNC-LIMITATIONS.md): WebKit's handles have "always been strictly exclusive", and `createSyncAccessHandle({ mode })` with `"readwrite-unsafe"` is "Chrome 121+ only".                                                                                                                                                                                          |
-| WebKit 283959: no `readwrite-unsafe`.                                                                      | Holds                        | [Bug 283959](https://bugs.webkit.org/show_bug.cgi?id=283959), "Support readwrite-unsafe mode for createSyncAccessHandle()", status NEW.                                                                                                                                                                                                                                                                                                        |
-| WebKit 207256 and 205942: no reliable events on suspend and on close.                                      | Holds                        | Quoted in [The problem in NoCentralDB today](#the-problem-in-nocentraldb-today). Both open.                                                                                                                                                                                                                                                                                                                                                    |
-| IndexedDB's durability defaults to relaxed; `strict` flushes.                                              | Holds for Chrome             | [Chrome's blog](https://developer.chrome.com/blog/indexeddb-durability-mode-now-defaults-to-relaxed): the default moves to `relaxed` "from Chrome 121"; `strict` "instructs the OS to flush changes to disk before issuing the `complete` event", yet "does not ensure that changes are actually written immediately to disk". MDN calls the option "a hint to the user agent".                                                                |
-| Safari honours `durability: "strict"`.                                                                     | Not verified                 | No source says whether WebKit flushes for `strict`. Our spike shows only that WebKit accepts the option and reports `tx.durability === "strict"`.                                                                                                                                                                                                                                                                                              |
+| Claim in the note | Result | What the source says |
+| --- | --- | --- |
+| SQLite-WASM has a VFS `opfs-wl`, since 3.53, that needs `SharedArrayBuffer`, so COOP/COEP. | Holds, partly by inference | [sqlite.org, persistence.md](https://sqlite.org/wasm/doc/tip/persistence.md), "OPFS with Web Locks": "Added in 3.53.0", it "works identically to the "opfs" vfs" except that it "uses Web Locks for locking" and "requires Atomics.waitAsync()". The page says `opfs` needs `SharedArrayBuffer` and the headers; it does not say so of `opfs-wl` separately. |
+| `opfs-wl` holds the file only for a transaction. | Not verified | The page does not say it for `opfs-wl`. Of `opfs` it says "sqlite3 only acquires a write-mode handle when the database API requires a lock". |
+| Unlock-ASAP is "up to 4× slower" on I/O-heavy work. | Corrected | The page, "Unlock-ASAP Mode": "up to 400% run time increase in I/O-heavy benchmarks", which is up to five times the run time. It calls the mode a "last-ditch measure" and, as of 2026-03, "never proven to be especially necessary". |
+| wa-sqlite's `OPFSCoopSyncVFS` needs no COOP/COEP. | Holds | [wa-sqlite's VFS table](https://github.com/rhashimoto/wa-sqlite/tree/master/src/examples): "No COOP/COEP requirements ✅". |
+| `OPFSCoopSyncVFS` takes the handle only for a transaction. | Corrected | [Its source](https://github.com/rhashimoto/wa-sqlite/blob/master/src/examples/OPFSCoopSyncVFS.js) and README: it "closes them lazily … to support multiple connections while retaining performance with a single connection". After an unlock it keeps the handles until another connection asks over a `BroadcastChannel`. A frozen holder cannot answer. |
+| PowerSync recommends `OPFSCoopSyncVFS` for Safari and iOS. | Holds, conditionally | [PowerSync's storage docs](https://docs.powersync.com/client-sdks/reference/javascript-web-storage): "If your app has a significant number of Safari users, use OPFSCoopSyncVFS until a known Safari issue is fixed." [Docs PR 66](https://github.com/powersync-ja/powersync-docs/pull/66) (merged 2025-01-28) says multiple tabs do not work in Safari with their default VFS. |
+| powersync-js PR 786 adds timeouts against deadlocks. | Holds, narrower | [PR 786](https://github.com/powersync-ja/powersync-js/pull/786), "[Fix] OPFS Multitab Deadlocks", merged 2026-01-05: "a 10-second timeout" for opening database connections. Its main fix is reopening a closed connection elsewhere, and it says Safari freezing is "not solved entirely". |
+| TanStack DB #1883: a frozen tab blocks open. | Holds | [Issue 1883](https://github.com/TanStack/db/issues/1883), "openBrowserWASQLiteOPFSDatabase() never settles while a frozen tab holds the database", with `OPFSCoopSyncVFS`, reproduced by freezing a tab over Chrome DevTools; a second report shows the same hang on Mobile Safari 26.6, with two frames of one app instead of a frozen tab. Closed by PR #1936, which the issue does not describe. |
+| componentor/fs documents Safari's sync-handle limits. | Holds | [SAFARI-SYNC-LIMITATIONS.md](https://github.com/componentor/fs/blob/main/SAFARI-SYNC-LIMITATIONS.md): WebKit's handles have "always been strictly exclusive", and `createSyncAccessHandle({ mode })` with `"readwrite-unsafe"` is "Chrome 121+ only". |
+| WebKit 283959: no `readwrite-unsafe`. | Holds | [Bug 283959](https://bugs.webkit.org/show_bug.cgi?id=283959), "Support readwrite-unsafe mode for createSyncAccessHandle()", status NEW. |
+| WebKit 207256 and 205942: no reliable events on suspend and on close. | Holds | Quoted in [The problem in NoCentralDB today](#the-problem-in-nocentraldb-today). Both open. |
+| IndexedDB's durability defaults to relaxed; `strict` flushes. | Holds for Chrome | [Chrome's blog](https://developer.chrome.com/blog/indexeddb-durability-mode-now-defaults-to-relaxed): the default moves to `relaxed` "from Chrome 121"; `strict` "instructs the OS to flush changes to disk before issuing the `complete` event", yet "does not ensure that changes are actually written immediately to disk". MDN calls the option "a hint to the user agent". |
+| Safari honours `durability: "strict"`. | Not verified | No source says whether WebKit flushes for `strict`. Our spike shows only that WebKit accepts the option and reports `tx.durability === "strict"`. |
 | WebKit's storage policy ([webkit.org/?p=14403](https://webkit.org/blog/14403/updates-to-storage-policy/)). | Holds, on quota and eviction | "Updates to Storage Policy", 2023-08-10: every origin is best-effort by default, and WebKit grants `persist()` "based on heuristics like whether the website is opened as a Home Screen Web App". It says nothing about IndexedDB durability. NOC-33 measured that branded Safari on iOS denied `persist()` even in a home-screen app ([RFC 0006, "What a browser does with the copy"](0006-local-view.md#what-a-browser-does-with-the-copy)). |
-| Safari fires the Page Lifecycle `freeze` event.                                                            | Not verified                 | The source we tried (MDN's `freeze` event page) no longer exists. The design below does not rely on `freeze`.                                                                                                                                                                                                                                                                                                                                  |
+| Safari fires the Page Lifecycle `freeze` event. | Not verified | The source we tried (MDN's `freeze` event page) no longer exists. The design below does not rely on `freeze`. |
 
 ## What the spike measured
 
 The spike ran on 2026-11-16 in the Playwright 1.63 image the CI uses (`mcr.microsoft.com/playwright:v1.63.0-noble`), with two tabs of one origin in a normal window on a fresh profile (NOC-344), with `@sqlite.org/sqlite-wasm` 3.54.1, the official build whose `opfs-sahpool` our Rust `sqlite-wasm-vfs` ports. Its code is in [Appendix: the spike](#appendix-the-spike). It is not merged and not run by the gates.
 
-| Check                                                                                                                 | WebKit                                                                                                            | Chromium                                                               | Firefox                        |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------ |
-| `opfs-sahpool`, handles held, one small write transaction                                                             | 1.6 ms                                                                                                            | 1.6 ms                                                                 | 5.0 ms                         |
-| The same, the pool resumed before and paused after each transaction under a Web Lock: resume + transaction + pause    | 1.7 + 2.3 + 1.0 = 5.0 ms                                                                                          | 2.2 + 2.0 + 1.3 = 5.5 ms                                               | 11.1 + 6.7 + 9.8 = 27.6 ms     |
-| Two tabs writing 100 each, interleaved, per transaction                                                               | all 600 rows present, about 5 to 6 ms each                                                                        | all 600 rows, about 6 to 7 ms each                                     | all 600 rows, about 25 ms each |
-| One tab stops inside a transaction and holds on; the other asks for the lock with a 1 s limit                         | waits 1 s, then `TimeoutError`                                                                                    | the same                                                               | the same                       |
-| Meanwhile the waiting tab writes 50 entries to IndexedDB with `durability: "strict"`                                  | 1.1 ms each; `tx.durability` reads `"strict"`                                                                     | 0.8 ms; `"strict"`                                                     | 0.7 ms; `"strict"`             |
-| The stopped tab closes; the other replays the outbox, "crashes" before deleting it, and replays again                 | 50 applied, then 0; the stopped transaction rolled back                                                           | the same                                                               | the same                       |
-| One tab holds a second Web Lock and never lets go; the other requests it with `steal: true`                           | the stealer runs at once; the holder's request ends with `AbortError`                                             | the same                                                               | the same                       |
-| One tab commits; the other then reads SQLite's file change counter (header bytes 24 to 27)                            | rose by one per commit of the other tab                                                                           | the same                                                               | the same                       |
-| Our Rust port (`sqlite-wasm-vfs` 0.3.0 through `ncdb_core::view::browser`), handles held, one small write transaction | 1.5 ms                                                                                                            | 1.5 ms                                                                 | 5.1 ms                         |
-| The same, with `browser::install` before and `browser::release` after each transaction (one tab)                      | 4.9 + 2.2 + 1.2 = 8.4 ms                                                                                          | 8.4 + 2.3 + 2.2 = 12.9 ms                                              | 16.5 + 4.5 + 10.2 = 31.2 ms    |
-| `opfs-wl` with COOP/COEP, two tabs with an open connection each                                                       | installs (`crossOriginIsolated`, `Atomics.waitAsync` present), but opening a database did not finish within 120 s | works; 100 writes per tab at the same time took about 255 ms per write | not run                        |
-| `opfs-wl`: one tab stops inside a transaction; the other writes with `busy_timeout = 3000`                            | not reached                                                                                                       | the write had not returned when the run hit its 120 s limit            | not run                        |
+| Check | WebKit | Chromium | Firefox |
+| --- | --- | --- | --- |
+| `opfs-sahpool`, handles held, one small write transaction | 1.6 ms | 1.6 ms | 5.0 ms |
+| The same, the pool resumed before and paused after each transaction under a Web Lock: resume + transaction + pause | 1.7 + 2.3 + 1.0 = 5.0 ms | 2.2 + 2.0 + 1.3 = 5.5 ms | 11.1 + 6.7 + 9.8 = 27.6 ms |
+| Two tabs writing 100 each, interleaved, per transaction | all 600 rows present, about 5 to 6 ms each | all 600 rows, about 6 to 7 ms each | all 600 rows, about 25 ms each |
+| One tab stops inside a transaction and holds on; the other asks for the lock with a 1 s limit | waits 1 s, then `TimeoutError` | the same | the same |
+| Meanwhile the waiting tab writes 50 entries to IndexedDB with `durability: "strict"` | 1.1 ms each; `tx.durability` reads `"strict"` | 0.8 ms; `"strict"` | 0.7 ms; `"strict"` |
+| The stopped tab closes; the other replays the outbox, "crashes" before deleting it, and replays again | 50 applied, then 0; the stopped transaction rolled back | the same | the same |
+| One tab holds a second Web Lock and never lets go; the other requests it with `steal: true` | the stealer runs at once; the holder's request ends with `AbortError` | the same | the same |
+| One tab commits; the other then reads SQLite's file change counter (header bytes 24 to 27) | rose by one per commit of the other tab | the same | the same |
+| Our Rust port (`sqlite-wasm-vfs` 0.3.0 through `ncdb_core::view::browser`), handles held, one small write transaction | 1.5 ms | 1.5 ms | 5.1 ms |
+| The same, with `browser::install` before and `browser::release` after each transaction (one tab) | 4.9 + 2.2 + 1.2 = 8.4 ms | 8.4 + 2.3 + 2.2 = 12.9 ms | 16.5 + 4.5 + 10.2 = 31.2 ms |
+| `opfs-wl` with COOP/COEP, two tabs with an open connection each | installs (`crossOriginIsolated`, `Atomics.waitAsync` present), but opening a database did not finish within 120 s | works; 100 writes per tab at the same time took about 255 ms per write | not run |
+| `opfs-wl`: one tab stops inside a transaction; the other writes with `busy_timeout = 3000` | not reached | the write had not returned when the run hit its 120 s limit | not run |
 
 What the spike shows: the pool of the VFS we already use can be taken per transaction, in all three engines, with a bounded wait, at about three times the cost of a small transaction through the official build and five to nine times through our Rust port, whose `install` takes the pool back more slowly (4.9 ms in WebKit, 8.4 ms in Chromium, 16.5 ms in Firefox). It goes through `sqlite_wasm_vfs::sahpool::install` each time before it resumes; resuming the pool it keeps may be cheaper, which was not tried. A tab can tell from the file's header that another tab committed, and a tab can take a Web Lock from a holder that does not let go. The outbox's write and its exactly-once replay work. `opfs-wl` is not usable in WebKit as tested.
 
@@ -201,14 +201,14 @@ This RFC changes no other RFC and no code. The decided design leads to these tic
 
 ## Agreement with GENESIS.md
 
-| Promise                                             | How this RFC keeps it                                                                                                                                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Principle 2: every copy converges.                  | Only the tab that holds the database seals a change, so two tabs never equivocate under one member key.                                                                              |
-| Principle 3: nothing is lost silently.              | Option C's intents are counted and a late refusal is reported; option B loses nothing a resolved write promised. A transaction a tab did not finish rolls back, as the spike showed. |
-| Principle 4: say plainly what it does not do.       | The remaining risk of B, the unknowns of WebKit (frozen handles, `strict`), and what Playwright cannot show are named.                                                               |
-| Principle 6: apps read only from the computed view. | Queued intents are not laid over query results.                                                                                                                                      |
-| Principle 7: the same core on every target.         | Option B keeps the Rust SQLite and our `opfs-sahpool`; option D, which would fork the binding, is not taken.                                                                         |
-| "Runs on any device … Safari."                      | The design targets WebKit's suspension, measured in WebKit where Playwright can, and leaves the rest to a real device.                                                               |
+| Promise | How this RFC keeps it |
+| --- | --- |
+| Principle 2: every copy converges. | Only the tab that holds the database seals a change, so two tabs never equivocate under one member key. |
+| Principle 3: nothing is lost silently. | Option C's intents are counted and a late refusal is reported; option B loses nothing a resolved write promised. A transaction a tab did not finish rolls back, as the spike showed. |
+| Principle 4: say plainly what it does not do. | The remaining risk of B, the unknowns of WebKit (frozen handles, `strict`), and what Playwright cannot show are named. |
+| Principle 6: apps read only from the computed view. | Queued intents are not laid over query results. |
+| Principle 7: the same core on every target. | Option B keeps the Rust SQLite and our `opfs-sahpool`; option D, which would fork the binding, is not taken. |
+| "Runs on any device … Safari." | The design targets WebKit's suspension, measured in WebKit where Playwright can, and leaves the rest to a real device. |
 
 ## Appendix: the spike
 
@@ -221,66 +221,42 @@ let pool;
 
 /** Runs fn while holding the db's Web Lock, waiting at most `wait` ms for it. */
 const locked = (wait, fn) =>
-  navigator.locks.request(
-    "spike/db",
-    { signal: AbortSignal.timeout(wait) },
-    fn,
-  );
+  navigator.locks.request("spike/db", { signal: AbortSignal.timeout(wait) }, fn);
 
 /** opfs-sahpool, lock per transaction: take the handles, run, give them back. */
-const sahTx = (wait, body) =>
-  locked(wait, async () => {
-    if (!pool)
-      pool = await sqlite3.installOpfsSAHPoolVfs({
-        name: "spike-sah",
-        directory: "/spike-sah",
-      });
-    else await pool.unpauseVfs();
-    try {
-      const db = new pool.OpfsSAHPoolDb("/spike.sqlite");
-      try {
-        db.exec("PRAGMA synchronous=FULL");
-        db.exec("BEGIN IMMEDIATE");
-        body(db);
-        db.exec("COMMIT");
-      } finally {
-        db.close();
-      }
-    } finally {
-      pool.pauseVfs();
-    } // also when COMMIT throws, so the next tab finds the handles free
-  });
+const sahTx = (wait, body) => locked(wait, async () => {
+  if (!pool) pool = await sqlite3.installOpfsSAHPoolVfs({ name: "spike-sah", directory: "/spike-sah" });
+  else await pool.unpauseVfs();
+  try {
+    const db = new pool.OpfsSAHPoolDb("/spike.sqlite");
+    try { db.exec("PRAGMA synchronous=FULL"); db.exec("BEGIN IMMEDIATE"); body(db); db.exec("COMMIT"); }
+    finally { db.close(); }
+  } finally { pool.pauseVfs(); } // also when COMMIT throws, so the next tab finds the handles free
+});
 
 /** An outbox entry: one IndexedDB transaction, durability "strict". */
 const put = (idb, entry) => {
   const tx = idb.transaction("outbox", "readwrite", { durability: "strict" });
   tx.objectStore("outbox").put(entry);
-  return new Promise((ok, no) => {
-    tx.oncomplete = ok;
-    tx.onerror = tx.onabort = () => no(tx.error);
-  });
+  return new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error); });
 };
 
 /** The replay: each entry's id goes into SQLite in the same transaction as its effect. */
-const replay = (entries) =>
-  sahTx(5000, (db) => {
-    for (const e of entries) {
-      if (db.selectValue("SELECT 1 FROM applied WHERE id = ?", [e.id]))
-        continue;
-      db.exec({ sql: "INSERT INTO t VALUES (?, ?)", bind: [e.id, "outbox"] });
-      db.exec({ sql: "INSERT INTO applied VALUES (?)", bind: [e.id] });
-    }
-  }); // then delete the entries from IndexedDB; a crash before that replays nothing twice
+const replay = (entries) => sahTx(5000, (db) => {
+  for (const e of entries) {
+    if (db.selectValue("SELECT 1 FROM applied WHERE id = ?", [e.id])) continue;
+    db.exec({ sql: "INSERT INTO t VALUES (?, ?)", bind: [e.id, "outbox"] });
+    db.exec({ sql: "INSERT INTO applied VALUES (?)", bind: [e.id] });
+  }
+}); // then delete the entries from IndexedDB; a crash before that replays nothing twice
 
 /** A tab that stops inside a transaction, as one frozen there would. */
-const stall = () =>
-  navigator.locks.request("spike/db", async () => {
-    await pool.unpauseVfs();
-    const db = new pool.OpfsSAHPoolDb("/spike.sqlite");
-    db.exec("BEGIN IMMEDIATE");
-    db.exec("INSERT INTO t VALUES ('stalled', 'B')");
-    await new Promise(() => {});
-  });
+const stall = () => navigator.locks.request("spike/db", async () => {
+  await pool.unpauseVfs();
+  const db = new pool.OpfsSAHPoolDb("/spike.sqlite");
+  db.exec("BEGIN IMMEDIATE"); db.exec("INSERT INTO t VALUES ('stalled', 'B')");
+  await new Promise(() => {});
+});
 ```
 
 The sync lock and the counter:
@@ -291,18 +267,13 @@ await navigator.locks.request("spike/sync", { steal: true }, async () => {});
 // The holder's request rejects: AbortError (WebKit: "Lock was stolen by another request").
 
 /** SQLite's file change counter, read while this tab holds the pool. */
-const counter = () =>
-  locked(5000, async () => {
-    await pool.unpauseVfs();
-    try {
-      const bytes = pool.exportFile(
-        pool.getFileNames().find((n) => n.endsWith("spike.sqlite")),
-      );
-      return new DataView(bytes.buffer, bytes.byteOffset).getUint32(24);
-    } finally {
-      pool.pauseVfs();
-    }
-  }); // the spike exports the whole file; the core would read the header page only
+const counter = () => locked(5000, async () => {
+  await pool.unpauseVfs();
+  try {
+    const bytes = pool.exportFile(pool.getFileNames().find((n) => n.endsWith("spike.sqlite")));
+    return new DataView(bytes.buffer, bytes.byteOffset).getUint32(24);
+  } finally { pool.pauseVfs(); }
+}); // the spike exports the whole file; the core would read the header page only
 ```
 
 The Rust port was timed with a wasm example built like `crates/ncdb-core/examples/browser_view.rs`, which looped over `browser::install().await`, `rusqlite::Connection::open("/rust-spike.sqlite")`, one `BEGIN IMMEDIATE; INSERT …; COMMIT`, the connection dropped, and `browser::release()`.

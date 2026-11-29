@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-582, NOC-583]
 components: [sdk-ts]
 ---
-
 ## Problem
-
 RFC 0010 lets a person confirm a new device by comparing its full fingerprint on both screens. In TypeScript only the new device could show it, as `(await db.invitation()).fingerprint`. On the device of the account, `nc.invitation(text)` leaves `fingerprint` unset, so an app could not show the digits to compare before `db.account.pair`.
 
 ## Use
-
 On the device of the account, ask the open database for the invitation's fingerprint and show it next to the one the new device shows:
 
 ```ts

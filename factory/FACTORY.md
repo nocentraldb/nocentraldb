@@ -113,7 +113,7 @@ Each file is named `YYYY-MM-DD-<ticket>-<slug>.md`, with `no-ticket` when there 
 - Why: one line
 - Instead of: the option not taken, one line
 - Topics: relay, aws
-- Supersedes: 2026-11-06-NOC-9-an-older-decision.md (optional)
+- Supersedes: 2026-11-06-NOC-9-an-older-decision.md   (optional)
 ```
 
 `Topics:` is required: lowercase tags, so a reader finds every decision on a subject. The gate checks every file's name, heading and fields, refuses a current entry's title that names only a review's outcome, who decided or an answer to questions, and refuses a `Supersedes:` that names no file in the folder. No generated overview is committed, since it would change in every PR; the reading command in CONFIG.md prints the current decisions in date order or as an index, the decisions of one ticket, topic or period, and the superseded ones only when asked.

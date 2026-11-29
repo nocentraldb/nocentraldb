@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-318]
 components: [sdk-rust]
 ---
-
 ## Problem
 
 An agent that hands part of a task to a sub-agent could only add the sub-agent to a space it already had, and so let it decrypt everything in that space, not just what the task needs.

@@ -333,9 +333,7 @@ export const handler = async (event: {
   let principalId = "anonymous";
   let effect = "Deny";
   try {
-    const claims = await verifier.verify(
-      event.queryStringParameters?.token ?? "",
-    );
+    const claims = await verifier.verify(event.queryStringParameters?.token ?? "");
     principalId = claims.sub;
     effect = "Allow";
   } catch {
@@ -345,13 +343,7 @@ export const handler = async (event: {
     principalId,
     policyDocument: {
       Version: "2012-10-17",
-      Statement: [
-        {
-          Action: "execute-api:Invoke",
-          Effect: effect,
-          Resource: event.methodArn,
-        },
-      ],
+      Statement: [{ Action: "execute-api:Invoke", Effect: effect, Resource: event.methodArn }],
     },
   };
 };
@@ -374,10 +366,10 @@ The relay writes one fixed JSON line per invocation (`crates/ncdb-relay-lambda/s
 
 What you add around it can still expose more. Leave these off, or keep them as described:
 
-| Setting                                                            | Default                                      | Risk                                                                              | Rule                                                     |
-| ------------------------------------------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| API Gateway execution logging with data trace (`dataTraceEnabled`) | off                                          | logs full message bodies                                                          | never on in production                                   |
-| API Gateway access logs                                            | off                                          | none for the token: the WebSocket access log has no variable for the query string | allowed, with the `$context` variables you list          |
-| Lambda logs of your own functions, such as the authorizer          | on; CloudWatch keeps them forever by default | anything the code prints, such as the event or its query string                   | never log the event or the query string; set a retention |
-| CloudTrail data events                                             | off                                          | DynamoDB events log full primary keys, S3 events log object keys                  | never put content into keys                              |
-| X-Ray                                                              | off; WebSocket APIs are not traced           | only what your code adds                                                          | no payloads as metadata                                  |
+| Setting | Default | Risk | Rule |
+| --- | --- | --- | --- |
+| API Gateway execution logging with data trace (`dataTraceEnabled`) | off | logs full message bodies | never on in production |
+| API Gateway access logs | off | none for the token: the WebSocket access log has no variable for the query string | allowed, with the `$context` variables you list |
+| Lambda logs of your own functions, such as the authorizer | on; CloudWatch keeps them forever by default | anything the code prints, such as the event or its query string | never log the event or the query string; set a retention |
+| CloudTrail data events | off | DynamoDB events log full primary keys, S3 events log object keys | never put content into keys |
+| X-Ray | off; WebSocket APIs are not traced | only what your code adds | no payloads as metadata |

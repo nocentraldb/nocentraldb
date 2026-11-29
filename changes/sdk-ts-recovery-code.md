@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-316]
 components: [sdk-ts]
 ---
-
 ## Problem
 
 An app in the browser could not show its user the account's recovery code, so a person who lost every device lost the account. It could not open a database to be paired to an account, recover an account on a new device, or tell that an open had recovered one.

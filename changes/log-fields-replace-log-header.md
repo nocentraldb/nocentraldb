@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-518]
 components: [core]
 ---
-
 ## Problem
 
 `ncdb-core`'s `Log` kept a whole header for every change it holds, about 140 bytes each, only so that `Log::header` could lend it out. With one record to a change, the log's bookkeeping was most of what an open space held in memory.

@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-332]
 introduced: cycle
 components: [sdk-ts]
 ---
-
 ## Symptom
 
 On a phone, a write made in one tab did not show there, and showed only once the person went back to another tab of the app. If that other tab was closed first, the write failed with `storageFailed`, "the tab that held the database closed before it answered; the call may or may not have run".

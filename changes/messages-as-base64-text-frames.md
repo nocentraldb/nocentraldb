@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-338]
 introduced: cycle
 components: [sdk-rust, sdk-ts, relay]
 ---
-
 ## Symptom
 
 No device could sync with the relay deployed on AWS. Every connection closed about 50 ms after it opened, and `sync` ended with "still waiting for the connection, now Offline".

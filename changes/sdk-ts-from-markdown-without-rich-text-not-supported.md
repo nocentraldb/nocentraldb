@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-595, NOC-590]
 introduced: cycle
 components: [sdk-ts]
 ---
-
 ## Symptom
 
 In TypeScript, a create or an update that carried `nc.richText.fromMarkdown(...)` on a core built without rich text was refused with `invalidValue`, while `space.richText` on the same core answers `notSupported`.

@@ -1,10 +1,8 @@
 ---
-
 type: breaking
 tickets: [NOC-39]
 components: [core]
 ---
-
 ## Problem
 
 `ncdb-core` had objects that links resolve against, but no received change could create or delete one: nothing encoded or decoded RFC 0004 Amendment 1's create and delete, and the fold had no way to park an operation that does not decode.

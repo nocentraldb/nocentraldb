@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-216]
 components: [sdk-rust]
 ---
-
 ## Problem
-
 A member could not leave a space; only an admin could remove another member.
 
 ## Use
-
 `space.leave()` removes this member from the space and returns a `Notice` with the code `NoticeCode::SpaceLeft`.
 
 ```rust

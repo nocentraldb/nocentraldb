@@ -1,11 +1,9 @@
 ---
-
 type: fix
 tickets: [NOC-57]
 introduced: cycle
 components: [core, sdk-rust]
 ---
-
 ## Symptom
 
 A space whose genesis names another app's model was refused by `db.spaces.get`, but its content still reached the local view. Its objects sat in the member's database, folded by this app's rules, which are not the rules they were written by.

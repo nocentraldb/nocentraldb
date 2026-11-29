@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-568]
 components: [core, sdk-rust, sdk-ts, cli]
 ---
-
 ## Problem
 
 A relation was `nc.link` inside a space and `nc.ref` across spaces, so a model read differently with each cut of its spaces. A reference into its own space lost what a link gives: the statuses deleted and wrong collection, and naming the person of a personal field. A reference field took only `{ space, id }`.

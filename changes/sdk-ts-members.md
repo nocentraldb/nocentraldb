@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-176]
 components: [sdk-ts]
 ---
-
 ## Problem
 
 An app in the browser could create spaces but could not share them: it had no invitation to give, and no way to add, list, re-role or remove the members of a space.

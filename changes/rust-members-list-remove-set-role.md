@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-169]
 components: [sdk-rust]
 ---
-
 ## Problem
-
 An admin could add members to a space but could not see who was in it, remove a member, or change a member's role.
 
 ## Use
-
 `space.members().list()` gives the current members, each a `MemberInfo` with its `id`, its account's `Fingerprint`, its `kind`, its `role` and `is_self`. Pass the `MemberId` to `remove` or `set_role`; each returns a `Notice` that says what the change does not do.
 
 ```rust

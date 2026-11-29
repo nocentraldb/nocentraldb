@@ -170,17 +170,15 @@ import { nc } from "@nocentraldb/sdk";
 import { model } from "../model.ts";
 
 const lock: unknown = await (await fetch("/model.lock.json")).json();
-const db = await nc
-  .open({ model, lock, name: "tasks" })
-  .catch(async (error) => {
-    if (!(error instanceof nc.Error) || error.code !== "storageLost") {
-      throw error;
-    }
-    window.alert(
-      "This browser deleted what Tasks kept here. Changes not yet sent are lost.",
-    );
-    return nc.open({ model, lock, name: "tasks", ifStorageLost: "open-empty" });
-  });
+const db = await nc.open({ model, lock, name: "tasks" }).catch(async (error) => {
+  if (!(error instanceof nc.Error) || error.code !== "storageLost") {
+    throw error;
+  }
+  window.alert(
+    "This browser deleted what Tasks kept here. Changes not yet sent are lost.",
+  );
+  return nc.open({ model, lock, name: "tasks", ifStorageLost: "open-empty" });
+});
 console.log(`spaces: ${(await db.spaces.list()).length}`);
 ```
 
@@ -309,8 +307,7 @@ const lock: unknown = await (await fetch("/model.lock.json")).json();
 const db = await nc.open({ model, lock, name: "tasks" });
 
 const otherTab = document.createElement("p");
-otherTab.textContent =
-  "Another tab of this app is open in this browser, and this app can't save here until that tab runs again. Your changes here wait and are saved then.";
+otherTab.textContent = "Another tab of this app is open in this browser, and this app can't save here until that tab runs again. Your changes here wait and are saved then.";
 document.body.append(otherTab);
 
 db.durability.subscribe((durability) => {
@@ -484,8 +481,7 @@ keep.addEventListener("click", () => {
 
 // A view rebuild after a model change runs in the background.
 const rebuild = db.view.current().rebuild;
-if (rebuild !== null)
-  console.log(`rebuilding: ${rebuild.folded} of ${rebuild.total}`);
+if (rebuild !== null) console.log(`rebuilding: ${rebuild.folded} of ${rebuild.total}`);
 ```
 
 `storage` is `"persistent"` or `"best-effort"` (the browser may delete the copy); `"temporary"`, a database in memory, does not occur in a browser. `atRisk` is true while changes are unconfirmed and storage is not persistent. [Browser apps and durability](browser-durability.md) says what each browser does, and what to tell your users. `db.view` reports a rebuild of the view; in the browser it reports `rebuild: null` for now, because the browser runs no rebuild yet.
@@ -666,9 +662,7 @@ const project = await db.spaces.create();
 
 project.status.subscribe((status) => {
   if (status.onlyMember) {
-    console.warn(
-      "Only this device holds this space. Losing it loses the space.",
-    );
+    console.warn("Only this device holds this space. Losing it loses the space.");
   }
 });
 ```

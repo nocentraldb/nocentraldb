@@ -1,10 +1,8 @@
 ---
-
 type: feature
 tickets: [NOC-67]
 components: [core]
 ---
-
 ## Problem
 
 `ncdb-core` had no way to start a space or to tell who belongs to it: RFC 0008's genesis, membership entries and its membership function `resolve` were not built.

@@ -1,16 +1,12 @@
 ---
-
 type: feature
 tickets: [NOC-415, NOC-443]
 components: [cli, sdk-ts]
 ---
-
 ## Problem
-
 `ncdb` came only as a Rust crate, so a JavaScript app and its CI needed a Rust toolchain just to build `model.lock.json`.
 
 ## Use
-
 `@nocentraldb/sdk` now carries `ncdb` as a bin. In the app's folder, with Node.js 24 or later and the app's `package.json` set to `"type": "module"`:
 
 ```sh

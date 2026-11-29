@@ -12,12 +12,12 @@ Removing a member does not take back what it read: it keeps its copy of everythi
 
 An app of notes and projects uses these kinds of spaces:
 
-| Space             | Members                                 | Holds                                                                          | Created                                                                                           |
-| ----------------- | --------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| personal space    | The user's own devices                  | The user's private notes, settings and drafts                                  | By the app, once per user                                                                         |
-| project space     | The project's members, each with a role | The project's name, its tasks and its notes                                    | By the app, once per project                                                                      |
-| shared-note space | The people a note is shared with        | One note, or a few notes shared with the same people                           | By the app, when a note is shared on its own, or when the note is created if the app expects that |
-| account space     | The user's devices, each an admin       | What the SDK needs to keep the account's devices together; no data of your app | By the SDK                                                                                        |
+| Space | Members | Holds | Created |
+| --- | --- | --- | --- |
+| personal space | The user's own devices | The user's private notes, settings and drafts | By the app, once per user |
+| project space | The project's members, each with a role | The project's name, its tasks and its notes | By the app, once per project |
+| shared-note space | The people a note is shared with | One note, or a few notes shared with the same people | By the app, when a note is shared on its own, or when the note is created if the app expects that |
+| account space | The user's devices, each an admin | What the SDK needs to keep the account's devices together; no data of your app | By the SDK |
 
 An agent that hands a task to a sub-agent creates an ad-hoc space as well, with only what the task needs ([RFC 0009, "Sub-agents and ad-hoc spaces"](rfc/0009-sdk-api.md#sub-agents-and-ad-hoc-spaces)).
 
@@ -158,9 +158,7 @@ import { model } from "../model.ts";
 
 const lock: unknown = await (await fetch("/model.lock.json")).json();
 const db = await nc.open({ model, lock, name: "notes" });
-const project = await db.spaces.get(
-  new URLSearchParams(location.search).get("space") ?? "",
-);
+const project = await db.spaces.get(new URLSearchParams(location.search).get("space") ?? "");
 
 const { invitations } = (await (
   await fetch("/api/users/ben@example.com/invitations")
