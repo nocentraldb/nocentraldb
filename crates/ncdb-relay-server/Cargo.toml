@@ -35,7 +35,7 @@ httparse = { version = "=1.10.1", default-features = false, features = ["std"] }
 getrandom = { version = "=0.4.3", default-features = false }
 # The admission key a test relay that admits any account signs with
 # (`local`; RFC 0015, "Admission tokens"). The version the relay core pins.
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
 
 # The errno values of `accept` that mean the listener itself is gone. Already
 # in the tree through tokio; the same pinned version.
@@ -47,4 +47,4 @@ libc = { version = "=0.2.191", default-features = false }
 [dev-dependencies]
 tokio = { version = "=1.54.1", default-features = false, features = ["time", "io-util"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect"] }
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
