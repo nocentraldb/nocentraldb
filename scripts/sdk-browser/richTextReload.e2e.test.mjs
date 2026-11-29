@@ -159,10 +159,7 @@ test("a paragraph typed just before its tab closes is there in the next tab", as
   const { tab, errors } = await page(context);
   const note = await typeInto(tab, "close");
   await typeLast(tab);
-  await Promise.all([
-    tab.waitForEvent("close"),
-    tab.close(),
-  ]);
+  await Promise.all([tab.waitForEvent("close"), tab.close()]);
   const again = await page(context);
   expectBoth(await readBack(again.tab, "close", note));
   assert.deepEqual([...errors, ...again.errors], []);
@@ -195,10 +192,7 @@ test("a paragraph typed just before a tab closes reaches the tab that stays open
     { lock },
   );
   await typeLast(tab);
-  await Promise.all([
-    tab.waitForEvent("close"),
-    tab.close(),
-  ]);
+  await Promise.all([tab.waitForEvent("close"), tab.close()]);
   const body = await stays.tab.evaluate(async ({ space, note }) => {
     const { model, db } = window;
     const opened = await db.spaces.get(space);
