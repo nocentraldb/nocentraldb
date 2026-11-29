@@ -170,3 +170,41 @@ test("an open binding pulls and writes after its page was hidden and shown again
     ],
   );
 });
+
+// The write a binding makes as its page goes hidden, on its own: the tab
+// gives the database up inside the hide handler, so the write reaches the
+// worker the tab runs once the page is shown again, which writes it under
+// the binding's renewed lease. Nothing is lost, and the binding stays
+// shown.
+test("what a binding writes as its page goes hidden is written once the page is shown again", async () => {
+  const { tab, errors } = await open();
+  const result = await tab.evaluate(async (lock) => {
+    const { nc, model } = window;
+    window.db = await nc.open({ model, lock, name: "hiding" });
+    window.space = await window.db.spaces.create();
+    const { ids } = await window.space.create(model.tasks, { title: "Note" });
+    window.note = ids[0];
+    const editor = await window.space.richText(model.tasks, ids[0], "body");
+    window.append(editor, "Probieren wir das mal");
+    await editor.hidden();
+    // Typed just before the switch, and written by the hide handler.
+    window.append(editor, "Vor dem Wechsel");
+    window.setVisible(false);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    window.setVisible(true);
+    const read = await window.until(
+      "the store reads the last paragraph",
+      async () => {
+        const body = await window.read();
+        return body?.includes("Vor dem Wechsel") && body;
+      },
+    );
+    const status = editor.status;
+    await editor.close();
+    await window.db.close();
+    return { read, status };
+  }, lock);
+  assert.deepEqual(errors, []);
+  assert.equal(result.read, "Probieren wir das mal\n\nVor dem Wechsel");
+  assert.deepEqual(result.status, { status: "shown" });
+});
