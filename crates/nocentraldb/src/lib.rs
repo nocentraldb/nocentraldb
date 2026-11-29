@@ -150,6 +150,8 @@ mod page_limit_tests;
 mod personal_reopen_tests;
 #[cfg(test)]
 mod personal_write_tests;
+#[cfg(all(test, ncdb_rich_text))]
+mod references_rich_text_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(all(test, ncdb_rich_text))]
