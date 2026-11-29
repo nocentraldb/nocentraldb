@@ -313,3 +313,4 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - 2026-11-27 · A move and an ad-hoc copy re-create a rich-text field's document under the mover's client id, and a move back of a written one is refused for now (NOC-539, NOC-543, NOC-560, #520)
 - 2026-11-27 · A move writes references among the moved objects with the new space; an in-space reference to the moved object reads moved, as RFC 0018 decided (NOC-568)
 - 2026-11-29 · An edge moved with its ends takes the id they derive in the new space, and `space.references` follows references reached through a trace, as the owner decided (NOC-622, NOC-623)
+- 2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, an API RFC 0011 gains later, as the owner decided (NOC-489, NOC-692, #583)

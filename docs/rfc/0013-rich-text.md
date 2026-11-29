@@ -718,3 +718,4 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operation map carr
 - 2026-11-28 · At the 2 s cap of a composition, a pulled change with a node or mark the editor lacks waits for `compositionend`, as the owner decided after the spike on NOC-555 (NOC-627, NOC-626)
 - 2026-11-29 · An edit the core has not answered when the page goes away waits in an outbox in `localStorage`, which the next open writes, as the owner decided on NOC-651 (NOC-655, #566)
 - 2026-11-29 · The Rust crates on crates.io ship rich text, as the npm package does (NOC-628, NOC-640)
+- 2026-11-29 · A first document's refusals, an unwritten field reading unset and the Rust read signatures stay as built, and Yjs documents come in through Markdown only, as the owner decided (NOC-588, NOC-530, #583)
