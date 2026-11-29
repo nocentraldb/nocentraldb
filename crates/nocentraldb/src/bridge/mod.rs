@@ -112,8 +112,8 @@
 //! failed (`asks.rs`).
 //!
 //! `open` also answers `"richText"`: whether this core holds rich text,
-//! which only a build with the compiler cfg `ncdb_rich_text` does. With
-//! it, `richText.read` reads a field for an agent's anchored edits, which
+//! which every build does, as build.rs sets the compiler cfg
+//! `ncdb_rich_text` (NOC-640). `richText.read` reads a field for an agent's anchored edits, which
 //! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
 //! For RFC 0015's `db.account.identity` (NOC-469), `open` and
@@ -135,8 +135,8 @@
 //! the member's own while it waits to be paired (Carsten, 2026-11-27,
 //! NOC-583).
 //!
-//! With the compiler cfg `ncdb_rich_text` only (NOC-468), the calls of the
-//! rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
+//! Under the compiler cfg `ncdb_rich_text`, which every build sets
+//! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
 //! "id": id, "field": text}` leases a client id and answers `{"lease": n,
 //! "client": n, "clock": n, "writable": bool, "state": bytes}`;
@@ -144,12 +144,12 @@
 //! update a binding with that state vector lacks; `richText.write`
 //! `{"lease": n, "update": bytes}` writes the update as one change and
 //! answers `{"change": id}`; `richText.close` `{"lease": n}` gives the
-//! client id back with the clock it reached. `richText.open` takes
-//! `"client": n` to ask for that client id while no writer holds it, and
-//! the other three take `"client": n` beside `"lease"`: a handle whose
-//! binding holds another client id takes nothing. A binding needs both once
-//! the tab that owns the database runs a new worker (NOC-332), which leases
-//! afresh, since the old one gave every lease back (NOC-647). `close`
+//! client id back with its clock; `richText.replay` writes a page's outbox
+//! (NOC-655). `richText.open` takes `"avoid": [n]` and `"client": n` to ask
+//! for that client id while no writer holds it, and the other three take
+//! `"client": n` beside `"lease"`: a handle whose binding holds another
+//! client id takes nothing: a tab's new worker leases afresh, since the old
+//! one gave every lease back (NOC-332, NOC-647). `close`
 //! gives back every lease still open. A binding learns that a field may have changed from
 //! the `folded` event of its collection. A read gives a rich-text field as
 //! its Markdown, a text, or `null` while nothing was written to it; a
@@ -458,6 +458,8 @@ impl Bridge {
             #[cfg(ncdb_rich_text)]
             "richText.close" => self.rich_text.close(&db, args),
             #[cfg(ncdb_rich_text)]
+            "richText.replay" => self.rich_text.replay(&db, args).await,
+            #[cfg(ncdb_rich_text)]
             "richText.read" => rich_text::read(&db, args).await,
             "get" => {
                 let space = db.spaces().get(space_id(args)?).await?;
@@ -515,9 +517,9 @@ impl Bridge {
             ("sync", sync_status(&status)),
             ("durability", reports::durability(&durability)),
             ("view", reports::view(&view)),
-            // Only a core built with the cfg `ncdb_rich_text` holds rich
-            // text (NOC-468); without it, `space.richText` is
-            // `notSupported` (NOC-538, Q5).
+            // A core holds rich text under the cfg `ncdb_rich_text`, which
+            // every build sets (NOC-640); a core without it would answer
+            // `space.richText` with `notSupported` (NOC-538, Q5).
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
         ]))
     }

@@ -249,6 +249,25 @@ impl RelayStore for AwsStore {
         })
     }
 
+    fn read_controls_until(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send {
+        self.run(move |aws| async move {
+            read::read(
+                &aws,
+                space,
+                after,
+                limit,
+                read::Filter::ControlsUntil(until),
+            )
+            .await
+        })
+    }
+
     fn read_bounded(
         &self,
         space: SpaceId,

@@ -96,13 +96,17 @@ pub enum Request {
         /// The frame's size in bytes.
         size: u64,
     },
-    /// `keys`: the member's key envelopes and the key chain (RFC 0007,
-    /// "Keys and the person-key store").
+    /// `keys`: one page of the space's control changes the member reads
+    /// before its first pull (RFC 0007, "Keys and the person-key store").
     Keys {
         /// The request id.
         req: u64,
         /// The space.
         space: SpaceId,
+        /// The relay epoch `after` belongs to.
+        epoch: Epoch,
+        /// The position the page starts after.
+        after: Position,
     },
     /// `person-keys`: the space's person-key records.
     PersonKeys {
@@ -284,6 +288,8 @@ fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<Request> {
         "keys" => Some(Request::Keys {
             req: req?,
             space: SpaceId(fields.array(3)?),
+            epoch: Epoch(fields.array(4)?),
+            after: unsigned(fields.take(5)?)?,
         }),
         "person-keys" => Some(Request::PersonKeys {
             req: req?,
@@ -543,18 +549,32 @@ fn entry(entry: &Entry) -> Value {
     ])
 }
 
-/// `keys {req, space, envelopes, chain}`, each an array of entries.
+/// `keys {req, space, envelopes, chain, controls, next}`, the first three
+/// arrays of entries, each `{1: position, 2: accepted at, 3: frame}` or with
+/// a download at 3, as in `entries`; `next` only when the answer has it.
 pub fn keys(req: u64, space: SpaceId, keys: &Keys) -> Vec<u8> {
-    let entries = |entries: &[Entry]| Value::Array(entries.iter().map(entry).collect());
-    message(
-        "keys",
-        Some(req),
-        vec![
-            (3, Value::Bytes(space.0.to_vec())),
-            (4, entries(&keys.envelopes)),
-            (5, entries(&keys.chain)),
-        ],
-    )
+    let items = |items: &[Item]| Value::Array(items.iter().map(encode_item).collect());
+    let mut fields = vec![
+        (3, Value::Bytes(space.0.to_vec())),
+        (4, items(&keys.envelopes)),
+        (5, items(&keys.chain)),
+        (6, items(&keys.controls)),
+    ];
+    if let Some(next) = keys.next {
+        fields.push((7, Value::Unsigned(next)));
+    }
+    message("keys", Some(req), fields)
+}
+
+/// The most a `keys` message without entries can take, whatever its
+/// request id and `next`, plus the most each of its three arrays' lengths
+/// can grow (8 bytes each).
+pub fn keys_overhead(space: SpaceId) -> usize {
+    let empty = Keys {
+        next: Some(u64::MAX),
+        ..Keys::default()
+    };
+    keys(u64::MAX, space, &empty).len() + 3 * 8
 }
 
 /// `person-keys {req, space, records}`.

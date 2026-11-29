@@ -74,20 +74,50 @@ impl View {
         field: &str,
         prefer: Option<u64>,
     ) -> Result<Lease, Error> {
+        self.lease_rich_text_avoiding(member, space, collection, object, field, prefer, &[])
+    }
+
+    /// Leases a client id as [`View::lease_rich_text_preferring`] does,
+    /// but none of `avoid`, even while no writer holds it: an edit waits
+    /// under each in a page's outbox, and a writer that leased one would
+    /// write other content under the item ids of that edit (RFC 0013,
+    /// "When the page goes away: the outbox"; NOC-655).
+    #[allow(clippy::too_many_arguments)]
+    pub fn lease_rich_text_avoiding(
+        &mut self,
+        member: MemberId,
+        space: SpaceId,
+        collection: &str,
+        object: ObjectId,
+        field: &str,
+        prefer: Option<u64>,
+        avoid: &[u64],
+    ) -> Result<Lease, Error> {
         self.conn.execute(TABLE, [])?;
         let tx = self.conn.transaction()?;
         // A preferred id that is no SQLite integer is no id the table holds.
         let prefer = prefer.and_then(|client| i64::try_from(client).ok());
-        let free: Option<(i64, Vec<u8>, i64)> = tx
-            .query_row(
+        let free: Option<(i64, Vec<u8>, i64)> = {
+            let mut statement = tx.prepare(
                 "SELECT client_id, nonce, clock FROM rich_text_clients
                  WHERE space_id = ?1 AND object_id = ?2 AND collection = ?3 AND field = ?4
                    AND leased = 0
-                 ORDER BY client_id IS NOT ?5, client_id LIMIT 1",
+                 ORDER BY client_id IS NOT ?5, client_id",
+            )?;
+            let rows = statement.query_map(
                 params![space.0, object.0, collection, field, prefer],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
+            )?;
+            let mut first = None;
+            for row in rows {
+                let row: (i64, Vec<u8>, i64) = row?;
+                if !avoid.contains(&(row.0 as u64)) {
+                    first = Some(row);
+                    break;
+                }
+            }
+            first
+        };
         let lease = match free {
             Some((client, nonce, clock)) => Lease {
                 space,
@@ -96,17 +126,20 @@ impl View {
                 nonce: nonce.try_into().map_err(|_| corrupt())?,
                 clock: clock as u64,
             },
-            None => {
+            None => loop {
                 let mut nonce = [0u8; 8];
                 getrandom::fill(&mut nonce).expect("the platform's secure random generator failed");
-                Lease {
-                    space,
-                    object,
-                    client: client_id(&member, &nonce),
-                    nonce,
-                    clock: 0,
+                let client = client_id(&member, &nonce);
+                if !avoid.contains(&client) {
+                    break Lease {
+                        space,
+                        object,
+                        client,
+                        nonce,
+                        clock: 0,
+                    };
                 }
-            }
+            },
         };
         tx.execute(
             "INSERT INTO rich_text_clients
@@ -125,6 +158,44 @@ impl View {
         )?;
         tx.commit()?;
         Ok(lease)
+    }
+
+    /// The client id `client` of `field` of `object`, as the table holds
+    /// it, whether a writer holds it or not; `None` when this member never
+    /// leased it for that field. A replay of a page's outbox writes under
+    /// it with its nonce (RFC 0013, "When the page goes away: the outbox").
+    pub fn rich_text_client(
+        &mut self,
+        space: SpaceId,
+        collection: &str,
+        object: ObjectId,
+        field: &str,
+        client: u64,
+    ) -> Result<Option<Lease>, Error> {
+        self.conn.execute(TABLE, [])?;
+        let Ok(id) = i64::try_from(client) else {
+            return Ok(None);
+        };
+        let row: Option<(Vec<u8>, i64)> = self
+            .conn
+            .query_row(
+                "SELECT nonce, clock FROM rich_text_clients
+                 WHERE space_id = ?1 AND object_id = ?2 AND collection = ?3 AND field = ?4
+                   AND client_id = ?5",
+                params![space.0, object.0, collection, field, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(nonce, clock)| {
+            Ok(Lease {
+                space,
+                object,
+                client,
+                nonce: nonce.try_into().map_err(|_| corrupt())?,
+                clock: clock as u64,
+            })
+        })
+        .transpose()
     }
 
     /// Gives `lease` back, with the clock its writer reached; the clock

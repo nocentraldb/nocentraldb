@@ -70,6 +70,11 @@ async fn what_the_emulator_covers() {
     ));
     rows.push((
         "DynamoDB",
+        "Query with a closed sort-key range and a filter",
+        dynamodb::query_between(&db).await,
+    ));
+    rows.push((
+        "DynamoDB",
         "Query on a GSI",
         dynamodb::query_index(&db).await,
     ));

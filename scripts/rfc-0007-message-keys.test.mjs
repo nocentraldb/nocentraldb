@@ -44,12 +44,12 @@ const MESSAGES = [
   ["unsubscribe", "member → relay", "2 req, 3 space"],
   ["added", "relay → member", "3 space"],
   // NOC-641 widens keys (NOC-637): it pages by epoch and position, and its
-  // answer adds the genesis and the membership entries, and where to ask again.
+  // answer adds every other control change, and where to ask again.
   ["keys", "member → relay", "2 req, 3 space, 4 epoch, 5 after"],
   [
     "keys",
     "relay → member",
-    "2 req, 3 space, 4 envelopes, 5 chain, 6 members, 7 next",
+    "2 req, 3 space, 4 envelopes, 5 chain, 6 controls, 7 next",
   ],
   ["person-keys", "member → relay", "2 req, 3 space"],
   ["person-keys", "relay → member", "2 req, 3 space, 4 records"],

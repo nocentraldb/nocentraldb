@@ -41,7 +41,33 @@ pub struct State {
     /// so that an earlier one that arrives later folds the field again in
     /// stamp order (RFC 0013, "Folding").
     pub(super) parked: Option<(Hlc, MemberId, OperationId)>,
+    /// The document as Yrs holds it, once a fold loaded it: a state the
+    /// view keeps between folds applies the next update to it without
+    /// loading the bytes again (NOC-646). It is no part of the state's
+    /// value: a clone, a comparison and the bytes leave it out.
+    pub(super) loaded: Loaded,
 }
+
+/// The Yrs document of a state's `document`, when a fold loaded it. It
+/// always holds what the bytes hold: [`super::document::apply`] replaces
+/// both together, and drops it when Yrs refuses an update.
+#[derive(Default)]
+pub(super) struct Loaded(pub(super) Option<yrs::Doc>);
+
+impl Clone for Loaded {
+    /// A clone loads its document again when it folds.
+    fn clone(&self) -> Loaded {
+        Loaded(None)
+    }
+}
+
+impl PartialEq for Loaded {
+    fn eq(&self, _: &Loaded) -> bool {
+        true
+    }
+}
+
+impl Eq for Loaded {}
 
 /// What the state keeps of one operation.
 #[derive(Clone, Debug, PartialEq, Eq)]

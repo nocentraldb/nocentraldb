@@ -207,6 +207,39 @@ pub async fn query(db: &aws_sdk_dynamodb::Client) -> Outcome {
     }
 }
 
+/// `Query` with a closed sort-key range and a filter expression, as an
+/// answer to `keys`: `position BETWEEN 2 AND 3`, filtered, in order.
+pub async fn query_between(db: &aws_sdk_dynamodb::Client) -> Outcome {
+    match db
+        .query()
+        .table_name(TABLE)
+        .key_condition_expression("#s = :s AND #p BETWEEN :from AND :until")
+        .filter_expression("#a = :a")
+        .expression_attribute_names("#s", "space")
+        .expression_attribute_names("#p", "position")
+        .expression_attribute_names("#a", "author")
+        .expression_attribute_values(":s", s("s1"))
+        .expression_attribute_values(":from", n(2))
+        .expression_attribute_values(":until", n(3))
+        .expression_attribute_values(":a", s("a1"))
+        .send()
+        .await
+    {
+        Ok(out) => {
+            let positions: Vec<String> = out
+                .items()
+                .iter()
+                .filter_map(|i| i.get("position")?.as_n().ok().cloned())
+                .collect();
+            match positions.as_slice() {
+                [a, b] if a == "2" && b == "3" => Outcome::Supported,
+                other => Outcome::Differs(format!("positions {other:?}, not [2, 3]")),
+            }
+        }
+        Err(error) => failed(&error),
+    }
+}
+
 /// `Query` on the global secondary index.
 pub async fn query_index(db: &aws_sdk_dynamodb::Client) -> Outcome {
     match db

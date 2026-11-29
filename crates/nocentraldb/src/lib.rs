@@ -27,6 +27,39 @@
 //! [`OpenOptions::relay`] syncs with that relay in the background (RFC
 //! 0007), and [`Db::sync`] reports how far; see [`Db`] for what the SDK
 //! leaves out.
+//!
+//! A rich-text field (RFC 0013, "The Rust SDK") reads as [`RichText`]:
+//! its Markdown, its plain text, its tree and its mentions. A first
+//! document is written with [`RichText::from_markdown`], and an agent
+//! edits the field with [`RichTextEdit`] at the version
+//! [`Space::read_rich_text`] gave, a focused edit that merges with what
+//! others wrote since. Every build of this crate holds rich text, as the
+//! npm package `@nocentraldb/sdk` does; no Cargo feature turns it on or
+//! off. The SDK has no editor binding; that is the TypeScript SDK's.
+//!
+//! ```
+//! # use nocentraldb::{ObjectId, RichText, RichTextEdit, Space, Value};
+//! # async fn example(space: &Space, task: ObjectId) -> Result<(), nocentraldb::Error> {
+//! let reading = space.read_rich_text("tasks", task, "body").await?;
+//! let edit = RichTextEdit::at(reading.version()).replace("about it", "about the plan");
+//! space.write(|tx| {
+//!     tx.update("tasks", task, [("body", Value::from(edit))])?;
+//!     Ok(())
+//! }).await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! As hardening, until a dependency update, only members of the account
+//! that created a space write its rich text. A member of another account
+//! reads the field, and its rich-text writes, anchored edits, first
+//! documents, and moves or copies of a written rich-text field into a
+//! space of another creating account are refused with
+//! [`ErrorCode::RichTextOtherAccount`]. A linked per-database account
+//! counts as another account. An update such a member writes outside the
+//! SDK is parked on every copy, counted in [`Space::status`] under
+//! [`ParkReason::RichTextOtherAccount`], and folds once the rule is lifted
+//! (RFC 0013, "A member of another account").
 
 mod account;
 mod ad_hoc;

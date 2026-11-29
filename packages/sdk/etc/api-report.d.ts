@@ -272,6 +272,15 @@ export interface Durability {
     readonly oldestUnconfirmedAt: number | null;
     readonly atRisk: boolean;
     readonly waitingForTab: boolean;
+    readonly droppedEdits: readonly DroppedEdit[];
+}
+export interface DroppedEdit {
+    readonly space: string;
+    readonly collection: string;
+    readonly id: string;
+    readonly field: string;
+    readonly reason: "clientIdTaken" | "refused" | "unreadable";
+    readonly code?: string;
 }
 export interface ViewStatus {
     readonly rebuild: {
