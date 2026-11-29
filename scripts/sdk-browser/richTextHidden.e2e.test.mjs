@@ -156,8 +156,17 @@ test("an open binding pulls and writes after its page was hidden and shown again
     "the open binding pulls after the page was shown",
   );
   assert.deepEqual(result.status, { status: "shown" });
-  assert.equal(
-    result.read,
-    "Probieren wir das mal\n\nVor dem Wechsel\n\nUnd wie geht es weiter?\n\nAha oder?",
+  // The edit written as the page went hidden is written again under the
+  // new lease, after the other binding's paragraph, which it never saw:
+  // the two are concurrent, and Yjs orders them by client id.
+  const [first, a, b, last, ...rest] = result.read.split("\n\n");
+  assert.deepEqual(
+    [first, [a, b].sort(), last, rest],
+    [
+      "Probieren wir das mal",
+      ["Und wie geht es weiter?", "Vor dem Wechsel"],
+      "Aha oder?",
+      [],
+    ],
   );
 });
