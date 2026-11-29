@@ -46,6 +46,15 @@ fn setting_it_again_keeps_one_value() {
     assert_eq!(view.origin().unwrap(), Some(Origin::Paired));
 }
 
+/// A pairing whose key record could not be saved forgets what it kept.
+#[test]
+fn a_cleared_origin_reads_as_none() {
+    let mut view = View::open_in_memory(&lock()).unwrap();
+    view.set_origin(Origin::Paired).unwrap();
+    view.clear_origin().unwrap();
+    assert_eq!(view.origin().unwrap(), None);
+}
+
 #[test]
 fn the_names_are_those_of_the_sdks() {
     assert_eq!(Origin::Created.as_str(), "created");
