@@ -167,7 +167,7 @@ pub(super) async fn open(bridge: &mut Bridge, args: &Value) -> Result<(Db, Asks)
             match &relay {
                 RelayKind::Url(url) => options = options.relay(url),
                 RelayKind::Function => {
-                    options.relay = Some(crate::relay::Relay::Given(asks.relay()));
+                    options.relay = Some(crate::relay::Relay::given(asks.relay()));
                 }
                 RelayKind::None => {}
             }
