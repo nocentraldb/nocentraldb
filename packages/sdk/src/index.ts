@@ -14,7 +14,7 @@ export type {
 } from "./anchored.ts";
 /** The TypeScript types of a database, a space and a transaction (RFC 0009, "Public names"; Carsten, 2026-11-12, NOC-274). */
 /** The TypeScript types of a query and its page (RFC 0009, "Public names"; NOC-176 slice 2). */
-export type { Db, Page, Query, Space, Tx } from "./db.ts";
+export type { Db, LaterEdit, Page, Query, Space, Tx } from "./db.ts";
 /** The durability of the copy (RFC 0006, "What the SDK reports"; RFC 0009, "Public names"; NOC-315). */
 export type { Durability } from "./durability.ts";
 /** A rich-text field's binding, its status and its vocabulary (RFC 0013, "An editor: the binding"; NOC-461; the status as the owner decided on NOC-538, Q2). */

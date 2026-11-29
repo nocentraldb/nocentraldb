@@ -485,7 +485,7 @@ export const connect = async (
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
-      ...movesOf(ask, read, id),
+      ...movesOf(ask, read, id, dated),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;

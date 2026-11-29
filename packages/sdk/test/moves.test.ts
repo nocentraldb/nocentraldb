@@ -137,7 +137,7 @@ test("a later edit is a union on its kind, named by id, change and position", ()
     readonly field: string;
     readonly value: unknown;
   }>();
-  expectTypeOf<Extract<LaterEdit, { kind: "add" }>>().toEqualTypeOf<{
+  expectTypeOf<Extract<LaterEdit, { kind: "add" | "remove" }>>().toEqualTypeOf<{
     readonly id: string;
     readonly change: string;
     readonly position: number;
@@ -145,7 +145,9 @@ test("a later edit is a union on its kind, named by id, change and position", ()
     readonly field: string;
     readonly elements: readonly unknown[];
   }>();
-  expectTypeOf<Extract<LaterEdit, { kind: "delete" }>>().toEqualTypeOf<{
+  expectTypeOf<
+    Extract<LaterEdit, { kind: "delete" | "restore" | "other" }>
+  >().toEqualTypeOf<{
     readonly id: string;
     readonly change: string;
     readonly position: number;

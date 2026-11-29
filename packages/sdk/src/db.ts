@@ -62,8 +62,37 @@ type Read<C> = C extends AnyCollection
       readonly $id: Id;
       readonly $space: Id;
       readonly $deleted: boolean;
+      /** On a trace, which the old space keeps of an object moved out of it: the space it moved to; a trace shows no fields (RFC 0016, "The SDK call and its notice"; Carsten, 2026-11-29, NOC-645). */
+      readonly $moved?: { readonly space: Id };
     }
   : never;
+
+/**
+ * One later edit (RFC 0016, "Later edits"): an operation of the old space on a moved object that its move did not see. It is named by the object `id`, the `change` that holds it and its `position` there, which is all `space.moves.carryOver` reads of it, and is flat on its `kind`: a `"set"` of a field (`value` `null` for a clear), an `"add"` or `"remove"` of a set's or many links' `elements`, a `"delete"` or `"restore"` of the object, or `"other"`, one the SDK cannot write again, such as a personal value, a plugin's operation, a rich-text update or a create (Carsten, 2026-11-29, NOC-645).
+ */
+export type LaterEdit =
+  | {
+      readonly id: Id;
+      readonly change: string;
+      readonly position: number;
+      readonly kind: "set";
+      readonly field: string;
+      readonly value: unknown;
+    }
+  | {
+      readonly id: Id;
+      readonly change: string;
+      readonly position: number;
+      readonly kind: "add" | "remove";
+      readonly field: string;
+      readonly elements: readonly unknown[];
+    }
+  | {
+      readonly id: Id;
+      readonly change: string;
+      readonly position: number;
+      readonly kind: "delete" | "restore" | "other";
+    };
 
 /** Where the page after another starts. It holds the page's last position on this device and prints as `[redacted]`; another database refuses it with `cursorOfAnotherModel` (RFC 0009, "Queries and indexes"). */
 interface Cursor {
@@ -163,10 +192,10 @@ export interface Space {
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
   /**
-   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `{ $id, $moved: { space } }` and shows no fields (RFC 0016, "What a move is").
+   * Moves `objects`, read from this space, to `destination`, keeping their ids: the destination gets each object with the values this copy reads now, then this space keeps a trace of it, which reads `$moved: { space }` beside `$id`, `$space` and `$deleted` and shows no fields (RFC 0016, "What a move is").
    * `objects` takes objects this database read, as `space.get`, `find` and `subscribe` give them; any other object, a spread of one too, is refused with `invalidValue`.
    * A link to an object left behind is cleared and counted. Refused, with nothing written: an object of another space or one already moved (`invalidValue`); a member that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for now, an object that holds a personal value or a set plugin field (`notAllowed`).
-   * Gives the notice `objectMoved`, the moved ids in the order given and the number of cleared links.
+   * Gives the notice `objectMoved`, the moved ids in the order given, the number of cleared links, and each field that held a conflict, which the move resolved to the winning value, as `{ id, field }`.
    */
   move(
     objects: readonly object[],
@@ -175,7 +204,29 @@ export interface Space {
     readonly notice: import("./members.ts").Notice;
     readonly ids: readonly Id[];
     readonly clearedLinks: number;
+    readonly conflicts: readonly { readonly id: Id; readonly field: string }[];
   }>;
+  /** What moved out of this space, read from its log each time the app asks (RFC 0016, "Later edits", "Two moves at once"). */
+  readonly moves: {
+    /** Each object moved out of this space that has later edits, with the space it moved to and its edits in clock order; every member of this space reads the same, after a reopen too. */
+    laterEdits(): Promise<
+      {
+        readonly id: Id;
+        readonly space: Id;
+        readonly edits: readonly LaterEdit[];
+      }[]
+    >;
+    /** Writes `edits`, later edits of this space, into the space their objects moved to, as one write, each as this space holds it: `edits` names them only. Refused, with nothing written: an edit that is no later edit of this space, or edits of objects moved to different spaces (`invalidValue`); an edit of kind `"other"` (`notAllowed`). */
+    carryOver(edits: readonly LaterEdit[]): Promise<Written>;
+    /** Each object of this space that two moves sent to two spaces at once: the space the move that won names, where its trace leads, and the spaces the lost moves name, each of which may hold a live copy. */
+    conflicts(): Promise<
+      {
+        readonly id: Id;
+        readonly space: Id;
+        readonly lost: readonly Id[];
+      }[]
+    >;
+  };
   /**
    * Records the writes of `record` and turns them into one change of this space.
    *
