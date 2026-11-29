@@ -193,6 +193,7 @@ export interface Db {
         subscribe(listener: (change: Change) => void): Stop;
     };
     invitation(): Promise<Invitation>;
+    readonly member: string;
     readonly sync: {
         current(): SyncStatus;
         subscribe(listener: (status: SyncStatus) => void): Stop;
@@ -370,6 +371,7 @@ export declare const fromMarkdown: (markdown: string) => FirstDocument;
 // file: members.d.ts
 export interface Invitation {
     readonly fingerprint?: string;
+    readonly member?: string;
     toString(): string;
 }
 export interface Notice {
