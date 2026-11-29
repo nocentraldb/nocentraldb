@@ -118,6 +118,31 @@ pub fn control_entries_are_read_alone<B: Backend>(backend: &B) {
     assert_eq!(controls, [all[4].clone(), all[9].clone()]);
 }
 
+/// Control entries up to a position come alone, in position order, after
+/// the cursor and up to the limit; the read never passes the position
+/// (RFC 0007, "Keys and the person-key store"; NOC-658).
+pub fn control_entries_are_read_up_to_a_position<B: Backend>(backend: &B) {
+    let store = backend.connect();
+    append(&store, space(1), 0, (1..=12).map(entry).collect());
+    let positions = |after, until, limit| -> Vec<u64> {
+        let read = block_on(store.read_controls_until(space(1), after, until, limit)).unwrap();
+        assert!(read.iter().all(|e| e.kind == Kind::CONTROL));
+        read.iter().map(|e| e.position).collect()
+    };
+    // `entry(n)` is a control change when n is a multiple of 5.
+    assert_eq!(positions(0, 12, 100), [5, 10]);
+    assert_eq!(positions(0, 10, 100), [5, 10]);
+    assert_eq!(positions(0, 9, 100), [5]);
+    assert_eq!(positions(0, 4, 100), Vec::<u64>::new());
+    assert_eq!(positions(5, 9, 100), Vec::<u64>::new());
+    assert_eq!(positions(4, 12, 1), [5]);
+    assert_eq!(positions(0, 100, 100), [5, 10]);
+    assert_eq!(positions(10, 10, 100), Vec::<u64>::new());
+    let all = block_on(store.read(space(1), 0, 100)).unwrap();
+    let controls = block_on(store.read_controls_until(space(1), 0, 12, 100)).unwrap();
+    assert_eq!(controls, [all[4].clone(), all[9].clone()]);
+}
+
 /// A bounded read stops before its frames pass the budget, but always
 /// returns the first entry, and keeps to the limit.
 pub fn a_bounded_read_stops_before_its_byte_budget<B: Backend>(backend: &B) {
