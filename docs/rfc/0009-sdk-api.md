@@ -8,7 +8,7 @@ The decided RFCs define what lies under these calls, and this RFC names the call
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built, in both SDKs: opening, writing, reading, queries and subscriptions, spaces, members and their notices, the erasure audit, the space and sync status, the view report, accounts, synced ad-hoc spaces and erasing a person. Not built: the TypeScript SDK in Node.js, with its options `path`, `keyFile`, `inMemory`, `agent` and `subAgent`; the option `warnings`; `space.inspect`, `space.outcome`, `$conflicts` and `$raw`; `$erased` and `samePersonAs` in TypeScript; the error `deprecated`; `db.durability` in Rust; local or personal ad-hoc copies; and moving an object, `space.move` and `space.moves`.
+**At 0.1.** Partly built. Built, in both SDKs: opening, writing, reading, queries and subscriptions, spaces, members and their notices, the erasure audit, the space and sync status, the view report, accounts, synced ad-hoc spaces, erasing a person, and moving an object, `space.move` and `space.moves`, except an object that holds a personal value, which the move refuses with `notAllowed` until personal fields in a move are built. Not built: the TypeScript SDK in Node.js, with its options `path`, `keyFile`, `inMemory`, `agent` and `subAgent`; the option `warnings`; `space.inspect`, `space.outcome`, `$conflicts` and `$raw`; `$erased` and `samePersonAs` in TypeScript; the error `deprecated`; `db.durability` in Rust; local or personal ad-hoc copies; and personal fields in a move.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0009: The SDK API for apps](https://github.com/nocentraldb/nocentraldb/discussions/149), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -995,3 +995,4 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - 2026-11-27 · `Reference::from(&Object)` in Rust (NOC-573, NOC-568)
 - 2026-11-27 · `db.account.pairingFingerprint(invitation)` gives the fingerprint a person compares before pairing (NOC-582, NOC-583)
 - 2026-11-28 · An edge's create derives its id from its ends and finds an existing edge again, an update of an end is `notAllowed`, and TypeScript's `tx.create` on an edge collection returns `void`, its id in the write's `ids` (NOC-569, NOC-620)
+- 2026-11-29 · Moving an object is built in both SDKs, without personal fields; in TypeScript a later edit is flat on its `kind`, a conflict of a move is `{ id, field }`, a trace reads `$moved` beside `$id`, `$space` and `$deleted`, and `space.moves.conflicts()` gives `[{ id, space, lost }]` (NOC-476, NOC-645)
