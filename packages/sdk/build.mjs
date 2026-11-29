@@ -133,7 +133,11 @@ if (!tsOnly) {
   ]);
   run("node", [join(PACKAGE, "build-ncdb.mjs"), join(BUILD, "ncdb")]);
 }
-run(join(ROOT, "node_modules", ".bin", "tsc"), [
+// TypeScript's own entry, through Node: node_modules/.bin/tsc is a shell
+// script, which Windows cannot spawn without a shell (the Tauri test app
+// builds the SDK on every platform, NOC-672).
+run(process.execPath, [
+  join(ROOT, "node_modules", "typescript", "bin", "tsc"),
   "-p",
   join(PACKAGE, "tsconfig.build.json"),
   "--outDir",
