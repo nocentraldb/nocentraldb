@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::db::{Db, OpenOptions};
 use crate::members::tests::now;
-use crate::pairing::{AccountOrigin, PairKind};
+use super::AccountOrigin;
+use crate::pairing::PairKind;
 
 const LOCK: &str = include_str!("../../tests/model/model.lock.json");
 

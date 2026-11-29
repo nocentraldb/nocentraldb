@@ -28,6 +28,7 @@
 //! account, and the account's devices record it.
 
 mod handle;
+mod origin;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod origin_tests;
 mod remove;
@@ -36,6 +37,7 @@ mod renew;
 mod reopen_tests;
 
 pub use handle::Removed;
+pub use origin::AccountOrigin;
 pub(crate) use handle::take_new_key;
 #[cfg(test)]
 pub(crate) use renew::{new_key, renew, statements, wrapped_to};
