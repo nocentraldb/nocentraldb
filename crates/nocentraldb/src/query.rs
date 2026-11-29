@@ -46,6 +46,11 @@ pub struct Page {
     pub cursor: Option<Cursor>,
     /// Whether the index holds objects after this page.
     pub has_more: bool,
+    /// For an index through a reference, per item, the targets it reads
+    /// through, each with its reference's name, as a read gives them in
+    /// their own space (RFC 0018, "The form"); empty for any other index.
+    /// The bridge gives them to the TypeScript SDK as `$targets`.
+    pub(crate) targets: Vec<Vec<(String, Object)>>,
 }
 
 impl std::fmt::Debug for Query {
@@ -130,12 +135,53 @@ impl Query {
                 })
             })
             .collect::<Result<_, _>>()?;
+        let targets = targets(inner, self, &page.rows)?;
         Ok(Page {
             items,
             cursor: page.next.map(Cursor),
             has_more,
+            targets,
         })
     }
+}
+
+/// The targets each row of a page of an index through a reference reads
+/// through, where they resolve: none for any other index.
+fn targets(
+    inner: &Inner,
+    query: &Query,
+    rows: &[(CoreSpaceId, ncdb_core::ids::ObjectId)],
+) -> Result<Vec<Vec<(String, Object)>>, Error> {
+    let through = inner
+        .model
+        .index(&query.collection, &query.index)
+        .is_some_and(|index| index.keys.iter().any(|(key, _)| key.contains('.')));
+    if !through {
+        return Ok(Vec::new());
+    }
+    rows.iter()
+        .map(|(space, id)| {
+            let found = inner
+                .view
+                .through_targets(&query.collection, &query.index, *space, *id)
+                .map_err(crate::error::storage)?;
+            let mut read = Vec::with_capacity(found.len());
+            for (reference, space, id) in found {
+                let collections = match inner.model.field(&query.collection, &reference) {
+                    Some(view::Field::Ref(r)) => r.collections.clone(),
+                    Some(view::Field::Link(l)) => l.collections.clone(),
+                    _ => Default::default(),
+                };
+                for collection in &collections {
+                    if let Some(object) = Object::read(inner, space, collection, id)? {
+                        read.push((reference, object));
+                        break;
+                    }
+                }
+            }
+            Ok(read)
+        })
+        .collect()
 }
 
 fn lookup(
