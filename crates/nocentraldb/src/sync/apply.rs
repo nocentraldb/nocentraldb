@@ -183,10 +183,36 @@ pub(super) fn entries(
 /// every other copy (RFC 0008, "A member removed while offline who keeps
 /// writing").
 pub(super) fn removal(inner: &mut Inner, space: SpaceId, removal: Entry) -> Result<(), ViewError> {
+    controls(inner, space, vec![removal])
+}
+
+/// Whether the member joins `space`: it holds no space key that opens the
+/// space's genesis, so it reads the space's control changes through `keys`
+/// before it pulls (RFC 0006, "A space being joined").
+pub(super) fn joining(inner: &Inner, space: SpaceId) -> bool {
+    inner
+        .spaces
+        .get(&space)
+        .is_none_or(|state| state.checks.model_id().is_none())
+}
+
+/// Folds control changes of `space` that the relay served out of the
+/// log's order, as `keys` or an error gives them, and records each one's
+/// relay position. The cursor stays where it is: the pull brings them
+/// again, and the member recognises them by their ids (RFC 0002, "The
+/// cursor").
+pub(super) fn controls(
+    inner: &mut Inner,
+    space: SpaceId,
+    entries: Vec<Entry>,
+) -> Result<(), ViewError> {
     inner.view.take_touched(space);
-    let folded = fold(inner, space, &removal.frame)?;
-    if let Ok(change) = Change::decode(&removal.frame) {
-        inner.view.confirm(space, change.id(), removal.position)?;
+    let mut folded = false;
+    for entry in entries {
+        folded |= fold(inner, space, &entry.frame)?;
+        if let Ok(change) = Change::decode(&entry.frame) {
+            inner.view.confirm(space, change.id(), entry.position)?;
+        }
     }
     if folded {
         folded_remote(inner, space);

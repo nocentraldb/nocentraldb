@@ -26,6 +26,8 @@ mod erasures;
 mod fake;
 mod follow;
 pub(crate) mod gate;
+mod join;
+mod keys_relay;
 mod large;
 mod late_removal;
 mod list;
