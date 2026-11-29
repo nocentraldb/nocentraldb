@@ -25,14 +25,21 @@ export const openRichText = async (
   ask: Ask,
   target: RichTextTarget,
   client?: number,
-): Promise<{ opened: Opened; port: RichTextPort }> => {
-  const asked = client === undefined ? { ...target } : { ...target, client };
+  avoid: readonly number[] = [],
+): Promise<{ opened: Opened; port: RichTextPort; member?: string }> => {
+  // `avoid`: the client ids an edit waits under in the outbox (NOC-655).
+  const asked = {
+    ...target,
+    ...(client === undefined ? {} : { client }),
+    ...(avoid.length === 0 ? {} : { avoid }),
+  };
   const answer = (await ask("richText.open", asked)) as {
     lease: number;
     client: number;
     writable: boolean;
     readOnly?: Opened["readOnly"];
     state: Uint8Array;
+    member?: string;
   };
   const { writable, readOnly, state } = answer;
   const lease = { lease: answer.lease, client: answer.client };
@@ -50,5 +57,6 @@ export const openRichText = async (
   return {
     opened: readOnly === undefined ? opened : { ...opened, readOnly },
     port,
+    ...(answer.member === undefined ? {} : { member: answer.member }),
   };
 };

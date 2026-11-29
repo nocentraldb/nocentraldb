@@ -15,13 +15,20 @@
 // through the core's hide hook, which the tab calls before it gives the
 // database up and whose write it waits for: a page that goes away for
 // good, by a reload, a closed tab or a navigation, runs no later worker
-// that could write it (NOC-648).
+// that could write it (NOC-648). The browser can end the worker with the
+// page before that write commits, so the hook first puts every edit the
+// core has not answered into the binding's entry of the outbox in the page,
+// synchronously, and the answer deletes it. The binding holds the entry's
+// Web Lock while it is open; before it leases a client id, it replays the
+// field's entries whose lock is free and avoids the client ids of the held
+// ones (RFC 0013, "When the page goes away: the outbox"; NOC-655).
 
 import type { Vocabulary } from "../editor.ts";
 import { NcError } from "../error.ts";
 import * as texts from "../texts.ts";
 import type { Binding, RichTextPort } from "./binding.ts";
 import { openRichText } from "./port.ts";
+import type { Outbox } from "./replay.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
 type Change = {
@@ -58,6 +65,8 @@ export const richTextOf =
     onChange: (listener: (change: Change) => void) => () => void,
     onReopened: (listener: () => void) => () => void,
     onHide: (hook: () => Promise<unknown>) => () => void,
+    outbox: Outbox,
+    replayed: () => Promise<void>,
   ) =>
   async (collection: object, id: string, field: string): Promise<Binding> => {
     if (!supported()) {
@@ -69,7 +78,16 @@ export const richTextOf =
     // the SDK loads without it (Carsten, 2026-11-27, NOC-564).
     const { bind } = await import("./binding.ts");
     const target = { space, collection: name, id, field };
-    const { opened, port } = await openRichText(ask, target);
+    await replayed();
+    const { opened, port, member } = await openRichText(
+      ask,
+      target,
+      undefined,
+      await outbox.replayField(target),
+    );
+    // The entry's Web Lock of each client id this binding wrote under.
+    const releases = [outbox.hold(target, opened.client)];
+    const clients = new Set([opened.client]);
     const vocabulary = vocabularyOf(lock, name, field);
     let stop = () => {};
     // The lease's port, which a reopened database renews.
@@ -95,7 +113,11 @@ export const richTextOf =
         write: (update) => leased((port) => port.write(update)),
         close: async () => {
           stop();
-          await leased((port) => port.close());
+          try {
+            await leased((port) => port.close());
+          } finally {
+            for (const release of releases) release();
+          }
         },
       },
       () => {},
@@ -105,7 +127,17 @@ export const richTextOf =
     );
     // The page hidden, the binding writes at once (RFC 0013, "An editor:
     // the binding"), before the tab gives the database up (NOC-648).
-    const stopHidden = onHide(() => body.hidden());
+    const stopHidden = onHide(() => {
+      const update = body.unanswered();
+      if (update !== undefined && member !== undefined) {
+        // When the browser refuses it, the entry written before stays.
+        outbox.keep(target, body.doc.clientID, member, update);
+      }
+      return body.hidden();
+    });
+    const stopAnswered = body.onAnswered(() => {
+      for (const client of clients) outbox.forget(target, client);
+    });
     const stopChanges = onChange((change) => {
       if (
         change.space === space &&
@@ -119,8 +151,15 @@ export const richTextOf =
       renewals += 1;
       renewing = (async () => {
         try {
-          const again = await openRichText(ask, target, body.doc.clientID);
+          await replayed();
+          const own = body.doc.clientID;
+          const avoid = await outbox.replayField(target, [own]);
+          const again = await openRichText(ask, target, own, avoid);
           current = again.port;
+          if (!clients.has(again.opened.client)) {
+            clients.add(again.opened.client);
+            releases.push(outbox.hold(target, again.opened.client));
+          }
           body.leased(again.opened.client);
         } catch {
           // The lease could not be opened again: the calls fail as before.
@@ -132,6 +171,7 @@ export const richTextOf =
       stopChanges();
       stopReopened();
       stopHidden();
+      stopAnswered();
     };
     return body;
   };

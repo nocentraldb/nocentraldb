@@ -11,14 +11,24 @@ use ncdb_core::change::{Change, Operation};
 use ncdb_core::ids::{ObjectId, SpaceId};
 use ncdb_core::membership::{self, Role};
 use ncdb_relay::conformance::block_on;
+use ncdb_relay::page::Downloads;
 use ncdb_relay::sqlite::SqliteStore;
-use ncdb_relay::store::{PersonKeyId, PersonKeyRecord};
-use ncdb_relay::{Pushed, Relay};
+use ncdb_relay::store::{Entry, PersonKeyId, PersonKeyRecord, RelayStore};
+use ncdb_relay::{ErrorCode, Pushed, Relay};
 use support::counting::Counting;
 use support::space::{Space, id, key, other_account, person, wrapped};
 use support::{TempDir, config};
 
 type Store = Counting<SqliteStore>;
+
+/// No control change of these tests comes as a download.
+struct NoDownloads;
+
+impl Downloads for NoDownloads {
+    async fn url(&self, _: SpaceId, _: &Entry) -> Result<String, ErrorCode> {
+        Err(ErrorCode::Unavailable)
+    }
+}
 
 const CREATOR: u8 = 0;
 const WRITER: u8 = 1;
@@ -77,7 +87,9 @@ fn a_control_change_resolves_the_space_without_loading_a_sealed_frame() {
 #[test]
 fn keys_load_no_sealed_frame() {
     let (relay, _dir, space, _) = with_large_frames();
-    block_on(relay.keys(id(WRITER), space.space)).expect("the writer reads its keys");
+    let epoch = block_on(relay.store().epoch()).expect("the epoch");
+    let keys = relay.keys(&NoDownloads, id(WRITER), space.space, epoch, 0, u64::MAX);
+    block_on(keys).expect("the writer reads its keys");
     let (bytes, _) = relay.store().take_bytes();
     assert!(bytes < MIB, "keys loaded {bytes} frame bytes");
 }

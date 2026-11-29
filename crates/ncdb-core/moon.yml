@@ -15,12 +15,12 @@ tasks:
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
-  # Rich text folds only with the compiler cfg `ncdb_rich_text`, which
-  # these tasks and the npm package's build set (packages/sdk/build.mjs;
-  # NOC-606). Its code and tests are gated all the
-  # same: lint and the whole suite with the cfg, natively, and the
-  # rich-text tests on wasm32 (C3). They build into a target directory of
-  # their own, so the cfg does not rebuild the other tasks' builds.
+  # Every build of the crate sets the compiler cfg `ncdb_rich_text` in
+  # build.rs (NOC-640), so the tasks above already lint and test rich
+  # text. These run lint, the whole suite and the rich-text tests on wasm32
+  # (C3) once more with RUSTFLAGS set as the npm package's build sets it
+  # (packages/sdk/build.mjs; NOC-606), in the target directory that build
+  # uses, so RUSTFLAGS does not rebuild the other tasks' builds.
   lint-rich-text:
     command: "cargo clippy --locked -p $project --all-targets -- -D warnings"
     env:
@@ -32,7 +32,7 @@ tasks:
       RUSTFLAGS: "--cfg ncdb_rich_text"
       CARGO_TARGET_DIR: "$workspaceRoot/target/rich-text"
   test-wasm-rich-text:
-    command: "cargo test --locked -p $project --target wasm32-unknown-unknown --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_unfold"
+    command: "cargo test --locked -p $project --target wasm32-unknown-unknown --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_cache --test rich_text_view_unfold"
     deps: ["repo:wasm-runner"]
     env:
       RUSTFLAGS: "--cfg ncdb_rich_text"

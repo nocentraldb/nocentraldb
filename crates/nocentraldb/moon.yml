@@ -15,11 +15,11 @@ tasks:
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
-  # Rich text folds only with the compiler cfg `ncdb_rich_text`, which only
-  # the project's own CI sets (NOC-468; crates/ncdb-core/moon.yml). The SDK
-  # and its bridge to the TypeScript SDK (NOC-461) are linted and tested
-  # with it too, with the feature `bridge` on, natively, in the target
-  # directory the core's rich-text tasks use.
+  # Every build of the crate sets the compiler cfg `ncdb_rich_text` in
+  # build.rs (NOC-640). The SDK and its bridge to the TypeScript SDK
+  # (NOC-461) are linted and tested with the feature `bridge` on, natively,
+  # with RUSTFLAGS as the npm package's build sets it, in the target
+  # directory the core's rich-text tasks use (crates/ncdb-core/moon.yml).
   lint-rich-text:
     command: "cargo clippy --locked -p $project --features bridge --all-targets -- -D warnings"
     env:
