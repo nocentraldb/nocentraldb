@@ -29,6 +29,9 @@
 //   applies it (Carsten, 2026-11-28, NOC-627).
 // - One UndoManager for the document, which every editor of the binding
 //   uses (Carsten, 2026-11-22, NOC-467).
+// - A pull that fails reports the document as not fully shown, with the
+//   reason, until a pull succeeds; the binding stays writable, since what
+//   it writes merges with what it missed (NOC-647).
 // - The document outlives its lease: when another worker takes the
 //   database over, the SDK opens the lease again (richText/space.ts), and
 //   `leased` moves the document to the client id the new lease holds, if
@@ -219,12 +222,34 @@ export const bind = (
     }
     checkVocabulary();
   };
+  // The status a failed pull reported, which the next pull that succeeds clears.
+  let pullFailed: RichTextStatus | undefined;
+  /** What the core folded since, as a Yjs update; a pull that fails reports the document as not fully shown (NOC-647). */
+  const fetchMissing = async () => {
+    try {
+      const missing = await port.pull(Y.encodeStateVector(doc));
+      if (pullFailed !== undefined && status === pullFailed) {
+        pullFailed = undefined;
+        report({ status: "shown" });
+      }
+      return missing;
+    } catch (error) {
+      if (status.status === "shown") {
+        pullFailed = {
+          status: "notFullyShown",
+          reason: `the latest changes could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        };
+        report(pullFailed);
+      }
+      throw error;
+    }
+  };
   const pull = async () => {
-    apply(await port.pull(Y.encodeStateVector(doc)));
+    apply(await fetchMissing());
   };
   /** At the cap: applies the pull unless the composition is still open and it adds a name the editor lacks; then it holds it, and returns false. */
   const pullAtCap = async () => {
-    const missing = await port.pull(Y.encodeStateVector(doc));
+    const missing = await fetchMissing();
     if (
       composing &&
       options.known &&
