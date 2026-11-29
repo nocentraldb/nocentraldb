@@ -61,6 +61,10 @@ test("its type is the three names or null, and it is read-only", async () => {
   expectTypeOf(db.account.origin).toEqualTypeOf<
     "created" | "paired" | "recovered" | null
   >();
-  // @ts-expect-error: origin is read-only
-  db.account.origin = "paired";
+  // At run time the getter refuses the write as well.
+  const write = () => {
+    // @ts-expect-error: origin is read-only
+    db.account.origin = "paired";
+  };
+  expect(write).toThrow(TypeError);
 });
