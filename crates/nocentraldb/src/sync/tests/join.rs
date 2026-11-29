@@ -55,6 +55,9 @@ struct Joined {
     most_rejected: u64,
     /// Whether the space opened while its initial sync was not complete.
     opened_early: bool,
+    /// Whether the space was open while the copy gave its own member no
+    /// role in it.
+    open_without_role: bool,
 }
 
 /// Watches `db`'s copy of `project` until it opened and caught up.
@@ -64,6 +67,7 @@ async fn follow(db: &Db, project: &Space) -> Joined {
     let mut joined = Joined {
         most_rejected: 0,
         opened_early: false,
+        open_without_role: false,
     };
     loop {
         let status = copy.status().current();
@@ -72,6 +76,15 @@ async fn follow(db: &Db, project: &Space) -> Joined {
         let opened = now(db.spaces().get(project.id())).is_ok();
         let caught_up = status.initial_sync_complete && status.behind == 0;
         joined.opened_early |= opened && !caught_up;
+        joined.open_without_role |= opened && {
+            let inner = crate::db::lock(&db.inner);
+            let me = inner.member.key().id();
+            inner.spaces[&project.id().0]
+                .checks
+                .resolved()
+                .role(me)
+                .is_none()
+        };
         if opened && caught_up {
             return joined;
         }
@@ -160,5 +173,52 @@ async fn against_an_older_relay_whose_keys_holds_no_members_a_member_still_joins
 
     follow(&joiner, &project).await;
     assert_eq!(older.asked(), 1, "one answer without next ends keys");
+    reads_every_task(&joiner, &project, &tasks).await;
+}
+
+/// The joiner's add depends on control changes `keys` must bring too: the
+/// admin's own envelope at the head of the log, and the envelope to a
+/// second writer in the middle of it. The joiner holds its role as soon as
+/// the space opens, and no change of either writer waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_joining_member_holds_its_role_as_soon_as_the_space_opens() {
+    let relay = LocalRelay::start().await;
+    let admin = open(ADMIN, &relay.url()).await;
+    let (project, mut tasks) = long_space(&admin, LONG / 2).await;
+    let second = open(3, &relay.url()).await;
+    synced(&second).await;
+    let writer = AddMember {
+        role: Role::Writer,
+        fingerprint: None,
+    };
+    now(project.members().add(&now(second.invitation()), writer)).unwrap();
+    synced(&admin).await;
+    let mut on_second = Err(());
+    eventually("the second writer joined", || {
+        on_second = now(second.spaces().get(project.id())).map_err(|_| ());
+        on_second.is_ok()
+    })
+    .await;
+    let on_second = on_second.unwrap();
+    for n in 0..LONG / 2 {
+        let written = now(on_second.write(|tx| {
+            tx.create("tasks", [("title", Value::from(format!("second {n}")))])?;
+            Ok(())
+        }))
+        .unwrap();
+        tasks.push(written.ids[0]);
+    }
+    synced(&second).await;
+    let joiner = open(JOINER, &relay.url()).await;
+    synced(&joiner).await;
+    relay.proxy.slow(Duration::from_millis(50));
+    add(&admin, &project, &joiner).await;
+
+    let joined = follow(&joiner, &project).await;
+    assert!(
+        !joined.open_without_role,
+        "the joiner held its role once open"
+    );
+    assert_eq!(joined.most_rejected, 0, "no change waited");
     reads_every_task(&joiner, &project, &tasks).await;
 }
