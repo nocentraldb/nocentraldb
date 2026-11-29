@@ -37,6 +37,7 @@ pub mod auth;
 pub mod conformance;
 mod error;
 mod keys;
+mod keys_page;
 mod known;
 mod large;
 pub mod page;
@@ -49,6 +50,6 @@ pub mod store;
 pub mod wire;
 
 pub use error::ErrorCode;
-pub use keys::Keys;
+pub use keys_page::Keys;
 pub use large::{DOWNLOAD_URL_VALID_FOR, Filled, PushFrame, UPLOAD_URL_VALID_FOR};
 pub use relay::{Config, FINALIZE_AFTER, MAX_FRAME, PAGE_BYTES, Pulled, Push, Pushed, Relay};

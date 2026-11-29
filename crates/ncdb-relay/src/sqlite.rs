@@ -385,6 +385,29 @@ impl RelayStore for SqliteStore {
         )
     }
 
+    async fn read_controls_until(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: u32,
+    ) -> Result<Vec<Entry>, StoreError> {
+        entries(
+            &self.connection(),
+            "SELECT position, change, accepted_at, author, kind, frame FROM log
+             WHERE space = ?1 AND position > ?2 AND position <= ?3 AND kind = ?4
+             ORDER BY position LIMIT ?5",
+            params![
+                space.0,
+                int(after),
+                // A bound past every position SQLite stores reads to the end.
+                int(until.min(i64::MAX as u64)),
+                int(Kind::CONTROL.0),
+                i64::from(limit)
+            ],
+        )
+    }
+
     async fn read_bounded(
         &self,
         space: SpaceId,

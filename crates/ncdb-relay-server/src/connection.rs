@@ -370,8 +370,14 @@ impl<S: TokenUrls + 'static> Connection<S> {
                 });
                 self.answer(req, answer).await
             }
-            Request::Keys { req, space } => {
-                let keys = blocking(async move { relay.keys(member, space).await }).await;
+            Request::Keys {
+                req,
+                space,
+                epoch,
+                after,
+            } => {
+                let base_url = self.shared.base_url.clone();
+                let keys = page::keys(relay, base_url, member, space, epoch, after).await;
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(req, answer).await
             }

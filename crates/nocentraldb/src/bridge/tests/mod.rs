@@ -34,6 +34,8 @@ mod rich_text;
 mod rich_text_edit;
 #[cfg(ncdb_rich_text)]
 mod rich_text_read;
+#[cfg(ncdb_rich_text)]
+mod rich_text_replay;
 mod spaces;
 mod split;
 mod sync;
@@ -578,9 +580,10 @@ fn a_folded_event_names_the_ids_a_write_touched_as_local() {
     assert_eq!(field(&changes[0], "origin"), Some(&text("local")));
 }
 
-/// `open` says whether this core holds rich text, which only a build with
-/// the compiler cfg `ncdb_rich_text` does (NOC-468), so the TypeScript SDK
-/// answers `space.richText` with `notSupported` without it (NOC-538, Q5).
+/// `open` says whether this core holds rich text, which every build does
+/// under the compiler cfg `ncdb_rich_text` (NOC-640), so the TypeScript
+/// SDK would answer `space.richText` with `notSupported` without it
+/// (NOC-538, Q5).
 #[test]
 fn open_says_whether_the_core_holds_rich_text() {
     let mut bridge = Bridge::new();

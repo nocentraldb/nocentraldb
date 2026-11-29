@@ -12,10 +12,11 @@ tasks:
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
-  # With the compiler cfg `ncdb_rich_text` (NOC-468): the core with the
-  # rich-text bridge builds for wasm32 and lints, in the target directory
-  # the other crates' rich-text tasks use, where the package's build
-  # builds the core it ships (packages/sdk/build.mjs; NOC-606).
+  # The core with the rich-text bridge, which every build holds (build.rs;
+  # NOC-640), builds for wasm32 and lints, with RUSTFLAGS as the npm
+  # package's build sets it, in the target directory the other crates'
+  # rich-text tasks use, where the package's build builds the core it
+  # ships (packages/sdk/build.mjs; NOC-606).
   build-wasm-rich-text:
     command: "cargo build --locked -p $project --target wasm32-unknown-unknown"
     env:

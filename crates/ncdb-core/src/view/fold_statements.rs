@@ -26,6 +26,10 @@ pub struct FoldWork {
     pub prepared: usize,
     /// The reads of an object's state from the `objects` table.
     pub object_reads: usize,
+    /// The field states read from the bytes `fs_<collection>` holds.
+    pub state_reads: usize,
+    /// The field states written to `fs_<collection>`.
+    pub state_writes: usize,
 }
 
 impl FoldWork {
@@ -33,6 +37,8 @@ impl FoldWork {
     pub(super) fn add(&mut self, other: FoldWork) {
         self.prepared += other.prepared;
         self.object_reads += other.object_reads;
+        self.state_reads += other.state_reads;
+        self.state_writes += other.state_writes;
     }
 }
 
@@ -43,6 +49,8 @@ pub(super) struct Statements<'a> {
     kept: RefCell<HashMap<String, Statement<'a>>>,
     prepared: Cell<usize>,
     object_reads: Cell<usize>,
+    state_reads: Cell<usize>,
+    state_writes: Cell<usize>,
 }
 
 impl<'a> Statements<'a> {
@@ -52,6 +60,8 @@ impl<'a> Statements<'a> {
             kept: RefCell::new(HashMap::new()),
             prepared: Cell::new(0),
             object_reads: Cell::new(0),
+            state_reads: Cell::new(0),
+            state_writes: Cell::new(0),
         }
     }
 
@@ -96,11 +106,23 @@ impl<'a> Statements<'a> {
         self.object_reads.set(self.object_reads.get() + 1);
     }
 
+    /// Counts a field state read from its stored bytes.
+    pub(super) fn count_state_read(&self) {
+        self.state_reads.set(self.state_reads.get() + 1);
+    }
+
+    /// Counts a field state written.
+    pub(super) fn count_state_write(&self) {
+        self.state_writes.set(self.state_writes.get() + 1);
+    }
+
     /// What the fold did so far.
     pub(super) fn work(&self) -> FoldWork {
         FoldWork {
             prepared: self.prepared.get(),
             object_reads: self.object_reads.get(),
+            state_reads: self.state_reads.get(),
+            state_writes: self.state_writes.get(),
         }
     }
 }

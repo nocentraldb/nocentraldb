@@ -96,6 +96,21 @@ impl<S: RelayStore> RelayStore for Counting<S> {
         Ok(entries)
     }
 
+    async fn read_controls_until(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: u32,
+    ) -> Result<Vec<Entry>, StoreError> {
+        let entries = self
+            .inner
+            .read_controls_until(space, after, until, limit)
+            .await?;
+        self.loaded(&entries);
+        Ok(entries)
+    }
+
     async fn read_bounded(
         &self,
         space: SpaceId,
