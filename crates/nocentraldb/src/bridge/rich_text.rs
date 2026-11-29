@@ -28,7 +28,7 @@ impl Bindings {
     /// "field": text}`, with `"client": n` to ask for that client id while
     /// no writer holds it (NOC-647): leases a client id for the field and answers
     /// `{"lease": n, "client": n, "clock": n, "writable": bool, "state":
-    /// bytes}`, the field's document as a Yjs update, and `"readOnly":
+    /// bytes, "member": id}`, the field's document as a Yjs update, and `"readOnly":
     /// "richTextOtherAccount"` when the member writes there as another
     /// account than the space's creating account (RFC 0013, "A member of
     /// another account"). An object the copy does not hold is `notFound`, a
@@ -44,8 +44,10 @@ impl Bindings {
             Some(Value::Unsigned(client)) => Some(*client),
             Some(_) => return Err(invalid(crate::texts::bridge::argument_is_anumber("client"))),
         };
-        let opened =
-            rich_text::open_preferring(&mut inner, space, collection, object, field, prefer)?;
+        let avoid = clients(args, "avoid")?;
+        let opened = rich_text::open_preferring(
+            &mut inner, space, collection, object, field, prefer, &avoid,
+        )?;
         self.next += 1;
         let lease = opened.binding.lease;
         self.open.insert(self.next, opened.binding);
@@ -55,6 +57,11 @@ impl Bindings {
             ("clock", Value::Unsigned(lease.clock)),
             ("writable", Value::Bool(opened.writable)),
             ("state", Value::Bytes(opened.document)),
+            // The member an outbox entry names (NOC-655).
+            (
+                "member",
+                Value::Text(crate::id::MemberId(inner.member.key().id()).to_string()),
+            ),
         ];
         if opened.other_account {
             answer.push(("readOnly", Value::Text(READ_ONLY_OTHER_ACCOUNT.into())));
@@ -105,6 +112,95 @@ impl Bindings {
             "change",
             Value::Text(written.change.to_string()),
         )]))
+    }
+
+    /// `richText.replay` `{"space": id, "collection": text, "id": id,
+    /// "field": text, "client": n, "update": bytes, "member": id}`: writes an edit that
+    /// waited in a page's outbox, under the client id it was typed under,
+    /// with that id's nonce from the table of client ids (RFC 0013, "When
+    /// the page goes away: the outbox"; NOC-655). Answers `{"outcome":
+    /// "written"}`, with `"change": id` unless the document held it all
+    /// already; `{"outcome": "clientIdTaken"}` when a binding or an
+    /// agent's lease holds the client id; `{"outcome": "unreadable"}` for
+    /// an entry of another member, a client id this member never leased
+    /// for the field, or bytes that are no update. A write the core refuses fails as `richText.write`
+    /// does. No writer holds the client id afterwards.
+    pub(super) async fn replay(&self, db: &Db, args: &Value) -> Result<Value, Failed> {
+        let space = space_id(args)?;
+        let (collection, field) = (text(args, "collection")?, text(args, "field")?);
+        let object = object_id(args, "id")?;
+        let client = match get(args, "client") {
+            Some(Value::Unsigned(client)) => *client,
+            _ => return Err(invalid(crate::texts::bridge::argument_is_anumber("client"))),
+        };
+        let update = bytes(args, "update")?.to_vec();
+        let outcome = |outcome: &str| entries([("outcome", Value::Text(outcome.into()))]);
+        let named = match get(args, "member") {
+            None => None,
+            Some(Value::Text(member)) => Some(member.clone()),
+            Some(_) => return Err(invalid(crate::texts::bridge::NOT_AMEMBER_ID)),
+        };
+        let taken = self.open.values().any(|binding| {
+            binding.space == space
+                && binding.object == object
+                && binding.collection == collection
+                && binding.field == field
+                && binding.lease.client == client
+        });
+        let (lease, adds) = {
+            let mut inner = db.lock();
+            held(&inner, space)?;
+            let member = crate::id::MemberId(inner.member.key().id()).to_string();
+            if named.is_some_and(|named| named != member) {
+                return Ok(outcome("unreadable"));
+            }
+            if taken
+                || crate::rich_text_agent::holds(&inner, space, collection, object, field, client)
+            {
+                return Ok(outcome("clientIdTaken"));
+            }
+            let Some(lease) = inner
+                .view
+                .rich_text_client(space.0, collection, object.0, field, client)
+                .map_err(crate::error::storage)?
+            else {
+                return Ok(outcome("unreadable"));
+            };
+            let document = rich_text::document(&inner, space, collection, object, field)?;
+            (lease, rich_text::adds(&document, &update))
+        };
+        let binding = Binding {
+            space,
+            collection: collection.to_owned(),
+            object,
+            field: field.to_owned(),
+            lease,
+        };
+        let release = |db: &Db| rich_text::release(&mut db.lock(), &binding);
+        let Some(adds) = adds else {
+            return Ok(outcome("unreadable"));
+        };
+        if !adds {
+            release(db)?;
+            return Ok(outcome("written"));
+        }
+        let value = RichTextUpdate {
+            update,
+            client,
+            nonce: lease.nonce,
+        }
+        .value();
+        let written = db
+            .spaces()
+            .get(space)
+            .await?
+            .update(collection, object, [(field, value)])
+            .await;
+        release(db)?;
+        Ok(entries([
+            ("outcome", Value::Text("written".into())),
+            ("change", Value::Text(written?.change.to_string())),
+        ]))
     }
 
     /// `richText.close` `{"lease": n}`: gives the binding's client id
@@ -171,7 +267,9 @@ pub(super) async fn read(db: &Db, args: &Value) -> Result<Value, Failed> {
 /// agent's anchored edits at the version `richText.read` answered, each
 /// `{"quote": text, "replacement": text}`, `{"after": text, "insert":
 /// text}` or `{"append": text}`, as `RichTextEdit`'s `replace`,
-/// `insert_after` and `append`. Anything else is `invalidValue`.
+/// `insert_after` and `append`, and `"avoid": [n]`, the client ids the
+/// agent's first lease of the field must not take (NOC-655). Anything else
+/// is `invalidValue`.
 pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
     let malformed = || invalid(crate::texts::bridge::NOT_AN_ANCHORED_EDIT);
     let version = match get(edit, "version") {
@@ -194,6 +292,7 @@ pub(super) fn edit(edit: &Value) -> Result<crate::Value, Failed> {
             .collect()
     };
     let mut made = crate::RichTextEdit::at(&version);
+    made.avoid = clients(edit, "avoid")?;
     for entry in edits {
         made = if let Some([quote, replacement]) =
             words(entry, &["quote", "replacement"]).as_deref()
@@ -238,6 +337,21 @@ fn lease(args: &Value) -> Result<u64, Failed> {
     match get(args, "lease") {
         Some(Value::Unsigned(handle)) => Ok(*handle),
         _ => Err(invalid(crate::texts::bridge::argument_is_anumber("lease"))),
+    }
+}
+
+/// The client ids of `key`, an array of numbers; none when it is absent.
+fn clients(args: &Value, key: &str) -> Result<Vec<u64>, Failed> {
+    match get(args, key) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::Unsigned(client) => Ok(*client),
+                _ => Err(invalid(crate::texts::bridge::argument_is_anumber(key))),
+            })
+            .collect(),
+        Some(_) => Err(invalid(crate::texts::bridge::argument_is_anumber(key))),
     }
 }
 

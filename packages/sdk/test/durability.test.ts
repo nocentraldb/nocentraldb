@@ -25,6 +25,7 @@ const PERSISTENT = { ...BEST, storage: "persistent" };
 const reported = (durability: Record<string, unknown>) => ({
   ...durability,
   waitingForTab: false,
+  droppedEdits: [],
 });
 
 const fake = (refreshed: Record<string, unknown> = PERSISTENT) => {
@@ -177,6 +178,14 @@ test("their types are what the owner decided", async () => {
     readonly oldestUnconfirmedAt: number | null;
     readonly atRisk: boolean;
     readonly waitingForTab: boolean;
+    readonly droppedEdits: readonly {
+      readonly space: string;
+      readonly collection: string;
+      readonly id: string;
+      readonly field: string;
+      readonly reason: "clientIdTaken" | "refused" | "unreadable";
+      readonly code?: string;
+    }[];
   }>();
   expectTypeOf(db.durability.current).returns.toEqualTypeOf<Durability>();
   expectTypeOf(db.durability.requestPersistent).returns.toEqualTypeOf<

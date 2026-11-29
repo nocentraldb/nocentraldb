@@ -34,6 +34,7 @@ import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
 import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
+import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { recordOps } from "./spaceTx.ts";
@@ -191,6 +192,17 @@ export const connect = async (
     (opened ?? {}) as { durability?: unknown; view?: unknown },
     options.persistentStorage,
   );
+  // The outbox in the page (RFC 0013, "When the page goes away: the
+  // outbox"; NOC-655): replayed before the open resolves and at a takeover.
+  const outbox = outboxOf({
+    ask,
+    database: options.name ?? "default",
+    storage: pageStorage(),
+    locks: pageLocks(),
+    dropped: reports.dropped,
+  });
+  let replayed = outbox.replayAll().catch(() => {});
+  const stopWatch = outbox.watch();
   const syncListeners = new Set<(status: SyncStatus) => void>();
   const spaceList = spaceListOf<SpaceEntry>(ask);
   // Who waits for the next sync status: `db.sync.confirmed`.
@@ -313,6 +325,7 @@ export const connect = async (
       spaceList.reopened();
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
+      replayed = outbox.replayAll().catch(() => {});
       for (const listener of [...reopenListeners]) listener();
       return;
     }
@@ -475,8 +488,10 @@ export const connect = async (
   };
 
   const space = (id: Id): Space => {
-    const send = async (ops: Record<string, unknown>[]): Promise<Written> =>
-      (await ask("write", { space: id, ops })) as unknown as Written;
+    const send = async (ops: Record<string, unknown>[]): Promise<Written> => {
+      await outbox.beforeEdits(id, ops);
+      return (await ask("write", { space: id, ops })) as unknown as Written;
+    };
     const write = async (record: (tx: Tx) => void): Promise<Written> => {
       if (closed) throw new NcError("closed", texts.DATABASE_CLOSED);
       return send(
@@ -515,6 +530,8 @@ export const connect = async (
           return () => reopenListeners.delete(l);
         },
         (hook) => (core.onHide ? core.onHide(hook) : onPageHidden(hook)),
+        outbox,
+        () => replayed,
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
@@ -580,6 +597,8 @@ export const connect = async (
         );
   };
 
+  // Every entry of the outbox is written before anything reads (NOC-655).
+  if (outbox.on) await replayed;
   return {
     spaces: {
       create: async () => handleOf((await ask("spaces.create", {})) as string),
@@ -655,6 +674,7 @@ export const connect = async (
         await ask("close", {});
       } finally {
         closed = true;
+        stopWatch();
         subscriptions.clear();
         changeListeners.clear();
         reopenListeners.clear();

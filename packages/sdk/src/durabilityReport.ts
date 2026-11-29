@@ -12,7 +12,11 @@ import { notify } from "./reports.ts";
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
 /** A durability the core sent; the core knows nothing of tabs, so whether this tab waits for another is the page's (NOC-355). */
-const durabilityOf = (raw: unknown, waitingForTab = false): Durability => {
+const durabilityOf = (
+  raw: unknown,
+  waitingForTab = false,
+  droppedEdits: Durability["droppedEdits"] = [],
+): Durability => {
   const given = (raw ?? {}) as Record<string, unknown>;
   return {
     storage: (given.storage ?? "temporary") as Durability["storage"],
@@ -24,6 +28,7 @@ const durabilityOf = (raw: unknown, waitingForTab = false): Durability => {
         : Number(given.oldestUnconfirmedAt),
     atRisk: given.atRisk === true,
     waitingForTab,
+    droppedEdits,
   };
 };
 
@@ -63,7 +68,19 @@ export const reportsOf = (
   const viewListeners = new Set<(view: ViewStatus) => void>();
 
   const durabilityChanged = (raw: unknown) => {
-    durability = durabilityOf(raw, durability.waitingForTab);
+    durability = durabilityOf(
+      raw,
+      durability.waitingForTab,
+      durability.droppedEdits,
+    );
+    notify(durabilityListeners, durability);
+  };
+  /** An entry of the outbox in the page this tab dropped (NOC-655). */
+  const dropped = (edit: Durability["droppedEdits"][number]) => {
+    durability = {
+      ...durability,
+      droppedEdits: [...durability.droppedEdits, edit],
+    };
     notify(durabilityListeners, durability);
   };
   const waitingChanged = (waitingForTab: boolean) => {
@@ -142,6 +159,7 @@ export const reportsOf = (
     durabilityChanged,
     /** A `waitingForTab` event of this tab's worker (NOC-355, worker.ts). */
     waitingChanged,
+    dropped,
     /** A `view` event of the core. */
     viewChanged,
     /** Another tab took the database over (NOC-177): read both again. */

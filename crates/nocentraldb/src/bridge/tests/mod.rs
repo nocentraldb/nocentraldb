@@ -34,6 +34,8 @@ mod rich_text;
 mod rich_text_edit;
 #[cfg(ncdb_rich_text)]
 mod rich_text_read;
+#[cfg(ncdb_rich_text)]
+mod rich_text_replay;
 mod spaces;
 mod split;
 mod sync;

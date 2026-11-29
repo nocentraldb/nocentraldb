@@ -15,6 +15,19 @@ export interface Durability {
   readonly atRisk: boolean;
   /** Whether this browser tab waits for the database's storage, which another tab of the app still holds, as a frozen tab in Safari does: this tab's calls, writes included, wait until that tab runs again, and none fails. Always `false` outside a browser (NOC-355). */
   readonly waitingForTab: boolean;
+  /** The rich-text edits from the outbox in the page that this tab could not write and deleted since `nc.open`, with no content (RFC 0013, "When the page goes away: the outbox"; NOC-655). Always empty outside a browser. */
+  readonly droppedEdits: readonly DroppedEdit[];
+}
+
+/** A rich-text edit that waited in the outbox in the page and could not be written. */
+export interface DroppedEdit {
+  readonly space: string;
+  readonly collection: string;
+  readonly id: string;
+  readonly field: string;
+  /** `clientIdTaken`: another writer held its client id; `refused`: the core refused it, with the error's `code`; `unreadable`: it could not be read. */
+  readonly reason: "clientIdTaken" | "refused" | "unreadable";
+  readonly code?: string;
 }
 
 /** The view's report: whether a rebuild runs, and how far it is, in frames of the log. */
