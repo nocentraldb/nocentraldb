@@ -29,11 +29,11 @@ getrandom = { version = "=0.4.3", default-features = false }
 # Signing and encrypting a change, with the primitives RFC 0003 names
 # ("Primitives"). Ed25519 signatures, verified with verify_strict. 2.x
 # includes the fix of RUSTSEC-2022-0093.
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
 # Pinned directly although ed25519-dalek brings it, so that the version that
 # fixes RUSTSEC-2024-0344 (4.1.3; 4.2.0 is yanked) cannot be resolved away. It also
 # computes the X25519 public half of a member key for the member id.
-curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["alloc", "zeroize"] }
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["alloc", "zeroize"] }
 # XChaCha20-Poly1305, the content encryption of suite 1. Its `zeroize`
 # feature wipes the key the cipher holds on drop.
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
