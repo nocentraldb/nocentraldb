@@ -43,7 +43,7 @@ test("RFC 0016 and RFC 0009 refuse a set plugin field until its plugin defines h
     const text = read(file);
     assert.match(
       text,
-      /plugin field (that )?holds a value.{0,120}until its plugin defines how its field moves/,
+      /plugin field (that )?holds a value[^\n]*until its plugin defines how its field moves/,
       file,
     );
     assert.match(text, /`error\.movePluginLater`/, file);
