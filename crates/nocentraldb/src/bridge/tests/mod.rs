@@ -7,6 +7,7 @@ use super::Bridge;
 
 mod account;
 mod account_identity;
+mod account_origin;
 mod ad_hoc;
 // Waits on another thread for the SDK's answer, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
