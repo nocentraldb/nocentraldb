@@ -123,6 +123,26 @@ fn a_recovered_device_was_recovered_and_stays_so_after_a_reopen() {
     assert_eq!(phone.account().origin(), Some(AccountOrigin::Recovered));
 }
 
+/// A database with an account of its own that pairs links its account
+/// into the person's, and reads `paired` from then on (NOC-682 Q2).
+#[test]
+fn a_linked_database_reads_paired_and_stays_so_after_a_reopen() {
+    let dir = Dir::new();
+    let laptop = dir.open(dir.options("laptop"));
+    let tablet = dir.open(dir.options("tablet"));
+    now(tablet.spaces().create()).unwrap();
+    assert_eq!(tablet.account().origin(), Some(AccountOrigin::Created));
+
+    let invitation = now(tablet.invitation());
+    let paired = now(laptop.account().pair(PairKind::Device, &invitation)).unwrap();
+    now(tablet.account().complete_pairing(&paired.answer)).unwrap();
+    assert_eq!(tablet.account().origin(), Some(AccountOrigin::Paired));
+    drop(tablet);
+
+    let tablet = dir.open(dir.options("tablet"));
+    assert_eq!(tablet.account().origin(), Some(AccountOrigin::Paired));
+}
+
 /// Makes `db` a database from before the note (NOC-682 Q1): it keeps no
 /// origin.
 fn forget_origin(db: Db) {
