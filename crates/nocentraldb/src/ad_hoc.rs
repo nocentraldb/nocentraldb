@@ -113,8 +113,8 @@ impl Spaces<'_> {
     /// A copied link points to the copy of its target when that is copied
     /// too, and is cleared otherwise, so that no source id reaches the
     /// space. A copied reference names the copy of its target when that is
-    /// copied too, and keeps naming its target otherwise, as a move writes
-    /// it (NOC-619 A). Personal fields and plugin fields are not copied.
+    /// copied too, and is cleared and counted as a link otherwise
+    /// (NOC-676 C). Personal fields and plugin fields are not copied.
     ///
     /// A source this database does not hold is `NotFound`; a deleted one,
     /// or one named twice, `InvalidValue`; `personal` or `local`,
@@ -270,7 +270,7 @@ struct Copied {
 /// The values of the copy of `source`: each set field that is neither
 /// personal nor of a plugin; a link to the copy of its target, or none;
 /// an end of an edge as its copy's ends name it; a reference to the copy
-/// of its target in the ad-hoc space `ad_hoc`, or as written; and the
+/// of its target in the ad-hoc space `ad_hoc`, or none; and the
 /// documents of its written rich-text fields.
 fn values(
     inner: &Inner,
@@ -338,16 +338,15 @@ fn values(
             }
             // An end of an edge names its copy's ends (NOC-622 Q4 A). Any
             // other reference names the copy of its target when that is
-            // copied too, and keeps naming its target otherwise, as a move
-            // writes it (Carsten, 2026-11-29, NOC-619 A).
+            // copied too, and is cleared and counted otherwise, as a link
+            // is (Carsten, 2026-11-29, NOC-676 C).
             Field::Ref(_) => end(name).or_else(|| {
-                Some(match value.0 {
-                    Repr::Ref(target) => match copies.get(&(target.space.0, target.id.0)) {
-                        Some(copy) => Value::from(Reference::new(SpaceId(ad_hoc), ObjectId(*copy))),
-                        None => value.clone(),
-                    },
-                    _ => value.clone(),
-                })
+                let target = match value.0 {
+                    Repr::Ref(target) => copies.get(&(target.space.0, target.id.0)),
+                    _ => None,
+                };
+                copied.cleared_links += usize::from(target.is_none());
+                target.map(|copy| Value::from(Reference::new(SpaceId(ad_hoc), ObjectId(*copy))))
             }),
             Field::Plugin(_) => {
                 copied.plugin_fields_not_copied += 1;
