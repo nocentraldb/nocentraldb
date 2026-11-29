@@ -130,6 +130,10 @@ fn validate_collection(
             },
         };
         for entry in &index.fields {
+            if entry.field.contains('.') {
+                validate_through(found, lock, name, index_name, collection, &entry.field);
+                continue;
+            }
             match collection.fields.get(&entry.field) {
                 None => found.push(refuse(&entry.field, None)),
                 Some(field) if !field.kind.is_indexable() => {
@@ -149,6 +153,79 @@ fn validate_collection(
     }
     if let Some(ends) = &collection.edge {
         validate_edge(found, name, collection, ends);
+    }
+}
+
+/// Refuses a through field `reference.field` of an index (RFC 0018, "An
+/// index through a reference", "The form") unless the reference is a
+/// reference or link field of the collection, and the field is declared,
+/// with one field type that an index takes, in every collection the
+/// reference names. One step only.
+fn validate_through(
+    found: &mut Vec<Refusal>,
+    lock: &ModelLock,
+    collection_name: &str,
+    index: &str,
+    collection: &Collection,
+    path: &str,
+) {
+    let c = || collection_name.to_owned();
+    let i = || index.to_owned();
+    let p = || path.to_owned();
+    let Some((reference, field)) = path.split_once('.') else {
+        return;
+    };
+    if field.contains('.') {
+        found.push(Refusal::ThroughTwoSteps {
+            collection: c(),
+            index: i(),
+            field: p(),
+        });
+        return;
+    }
+    let targets = match collection.fields.get(reference).map(|f| &f.kind) {
+        Some(Kind::Ref(targets) | Kind::Link(targets)) => targets,
+        other => {
+            found.push(Refusal::ThroughNotReference {
+                collection: c(),
+                index: i(),
+                field: p(),
+                type_id: other.map(|kind| kind.type_id().to_owned()),
+            });
+            return;
+        }
+    };
+    let mut kinds: Vec<&Kind> = Vec::new();
+    for target in targets {
+        // A target collection the model lacks is refused with the field.
+        let Some(target_collection) = lock.collection(target) else {
+            continue;
+        };
+        match target_collection.fields.get(field) {
+            None => found.push(Refusal::ThroughUnknownField {
+                collection: c(),
+                index: i(),
+                field: p(),
+                target: target.clone(),
+            }),
+            Some(declared) => kinds.push(&declared.kind),
+        }
+    }
+    if let Some(first) = kinds.first() {
+        if kinds.iter().any(|kind| kind != first) {
+            found.push(Refusal::ThroughTypesDiffer {
+                collection: c(),
+                index: i(),
+                field: p(),
+            });
+        } else if !first.is_indexable() {
+            found.push(Refusal::IndexNotIndexable {
+                collection: c(),
+                index: i(),
+                field: p(),
+                type_id: first.type_id().to_owned(),
+            });
+        }
     }
 }
 

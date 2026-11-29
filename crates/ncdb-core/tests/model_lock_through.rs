@@ -84,12 +84,8 @@ fn the_lock_writes_a_through_field_as_its_path() {
 
 #[test]
 fn the_reference_must_be_a_reference_field_of_the_collection() {
-    for (path, type_id) in [
-        ("note.state", Some("ncdb/string")),
-        ("owner.state", None),
-    ] {
-        let refusals =
-            first(&schema(PROJECTS, &fields(path, "project.priority"), "")).unwrap_err();
+    for (path, type_id) in [("note.state", Some("ncdb/string")), ("owner.state", None)] {
+        let refusals = first(&schema(PROJECTS, &fields(path, "project.priority"), "")).unwrap_err();
         assert_eq!(
             refusals,
             vec![Refusal::ThroughNotReference {
@@ -157,8 +153,12 @@ fn the_field_must_have_one_field_type_in_every_target() {
 
 #[test]
 fn the_field_must_be_one_an_index_takes() {
-    let refusals = first(&schema(PROJECTS, &fields("project.tags", "project.priority"), ""))
-        .unwrap_err();
+    let refusals = first(&schema(
+        PROJECTS,
+        &fields("project.tags", "project.priority"),
+        "",
+    ))
+    .unwrap_err();
     assert_eq!(
         refusals,
         vec![Refusal::IndexNotIndexable {
@@ -198,7 +198,9 @@ fn a_refusal_of_a_through_field_names_the_path() {
     .unwrap_err();
     let lines: Vec<String> = refusals.iter().flat_map(Refusal::lines).collect();
     assert!(
-        lines.iter().any(|l| l.contains("project.state") && l.contains("areas")),
+        lines
+            .iter()
+            .any(|l| l.contains("project.state") && l.contains("areas")),
         "{lines:?}"
     );
     assert!(lines.iter().any(|l| l.contains("note.x")), "{lines:?}");
