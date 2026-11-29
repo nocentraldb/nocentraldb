@@ -15,7 +15,6 @@ export type {
 /** The TypeScript types of a database, a space and a transaction (RFC 0009, "Public names"; Carsten, 2026-11-12, NOC-274). */
 /** The TypeScript types of a query and its page (RFC 0009, "Public names"; NOC-176 slice 2). */
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
-export type { LaterEdit } from "./db.ts";
 /** The durability of the copy (RFC 0006, "What the SDK reports"; RFC 0009, "Public names"; NOC-315). */
 export type { Durability } from "./durability.ts";
 /** A rich-text field's binding, its status and its vocabulary (RFC 0013, "An editor: the binding"; NOC-461; the status as the owner decided on NOC-538, Q2). */
@@ -28,6 +27,7 @@ export type {
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */
 export type { KnownNames } from "./known.ts";
+export type { LaterEdit } from "./laterEdit.ts";
 /** An invitation, and the notice a membership call returns (RFC 0009, "Invitations and members"; NOC-176 slice 4b). */
 export type { Invitation, Notice } from "./members.ts";
 /** The schema functions of RFC 0005: `nc.model`, `nc.collection`, the field types and `nc.index`, and the types `nc.Infer` and `nc.Unknown`. */

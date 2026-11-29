@@ -13,6 +13,7 @@ import type { RichTextReading } from "./anchored.ts";
 import { connectWorker } from "./connect.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
 import { SetElements } from "./elements.ts";
+import type { LaterEdit } from "./laterEdit.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
@@ -66,33 +67,6 @@ type Read<C> = C extends AnyCollection
       readonly $moved?: { readonly space: Id };
     }
   : never;
-
-/**
- * One later edit (RFC 0016, "Later edits"): an operation of the old space on a moved object that its move did not see. It is named by the object `id`, the `change` that holds it and its `position` there, which is all `space.moves.carryOver` reads of it, and is flat on its `kind`: a `"set"` of a field (`value` `null` for a clear), an `"add"` or `"remove"` of a set's or many links' `elements`, a `"delete"` or `"restore"` of the object, or `"other"`, one the SDK cannot write again, such as a personal value, a plugin's operation, a rich-text update or a create (Carsten, 2026-11-29, NOC-645).
- */
-export type LaterEdit =
-  | {
-      readonly id: Id;
-      readonly change: string;
-      readonly position: number;
-      readonly kind: "set";
-      readonly field: string;
-      readonly value: unknown;
-    }
-  | {
-      readonly id: Id;
-      readonly change: string;
-      readonly position: number;
-      readonly kind: "add" | "remove";
-      readonly field: string;
-      readonly elements: readonly unknown[];
-    }
-  | {
-      readonly id: Id;
-      readonly change: string;
-      readonly position: number;
-      readonly kind: "delete" | "restore" | "other";
-    };
 
 /** Where the page after another starts. It holds the page's last position on this device and prints as `[redacted]`; another database refuses it with `cursorOfAnotherModel` (RFC 0009, "Queries and indexes"). */
 interface Cursor {

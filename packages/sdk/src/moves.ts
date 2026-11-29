@@ -8,7 +8,8 @@
 // NOC-645). Internal: the package's entry does not reach it.
 
 import type { readObjects } from "./adHoc.ts";
-import type { LaterEdit, Space } from "./db.ts";
+import type { Space } from "./db.ts";
+import type { LaterEdit } from "./laterEdit.ts";
 import * as texts from "./texts.ts";
 
 type Id = string;
