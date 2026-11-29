@@ -282,4 +282,9 @@ fn a_move_back_of_an_object_whose_rich_text_field_nobody_wrote_is_not_refused() 
     now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
 
     now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap();
+    // The old space reads it live again (RFC 0016, "Moving back, and
+    // moving again"; NOC-562).
+    let back = read(&personal, t);
+    assert_eq!(back.moved_to(), None);
+    assert_eq!(back.get::<&str>("title").unwrap(), Some("Share me"));
 }

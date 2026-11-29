@@ -97,7 +97,8 @@ pub struct Copy {
 impl Copy {
     /// Folds the field again from every operation that decodes, in stamp
     /// order, parking each that does not fit, as the view does when an
-    /// operation displaces others.
+    /// operation arrives earlier than one the field holds or displaces
+    /// others.
     fn refold(&mut self) {
         self.state = State::default();
         self.parked.clear();
@@ -138,8 +139,15 @@ impl Mergeable for Copy {
             self.parked.insert(op.id);
             return;
         };
+        // The view folds the field again in stamp order when an operation
+        // arrives that is earlier than one the field holds, folded or
+        // parked, or that displaces others.
+        let earlier = self.received.iter().any(|(id, held)| {
+            *id != op.id && held.as_ref().is_some_and(|h| h.order() > edit.order())
+        });
         match RichText.fit(&self.state, &edit) {
             Fit::Displaces(_) => self.refold(),
+            _ if earlier => self.refold(),
             _ => {
                 if RichText.try_apply(&mut self.state, &edit).is_err() {
                     self.parked.insert(op.id);

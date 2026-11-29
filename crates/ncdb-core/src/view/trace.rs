@@ -61,3 +61,21 @@ impl SqlFold<'_> {
         Ok(())
     }
 }
+
+/// What the fold asks of an object's state for every operation.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Flags {
+    /// The object moved to another space: it is a trace.
+    pub(super) moved: bool,
+    /// The object is out of the declared indexes: deleted or moved.
+    pub(super) out: bool,
+}
+
+impl Flags {
+    pub(super) fn of(state: &ObjectState) -> Flags {
+        Flags {
+            moved: state.object().moved_to().is_some(),
+            out: out_of_indexes(state),
+        }
+    }
+}

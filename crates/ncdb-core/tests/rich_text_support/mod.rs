@@ -231,3 +231,70 @@ pub fn plain_text(document: &[u8]) -> String {
     }
     out
 }
+
+/// The field after `edits` arrive in `order`, as the view folds them: each
+/// as it arrives, and the whole field again in stamp order when one
+/// arrives that is earlier than one received before (RFC 0013, "Folding"),
+/// or that displaces what the field holds ("The same id twice"). One that
+/// names what an earlier one still to arrive holds parks until then.
+pub fn as_the_view_folds(
+    edits: &[&ncdb_core::rich_text::Edit],
+    order: &[usize],
+) -> ncdb_core::rich_text::State {
+    as_the_view_folds_placing(edits, order, &[])
+}
+
+/// [`as_the_view_folds`], with the edits at `placed`, of rejected changes,
+/// placed as placeholders at their place in stamp order, unless an edit
+/// that folds adds one of their ids (RFC 0013, "Un-folding a rejected
+/// change").
+pub fn as_the_view_folds_placing(
+    edits: &[&ncdb_core::rich_text::Edit],
+    order: &[usize],
+    placed: &[usize],
+) -> ncdb_core::rich_text::State {
+    use ncdb_core::field::FieldType;
+    use ncdb_core::rich_text::{Fit, RichText, State};
+    let take = |state: &mut State, i: usize, received: &[usize]| {
+        if !placed.contains(&i) {
+            RichText.apply(state, edits[i]);
+        } else if !received
+            .iter()
+            .any(|&r| !placed.contains(&r) && adds_one_of(edits[r], edits[i]))
+        {
+            RichText.place(state, edits[i]);
+        }
+    };
+    let mut received: Vec<usize> = Vec::new();
+    let mut state = State::default();
+    for &i in order {
+        let earlier = received
+            .iter()
+            .any(|&r| edits[r].order() > edits[i].order());
+        // An edit that displaces what the field holds folds it again too.
+        let displaces =
+            !placed.contains(&i) && matches!(RichText.fit(&state, edits[i]), Fit::Displaces(_));
+        received.push(i);
+        if earlier || displaces {
+            received.sort_by_key(|&r| edits[r].order());
+            state = State::default();
+            for &r in &received {
+                take(&mut state, r, &received);
+            }
+        } else {
+            take(&mut state, i, &received);
+        }
+    }
+    state
+}
+
+/// Whether `edit` adds one of the ids `other` adds.
+pub fn adds_one_of(edit: &ncdb_core::rich_text::Edit, other: &ncdb_core::rich_text::Edit) -> bool {
+    edit.runs().iter().any(|a| {
+        other.runs().iter().any(|b| {
+            a.range.client == b.range.client
+                && a.range.clock < b.range.end()
+                && b.range.clock < a.range.end()
+        })
+    })
+}

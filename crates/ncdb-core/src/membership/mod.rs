@@ -13,6 +13,7 @@
 //! The member certificate of RFC 0003 ("Member certificate") is
 //! [`Certificate`].
 
+mod accounts;
 mod body;
 mod certificate;
 mod current;
@@ -33,6 +34,8 @@ mod rights;
 mod state;
 mod statement;
 
+pub use accounts::one_account;
+pub(crate) use accounts::{AdmissionVerdicts, changed as accounts_changed};
 pub use body::{
     ACCOUNT_KEY_STATEMENT, ACKNOWLEDGEMENT, Action, BodyError, ControlBody, ERASURE_DECISION,
     Entry, GENESIS, KEY_CHAIN, KEY_ENVELOPE, MEMBERSHIP, MembershipEntry, PERSON_KEY, Role, SHRED,
@@ -60,5 +63,5 @@ pub use person_keys::{EarlierShred, PersonKey, WaitingShred};
 pub use resolve::{Resolved, resolve};
 pub use resolver::Resolver;
 pub use rights::SignedOff;
-pub use state::{Grant, MemberState, Rejection, Revocation, Verdict};
+pub use state::{Admission, Grant, MemberState, Rejection, Revocation, Verdict};
 pub use statement::AccountKeyStatement;

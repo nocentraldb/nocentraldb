@@ -4,11 +4,23 @@
 // core folded after each fold of the object. A core without rich text
 // answers `notSupported` (Carsten, 2026-11-27, NOC-538, Q5). The binding,
 // which needs Yjs, is loaded only here (Carsten, 2026-11-27, NOC-564).
+//
+// Once its page is shown again, the tab that owns the database runs a new
+// worker (NOC-332), and the old one gave every lease back. On `reopened`,
+// an open binding opens its lease again, asking for its own client id,
+// pulls what it missed, and writes again a call the new worker refused
+// meanwhile, under the new lease (NOC-647).
+//
+// When the page is hidden, the binding writes what is still unwritten
+// through the core's hide hook, which the tab calls before it gives the
+// database up and whose write it waits for: a page that goes away for
+// good, by a reload, a closed tab or a navigation, runs no later worker
+// that could write it (NOC-648).
 
 import type { Vocabulary } from "../editor.ts";
 import { NcError } from "../error.ts";
 import * as texts from "../texts.ts";
-import type { Binding } from "./binding.ts";
+import type { Binding, RichTextPort } from "./binding.ts";
 import { openRichText } from "./port.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -44,6 +56,8 @@ export const richTextOf =
     lock: unknown,
     supported: () => boolean,
     onChange: (listener: (change: Change) => void) => () => void,
+    onReopened: (listener: () => void) => () => void,
+    onHide: (hook: () => Promise<unknown>) => () => void,
   ) =>
   async (collection: object, id: string, field: string): Promise<Binding> => {
     if (!supported()) {
@@ -54,21 +68,34 @@ export const richTextOf =
     // SDK: the binding is loaded when the first one opens, so the rest of
     // the SDK loads without it (Carsten, 2026-11-27, NOC-564).
     const { bind } = await import("./binding.ts");
-    const { opened, port } = await openRichText(ask, {
-      space,
-      collection: name,
-      id,
-      field,
-    });
+    const target = { space, collection: name, id, field };
+    const { opened, port } = await openRichText(ask, target);
     const vocabulary = vocabularyOf(lock, name, field);
     let stop = () => {};
+    // The lease's port, which a reopened database renews.
+    let current = port;
+    let renewals = 0;
+    let renewing: Promise<void> = Promise.resolve();
+    /** Runs `call` on the current port; one that fails as the lease is renewed runs again under the new one. */
+    const leased = async <T>(call: (port: RichTextPort) => Promise<T>) => {
+      for (;;) {
+        await renewing;
+        const at = renewals;
+        try {
+          return await call(current);
+        } catch (error) {
+          if (renewals === at) throw error;
+        }
+      }
+    };
     const body = bind(
       opened,
       {
-        ...port,
+        pull: (stateVector) => leased((port) => port.pull(stateVector)),
+        write: (update) => leased((port) => port.write(update)),
         close: async () => {
           stop();
-          await port.close();
+          await leased((port) => port.close());
         },
       },
       () => {},
@@ -76,20 +103,9 @@ export const richTextOf =
       // guard knows the vocabulary's.
       { vocabulary, known: () => vocabulary },
     );
-    // The page hidden, the binding writes at once (RFC 0013, "An editor: the binding").
-    const page = (
-      globalThis as {
-        document?: {
-          visibilityState: string;
-          addEventListener(type: string, listener: () => void): void;
-          removeEventListener(type: string, listener: () => void): void;
-        };
-      }
-    ).document;
-    const hidden = () => {
-      if (page?.visibilityState === "hidden") body.hidden().catch(() => {});
-    };
-    page?.addEventListener("visibilitychange", hidden);
+    // The page hidden, the binding writes at once (RFC 0013, "An editor:
+    // the binding"), before the tab gives the database up (NOC-648).
+    const stopHidden = onHide(() => body.hidden());
     const stopChanges = onChange((change) => {
       if (
         change.space === space &&
@@ -99,9 +115,23 @@ export const richTextOf =
         body.folded().catch(() => {});
       }
     });
+    const stopReopened = onReopened(() => {
+      renewals += 1;
+      renewing = (async () => {
+        try {
+          const again = await openRichText(ask, target, body.doc.clientID);
+          current = again.port;
+          body.leased(again.opened.client);
+        } catch {
+          // The lease could not be opened again: the calls fail as before.
+        }
+      })();
+      void renewing.then(() => body.folded().catch(() => {}));
+    });
     stop = () => {
       stopChanges();
-      page?.removeEventListener("visibilitychange", hidden);
+      stopReopened();
+      stopHidden();
     };
     return body;
   };

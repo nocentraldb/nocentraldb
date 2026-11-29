@@ -85,14 +85,15 @@ fn orders() -> [[usize; 3]; 6] {
     ]
 }
 
-/// Folds `updates` in every order, several times over, and asserts one
-/// document and one state.
+/// Folds `updates` in every order of arrival, as the view folds them,
+/// several times over, and asserts one document and one state.
 fn assert_one_state(updates: &[Vec<u8>]) {
     let edits = edits(updates);
-    let first = fold(&edits.iter().collect::<Vec<_>>());
+    let edits: Vec<&Edit> = edits.iter().collect();
+    let first = fold(&edits);
     for _ in 0..8 {
         for order in orders() {
-            let state = fold(&order.map(|n| &edits[n]));
+            let state = rich_text_support::as_the_view_folds(&edits, &order);
             assert_eq!(state.document(), first.document(), "order {order:?}");
             assert_eq!(
                 RichText.state_bytes(&state),

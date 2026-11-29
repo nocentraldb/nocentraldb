@@ -93,7 +93,18 @@ impl Space {
 
     /// A space from this nonce whose genesis names this `model.id`.
     pub fn with_model(creator: Who, nonce: [u8; 16], model_id: [u8; 16]) -> Space {
-        let (genesis, space, first_generation) = genesis(creator, nonce, model_id);
+        let certificate = Certificate::sign(&account(), id(creator), MemberKind::Agent);
+        Space::of(creator, nonce, model_id, certificate)
+    }
+
+    /// A space that `creator` creates with `certificate` in its genesis.
+    pub fn with_certificate(creator: Who, certificate: Certificate) -> Space {
+        Space::of(creator, [7; 16], MODEL, certificate)
+    }
+
+    fn of(creator: Who, nonce: [u8; 16], model_id: [u8; 16], certificate: Certificate) -> Space {
+        let (genesis, space, first_generation) =
+            genesis_certified(creator, nonce, model_id, certificate);
         Space {
             space,
             first_generation,
@@ -373,6 +384,22 @@ impl Space {
         )
     }
 
+    /// A sealed change by `author` under the first generation, stamped
+    /// `clock`: for changes whose author had seen others, whose stamp the
+    /// author's clock raised above theirs (RFC 0002, "The clock").
+    pub fn sealed_at(&mut self, author: Who, clock: u64, operations: Vec<Operation>) -> Change {
+        let sequence = self.next(author);
+        let payload = Payload::new(Hlc(clock), BTreeSet::new(), operations);
+        seal::seal(
+            &key(author),
+            &space_key(),
+            self.space,
+            sequence,
+            self.first_generation,
+            &payload,
+        )
+    }
+
     /// A sealed change by `author` under the first generation.
     pub fn sealed(&mut self, author: Who, operations: Vec<Operation>) -> Change {
         self.sealed_under(author, self.first_generation, operations)
@@ -393,6 +420,17 @@ pub fn dependencies(deps: &[&Change]) -> BTreeSet<ChangeId> {
 /// A genesis by `creator`, an agent, with this nonce and model id: the
 /// change, its space id and its first generation.
 pub fn genesis(creator: Who, nonce: [u8; 16], model_id: [u8; 16]) -> (Change, SpaceId, u64) {
+    let certificate = Certificate::sign(&account(), id(creator), MemberKind::Agent);
+    genesis_certified(creator, nonce, model_id, certificate)
+}
+
+/// A genesis by `creator` with `certificate`, as [`genesis`] writes one.
+pub fn genesis_certified(
+    creator: Who,
+    nonce: [u8; 16],
+    model_id: [u8; 16],
+    certificate: Certificate,
+) -> (Change, SpaceId, u64) {
     let creator_key = key(creator);
     let space = membership::space_id(creator_key.id(), &nonce);
     let first_generation = membership::generation_id(space, creator_key.id(), &[]);
@@ -400,7 +438,7 @@ pub fn genesis(creator: Who, nonce: [u8; 16], model_id: [u8; 16]) -> (Change, Sp
     let genesis = Genesis {
         nonce,
         creator: creator_key.public(),
-        certificate: Certificate::sign(&account(), creator_key.id(), MemberKind::Agent),
+        certificate,
         first_generation,
         model_id: field,
     };

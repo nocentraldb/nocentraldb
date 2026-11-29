@@ -1,0 +1,6 @@
+{
+  "id": "core.refusalNoEnds",
+  "kind": "core",
+  "text": "no ends",
+  "when": "In core.refusalEdgeEndsChanged, for {to}: the edge collection is no longer an edge (RFC 0018, \"`nc.edge`\")."
+}

@@ -65,6 +65,9 @@ impl Model {
                 model.unregistered.insert(name.clone(), unregistered);
             }
             model.collections.insert(name.clone(), fields);
+            if let Some(ends) = &collection.edge {
+                model.edges.insert(name.clone(), ends.clone());
+            }
             let personal: BTreeMap<String, Person> = collection
                 .fields
                 .iter()

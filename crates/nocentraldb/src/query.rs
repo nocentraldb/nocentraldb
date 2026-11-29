@@ -36,6 +36,11 @@ pub struct Query {
 #[derive(Clone, PartialEq)]
 pub struct Cursor(view::Cursor);
 
+/// The targets of one item of a page through a reference: each its
+/// reference's name, its collection and the object as a read gives it.
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) type Targets = Vec<(String, String, Object)>;
+
 /// One page of a query: its objects in index order, the cursor after the
 /// last one, and whether more objects follow it.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,6 +141,63 @@ impl Query {
             has_more,
         })
     }
+}
+
+#[cfg(any(test, feature = "bridge"))]
+impl Query {
+    /// For an index through a reference, per item of `page`, a page of
+    /// this query, the targets it reads through, where they resolve (RFC
+    /// 0018, "The form"); empty for any other index. The bridge gives them
+    /// to the TypeScript SDK as `$targets`; the Rust page has no public
+    /// form of them yet (NOC-643).
+    pub(crate) fn targets(&self, inner: &Inner, page: &Page) -> Result<Vec<Targets>, Error> {
+        let rows: Vec<_> = page
+            .items
+            .iter()
+            .map(|item| (item.space().0, item.id().0))
+            .collect();
+        targets(inner, self, &rows)
+    }
+}
+
+/// The targets each row of a page of an index through a reference reads
+/// through, where they resolve: none for any other index.
+#[cfg(any(test, feature = "bridge"))]
+fn targets(
+    inner: &Inner,
+    query: &Query,
+    rows: &[(CoreSpaceId, ncdb_core::ids::ObjectId)],
+) -> Result<Vec<Targets>, Error> {
+    let through = inner
+        .model
+        .index(&query.collection, &query.index)
+        .is_some_and(|index| index.keys.iter().any(|(key, _)| key.contains('.')));
+    if !through {
+        return Ok(Vec::new());
+    }
+    rows.iter()
+        .map(|(space, id)| {
+            let found = inner
+                .view
+                .through_targets(&query.collection, &query.index, *space, *id)
+                .map_err(crate::error::storage)?;
+            let mut read = Vec::with_capacity(found.len());
+            for (reference, space, id) in found {
+                let collections = match inner.model.field(&query.collection, &reference) {
+                    Some(view::Field::Ref(r)) => r.collections.clone(),
+                    Some(view::Field::Link(l)) => l.collections.clone(),
+                    _ => Default::default(),
+                };
+                for collection in &collections {
+                    if let Some(object) = Object::read(inner, space, collection, id)? {
+                        read.push((reference, collection.clone(), object));
+                        break;
+                    }
+                }
+            }
+            Ok(read)
+        })
+        .collect()
 }
 
 fn lookup(

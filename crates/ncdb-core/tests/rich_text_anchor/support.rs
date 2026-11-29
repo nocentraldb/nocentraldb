@@ -68,12 +68,15 @@ pub fn append(markdown: &str) -> Anchored {
 }
 
 /// A rich-text field, its operations stamped in the order they are
-/// folded here.
+/// folded here unless they bring their author's stamp
+/// ([`Field::agent_at`]).
 pub struct Field {
     pub state: State,
     /// The person's document, which has seen every update folded here.
     pub person: Doc,
     next: u32,
+    /// Every operation folded here, for a fold again in stamp order.
+    received: Vec<Op<Body>>,
 }
 
 impl Field {
@@ -84,6 +87,7 @@ impl Field {
             state: State::default(),
             person: member_doc(client(PERSON), &first),
             next: 0,
+            received: Vec::new(),
         };
         field.fold(PERSON, &first, vec![(client(PERSON), NONCE)]);
         field
@@ -91,25 +95,60 @@ impl Field {
 
     /// Folds an operation of `author`; it must not park.
     pub fn fold(&mut self, author: Member, update: &[u8], clients: Vec<(u64, [u8; 8])>) {
+        let stamp = u64::from(self.next);
+        self.fold_at(author, update, clients, stamp);
+    }
+
+    /// Folds an operation of `author` stamped `stamp`, as the view does:
+    /// one earlier than an operation folded here folds the field again in
+    /// stamp order (RFC 0013, "Folding"), so it may park until then; any
+    /// other must not park.
+    pub fn fold_at(
+        &mut self,
+        author: Member,
+        update: &[u8],
+        clients: Vec<(u64, [u8; 8])>,
+        stamp: u64,
+    ) {
         let op = Op {
             id: self.next,
             author,
             body: Body {
-                stamp: u64::from(self.next),
+                stamp,
                 update: update.to_vec(),
                 clients,
             },
         };
         self.next += 1;
+        let earlier = self.received.iter().any(|r| r.body.stamp > stamp);
+        self.received.push(op.clone());
+        if earlier {
+            self.received.sort_by_key(|r| r.body.stamp);
+            self.state = State::default();
+            for r in &self.received {
+                let edit = decode(r).expect("the operation decodes");
+                let _ = RichText.try_apply(&mut self.state, &edit);
+            }
+            return;
+        }
         let edit = decode(&op).expect("the operation decodes");
-        RichText
-            .try_apply(&mut self.state, &edit)
-            .expect("the operation folds");
+        if RichText.try_apply(&mut self.state, &edit).is_err() {
+            // It names what an earlier operation, still to arrive, holds.
+            assert!(self.received.len() > 1, "the first operation folds");
+        }
     }
 
     /// Folds an update the person made in their document.
     pub fn person(&mut self, update: Vec<u8>) {
         self.fold(PERSON, &update, vec![(client(PERSON), NONCE)]);
+    }
+
+    /// Folds what the agent wrote with the agent's stamp, and gives it to
+    /// the person's document.
+    pub fn agent_at(&mut self, written: &Written, stamp: u64) {
+        let clients = written.clients.iter().map(|(c, n)| (*c, *n)).collect();
+        self.fold_at(AGENT, &written.update, clients, stamp);
+        crate::rich_text_support::apply(&self.person, &written.update);
     }
 
     /// Folds what the agent wrote, and gives it to the person's document.

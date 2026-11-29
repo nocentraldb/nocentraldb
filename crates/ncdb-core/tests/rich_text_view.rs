@@ -135,9 +135,15 @@ fn edits_of_two_members_fold_to_the_same_state_in_any_order() {
     let first = add_block(&a, "paragraph", "Hello");
     let b = doc(client(B));
     rich_text_support::apply(&b, &first);
-    let by_a = space.sealed(A, vec![body_op(A, &first)]);
-    let by_b = space.sealed(B, vec![body_op(B, &type_text(&b, 0, 5, " world"))]);
-    let by_a2 = space.sealed(A, vec![body_op(A, &delete_text(&a, 0, 0, 1))]);
+    // Bob had seen Alice's paragraph, so his clock stamps his change
+    // after it.
+    let by_a = space.sealed_at(A, 10 << 16, vec![body_op(A, &first)]);
+    let by_b = space.sealed_at(
+        B,
+        11 << 16,
+        vec![body_op(B, &type_text(&b, 0, 5, " world"))],
+    );
+    let by_a2 = space.sealed_at(A, 12 << 16, vec![body_op(A, &delete_text(&a, 0, 0, 1))]);
     let mut ends = Vec::new();
     for order in [[&by_a, &by_b, &by_a2], [&by_a2, &by_b, &by_a]] {
         let changes: Vec<&Change> = setup.iter().chain(order).collect();
@@ -152,6 +158,64 @@ fn edits_of_two_members_fold_to_the_same_state_in_any_order() {
     }
     assert_eq!(ends[0], ends[1]);
     assert!(ends[0].1.contains("ello world"), "{}", ends[0].1);
+}
+
+#[test]
+fn an_edit_that_arrives_before_the_edit_it_depends_on_folds_once_that_arrives() {
+    // Alice writes a paragraph, then types into it; nothing else is in
+    // the field. A copy receives the second change first.
+    let (mut space, setup) = space();
+    let a = doc(client(A));
+    let first = space.sealed(A, vec![body_op(A, &add_block(&a, "paragraph", "Hello"))]);
+    let second = space.sealed(A, vec![body_op(A, &type_text(&a, 0, 5, " world"))]);
+    let mut ends = Vec::new();
+    for order in [[&first, &second], [&second, &first]] {
+        let changes: Vec<&Change> = setup.iter().chain(order).collect();
+        let view = view_of(space.space, &changes);
+        for change in order {
+            assert_eq!(
+                view.state(space.space, change.id()),
+                Some(State::Folded { parked: vec![] }),
+                "an honest change is never parked"
+            );
+        }
+        ends.push(body(&view, space.space));
+    }
+    assert_eq!(ends[0], ends[1]);
+    assert_eq!(ends[0].1, "Hello world");
+}
+
+#[test]
+fn an_edit_the_structure_check_refuses_parks_on_every_copy() {
+    // Bob's one character names its origin in Alice's first paragraph and
+    // its right origin in her second.
+    let (mut space, setup) = space();
+    let a = doc(client(A));
+    let one = space.sealed(A, vec![body_op(A, &add_block(&a, "paragraph", "abc"))]);
+    let two = space.sealed(A, vec![body_op(A, &add_block(&a, "paragraph", "def"))]);
+    let update = rich_text_support::Bytes::default()
+        .uint(1)
+        .uint(1)
+        .uint(client(B))
+        .uint(0)
+        .byte(4 | 0x80 | 0x40)
+        .uint(client(A))
+        .uint(2)
+        .uint(client(A))
+        .uint(8)
+        .string("x")
+        .uint(0)
+        .0;
+    let bad = space.sealed(B, vec![body_op(B, &update)]);
+    let mut ends = Vec::new();
+    for order in [[&one, &two, &bad], [&bad, &two, &one]] {
+        let changes: Vec<&Change> = setup.iter().chain(order).collect();
+        let view = view_of(space.space, &changes);
+        assert_eq!(view.state(space.space, bad.id()), Some(parked(0)));
+        ends.push(body(&view, space.space));
+    }
+    assert_eq!(ends[0], ends[1]);
+    assert_eq!(ends[0].1, "abc\n\ndef");
 }
 
 #[test]

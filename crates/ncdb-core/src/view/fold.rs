@@ -19,7 +19,7 @@ use super::model::{Field, FieldState, Model, RESERVED, reserved_name};
 use super::plugin;
 use super::schema::{STAGING, column, objects_in, rows_in, states_in};
 use super::state::{self, ObjectState};
-use super::trace::out_of_indexes;
+use super::trace::{Flags, out_of_indexes};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::change::{Change, Operation};
@@ -326,6 +326,10 @@ impl<'a> SqlFold<'a> {
             field,
         )?;
         let personal = self.model.person(collection, name).is_some();
+        // A rich-text operation that parks still changes the field's
+        // state: it records the latest operation parked on it.
+        #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
+        let mut parked_state: Option<Vec<u8>> = None;
         let folded = match (field, state) {
             (Field::Basic(t), FieldState::Basic(s)) if personal => apply(t, s, operation, origin)
                 .map(|(bytes, read)| {
@@ -361,10 +365,11 @@ impl<'a> SqlFold<'a> {
             }
             #[cfg(ncdb_rich_text)]
             (Field::RichText(t), FieldState::RichText(s)) => {
-                let (folded, displaces) =
+                let folded =
                     super::rich_text_fold::rich_text(t, s, operation, origin, self.placing);
-                self.displaces.set(displaces);
-                folded.map(|bytes| (bytes, None))
+                self.displaces.set(folded.refold);
+                parked_state = folded.parked;
+                folded.result.map(|bytes| (bytes, None))
             }
             _ => unreachable!("a field's state matches its type"),
         };
@@ -385,7 +390,12 @@ impl<'a> SqlFold<'a> {
                 self.write(collection, name, operation.object, bytes, read)?;
                 Ok(())
             }
-            Err(reason) => Err(reason),
+            Err(reason) => {
+                if let Some(bytes) = parked_state.filter(|_| !trace) {
+                    self.write(collection, name, operation.object, bytes, None)?;
+                }
+                Err(reason)
+            }
         })
     }
 
@@ -425,24 +435,6 @@ impl<'a> SqlFold<'a> {
             self.row(&create.collection, object)?;
         }
         Ok(())
-    }
-}
-
-/// What the fold asks of an object's state for every operation.
-#[derive(Clone, Copy, Default)]
-struct Flags {
-    /// The object moved to another space: it is a trace.
-    moved: bool,
-    /// The object is out of the declared indexes: deleted or moved.
-    out: bool,
-}
-
-impl Flags {
-    fn of(state: &ObjectState) -> Flags {
-        Flags {
-            moved: state.object().moved_to().is_some(),
-            out: out_of_indexes(state),
-        }
     }
 }
 
@@ -643,6 +635,20 @@ impl Fold for SqlFold<'_> {
         // A placeholder that does not decode leaves the field as it was.
         let _ = self.fold(origin, operation);
         self.placing = false;
+    }
+
+    fn gives_way(
+        &self,
+        placeholder: (Origin, &Operation),
+        operations: &[(Origin, Operation)],
+    ) -> bool {
+        #[cfg(ncdb_rich_text)]
+        return super::rich_text_fold::field_gives_way(self.model, placeholder, operations);
+        #[cfg(not(ncdb_rich_text))]
+        {
+            let _ = (placeholder, operations);
+            false
+        }
     }
 
     fn take_refolds(&mut self) -> Vec<(ObjectId, String, String)> {
