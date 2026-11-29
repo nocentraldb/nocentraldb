@@ -11,6 +11,7 @@
 // `droppedEdits`, with no content. Internal.
 
 import type { Cbor } from "../cbor.ts";
+import type { DroppedEdit } from "../durability.ts";
 import {
   encodeEntry,
   type OutboxStorage,
@@ -22,17 +23,6 @@ import {
 } from "./outbox.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
-
-/** An entry of the outbox this tab could not write, and deleted. */
-export interface DroppedEdit {
-  readonly space: string;
-  readonly collection: string;
-  readonly id: string;
-  readonly field: string;
-  /** `clientIdTaken`: another writer held its client id; `refused`: the core refused it, with the error's `code`; `unreadable`: it could not be read. */
-  readonly reason: "clientIdTaken" | "refused" | "unreadable";
-  readonly code?: string;
-}
 
 /** The parts of the Web Locks API the outbox uses. */
 export interface Locks {
@@ -255,3 +245,4 @@ export const outboxOf = ({
 };
 
 export type Outbox = ReturnType<typeof outboxOf>;
+export type { DroppedEdit };

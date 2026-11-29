@@ -157,9 +157,9 @@ test("a hidden page puts the unanswered edit into the entry at once, and the ans
 test("a binding opens avoiding the client ids of entries another page holds", async () => {
   const key = outboxKey("default", target, 70);
   items.set(key, encodeEntry(ME, new Uint8Array([1])));
+  held.add(key);
   const { core, calls } = fake();
   const db = await open(core);
-  held.add(key);
   const space = await db.spaces.get(SPACE);
   await space.richText(model.notes, NOTE, "body");
   expect(calls.find((c) => c.call === "richText.open")?.args).toMatchObject({

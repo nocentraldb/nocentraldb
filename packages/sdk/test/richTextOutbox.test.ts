@@ -57,7 +57,7 @@ const outbox = (answer: (args: Record<string, unknown>) => Answer) => {
       asked.push(args);
       const given = answer(args);
       if (given instanceof Error) throw given;
-      return given;
+      return given as never;
     },
     database: "default",
     storage: store,
