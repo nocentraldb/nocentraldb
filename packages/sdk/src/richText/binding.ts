@@ -29,6 +29,10 @@
 //   applies it (Carsten, 2026-11-28, NOC-627).
 // - One UndoManager for the document, which every editor of the binding
 //   uses (Carsten, 2026-11-22, NOC-467).
+// - The document outlives its lease: when another worker takes the
+//   database over, the SDK opens the lease again (richText/space.ts), and
+//   `leased` moves the document to the client id the new lease holds, if
+//   it differs; items written before keep theirs (NOC-647).
 import * as Y from "yjs";
 import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
