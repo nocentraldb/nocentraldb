@@ -1,6 +1,8 @@
 // The Rust device of the end-to-end test with a browser (NOC-178): the
-// example crates/nocentraldb/examples/browser_peer.rs, which it builds into
-// target/sdk-browser/browser_peer and drives one command per line; and a
+// example crates/nocentraldb/examples/browser_peer.rs, which it builds with
+// the compiler cfg `ncdb_rich_text`, in the target directory the crates'
+// rich-text tasks use (NOC-591), into target/sdk-browser/browser_peer and
+// drives one command per line; and a
 // proxy in front of the relay that the test can cut, as the Rust SDK's own
 // sync tests cut theirs.
 import { spawn, spawnSync } from "node:child_process";
@@ -13,12 +15,28 @@ import { ROOT } from "./build.mjs";
 /** The Rust device the test runs. */
 export const PEER = join(ROOT, "target", "sdk-browser", "browser_peer");
 
-/** Builds the Rust device into PEER. */
+/** The target directory of the rich-text build, the crates' rich-text tasks' own. */
+const TARGET = join(ROOT, "target", "rich-text");
+
+/** Builds the Rust device, with rich text, into PEER. */
 export const buildPeer = () => {
   const result = spawnSync(
     "cargo",
-    ["build", "--locked", "-p", "nocentraldb", "--example", "browser_peer"],
-    { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] },
+    [
+      "build",
+      "--locked",
+      "-p",
+      "nocentraldb",
+      "--example",
+      "browser_peer",
+      "--target-dir",
+      TARGET,
+    ],
+    {
+      cwd: ROOT,
+      stdio: ["ignore", "inherit", "inherit"],
+      env: { ...process.env, RUSTFLAGS: "--cfg ncdb_rich_text" },
+    },
   );
   if (result.status !== 0) {
     throw new Error(`cargo build of browser_peer failed (${result.status})`);
@@ -27,7 +45,7 @@ export const buildPeer = () => {
   // A copy beside it, renamed over it: a copy onto the binary another
   // e2e file runs fails with ETXTBSY, and a rename does not (NOC-336).
   const copy = `${PEER}.${process.pid}`;
-  copyFileSync(join(ROOT, "target", "debug", "examples", "browser_peer"), copy);
+  copyFileSync(join(TARGET, "debug", "examples", "browser_peer"), copy);
   renameSync(copy, PEER);
 };
 
