@@ -24,7 +24,8 @@ const query = new URLSearchParams(location.search);
 const phase = query.get("phase") ?? "main";
 let failed = false;
 
-const report = (line: string) => invoke("report", { line: `${phase}: ${line}` });
+const report = (line: string) =>
+  invoke("report", { line: `${phase}: ${line}` });
 
 const check = async (step: string, ok: boolean, detail = "") => {
   if (!ok) failed = true;
@@ -75,7 +76,11 @@ const main = async () => {
 
   await space.write((tx) => {
     for (let i = 0; i < 1000; i += 1) {
-      tx.create(model.tasks, { title: `bulk ${i}`, status: "done", priority: 1000 + i });
+      tx.create(model.tasks, {
+        title: `bulk ${i}`,
+        status: "done",
+        priority: 1000 + i,
+      });
     }
   });
   const start = performance.now();
@@ -87,11 +92,23 @@ const main = async () => {
     label: "second",
     query: `phase=second&space=${space.id}&id=${ids[0]}`,
   });
-  await check("a second window shares the database", await until(() => seen.includes("from second"), 20_000));
+  await check(
+    "a second window shares the database",
+    await until(() => seen.includes("from second"), 20_000),
+  );
 
-  // A write sent on pagehide: whether it leaves the page is measured.
+  // A write sent on pagehide: whether it leaves the page is measured, and
+  // whether any IPC request from pagehide reaches the app's Rust side,
+  // which prints this line when it does.
   addEventListener("pagehide", () => {
-    void space.create(model.tasks, { title: "pagehide", status: "open", priority: 2 });
+    void invoke("report", {
+      line: "main: measured: an IPC request sent on pagehide reached Rust",
+    });
+    void space.create(model.tasks, {
+      title: "pagehide",
+      status: "open",
+      priority: 2,
+    });
   });
   location.href = `index.html?phase=after`;
 };
@@ -101,7 +118,11 @@ const second = async () => {
   const space = await db.spaces.get(query.get("space")!);
   const first = await space.get(model.tasks, query.get("id")!);
   await check("reads the first window's write", first?.title === "first");
-  await space.create(model.tasks, { title: "from second", status: "open", priority: 3 });
+  await space.create(model.tasks, {
+    title: "from second",
+    status: "open",
+    priority: 3,
+  });
   await check("writes", true);
 };
 
@@ -111,8 +132,13 @@ const after = async () => {
   // it for 1 s after the navigation began.
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const all = await titles(db);
-  await check("the database opens again after the navigation", all.includes("first") && all.includes("from second"));
-  await report(`measured: a write sent on pagehide ${all.includes("pagehide") ? "was" : "was not"} committed`);
+  await check(
+    "the database opens again after the navigation",
+    all.includes("first") && all.includes("from second"),
+  );
+  await report(
+    `measured: a write sent on pagehide ${all.includes("pagehide") ? "was" : "was not"} committed`,
+  );
   await db.close();
   await check("close", true);
   await finish();

@@ -143,6 +143,11 @@ if (noKeystore) {
   );
   process.exit(0);
 }
+if (!lines.some((line) => line.includes("sent on pagehide reached Rust"))) {
+  console.log(
+    "E2E main: measured: no IPC request sent on pagehide reached Rust",
+  );
+}
 const failed = lines.filter((line) => line.includes(": FAIL"));
 if (
   result.status !== 0 ||
