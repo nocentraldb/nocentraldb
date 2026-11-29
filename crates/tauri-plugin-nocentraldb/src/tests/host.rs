@@ -152,6 +152,25 @@ fn a_reload_ends_the_old_pages_sessions() {
 }
 
 #[test]
+fn a_call_still_in_flight_when_the_page_reloads_is_answered() {
+    let dir = Dir::new("in-flight");
+    let databases = Databases::with_key_files(&dir.0);
+    let host = Host::new(databases.clone());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (handle, received) = opened(&host, "main", "main", "notes");
+    // The reload begins; the page's last call, sent on pagehide, lands after.
+    let ending = host.ending("main");
+    host.call("main", handle, 1, request(2, "spaces.create", map(&[]))).unwrap();
+    assert!(field(&received.answer(2), "ok").is_some());
+    // A session the next page opens meanwhile is not the old page's.
+    let (next, _) = opened(&host, "main", "main", "notes");
+    runtime.block_on(ending);
+    let call = request(3, "spaces.list", map(&[]));
+    assert_eq!(host.call("main", handle, 2, call.clone()), Err(Refused::NoSession));
+    assert_eq!(host.call("main", next, 1, call), Ok(()));
+}
+
+#[test]
 fn a_close_waits_for_the_pages_writes_and_no_longer_than_the_hold() {
     let dir = Dir::new("closing");
     let host = host(&dir);
