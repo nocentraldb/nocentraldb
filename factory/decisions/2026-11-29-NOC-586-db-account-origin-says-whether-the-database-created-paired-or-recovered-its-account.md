@@ -1,0 +1,6 @@
+# 2026-11-29 · NOC-586 · db.account.origin says whether the database created its account, paired into it or recovered it, kept in the table `origin` beside its log
+
+- Decided by: Carsten, 2026-11-29, on NOC-586 (Option A)
+- Why: an app seeds its first data only on the database that created the account, and a paired device waits for sync, but no public API said which one a database is; apps inferred it from an unconfirmed recovery code. `db.account.origin` is `"created" | "paired" | "recovered"`, read-only, in both SDKs; in Rust `Account::origin()`. RFC 0010's `joined` row cannot carry it, since it goes once the account space arrives and a recovered device writes none, so the database keeps a second one-row table `origin` beside its log, no part of the view and never deleted. The open that draws the account writes `created`, the open that recovers it `recovered`, and a completed pairing `paired`, before the key record is saved and put back if that save fails. It also answers NOC-550's question for a recovered device.
+- Instead of: `db.account.joined`, a boolean that leaves a recovered device out (B); no field, with the guides describing the inference (C).
+- Topics: rfc-0010, rfc-0009, accounts, pairing, recovery, public-names, sdk-rust, sdk-ts, core
