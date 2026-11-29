@@ -486,4 +486,4 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that every member "
 - 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
 - 2026-11-23 · nc.open reports a browser database whose files Chromium dropped in a private window with storageLost (NOC-445)
 - 2026-11-29 · Derive keeps the values of an index through a reference, and a row it fills counts as touched (NOC-570)
-- 2026-11-29 · A rich-text binding keeps what is unanswered as its page hides in an outbox in `localStorage`; a new owner writes it first (NOC-651, NOC-655)
+- 2026-11-29 · A rich-text binding keeps what is unanswered as its page hides in an outbox in `localStorage`; a new owner writes it first (NOC-651, NOC-655, #566)
