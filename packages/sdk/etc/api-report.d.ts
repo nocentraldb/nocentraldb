@@ -380,7 +380,8 @@ export declare class NcError extends Error {
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
 export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
-export type { Db, LaterEdit, Page, Query, Space, Tx } from "./db.ts";
+export type { Db, Page, Query, Space, Tx } from "./db.ts";
+export type { LaterEdit } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
