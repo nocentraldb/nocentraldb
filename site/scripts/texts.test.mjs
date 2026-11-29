@@ -1,7 +1,7 @@
-// Checks the built site's texts against what release 0.1 ships (NOC-360) and
+// Checks the built site's texts against what release 0.2 ships (NOC-360) and
 // against the glossary in docs/glossary.md: no page calls a shipped part
 // "designed" or "not built", every page uses the glossary's terms, and the
-// docs name the limits of 0.1.
+// docs name the limits of 0.2.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -32,7 +32,7 @@ const docsPages = (dir = "docs") =>
     return entry.name === "index.html" ? [path] : [];
   });
 
-test("no docs page says that 0.1's parts are only designed", () => {
+test("no docs page says that 0.2's parts are only designed", () => {
   for (const page of docsPages()) {
     const words = text(page);
     for (const stale of [
@@ -54,10 +54,10 @@ test("no docs page says that 0.1's parts are only designed", () => {
   }
 });
 
-test("getting started says what 0.1 is and links both guides", () => {
+test("getting started says what 0.2 is and links both guides", () => {
   const words = text("docs/index.html");
   for (const fact of [
-    "0.1",
+    "0.2",
     "Chromium, Firefox and Safari",
     "storageUnavailable",
     "waitingForTab",
@@ -76,7 +76,7 @@ test("the RFC list holds every RFC in docs/rfc", () => {
   for (const rfc of rfcs) assert.ok(page.includes(rfc), rfc);
 });
 
-test("the relay page names the two relays 0.1 ships", () => {
+test("the relay page names the two relays 0.2 ships", () => {
   const words = text("docs/concepts/relay/index.html");
   for (const fact of ["ncdb-relay", "SQLite", "AWS", "DynamoDB"])
     assert.ok(words.includes(fact), fact);

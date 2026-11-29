@@ -56,7 +56,7 @@ test("the hero says what it is, in the spec's words", () => {
   for (const line of [
     "A local-first database for people and agents",
     "A server keeps everyone in sync, yet it only ever sees encrypted data.",
-    "NoCentralDB 0.1 is a pre-release: the Rust SDK, the TypeScript SDK in the browser and the server in the middle work today. Names and formats can still change before 1.0.",
+    "NoCentralDB 0.2 is a pre-release: the Rust SDK, the TypeScript SDK in the browser and the server in the middle work today. Names and formats can still change before 1.0.",
     "A Rust SDK, and a TypeScript SDK for the browser: Chromium, Firefox and Safari. One Rust core, natively and as WebAssembly. Open source under MIT or Apache-2.0.",
     "See how it works",
     "Get started",
@@ -105,7 +105,7 @@ test("the code section shows installing and the task model in seven tabs", () =>
 });
 test("the close sits on the yellow ground and links to the docs and the use cases", () => {
   assert.match(html, /<footer[^>]*class="[^"]*closing/);
-  assert.ok(html.includes("Build with 0.1, then tell us where it breaks"));
+  assert.ok(html.includes("Build with 0.2, then tell us where it breaks"));
   for (const href of [
     'href="/docs/"',
     'href="/docs/api/"',
@@ -341,7 +341,7 @@ test("the code section says the SDK handles every key, and names the one secret 
   assert.ok(!text.includes("designed to"), "the old hedge is gone");
 });
 
-test("the fact line promises no mobile SDK, which 0.1 does not ship", () => {
+test("the fact line promises no mobile SDK, which 0.2 does not ship", () => {
   const hero = html.slice(
     html.indexOf('<section class="hero'),
     html.indexOf("</section>"),
@@ -373,11 +373,11 @@ test("the close invites the visitor to contribute, beside the feedback", () => {
   assert.match(close, />Good first issues</);
 });
 
-test("the close's API card describes the calls 0.1 ships, not a design", () => {
+test("the close's API card describes the calls 0.2 ships, not a design", () => {
   const close = html.slice(html.indexOf("<footer"));
   assert.ok(!close.includes("designs them"));
   assert.ok(
-    close.replaceAll("&#39;", "'").includes("The SDK's main calls in 0.1."),
+    close.replaceAll("&#39;", "'").includes("The SDK's main calls in 0.2."),
   );
 });
 
