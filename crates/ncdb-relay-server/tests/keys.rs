@@ -150,7 +150,9 @@ async fn keys_on_another_epoch_gets_epoch_changed() {
     let (addr, _dir) = server().await;
     let (mut creator, _) = Client::member(addr, CREATOR).await;
     let (space, _) = held(&mut creator).await;
-    let asked = creator.ask(&keys_request(4, space.space, &[0xee; 16], 0)).await;
+    let asked = creator
+        .ask(&keys_request(4, space.space, &[0xee; 16], 0))
+        .await;
     assert_eq!(asked, error(Some(4), "epoch_changed"));
 }
 
