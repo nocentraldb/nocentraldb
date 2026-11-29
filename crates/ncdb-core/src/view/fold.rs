@@ -8,27 +8,27 @@
 //! no fields (`super::trace`). Un-folding clears a field's state or an
 //! object's first (`super::clear`).
 
-use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, params};
 
 use super::Error;
 pub(super) use super::columns::open_personal;
-use super::columns::{column_value, personal_column, reference_column};
 use super::fold_statements::{FoldWork, Statements};
-use super::model::{Field, FieldState, Model, RESERVED, reserved_name};
-use super::plugin;
-use super::schema::{STAGING, column, objects_in, rows_in, states_in};
-use super::state::{self, ObjectState};
+use super::kept::Kept;
+#[cfg(ncdb_rich_text)]
+use super::model::Field;
+use super::model::{Model, RESERVED, reserved_name};
+use super::schema::{STAGING, objects_in, rows_in, states_in};
+use super::state::ObjectState;
 use super::trace::{Flags, out_of_indexes};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::change::{Change, Operation};
-use crate::field_op::{Encoding, Origin};
+use crate::field_op::Origin;
 use crate::ids::{ChangeId, ObjectId, SpaceId};
 use crate::keys::PersonKey;
 use crate::log::OperationParkReason;
 use crate::object::ObjectOperation;
-use crate::personal::Place;
 use crate::receive::Fold;
 
 /// The person keys of a space, by person-key id.
@@ -56,7 +56,7 @@ pub(super) struct SqlFold<'a> {
     /// `r_` for a rebuild's staging tables.
     pub(super) prefix: &'static str,
     /// The person keys the fold opens the space's personal values with.
-    keys: &'a PersonKeys,
+    pub(super) keys: &'a PersonKeys,
     /// Whether the space folds by the model the SDK ships: its collections
     /// are then the model's `$` ones, under the names its changes give
     /// without the `$` (NOC-266).
@@ -75,16 +75,19 @@ pub(super) struct SqlFold<'a> {
     /// Whether the rich-text operation just folded is earlier than others
     /// the field holds that give its ids other content (RFC 0013, "The
     /// same id twice").
-    displaces: std::cell::Cell<bool>,
+    pub(super) displaces: std::cell::Cell<bool>,
     /// The fields to fold again in stamp order, as the changes name them.
     refolds: BTreeSet<(ObjectId, String, String)>,
     /// The field a refold in stamp order folds now, by object and field
     /// name, whose state the fold keeps while it runs even on a trace
     /// ([`Fold::refolding`]).
-    refolding: Option<(ObjectId, String)>,
+    pub(super) refolding: Option<(ObjectId, String)>,
     /// Whether the operation folded now is a rejected change's, placed as
     /// placeholders ([`Fold::place`]).
-    placing: bool,
+    pub(super) placing: bool,
+    /// The rich-text fields the view keeps between folds, when this fold
+    /// is a receive's into the view's own tables ([`super::kept`]).
+    pub(super) kept: Option<&'a RefCell<Kept>>,
 }
 
 impl<'a> SqlFold<'a> {
@@ -105,6 +108,15 @@ impl<'a> SqlFold<'a> {
             refolds: BTreeSet::new(),
             refolding: None,
             placing: false,
+            kept: None,
+        }
+    }
+
+    /// The same fold, keeping rich-text fields in `kept` between folds.
+    pub(super) fn with_kept(self, kept: &'a RefCell<Kept>) -> SqlFold<'a> {
+        SqlFold {
+            kept: Some(kept),
+            ..self
         }
     }
 
@@ -180,40 +192,9 @@ impl<'a> SqlFold<'a> {
         }
     }
 
-    /// Writes a field's new state and its read value.
-    fn write(
-        &self,
-        collection: &str,
-        field: &str,
-        object: ObjectId,
-        bytes: Vec<u8>,
-        read: Option<Sql>,
-    ) -> Result<(), Error> {
-        self.statements.execute(
-            &format!(
-                "INSERT INTO {} (space_id, object_id, field, state) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET state = excluded.state",
-                self.states(collection)
-            ),
-            params![self.space.0, object.0, field, bytes],
-        )?;
-        self.row(collection, object)?;
-        if let Some(read) = read {
-            self.statements.execute(
-                &format!(
-                    "UPDATE {} SET {} = ?3 WHERE space_id = ?1 AND object_id = ?2",
-                    self.rows(collection),
-                    column(field)
-                ),
-                params![self.space.0, object.0, read],
-            )?;
-        }
-        Ok(())
-    }
-
     /// Makes sure `c_<collection>` has a row for the object; a new row
     /// takes whether the object is out of the indexes.
-    fn row(&self, collection: &str, object: ObjectId) -> Result<(), Error> {
+    pub(super) fn row(&self, collection: &str, object: ObjectId) -> Result<(), Error> {
         let inserted = self.statements.execute(
             &format!(
                 "INSERT INTO {} (space_id, object_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
@@ -247,7 +228,7 @@ impl<'a> SqlFold<'a> {
     }
 
     /// Whether the object is a trace and out of the indexes, read once.
-    fn flags(&self, object: ObjectId) -> Result<Flags, Error> {
+    pub(super) fn flags(&self, object: ObjectId) -> Result<Flags, Error> {
         if let Some(flags) = self.objects.borrow().get(&object) {
             return Ok(*flags);
         }
@@ -307,98 +288,6 @@ impl<'a> SqlFold<'a> {
         Ok(())
     }
 
-    /// Folds a field operation the model knows, or says why it parks.
-    fn fold_field(
-        &self,
-        origin: Origin,
-        operation: &Operation,
-    ) -> Result<Result<(), OperationParkReason>, Error> {
-        let collection = &operation.collection;
-        let name = operation.field.as_deref().expect("a field operation");
-        let field = self.model.field(collection, name).expect("a known field");
-        let state = load(
-            &self.statements,
-            self.prefix,
-            self.space,
-            collection,
-            name,
-            operation.object,
-            field,
-        )?;
-        let personal = self.model.person(collection, name).is_some();
-        // A rich-text operation that parks still changes the field's
-        // state: it records the latest operation parked on it.
-        #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))]
-        let mut parked_state: Option<Vec<u8>> = None;
-        let folded = match (field, state) {
-            (Field::Basic(t), FieldState::Basic(s)) if personal => apply(t, s, operation, origin)
-                .map(|(bytes, read)| {
-                    let place = Place {
-                        space: self.space,
-                        object: operation.object,
-                        person_key: [0; 16],
-                        collection,
-                        field: name,
-                    };
-                    (
-                        bytes,
-                        Some(personal_column(t, place, read.value, self.keys)),
-                    )
-                }),
-            (Field::Basic(t), FieldState::Basic(s)) => apply(t, s, operation, origin)
-                .map(|(bytes, read)| (bytes, Some(column_value(read.value)))),
-            (Field::Link(t), FieldState::Basic(s)) => apply(t, s, operation, origin)
-                .map(|(bytes, read)| (bytes, Some(column_value(read.value)))),
-            (Field::Ref(t), FieldState::Basic(s)) => apply(t, s, operation, origin)
-                .map(|(bytes, read)| (bytes, Some(reference_column(read.value)))),
-            (Field::Person(t), FieldState::Basic(s)) => {
-                apply(t, s, operation, origin).map(|(bytes, _)| (bytes, None))
-            }
-            (Field::Set(t), FieldState::Set(s)) => {
-                apply(t, s, operation, origin).map(|(bytes, _)| (bytes, None))
-            }
-            (Field::Links(t), FieldState::Set(s)) => {
-                apply(t, s, operation, origin).map(|(bytes, _)| (bytes, None))
-            }
-            (Field::Plugin(t), FieldState::Plugin(s)) => {
-                plugin::apply(t, &s, operation, origin)?.map(|bytes| (bytes, None))
-            }
-            #[cfg(ncdb_rich_text)]
-            (Field::RichText(t), FieldState::RichText(s)) => {
-                let folded =
-                    super::rich_text_fold::rich_text(t, s, operation, origin, self.placing);
-                self.displaces.set(folded.refold);
-                parked_state = folded.parked;
-                folded.result.map(|bytes| (bytes, None))
-            }
-            _ => unreachable!("a field's state matches its type"),
-        };
-        // The trace of a moved object keeps no field: the operation is
-        // decoded and folded, so that it parks as on every copy, but the
-        // view keeps nothing of it (RFC 0016). Whether a rich-text
-        // operation parks depends on the field's state, so a refold in
-        // stamp order decides it, keeping the state while it runs.
-        let trace = self.flags(operation.object)?.moved
-            && self.refolding != Some((operation.object, name.to_owned()));
-        #[cfg(ncdb_rich_text)]
-        if trace && matches!(field, Field::RichText(_)) {
-            self.displaces.set(true);
-        }
-        Ok(match folded {
-            Ok(_) if trace => Ok(()),
-            Ok((bytes, read)) => {
-                self.write(collection, name, operation.object, bytes, read)?;
-                Ok(())
-            }
-            Err(reason) => {
-                if let Some(bytes) = parked_state.filter(|_| !trace) {
-                    self.write(collection, name, operation.object, bytes, None)?;
-                }
-                Err(reason)
-            }
-        })
-    }
-
     fn fold_object_operation(
         &mut self,
         object: ObjectId,
@@ -436,47 +325,6 @@ impl<'a> SqlFold<'a> {
         }
         Ok(())
     }
-}
-
-/// The merge state of a field, empty when nobody wrote it.
-pub(super) fn load(
-    statements: &Statements<'_>,
-    prefix: &str,
-    space: SpaceId,
-    collection: &str,
-    field_name: &str,
-    object: ObjectId,
-    field: &Field,
-) -> Result<FieldState, Error> {
-    let bytes: Option<Vec<u8>> = statements.query_row(
-        &format!(
-            "SELECT state FROM {} WHERE space_id = ?1 AND object_id = ?2 AND field = ?3",
-            states_in(prefix, collection)
-        ),
-        params![space.0, object.0, field_name],
-        |r| r.get(0),
-    )?;
-    Ok(match (bytes, field.empty()) {
-        (None, empty) => empty,
-        (Some(bytes), FieldState::Basic(_)) => FieldState::Basic(state::basic(&bytes)?),
-        (Some(bytes), FieldState::Set(_)) => FieldState::Set(state::set(&bytes)?),
-        (Some(bytes), FieldState::Plugin(_)) => FieldState::Plugin(bytes),
-        #[cfg(ncdb_rich_text)]
-        (Some(bytes), FieldState::RichText(_)) => FieldState::RichText(state::rich_text(&bytes)?),
-    })
-}
-
-/// Decodes `operation` with its field type, applies it to `state`, and
-/// returns the new state's bytes and read value.
-fn apply<T: Encoding>(
-    field_type: &T,
-    mut state: T::State,
-    operation: &Operation,
-    origin: Origin,
-) -> Result<(Vec<u8>, T::Read), OperationParkReason> {
-    let op = field_type.decode(operation, origin)?;
-    field_type.apply(&mut state, &op);
-    Ok((field_type.state_bytes(&state), field_type.read(&state)))
 }
 
 impl Fold for SqlFold<'_> {

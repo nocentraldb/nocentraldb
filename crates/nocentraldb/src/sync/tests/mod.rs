@@ -16,6 +16,8 @@ mod admission;
 mod auth;
 mod backoff;
 mod codes;
+mod compacted;
+mod compacting;
 mod confirmed;
 mod counts;
 mod edge_moves;
