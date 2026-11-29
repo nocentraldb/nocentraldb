@@ -30,6 +30,13 @@ const fake = (richText: boolean) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: { call: string; args: Record<string, unknown> }[] = [];
   const state = new Y.Doc();
+  // Each open answers a new handle, as a new worker's would, and the
+  // client id asked for, or `next.client` when none is asked for or the
+  // one asked for is `taken`.
+  let opens = 0;
+  const next = { client: 77, taken: false };
+  // Called on a write before it is answered; a non-null answer is the error.
+  let onWrite: (args: Record<string, unknown>) => unknown = () => null;
   const core: Core = {
     call: async (bytes) => {
       const { id, call, args } = decode(bytes) as {
@@ -44,16 +51,25 @@ const fake = (richText: boolean) => {
         case "spaces.get":
           return encode({ id, ok: args.space });
         case "richText.open":
+          opens += 1;
           return encode({
             id,
             ok: {
-              lease: 4,
-              client: 77,
+              lease: 3 + opens,
+              client: next.taken
+                ? next.client
+                : ((args.client as number | undefined) ?? next.client),
               clock: 0,
               writable: true,
               state: Y.encodeStateAsUpdate(state),
             },
           });
+        case "richText.write": {
+          const error = onWrite(args);
+          if (error) return encode({ id, error });
+          Y.applyUpdate(state, args.update as Uint8Array);
+          return encode({ id, ok: { change: "c" } });
+        }
         case "richText.pull":
           return encode({
             id,
@@ -70,7 +86,16 @@ const fake = (richText: boolean) => {
   };
   const send = (message: Record<string, unknown>) =>
     listener?.(encode(message));
-  return { core, calls, send, state };
+  return {
+    core,
+    calls,
+    send,
+    state,
+    next,
+    failWrites: (given: typeof onWrite) => {
+      onWrite = given;
+    },
+  };
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -130,13 +155,83 @@ test("a fold of the object pulls what the binding lacks; a fold of another does 
   );
 });
 
+// Another worker took the database over (NOC-332), and the old one gave
+// every lease back: the open binding opens again, asking for its own client
+// id, and pulls what it missed under the new handle (NOC-647).
+test("a reopened database opens the binding again under its own client id and pulls", async () => {
+  const { core, calls, send, state } = fake(true);
+  const db = await connect(core, { model, lock, inMemory: true } as never);
+  const space = await db.spaces.get(SPACE);
+  const body = await space.richText(model.notes, NOTE, "body");
+  const p = new Y.XmlElement("paragraph");
+  state.getXmlFragment("default").insert(0, [p]);
+  send({ event: "reopened", sync: null });
+  await settle();
+  await settle();
+  const opens = calls.filter((c) => c.call === "richText.open");
+  expect(opens.map((c) => c.args.client)).toEqual([undefined, 77]);
+  const pulls = calls.filter((c) => c.call === "richText.pull");
+  expect(pulls.map((c) => [c.args.lease, c.args.client])).toEqual([[5, 77]]);
+  expect(body.doc.getXmlFragment("default").toString()).toBe(
+    "<paragraph></paragraph>",
+  );
+});
+
+// A write the old worker never answered, which the new one refuses, is
+// written again under the new lease, and the binding stays writable.
+test("a write refused as another worker took over is written again under the new lease", async () => {
+  const { core, calls, send, state, failWrites } = fake(true);
+  const db = await connect(core, { model, lock, inMemory: true } as never);
+  const space = await db.spaces.get(SPACE);
+  const body = await space.richText(model.notes, NOTE, "body");
+  failWrites((args) => {
+    if (args.lease !== 4) return null;
+    send({ event: "reopened", sync: null });
+    return { code: "invalidValue", message: "no rich-text binding 4 is open" };
+  });
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText("Vor dem Wechsel")]);
+  body.doc.getXmlFragment("default").insert(0, [p]);
+  await body.hidden();
+  await settle();
+  const writes = calls.filter((c) => c.call === "richText.write");
+  expect(writes.map((c) => c.args.lease)).toEqual([4, 5]);
+  expect(body.status).toEqual({ status: "shown" });
+  expect(state.getXmlFragment("default").toString()).toBe(
+    "<paragraph>Vor dem Wechsel</paragraph>",
+  );
+});
+
+// Another binding took the client id meanwhile: the binding writes on
+// under the client id its new lease holds.
+test("a binding whose client id was taken meanwhile writes under its new lease's", async () => {
+  const { core, calls, send, state, next } = fake(true);
+  const db = await connect(core, { model, lock, inMemory: true } as never);
+  const space = await db.spaces.get(SPACE);
+  const body = await space.richText(model.notes, NOTE, "body");
+  Object.assign(next, { client: 78, taken: true });
+  send({ event: "reopened", sync: null });
+  await settle();
+  await settle();
+  expect(body.doc.clientID).toBe(78);
+  const p = new Y.XmlElement("paragraph");
+  body.doc.getXmlFragment("default").insert(0, [p]);
+  await body.hidden();
+  const write = calls.filter((c) => c.call === "richText.write").at(-1);
+  expect([write?.args.lease, write?.args.client]).toEqual([5, 78]);
+  expect([...state.store.clients.keys()]).toEqual([78]);
+});
+
 test("close gives the lease back and stops pulling", async () => {
   const { core, calls, send } = fake(true);
   const db = await connect(core, { model, lock, inMemory: true } as never);
   const space = await db.spaces.get(SPACE);
   const body = await space.richText(model.notes, NOTE, "body");
   await body.close();
-  expect(calls.at(-1)).toEqual({ call: "richText.close", args: { lease: 4 } });
+  expect(calls.at(-1)).toEqual({
+    call: "richText.close",
+    args: { lease: 4, client: 77 },
+  });
   send({
     event: "folded",
     folds: [
