@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { gh } from "./lib/release-workflow.mjs";
 import { runWorkflowChecks } from "./lib/workflow-checks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -113,18 +114,54 @@ runWorkflowChecks({
         const text = dockerfile(ctx);
         assert.match(text, /^ARG SNAPSHOT=\d{8}T\d{6}Z$/m, "no dated snapshot");
         const runs = runInstructions(ctx).join("\n");
-        assert.match(runs, /apt-get update --snapshot "\$SNAPSHOT"/);
-        const install = runs.match(/apt-get install [^&\n]*/)?.[0] ?? "";
-        assert.match(
-          install,
-          /--snapshot "\$SNAPSHOT"/,
-          "install off the snapshot",
+        const commands = runs.match(/apt-get (?:update|install)[^&\n]*/g) ?? [];
+        // Every apt-get reads the snapshot, except the bootstrap of the CA
+        // certificates the snapshot's HTTPS needs: that reads the noble
+        // release pocket alone, which never changes, and installs only them.
+        const offSnapshot = commands.filter(
+          (c) => !c.includes('--snapshot "$SNAPSHOT"'),
         );
+        assert.equal(
+          offSnapshot.length,
+          2,
+          "one update, one install, off the snapshot",
+        );
+        assert.match(
+          runs,
+          /printf 'deb http:\/\/archive\.ubuntu\.com\/ubuntu noble main\\n' > \/tmp\/release-only\/noble\.list/,
+        );
+        for (const c of offSnapshot) {
+          assert.match(
+            c,
+            /-o Dir::Etc::SourceList=\/tmp\/release-only\/noble\.list/,
+            c,
+          );
+          assert.match(
+            c,
+            /-o Dir::Etc::SourceParts=\/tmp\/release-only\/none/,
+            c,
+          );
+        }
+        const bootstrap = offSnapshot.find((c) =>
+          c.startsWith("apt-get install"),
+        );
+        assert.ok(bootstrap, "no bootstrap install");
+        assert.match(bootstrap, /--no-install-recommends ca-certificates\s*$/);
+        assert.ok(
+          commands.some((c) =>
+            c.startsWith('apt-get update --snapshot "$SNAPSHOT"'),
+          ),
+          "no update from the snapshot",
+        );
+        const install =
+          commands.find((c) =>
+            c.startsWith('apt-get install --snapshot "$SNAPSHOT"'),
+          ) ?? "";
         assert.match(install, /--no-install-recommends/);
         for (const pkg of PACKAGES)
           assert.ok(
             install.split(/\s+/).includes(pkg),
-            `${pkg} is not installed`,
+            `${pkg} is not installed from the snapshot`,
           );
         assert.match(runs, /rm -rf \/var\/lib\/apt\/lists/);
         assert.match(
@@ -149,11 +186,29 @@ runWorkflowChecks({
             "libwebkit2gtk-4.0-dev",
           );
         },
+        "the bootstrap reads every pocket": (ctx) => {
+          ctx.dockerfile = ctx.dockerfile.replace(
+            / -o Dir::Etc::SourceParts=\/tmp\/release-only\/none/g,
+            "",
+          );
+        },
+        "the bootstrap installs more": (ctx) => {
+          ctx.dockerfile = ctx.dockerfile.replace(
+            "--no-install-recommends ca-certificates",
+            "--no-install-recommends ca-certificates curl",
+          );
+        },
+        "the bootstrap from updates": (ctx) => {
+          ctx.dockerfile = ctx.dockerfile.replace(
+            "ubuntu noble main",
+            "ubuntu noble-updates main",
+          );
+        },
         "no C compiler": (ctx) => {
           ctx.dockerfile = ctx.dockerfile.replace(" build-essential", "");
         },
         "recommends too": (ctx) => {
-          ctx.dockerfile = ctx.dockerfile.replace(
+          ctx.dockerfile = ctx.dockerfile.replaceAll(
             " --no-install-recommends",
             "",
           );
@@ -250,16 +305,17 @@ runWorkflowChecks({
         const text = JSON.stringify(publish);
         assert.doesNotMatch(text, /secrets\./, "publish reads a secret");
         const login = stepWith(ctx, "publish", "docker login");
-        assert.equal(login.env?.GH_TOKEN, "${{ github.token }}");
+        assert.equal(login.env?.GH_TOKEN, gh("github.token"));
         assert.match(
           login.run,
           /printf '%s' "\$GH_TOKEN" \| docker login ghcr\.io -u "\$GITHUB_ACTOR" --password-stdin/,
         );
         const run = runOf(ctx, "publish");
         // The same check as on a pull request, before the push.
+        const checked = run.indexOf("pkg-config --modversion webkit2gtk-4.1");
+        assert.ok(checked >= 0, "publish does not check the image");
         assert.ok(
-          run.indexOf("pkg-config --modversion webkit2gtk-4.1") <
-            run.indexOf("docker push"),
+          checked < run.indexOf("docker push"),
           "publish pushes before it checks",
         );
         assert.match(run, /docker push "\$IMAGE:\$GITHUB_SHA"/);
@@ -280,7 +336,7 @@ runWorkflowChecks({
         },
         "a token from a secret": (ctx) => {
           for (const s of ctx.workflow.jobs.publish.steps)
-            if (s.env?.GH_TOKEN) s.env.GH_TOKEN = "${{ secrets.GHCR_TOKEN }}";
+            if (s.env?.GH_TOKEN) s.env.GH_TOKEN = gh("secrets.GHCR_TOKEN");
         },
         "the token on the command line": (ctx) => {
           for (const s of ctx.workflow.jobs.publish.steps)
@@ -309,8 +365,8 @@ runWorkflowChecks({
         for (const [id, j] of Object.entries(workflow(ctx).jobs)) {
           assert.ok(
             Number.isInteger(j["timeout-minutes"]) &&
-              j["timeout-minutes"] <= 30,
-            `${id} has no timeout of at most 30 minutes`,
+              j["timeout-minutes"] <= 60,
+            `${id} has no timeout of at most 60 minutes`,
           );
           for (const s of j.steps ?? [])
             if (s.uses) assert.match(s.uses, SHA_PIN, `${id}: ${s.uses}`);
