@@ -75,9 +75,7 @@ test("an open while the last worker is still stopping waits for it and runs in i
   expect(started[0]?.sent).toEqual(["stop"]);
   started[0]?.send({ stopped: "idle" });
   expect(started).toHaveLength(1);
-  expect(decode(started[0]?.sent[1] as Uint8Array)).toEqual(
-    decode(request(1)),
-  );
+  expect(decode(started[0]?.sent[1] as Uint8Array)).toEqual(decode(request(1)));
   started[0]?.send({ answer: encode({ id: 1, ok: [] }) });
   expect(decode(await answered)).toEqual({ id: 1, ok: [] });
 });
@@ -89,9 +87,7 @@ test("an open while the last worker is still stopping starts a new worker once t
   const answered = reopened.call(request(1));
   started[0]?.send({ stopped: "ended" });
   expect(started).toHaveLength(2);
-  expect(decode(started[1]?.sent[0] as Uint8Array)).toEqual(
-    decode(request(1)),
-  );
+  expect(decode(started[1]?.sent[0] as Uint8Array)).toEqual(decode(request(1)));
   started[1]?.send({ answer: encode({ id: 1, ok: [] }) });
   expect(decode(await answered)).toEqual({ id: 1, ok: [] });
 });
