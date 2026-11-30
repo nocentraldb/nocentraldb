@@ -102,7 +102,7 @@ npx ncdb model build
 npx ncdb model check
 ```
 
-`npx ncdb` runs the same code as the `ncdb` that `cargo install ncdb` installs, compiled to WebAssembly, so it reads the same options, writes the same lock and says the same. Like that `ncdb`, it runs the schema with Node.js 24 or later, here the Node.js that runs `npx`. The schema module must load as an ES module: give the app's `package.json` `"type": "module"`. The SDK's alphas, betas and releases carry the bin from 0.2 on. `ncdb model check` fits a CI step: it fails when the lock is missing or out of date.
+`npx ncdb` runs the same code as the `ncdb` that `cargo install ncdb` installs, compiled to WebAssembly, so it reads the same options, writes the same lock and says the same. Like that `ncdb`, it runs the schema with Node.js 24 or later, here the Node.js that runs `npx`. The schema module must load as an ES module: give the app's `package.json` `"type": "module"`. The SDK's alphas, betas and releases carry the bin from 0.2 on. `ncdb model check` fits a CI step: it fails when the lock is missing or out of date. To hold a pull request's lock against the base branch's, write the base branch's lock to a file and run `npx ncdb model check --against <that file>`: it reads no schema, passes when the project's lock is an additive change of it, and fails, exiting with 1, when either lock is missing or cannot be read, or the change is refused.
 
 Each program below is a version of `apps/my-tasks/src/app.ts`. Build it and serve the page:
 

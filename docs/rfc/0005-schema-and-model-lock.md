@@ -279,6 +279,7 @@ An index is local: it is built from the view on each device and never travels in
 ncdb model build            # reads ./model.ts, writes ./model.lock.json
 ncdb model build --model src/model.ts --lock src/model.lock.json
 ncdb model check            # in CI: fails if the lock is out of date or the change is not additive
+ncdb model check --against base.lock.json   # in CI: fails if ./model.lock.json is not an additive change of base.lock.json
 ```
 
 The lock is JSON, in one canonical form, so a reviewer reads the change to the model in the pull request, and every runtime parses it the same way. The forms not taken:
@@ -694,6 +695,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `ncdb model build` | Reads the schema and the previous lock, checks the change, writes `model.lock.json` | RFC 0001 |
 | `ncdb model check` | The same check, writes nothing, fails if the lock is out of date or the change is refused | new |
 | `--model`, `--lock` | The paths of the schema module and the lock; defaults `./model.ts` and `./model.lock.json` | new |
+| `ncdb model check --against <base lock> [<new lock>]` | Reads no schema; fails unless the new lock (default `--lock`) is an additive change of the base lock, by the same rule (NOC-704) | new |
 
 **`model.lock.json`** (an on-disk format):
 

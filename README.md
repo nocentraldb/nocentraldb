@@ -80,11 +80,12 @@ export type Task = nc.Infer<typeof model.tasks>;
 
 ### Build model.lock.json
 
-`ncdb model build` reads the schema and the previous lock, refuses a change that old clients could not read, and writes `model.lock.json`. `ncdb model check` runs the same check in CI and writes nothing:
+`ncdb model build` reads the schema and the previous lock, refuses a change that old clients could not read, and writes `model.lock.json`. `ncdb model check` runs the same check in CI and writes nothing. `ncdb model check --against` compares two locks and reads no schema: it passes when the new lock, the project's unless a second path names another, is an additive change of the base lock, such as the base branch's:
 
 ```sh
 ncdb model build
 ncdb model check
+ncdb model check --against main.lock.json
 ```
 
 ### Open a database
