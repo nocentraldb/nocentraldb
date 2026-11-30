@@ -169,6 +169,22 @@ tasks:
     inputs:
       - "/factory/decisions/**/*"
       - "/scripts/decisions.mjs"
+  rfc-refs:
+    # NOC-524: every RFC sidecar, docs/rfc/NNNN.refs.md, names for each
+    # decided statement of its RFC what decided it: each section is a heading
+    # of the RFC, each quote still stands once in its section, each cited
+    # decision file exists and no later one supersedes it, each ticket id has
+    # the form of factory/CONFIG.md, and each GENESIS or RFC quote still
+    # stands there (docs/rfc/README.md, "The sidecar"). It reads the decision
+    # log through scripts/decisions.mjs.
+    command: "node scripts/rfc-refs.mjs --check"
+    inputs:
+      - "/docs/rfc/**/*"
+      - "/factory/decisions/**/*"
+      - "/factory/GENESIS.md"
+      - "/factory/CONFIG.md"
+      - "/scripts/rfc-refs.mjs"
+      - "/scripts/decisions.mjs"
   texts:
     # Every text a developer reads from the SDKs, the ncdb command line and
     # the core lives in texts/, one file per text (NOC-329, NOC-512): each
@@ -423,6 +439,7 @@ tasks:
       - "~:test"
       - "~:fragments"
       - "~:decisions"
+      - "~:rfc-refs"
       - "~:test-changes"
       - "~:texts"
       - "~:version"

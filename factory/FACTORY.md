@@ -2,9 +2,9 @@
 
 This file says how work moves from the owner's intent to merged code, with agents doing the work in between. It holds nothing about the product: that is `factory/GENESIS.md`. Every value that differs between repositories (the owner, the tracker, the number of agents, the gate command) lives in `factory/CONFIG.md`.
 
-To use the factory in another repository, copy `FACTORY.md` and `roles/` unchanged, fill in `CONFIG.md`, and write that repository's `GENESIS.md`. `roles/pm.md` and `roles/coder.md` are the working instructions for the two kinds of agent sessions. Every agent reads all three before it starts; where they disagree, GENESIS.md wins on what to build, CONFIG.md on the values, and this file on the process.
+To use the factory in another repository, copy `FACTORY.md` and `roles/` unchanged, fill in `CONFIG.md`, and write that repository's `GENESIS.md`. `roles/pm.md`, `roles/coder.md` and `roles/design-reviewer.md` are the working instructions for the three kinds of agent sessions. Every agent reads all three before it starts; where they disagree, GENESIS.md wins on what to build, CONFIG.md on the values, and this file on the process.
 
-## The four parts
+## The five parts
 
 ```mermaid
 flowchart TD
@@ -16,6 +16,8 @@ flowchart TD
     a1 --> pr["Draft PR<br/>gate green, reviewed by pm"]
     a2 --> pr
     a3 --> pr
+    pr -.->|RFC PRs| reviewer["Design reviewer<br/>checks each decided statement's reference"]
+    reviewer -.->|report| gate
     pr --> approve{Owner approves?}
     approve -->|changes asked| pr
     approve -->|yes| main["main<br/>pm merges"]
@@ -26,6 +28,7 @@ flowchart TD
 - **Sink: the tracker.** Holds every piece of intended work as a ticket. Tickets outlive every session and every agent.
 - **Gate: pm.** The one agent between the tracker and the coding agents. It decides what runs, reviews what comes back, and is the only agent the owner talks to.
 - **Drain: the coding agents.** As many as CONFIG.md allows, each on one ticket.
+- **Check: the design reviewer.** A fresh session for each round of review of an RFC pull request. It checks that every statement the RFC decides has a reference that covers it, and reports to pm. It reads and reports; it never edits.
 
 The factory runs for days without the owner, up to the point where a PR is ready. The merge rule in CONFIG.md says which PRs wait for the owner's review, such as every design decision, and which pm may merge itself, such as a faithful implementation of a decided design. The owner's review is the bottleneck by design; pm keeps it small by listing the waiting PRs in the daily note and keeping PRs small.
 
@@ -38,9 +41,10 @@ A ticket moves through these steps. Each step has one owner, and nothing skips a
 3. **Ready.** A ticket is ready when its dependencies are done or are open PRs it can build on, and nothing in it needs the owner.
 4. **Assigned.** pm hands the ticket to a coding agent, if a lane is free and no running agent touches the same files.
 5. **Built.** The agent works on the ticket's own branch, runs the gate until it is green, and opens a draft PR that names the ticket.
-6. **Reviewed.** pm reviews the PR against the ticket and GENESIS.md. The agent fixes what pm, CI or a reviewer finds.
-7. **Waiting for the owner.** When the merge rule in CONFIG.md reserves the PR for the owner, pm lists it in the daily note, and it waits until the owner approves it. A PR the merge rule lets pm merge skips this step, and pm lists it in the next daily note after the merge. CONFIG.md says whether the PR still holds its lane while it waits; its coding session stays open either way, to answer review.
-8. **Merged.** pm merges, closes the ticket, and archives the coding session, which frees its lane if it still held one.
+6. **Design review.** A PR that adds an RFC or changes a decided one carries the RFC's sidecar, which names what decided each statement (`docs/rfc/README.md`, "The sidecar"). pm starts a design reviewer on it, a session that did not write the RFC (`roles/design-reviewer.md`). The agent answers each finding, and pm starts a fresh reviewer for the next round, until the reviewer approves. Every other PR skips this step.
+7. **Reviewed.** pm reviews the PR against the ticket and GENESIS.md, and a PR that follows a decided RFC against its sidecar. The agent fixes what pm, CI or a reviewer finds.
+8. **Waiting for the owner.** When the merge rule in CONFIG.md reserves the PR for the owner, pm lists it in the daily note, and it waits until the owner approves it. A PR the merge rule lets pm merge skips this step, and pm lists it in the next daily note after the merge. CONFIG.md says whether the PR still holds its lane while it waits; its coding session stays open either way, to answer review.
+9. **Merged.** pm merges, closes the ticket, and archives the coding session, which frees its lane if it still held one.
 
 A ticket that depends on an unmerged PR does not wait: its agent branches from that PR (a stacked PR), and pm merges the stack in order.
 
@@ -54,6 +58,7 @@ pm does:
 - Decides which ready tickets run, and which may run side by side so that no two agents edit the same files.
 - Starts coding agents up to the number in CONFIG.md, plus an expedite lane when the owner calls a ticket urgent. It winds that lane down once the ticket ships.
 - Reviews every PR before it reaches the owner, and sends it back when it does not meet its ticket or GENESIS.md.
+- Starts a design reviewer on every RFC PR, and shows the owner three of its pairs, picked at random, as a spot check of the reviewer.
 - Records its own calls in the decision log.
 - Writes the daily note.
 
@@ -72,6 +77,7 @@ pm never:
 - **Small files, one concern each.** No code or test file grows past the limit in CONFIG.md. A file that would is a sign that it mixes concerns: split it along them, in its own refactor commit with the tests green, instead of letting it grow.
 - **Rewrite, don't append a correction.** When a change makes existing text wrong or incomplete, rewrite the passage so that it reads as one consistent statement, as if it had been written that way from the start. Never leave the old sentence and add one that takes it back ("it sees more than that", "that is not all").
 - **Green before ready.** Run the gate command from CONFIG.md until it passes. Never weaken a gate to get there.
+- **An RFC carries its references.** A PR that adds an RFC or changes a decided one writes the RFC's sidecar, one line for each statement that decides something, with what decided it (`docs/rfc/README.md`, "The sidecar"). A statement nothing decided yet is a question for the owner, through pm, never a sentence that passes for decided.
 - **Say why a test gets weaker.** A PR that removes a test, skips one, removes an assertion or changes an expected value carries a `Test-change: <reason>` trailer in one of its commits, with the reason in words. The gate (`repo:test-changes`) and the `changes` check in CI hold the PR until it does; pm reads the reason in review, and the daily note lists the PR.
 - **Promises become tickets.** Anything you would do "later" goes into a ticket or the PR, never only into your session: the session ends, the ticket stays.
 - **Record your calls.** A decision a reviewer could question and that binds work after your ticket is done goes into the decision log with the ticket id. A choice that matters only inside your ticket goes on the ticket as a comment.
@@ -138,6 +144,7 @@ The factory runs in Claude Code cloud sessions, in the environment named in CONF
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | pm            | One long-lived cloud session. A scheduled task wakes it at a fixed interval to look at the tracker and the running agents, and once a day for the note. A new pm session takes over the scheduled tasks and the running coding sessions from the old one, so there is only ever one pm. |
 | Coding agents | One cloud session per ticket, started by pm, each in its own container on its own branch. pm sends it the ticket id, its own session id and the pointer to `roles/coder.md`, nothing else; the agent reads the rest.                                                                    |
+| Design review | One fresh cloud session per round of review of an RFC PR, started by pm with the PR number and pm's session id. It holds no lane, posts its report on the PR, tells pm, and pm archives it.                                                                                     |
 | PR follow-up  | Each coding session subscribes to its PR, so CI results and review comments wake it.                                                                                                                                                                                                    |
 | Messages      | pm and the coding sessions talk through session messages. The owner talks only to pm.                                                                                                                                                                                                   |
 | Expedite lane | pm starts one more session for an urgent ticket and archives it once the ticket is merged.                                                                                                                                                                                              |
