@@ -11,4 +11,4 @@
   7. Changed from the proposal: `@nocentraldb/sdk` becomes publishable with NOC-176's first slice, and its alphas are published to npm under the dist-tag `alpha`. The alpha job and the owner's first manual publish are the follow-up NOC-281; docs/release-management.md already describes the alpha dist-tag, so RFC 0009 records only what concerns the SDK's API.
 - RFC 0009 records points 2 to 6 in "Open and close", "Queries and indexes", "Errors" and "Public names".
 - Instead of: a `nocentraldb::wasm` module, which would make `OpenOptions::browser` a public Rust name; an option that names the worker's URL; no upper bound on `take`; a fingerprint object in TypeScript; publishing only with the first beta.
-- Topics: sdk-ts, browser, api, wasm, release
+- Topics: sdk-ts, browser, api, wasm, release, rfc-0009

@@ -5,5 +5,5 @@
 - Instead of: a hand-written `select!` replacement to avoid tokio's "macros" feature, which would duplicate tokio's and the session already uses `select!`; reading the download with `arrayBuffer()`, which takes a body of any size before it can be checked; an SDK refusal of `ws://` in a browser, which the owner did not take (NOC-245, 3A): the browser refuses it on an `https://` page, and the database then stays offline; `web_sys::WorkerGlobalScope::fetch`, which a window lacks.
 - What this does not do: the browser's tab ownership, `db.close()` in the browser, and the TypeScript SDK, which name the browser database publicly (NOC-176). The AWS backend's bucket CORS rule is written in RFC 0007 but built with that backend.
 - Tests: `ncdb-relay-server/tests/cors.rs` (preflight and headers); `wasm_tests` in Node (a database with a relay opens and goes offline); `browser::tests::sync` in Chromium against the local relay, which the `sdk-keys` harness builds and starts (two databases share a space; a 300 KiB change through `fetch()` from another origin).
-- Topics: sdk-rust, sync, wasm, browser, relay
+- Topics: sdk-rust, sync, wasm, browser, relay, rfc-0009, rfc-0007
 - Supersedes: 2026-11-11-NOC-175-the-sdk-on-wasm32-in-memory-first.md
