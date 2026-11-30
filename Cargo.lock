@@ -5046,7 +5046,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-nocentraldb"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nocentraldb",
  "serde_json",
