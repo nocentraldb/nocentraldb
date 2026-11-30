@@ -14,12 +14,6 @@ categories = ["database", "gui"]
 links = "tauri-plugin-nocentraldb"
 # The test app is a workspace of its own and never part of the package.
 exclude = ["tests/app"]
-# publish-crates builds every crate on ubuntu-latest without WebKitGTK,
-# which the release workflow may not install from apt (NOC-221), so CI
-# skips this crate and the owner's pm publishes it by hand after the
-# other crates of a beta (NOC-685, owner 2026-11-30). A follow-up moves it
-# into publish-crates.
-publish = false
 
 [dependencies]
 # The bridge the page speaks, public only with this feature (NOC-669, Q9).
