@@ -160,7 +160,7 @@ fn a_space_whose_key_has_not_arrived_is_listed_as_joining_with_its_role_and_no_m
 #[test]
 fn a_space_the_relay_named_before_any_change_of_it_is_joining_without_a_role() {
     let db = database();
-    let space = [9; 16];
+    let space = ncdb_core::ids::SpaceId([9; 16]);
     {
         let mut inner = db.lock();
         let state = SpaceState::new(space, inner.member.key());

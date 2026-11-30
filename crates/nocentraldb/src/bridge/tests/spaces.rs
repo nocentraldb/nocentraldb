@@ -29,7 +29,7 @@ fn spaces_list_names_each_spaces_model() {
 
 #[test]
 fn a_joining_space_is_listed_with_joining_true_and_a_null_model() {
-    let id = crate::id::SpaceId([9; 16]);
+    let id = crate::id::SpaceId(ncdb_core::ids::SpaceId([9; 16]));
     let joining = crate::list::SpaceInfo {
         id,
         role: None,

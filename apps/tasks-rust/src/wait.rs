@@ -55,7 +55,7 @@ pub async fn synced(
             *waiting.borrow_mut() = format!("the space {id} to arrive");
             let mut spaces = db.spaces().subscribe();
             while let Some(list) = next(&mut spaces).await {
-                if list.iter().any(|info| info.id == id) {
+                if list.iter().any(|info| info.id == id && !info.joining) {
                     break;
                 }
             }

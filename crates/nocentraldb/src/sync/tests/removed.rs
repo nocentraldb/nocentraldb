@@ -98,7 +98,8 @@ fn listed_without_a_role(member: &Db, space: &Space) -> bool {
         == vec![SpaceInfo {
             id: space.id(),
             role: None,
-            model: SpaceModel::Ours,
+            joining: false,
+            model: Some(SpaceModel::Ours),
         }]
 }
 
@@ -192,7 +193,8 @@ async fn a_removed_member_added_again_syncs_the_space_again() {
             == vec![SpaceInfo {
                 id: shared.on_admin.id(),
                 role: Some(Role::Writer),
-                model: SpaceModel::Ours,
+                joining: false,
+                model: Some(SpaceModel::Ours),
             }]
     })
     .await;
