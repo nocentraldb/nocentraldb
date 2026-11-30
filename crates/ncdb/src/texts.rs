@@ -129,7 +129,7 @@ pub(crate) fn additive(from: impl std::fmt::Display, to: impl std::fmt::Display)
 /// `againstMissing`: `ncdb model check --against` when there is no lock at the
 /// base lock's path.
 pub(crate) fn against_missing(lock: impl std::fmt::Display) -> String {
-    format!("{lock}: missing; there is no base lock to compare with.")
+    format!("{lock}: missing; --against needs the base lock to compare with.")
 }
 
 /// `unknownOption`: `ncdb model build` given an option other than `--model` or

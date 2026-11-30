@@ -1,6 +1,6 @@
 {
   "id": "cli.againstMissing",
   "kind": "cli",
-  "text": "{lock}: missing; there is no base lock to compare with.",
+  "text": "{lock}: missing; --against needs the base lock to compare with.",
   "when": "`ncdb model check --against` when there is no lock at the base lock's path."
 }

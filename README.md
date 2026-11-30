@@ -85,7 +85,7 @@ export type Task = nc.Infer<typeof model.tasks>;
 ```sh
 ncdb model build
 ncdb model check
-ncdb model check --against main.lock.json
+ncdb model check --against base.lock.json
 ```
 
 ### Open a database

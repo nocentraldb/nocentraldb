@@ -170,7 +170,7 @@ fn a_missing_lock_is_refused() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "base.lock.json: missing; there is no base lock to compare with.\n"
+        "base.lock.json: missing; --against needs the base lock to compare with.\n"
     );
     let dir = project(&[("base.lock.json", EXAMPLE)]);
     let run = ncdb(&dir, &["model", "check", "--against", "base.lock.json"]);
