@@ -73,7 +73,9 @@ impl Spaces<'_> {
     /// joining, with no model, until the copy holds its genesis and a space
     /// key that opens the `model.id` the genesis names, while
     /// [`Spaces::get`] answers `NotFound` for it; and as open from then on
-    /// (Carsten, 2026-11-29, NOC-637, NOC-654).
+    /// (Carsten, 2026-11-29, NOC-637, NOC-654). A space the member is
+    /// removed from before it opens leaves the list, since it can never
+    /// open (Carsten, 2026-11-30, NOC-706).
     pub async fn list(&self) -> Result<Vec<SpaceInfo>, Error> {
         Ok(list(&self.db.lock()))
     }
@@ -102,7 +104,10 @@ impl Spaces<'_> {
 /// the account space is no app space, so it is left out (RFC 0010, "The
 /// account space"). An account space the member is still joining cannot be
 /// told from an app space yet, since its genesis seals the `model.id`, so
-/// it is listed as joining until it opens.
+/// it is listed as joining until it opens. A space the member was removed
+/// from while it was still joining is left out too, since it can never
+/// open (NOC-706): the relay answered `not_member` or `removed_member` for
+/// it, or the copy folded the member's removal.
 fn list(inner: &Inner) -> Vec<SpaceInfo> {
     let member = inner.member.key().id();
     let account = crate::account::id();
@@ -110,20 +115,27 @@ fn list(inner: &Inner) -> Vec<SpaceInfo> {
         .spaces
         .iter()
         .filter(|(_, state)| state.checks.model_id() != Some(account))
-        .map(|(&space, state)| {
+        .filter_map(|(&space, state)| {
             let model = state
                 .checks
                 .model_id()
                 .map(|model| SpaceModel::of(model, inner.model_id));
-            SpaceInfo {
-                id: SpaceId(space),
-                role: match crate::sync::stopped(inner, space) {
-                    true => None,
-                    false => state.checks.resolved().role(member).map(Role::of),
-                },
-                joining: model.is_none(),
-                model,
+            let resolved = state.checks.resolved();
+            let removed = crate::sync::stopped(inner, space)
+                || (resolved.role(member).is_none() && resolved.member(member).is_some());
+            let joining = model.is_none();
+            if joining && removed {
+                return None;
             }
+            Some(SpaceInfo {
+                id: SpaceId(space),
+                role: match removed {
+                    true => None,
+                    false => resolved.role(member).map(Role::of),
+                },
+                joining,
+                model,
+            })
         })
         .collect()
 }
