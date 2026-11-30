@@ -86,7 +86,7 @@ const mutants = {
     /is superseded by 2026-11-29-NOC-674-a-tauri-app-keeps/,
   ],
   "a cited decision file is gone": [
-    (read, write, dir) => rmSync(join(dir, "factory/decisions", CLOSE_HOLD)),
+    (_read, _write, dir) => rmSync(join(dir, "factory/decisions", CLOSE_HOLD)),
     /is not in factory\/decisions\//,
   ],
   "GENESIS no longer holds a quoted sentence": [
