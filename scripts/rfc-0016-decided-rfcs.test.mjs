@@ -35,7 +35,7 @@ test("RFC 0016 computes later edits from the log and keeps space.inspect out of 
   );
 });
 
-test("RFC 0016 and RFC 0009 refuse a set plugin field for now, deciding nothing", () => {
+test("RFC 0016 and RFC 0009 refuse a set plugin field until its plugin defines how its field moves", () => {
   for (const file of [
     "docs/rfc/0016-moving-an-object.md",
     "docs/rfc/0009-sdk-api.md",
@@ -43,11 +43,17 @@ test("RFC 0016 and RFC 0009 refuse a set plugin field for now, deciding nothing"
     const text = read(file);
     assert.match(
       text,
-      /plugin field (that )?holds a value[^.]*refused for now|for now, an object whose plugin field holds a value/,
+      /plugin field (that )?holds a value[^\n]*until its plugin defines how its field moves/,
       file,
     );
     assert.match(text, /`error\.movePluginLater`/, file);
     assert.match(text, /NOC-489/, file);
+    assert.match(text, /NOC-692/, file);
+    assert.doesNotMatch(
+      text,
+      /How (a|such a) plugin field moves is open/,
+      file,
+    );
   }
 });
 
