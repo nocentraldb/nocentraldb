@@ -23,7 +23,29 @@ fn spaces_list_names_each_spaces_model() {
     };
     assert_eq!(field(entry, "id"), Some(&space));
     assert_eq!(field(entry, "role"), Some(&text("admin")));
+    assert_eq!(field(entry, "joining"), Some(&Value::Bool(false)));
     assert_eq!(field(entry, "model"), Some(&text("ours")));
+}
+
+#[test]
+fn a_joining_space_is_listed_with_joining_true_and_a_null_model() {
+    let id = crate::id::SpaceId([9; 16]);
+    let joining = crate::list::SpaceInfo {
+        id,
+        role: None,
+        joining: true,
+        model: None,
+    };
+
+    let list = crate::bridge::events::space_list(&[joining]);
+
+    let [entry] = entries(&list) else {
+        panic!("one space: {list:?}")
+    };
+    assert_eq!(field(entry, "id"), Some(&text(&id.to_string())));
+    assert_eq!(field(entry, "role"), Some(&Value::Null));
+    assert_eq!(field(entry, "joining"), Some(&Value::Bool(true)));
+    assert_eq!(field(entry, "model"), Some(&Value::Null));
 }
 
 #[test]

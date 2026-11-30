@@ -15,7 +15,8 @@ const lock = { model: { id: "00112233445566778899aabbccddeeff" } };
 const SPACE = "0123456789abcdef0123456789abcdef";
 const OTHER = "fedcba9876543210fedcba9876543210";
 
-const ONE = [{ id: SPACE, role: "admin", model: "ours" }];
+const ONE = [{ id: SPACE, role: "admin", joining: false, model: "ours" }];
+const JOINING = { id: OTHER, role: null, joining: true, model: null };
 const LEFT = {
   code: "spaceLeft",
   text: "This member keeps its copy of everything it received before now. Until an admin rotates the space key, the others write under a key it still holds.",
@@ -37,6 +38,12 @@ const fake = (list: unknown[] = ONE) => {
         case "spaces.follow":
           return encode({ id, ok: list });
         case "spaces.get":
+          if (args.space === OTHER) {
+            return encode({
+              id,
+              error: { code: "notFound", message: "no such space" },
+            });
+          }
           return encode({ id, ok: args.space });
         case "space.status":
           return encode({ id, ok: { role: "admin" } });
@@ -60,13 +67,41 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("db.spaces.list gives each space's model", async () => {
   const { core } = fake([
-    { id: SPACE, role: "admin", model: "ours" },
-    { id: OTHER, role: null, model: "another" },
+    { id: SPACE, role: "admin", joining: false, model: "ours" },
+    { id: OTHER, role: null, joining: false, model: "another" },
   ]);
   const db = await connect(core, { model, lock });
   expect(await db.spaces.list()).toEqual([
-    { id: SPACE, role: "admin", model: "ours" },
-    { id: OTHER, role: null, model: "another" },
+    { id: SPACE, role: "admin", joining: false, model: "ours" },
+    { id: OTHER, role: null, joining: false, model: "another" },
+  ]);
+});
+
+test("db.spaces.list gives a space being joined with joining true and no model (NOC-659)", async () => {
+  const { core } = fake([...ONE, JOINING]);
+  const db = await connect(core, { model, lock });
+  expect(await db.spaces.list()).toEqual([...ONE, JOINING]);
+});
+
+test("db.spaces.get on a space being joined is notFound (NOC-659)", async () => {
+  const { core } = fake([...ONE, JOINING]);
+  const db = await connect(core, { model, lock });
+  await expect(db.spaces.get(OTHER)).rejects.toMatchObject({
+    code: "notFound",
+  });
+});
+
+test("db.spaces.subscribe gives the joining entry, then the opened one (NOC-659)", async () => {
+  const { core, send } = fake([...ONE, JOINING]);
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  db.spaces.subscribe((all) => seen.push(all));
+  await settle();
+  const opened = { id: OTHER, role: "writer", joining: false, model: "ours" };
+  send({ event: "spaces", spaces: [...ONE, opened] });
+  expect(seen).toEqual([
+    [...ONE, JOINING],
+    [...ONE, opened],
   ]);
 });
 
@@ -79,7 +114,10 @@ test("db.spaces.subscribe gives the list, then each new list the core sends", as
   expect(seen).toEqual([ONE]);
   expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(1);
 
-  const two = [...ONE, { id: OTHER, role: "writer", model: "ours" }];
+  const two = [
+    ...ONE,
+    { id: OTHER, role: "writer", joining: false, model: "ours" },
+  ];
   send({ event: "spaces", spaces: two });
   expect(seen).toEqual([ONE, two]);
 
@@ -135,7 +173,8 @@ test("their types are RFC 0009's", async () => {
   const { core } = fake();
   const db = await connect(core, { model, lock });
   type Entry = Awaited<ReturnType<typeof db.spaces.list>>[number];
-  expectTypeOf<Entry["model"]>().toEqualTypeOf<"ours" | "another">();
+  expectTypeOf<Entry["model"]>().toEqualTypeOf<"ours" | "another" | null>();
+  expectTypeOf<Entry["joining"]>().toEqualTypeOf<boolean>();
   expectTypeOf(db.spaces.subscribe)
     .parameter(0)
     .toEqualTypeOf<(spaces: Entry[]) => void>();
