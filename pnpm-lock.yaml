@@ -227,6 +227,9 @@ importers:
 
   packages/sdk:
     devDependencies:
+      '@tauri-apps/api':
+        specifier: 2.13.0
+        version: 2.13.0
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -616,6 +619,9 @@ packages:
   '@sqlite.org/sqlite-wasm@3.54.1-build1':
     resolution: {integrity: sha512-foW427VBLJ3G87bsnvQTZCc9zYe0Fq1wH0pz1I6BlKLKXcArIAyTkHtq0iT2llmhcMQt9T/p6l5PpQQh+6O8uQ==}
     engines: {node: '>=22'}
+
+  '@tauri-apps/api@2.13.0':
+    resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
 
   '@tiptap/core@3.35.0':
     resolution: {integrity: sha512-jrtRrAfgL7bXd2ecy0T7G4b6ozwzW9h67B3iQsDmgu7PWytkqbrUPFrki6LjyysrxZEK4jqgRMNCvfe2Yx2fKg==}
@@ -1503,6 +1509,8 @@ snapshots:
   '@rolldown/pluginutils@1.0.1': {}
 
   '@sqlite.org/sqlite-wasm@3.54.1-build1': {}
+
+  '@tauri-apps/api@2.13.0': {}
 
   '@tiptap/core@3.35.0(@tiptap/pm@3.35.0)':
     dependencies:

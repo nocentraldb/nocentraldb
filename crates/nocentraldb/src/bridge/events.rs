@@ -36,6 +36,8 @@ pub struct Events {
     /// The sync's asks for an admission (RFC 0015) and for the relay URL
     /// (NOC-496), for the SDK to answer.
     pub(super) asks: super::asks::Asks,
+    /// The session these events go to, which gets the asks it holds.
+    pub(super) session: u64,
 }
 
 /// The guarded value of `mutex`, poisoned or not.
@@ -100,7 +102,7 @@ impl Events {
                 ("view", super::reports::view(&view)),
             ])));
         }
-        for ask in self.asks.take() {
+        for ask in self.asks.take(self.session) {
             messages.push(cbor::encode(&ask));
         }
         for (space, watch) in self.spaces().iter_mut() {
@@ -179,7 +181,7 @@ impl Events {
             }
             if guard(&events.durability).changed(cx.waker())
                 || guard(&events.view).changed(cx.waker())
-                || events.asks.changed(cx)
+                || events.asks.changed(events.session, cx)
             {
                 return Poll::Ready(());
             }

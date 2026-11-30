@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>tauri-plugin-nocentraldb test app</title>
+<script>
+  // A page error before page.js reports anything still reaches the app.
+  addEventListener("error", (event) =>
+    window.__TAURI_INTERNALS__.invoke("report", { line: `page: FAIL page error (${event.message})` }));
+  addEventListener("unhandledrejection", (event) =>
+    window.__TAURI_INTERNALS__.invoke("report", { line: `page: FAIL unhandled (${event.reason})` }));
+</script>
+<script type="module" src="./page.js"></script>
+<body>
+  <p id="state">running</p>
+</body>
+</html>

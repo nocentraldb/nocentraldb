@@ -12,6 +12,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./tauri": {
+      "types": "./dist/tauri/index.d.ts",
+      "default": "./dist/tauri/index.js"
     }
   },
   "bin": {
@@ -24,13 +28,18 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
+    "@tauri-apps/api": "2.13.0",
     "@types/node": "24.19.2",
     "yjs": "13.6.33"
   },
   "peerDependencies": {
+    "@tauri-apps/api": "2.13.0",
     "yjs": "13.6.33"
   },
   "peerDependenciesMeta": {
+    "@tauri-apps/api": {
+      "optional": true
+    },
     "yjs": {
       "optional": true
     }

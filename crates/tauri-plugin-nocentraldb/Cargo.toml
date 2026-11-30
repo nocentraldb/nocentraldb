@@ -1,0 +1,42 @@
+[package]
+name = "tauri-plugin-nocentraldb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+description = "NoCentralDB in a Tauri app (RFC 0020): the core runs natively in the app's Rust process, and the page reaches it through @nocentraldb/sdk/tauri."
+keywords = ["tauri", "tauri-plugin", "local-first", "database", "sync"]
+categories = ["database", "gui"]
+# Tauri's build script finds a plugin's commands and permissions through
+# this key.
+links = "tauri-plugin-nocentraldb"
+# The test app is a workspace of its own and never part of the package.
+exclude = ["tests/app"]
+
+[dependencies]
+# The bridge the page speaks, public only with this feature (NOC-669, Q9).
+nocentraldb = { workspace = true, features = ["bridge"] }
+# Pinned exactly, as every Rust dependency is (NOC-669, Q5): an app uses
+# the Tauri release the plugin was built with. Without its default
+# features, the plugin builds on any runtime, the app's or the tests'
+# mock runtime.
+tauri = { version = "=2.13.0", default-features = false }
+# A session's calls in order, its 1 s hold on close, and its task; the
+# version the SDK pins.
+tokio = { version = "=1.54.1", default-features = false, features = ["sync", "time", "macros"] }
+
+[build-dependencies]
+# Generates the permissions of the plugin's commands (RFC 0020, "The
+# security boundary"); the release that goes with tauri 2.13.0.
+tauri-plugin = { version = "=2.8.0", features = ["build"] }
+
+[dev-dependencies]
+# The mock runtime, for the commands' tests without a WebView, and a
+# capability the tests grant at run time.
+tauri = { version = "=2.13.0", default-features = false, features = ["test", "dynamic-acl"] }
+# The JSON body of a refused request, in the commands' tests. The version
+# Cargo.lock already holds.
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }

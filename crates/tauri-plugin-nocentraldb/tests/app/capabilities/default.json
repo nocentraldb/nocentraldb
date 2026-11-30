@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The test app's windows reach the plugin: the grant RFC 0020's README shows, here for both windows the test opens.",
+  "windows": ["main", "second"],
+  "permissions": ["core:default", "nocentraldb:default"]
+}

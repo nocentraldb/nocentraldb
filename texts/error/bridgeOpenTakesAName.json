@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeOpenTakesAName",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "in a Tauri app, open takes a name of 1 to 64 of a–z, 0–9, - and _, never inMemory or a path",
+  "when": "The Tauri plugin, on open from a page: a name that breaks the browser's rule, inMemory, or no name."
+}
