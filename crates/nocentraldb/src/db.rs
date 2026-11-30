@@ -292,6 +292,7 @@ impl Db {
                 options.new_keys(code.as_ref())
             })
             .await?;
+            ncdb_core::open_marks::mark("db.place");
             placed.drawn = drawn.get();
             return Db::open_placed(options, None, &keys::store::platform, Some(placed));
         }
@@ -425,12 +426,14 @@ impl Db {
                 view.set_origin(origin).map_err(view_error)?;
             }
         }
+        ncdb_core::open_marks::mark("db.view");
         let origin = view.origin().map_err(view_error)?;
         let model = Arc::new(crate::account::app_model(view.model()));
         let mut spaces: BTreeMap<_, _> = view
             .spaces()
             .map(|space| (space, SpaceState::from_log(&view, space, keys.member.key())))
             .collect();
+        ncdb_core::open_marks::mark("db.from_log");
         // A shred held before this device kept when (NOC-218) starts its
         // age now.
         for (space, state) in &mut spaces {
@@ -439,6 +442,7 @@ impl Db {
             // The device holds the person keys it kept again (NOC-547).
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
+        ncdb_core::open_marks::mark("db.shreds_person_keys");
         let inner = Inner {
             view,
             model,
@@ -467,8 +471,11 @@ impl Db {
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
         crate::account::settle(&mut inner)?;
+        ncdb_core::open_marks::mark("db.settle");
         crate::account::reconcile(&mut inner)?;
+        ncdb_core::open_marks::mark("db.reconcile");
         crate::moving::resume(&mut inner)?;
+        ncdb_core::open_marks::mark("db.moving");
         let inner = Arc::new(Mutex::new(inner));
         // A rebuild of the view runs in the background (RFC 0009, step 4),
         // in a thread, which wasm32 does not start yet.
@@ -477,6 +484,7 @@ impl Db {
         if let Some(relay) = options.relay {
             sync::start(&inner, relay);
         }
+        ncdb_core::open_marks::mark("db.sync_start");
         Ok(Db { inner })
     }
 
