@@ -1,7 +1,8 @@
 //! The members a space lists (RFC 0009, "Invitations and members"; the
 //! Rust shapes the owner decided on NOC-203, Carsten, 2026-11-11): each
 //! current member's id, its account's fingerprint, its kind from its
-//! certificate, its role and whether it is this member. The id is what
+//! certificate, a sub-agent's parent, its role and whether it is this
+//! member. The id is what
 //! [`Members::remove`] and [`Members::set_role`] take.
 
 use ncdb_core::membership;
@@ -54,6 +55,11 @@ pub struct MemberInfo {
     pub linked_to: Option<Fingerprint>,
     /// Whether it is a device, an agent or a sub-agent.
     pub kind: MemberKind,
+    /// For a sub-agent, the member id of the agent that signed its
+    /// certificate, which the certificate holds (RFC 0003, "Sub-agents get
+    /// an ad-hoc space"). `None` for devices and agents (Carsten,
+    /// 2026-11-30, NOC-684 A).
+    pub parent: Option<MemberId>,
     /// Its role in the space.
     pub role: Option<Role>,
     /// Whether it is this database's own member (`self` is a Rust
@@ -92,6 +98,7 @@ impl Members<'_> {
                     account,
                     linked_to,
                     kind: MemberKind::of(member.certificate.kind),
+                    parent: member.certificate.parent.map(MemberId),
                     role: Some(Role::of(role)),
                     is_self: id == me,
                 })

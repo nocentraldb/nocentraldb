@@ -286,8 +286,8 @@ fn members_list_names_a_sub_agents_parent_and_no_one_elses() {
         account,
     ))
     .expect("the test lock opens");
-    let child = now(Db::open(OpenOptions::new(lock).in_memory().sub_agent()))
-        .expect("the test lock opens");
+    let child =
+        now(Db::open(OpenOptions::new(lock).in_memory().sub_agent())).expect("the test lock opens");
     let project = space(&agent);
     now(project.members().add(&now(child.invitation()), writer())).unwrap();
     let args = map(&[("space", text(&project.id().to_string()))]);
