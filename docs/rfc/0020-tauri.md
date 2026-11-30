@@ -136,7 +136,7 @@ Inside the core, `nocentraldb::bridge` today owns one database. Its state splits
 With the core in the app's process, nothing of the browser's storage rules applies:
 
 - **No tabs, no worker, no OPFS.** There is no lock per transaction, no syncing tab, no `BroadcastChannel`, and no Web Lock ([RFC 0012](0012-multi-tab-browser-storage.md)). `waitingForTab` never appears in `db.durability`.
-- **No handover after a hidden page.** The browser SDK stops a hidden page's worker and starts a new one when the page shows again ([RFC 0006, "The browser"](0006-local-view.md#the-browser)); in Tauri, a session outlives its page being hidden, and the rich-text binding never has to open its lease again under a new worker.
+- **No handover after a hidden page.** The browser SDK gives a hidden page's database up and, when the page shows again, opens it again in the worker it kept, with a new core ([RFC 0006, "The browser"](0006-local-view.md#the-browser); NOC-698); in Tauri, a session outlives its page being hidden, and the rich-text binding never has to open its lease again under a new core.
 - **No `storageLost` and no `storageUnavailable` for a missing OPFS.** The WebView keeps nothing the SDK needs, so nothing of it can be dropped. A database whose keystore entry is gone fails with `storageFailed`, as the Rust SDK's does.
 - **No out-of-memory trap of a wasm core.** A panic in the native core while it answers a call fails that call with `storageFailed`, and every later call of that session fails the same way, with a text that tells the app to open the database again, as a trapped wasm core does today.
 
