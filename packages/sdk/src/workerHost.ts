@@ -39,9 +39,17 @@ type FromWorker = {
   stale?: true;
 };
 
+/** A worker on its way back from a closed database; `take`, once an open waits for it, gets it when it is idle, or undefined when it ended. */
+type Stopping = { take?: (worker: WorkerLike | undefined) => void };
+
 /** Starts the core in a worker: one that an earlier database gave back, or a new one from `spawn`. */
 export const workers = (spawn: () => WorkerLike) => {
   const idle = new Set<WorkerLike>();
+  // Workers still giving their database back: `db.close()` resolves before
+  // they are done, so the next open waits for one instead of starting a
+  // new worker, which would need the network. A new worker waits for the
+  // same moment anyway, for the worker lock (NOC-352).
+  const stopping: Stopping[] = [];
 
   /** Keeps `worker` for the next open; one that fails while it waits is dropped. */
   const park = (worker: WorkerLike) => {
@@ -50,49 +58,63 @@ export const workers = (spawn: () => WorkerLike) => {
     worker.onerror = () => idle.delete(worker);
   };
 
+  /** Hands a worker that stopped to the open waiting for it, or keeps it for the next one. */
+  const stopped = (entry: Stopping, worker: WorkerLike | undefined) => {
+    const at = stopping.indexOf(entry);
+    if (at !== -1) stopping.splice(at, 1);
+    if (entry.take) entry.take(worker);
+    else if (worker) park(worker);
+  };
+
   return (): Core => {
-    const reused: WorkerLike | undefined = idle.values().next().value;
-    if (reused !== undefined) idle.delete(reused);
-    let worker = reused ?? spawn();
+    let worker: WorkerLike | undefined;
+    // Requests sent before this open has its worker, while it waits for
+    // one that is stopping.
+    const early: Uint8Array[] = [];
     // A reused worker's requests, copied until its first answer, so that
     // a new worker can take them over when it turns out `stale`.
-    let unconfirmed: Uint8Array[] | undefined = reused && [];
+    let unconfirmed: Uint8Array[] | undefined;
     const waiting: ((answer: Uint8Array) => void)[] = [];
     let failed: Error | undefined;
     // Set once this open gave the worker back: a later call must not reach
     // the database the next open runs in it.
     let given = false;
+    // Where this open's worker reports once it gave the database back.
+    let leaving: Stopping | undefined;
     const failing: ((error: Error) => void)[] = [];
     // Events before `connect` listens, such as the first `relay` ask while
     // the database opens, are held for it (NOC-571).
     const events = heldEvents();
-    // The worker sends `{answer}` for each request, in order, `{event}`
-    // for what the core reports unasked, and `{stopped}` once it gave the
-    // database back.
     const send = (request: Uint8Array) => {
+      if (worker === undefined) return void early.push(request);
       unconfirmed?.push(request.slice());
       worker.postMessage(request, [request.buffer]);
     };
+    const closedNow = () => {
+      const closed = new NcError("closed", texts.DATABASE_CLOSED);
+      for (const fail of failing.splice(0)) fail(closed);
+      waiting.length = 0;
+    };
+    // The worker sends `{answer}` for each request, in order, `{event}`
+    // for what the core reports unasked, `{stopped}` once it gave the
+    // database back, and `{stale}` when, reused, it could not open it.
     const bind = (bound: WorkerLike) => {
       bound.onmessage = (message: MessageEvent<FromWorker>) => {
-        const { answer, event, stopped, stale } = message.data;
+        const { answer, event, stopped: done, stale } = message.data;
         if (stale) {
           // It ended without answering: a new worker runs what it took.
           const taken = unconfirmed ?? [];
           unconfirmed = undefined;
           if (given) {
-            const closed = new NcError("closed", texts.DATABASE_CLOSED);
-            for (const fail of failing.splice(0)) fail(closed);
-            waiting.length = 0;
-            return;
+            if (leaving) stopped(leaving, undefined);
+            return closedNow();
           }
-          worker = spawn();
-          bind(worker);
+          attach(spawn(), false);
           for (const request of taken) send(request);
           return;
         }
-        if (stopped !== undefined) {
-          if (stopped === "idle") park(bound);
+        if (done !== undefined) {
+          if (leaving) stopped(leaving, done === "idle" ? bound : undefined);
           return;
         }
         if (event !== undefined) {
@@ -110,9 +132,30 @@ export const workers = (spawn: () => WorkerLike) => {
         );
         for (const fail of failing.splice(0)) fail(failed);
         waiting.length = 0;
+        if (leaving) stopped(leaving, undefined);
       };
     };
-    bind(worker);
+    /** Runs this open in `chosen`; `reused` when an earlier database used it. */
+    const attach = (chosen: WorkerLike, reused: boolean) => {
+      worker = chosen;
+      unconfirmed = reused ? [] : undefined;
+      bind(chosen);
+      for (const request of early.splice(0)) send(request);
+      if (given) chosen.postMessage(STOP);
+    };
+
+    const reused: WorkerLike | undefined = idle.values().next().value;
+    const coming = reused === undefined ? stopping.shift() : undefined;
+    if (reused !== undefined) {
+      idle.delete(reused);
+      attach(reused, true);
+    } else if (coming !== undefined) {
+      coming.take = (back) => {
+        if (back !== undefined) attach(back, true);
+        else attach(spawn(), false);
+      };
+    } else attach(spawn(), false);
+
     return {
       call: (request) =>
         new Promise((resolve, reject) => {
@@ -132,7 +175,9 @@ export const workers = (spawn: () => WorkerLike) => {
       terminate: () => {
         if (given) return;
         given = true;
-        worker.postMessage(STOP);
+        leaving = {};
+        stopping.push(leaving);
+        worker?.postMessage(STOP);
       },
       listen: events.listen,
     };
