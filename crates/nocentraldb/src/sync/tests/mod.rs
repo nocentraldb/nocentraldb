@@ -63,6 +63,7 @@ mod relay_token;
 mod relay_url;
 mod remove_member;
 mod removed;
+mod removed_joining;
 mod renewed_key;
 mod reopen;
 #[cfg(ncdb_rich_text)]
