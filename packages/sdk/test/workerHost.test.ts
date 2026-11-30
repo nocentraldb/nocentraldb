@@ -59,12 +59,41 @@ test("a worker that ended, as one whose core failed does, is not used again", ()
   expect(started).toHaveLength(2);
 });
 
-test("a worker still in use, or still stopping, is not given to another open", () => {
+test("a worker still in use is not given to another open", () => {
   const { start, started } = pool();
   start();
-  start().terminate();
   start();
-  expect(started).toHaveLength(3);
+  expect(started).toHaveLength(2);
+});
+
+test("an open while the last worker is still stopping waits for it and runs in it once it is idle", async () => {
+  const { start, started } = pool();
+  start().terminate();
+  const reopened = start();
+  const answered = reopened.call(request(1));
+  expect(started).toHaveLength(1);
+  expect(started[0]?.sent).toEqual(["stop"]);
+  started[0]?.send({ stopped: "idle" });
+  expect(started).toHaveLength(1);
+  expect(decode(started[0]?.sent[1] as Uint8Array)).toEqual(
+    decode(request(1)),
+  );
+  started[0]?.send({ answer: encode({ id: 1, ok: [] }) });
+  expect(decode(await answered)).toEqual({ id: 1, ok: [] });
+});
+
+test("an open while the last worker is still stopping starts a new worker once that one ended", async () => {
+  const { start, started } = pool();
+  start().terminate();
+  const reopened = start();
+  const answered = reopened.call(request(1));
+  started[0]?.send({ stopped: "ended" });
+  expect(started).toHaveLength(2);
+  expect(decode(started[1]?.sent[0] as Uint8Array)).toEqual(
+    decode(request(1)),
+  );
+  started[1]?.send({ answer: encode({ id: 1, ok: [] }) });
+  expect(decode(await answered)).toEqual({ id: 1, ok: [] });
 });
 
 test("an idle worker that fails is not used again", () => {
