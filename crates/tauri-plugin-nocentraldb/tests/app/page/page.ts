@@ -1,6 +1,6 @@
 // The test app's page (RFC 0020, "Testing on Linux, macOS and Windows",
 // layer 2): the SDK through `core: tauri()`, in the platform's real
-// WebView, against the plugin in the app's Rust process. Three pages run
+// WebView, against the plugin in the app's Rust process. Four pages run
 // in turn, by their query:
 //
 // - `main`: opens the database, writes and reads a task, follows a query,
@@ -9,7 +9,10 @@
 //   on pagehide and navigates away;
 // - `second`, in a second window: reads the first task and writes one;
 // - `after`, in the main window after the navigation: opens the database
-//   again and reports whether the pagehide write left the page.
+//   again, reports whether the pagehide write left the page, and goes on to
+//   the next phase;
+// - `rich`, in the main window: a rich-text paragraph typed 50 ms before a
+//   reload is there after it (richText.ts).
 //
 // Each step reports a line to the app (`report`), and the last one ends the
 // process (`finish`).
@@ -19,6 +22,7 @@ import { tauri } from "@nocentraldb/sdk/tauri";
 import { invoke } from "@tauri-apps/api/core";
 import lock from "../../../../nocentraldb/tests/model/model.lock.json";
 import { model } from "../../../../nocentraldb/tests/model/model.ts";
+import { richText } from "./richText.ts";
 
 const query = new URLSearchParams(location.search);
 const phase = query.get("phase") ?? "main";
@@ -141,10 +145,14 @@ const after = async () => {
   );
   await db.close();
   await check("close", true);
-  await finish();
+  location.href = "index.html?phase=rich";
 };
 
-const run = { main, second, after }[phase] ?? main;
+const rich = async () => {
+  if (await richText(check)) await finish();
+};
+
+const run = { main, second, after, rich }[phase] ?? main;
 run().catch(async (error) => {
   const code = (error as { code?: string }).code ?? "";
   await check("no error", false, `${code}: ${String(error)}`);

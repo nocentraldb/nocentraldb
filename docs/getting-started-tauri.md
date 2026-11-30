@@ -259,7 +259,8 @@ The crate comes through Cargo and the subpath through npm, so the two can drift 
 ## What a Tauri app does not do yet
 
 - **No Android or iOS.** The plugin runs on desktop: Linux, macOS and Windows.
-- **Writes right before a reload can be lost.** When a window closes or the app quits, the plugin holds the close for at most one second, so that the pages' hide hooks, such as the rich-text binding's, can write what they hold. A reload or a navigation gets no hold. On macOS and Linux, WebKit does not send a request the page makes on `pagehide`, so a write the page starts while it goes away is lost there. On Windows, WebView2 sends it, and the write is kept.
+- **A rich-text edit typed right before a reload waits in plaintext.** When a window closes or the app quits, the plugin holds the close for at most one second, so that the rich-text binding writes what it holds. On a reload or a navigation, the binding instead puts what it has not written yet into the WebView's `localStorage`, and the next open writes it, on every platform. Until then the edit sits there in plaintext, where erasure does not reach it.
+- **A write the page starts on `pagehide` can be lost.** On macOS and Linux, WebKit does not send a request the page makes on `pagehide`, so such a write never reaches the core. On Windows, WebView2 sends it. Write before the page goes away, or use the rich-text binding, whose outbox covers this.
 - **A crash loses the last pause in typing.** If the app crashes or is killed, an edit typed in the last 500 ms is lost, as is every write that had not resolved.
 - **The app's own Rust code cannot use the database yet.** Only pages reach it.
 
