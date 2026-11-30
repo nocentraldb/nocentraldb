@@ -103,3 +103,22 @@ test("a call after the worker was given back fails instead of reaching the next 
   });
   expect(started[0]?.sent).toEqual(["stop"]);
 });
+
+test("an open a reused worker could not run on its old storage goes to a new worker, and its answer comes from there", async () => {
+  const { start, started } = pool();
+  start().terminate();
+  started[0]?.send({ stopped: "idle" });
+  const reopened = start();
+  const open = encode({ id: 1, call: "open", args: { name: "lost" } });
+  const answered = reopened.call(open);
+  // The worker's pool lost its directory (NOC-445): it ends and says so.
+  started[0]?.send({ stale: true });
+  expect(started).toHaveLength(2);
+  expect(decode(started[1]?.sent[0] as Uint8Array)).toEqual({
+    id: 1,
+    call: "open",
+    args: { name: "lost" },
+  });
+  started[1]?.send({ answer: encode({ id: 1, ok: {} }) });
+  expect(decode(await answered)).toEqual({ id: 1, ok: {} });
+});
