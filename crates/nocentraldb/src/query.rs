@@ -8,6 +8,7 @@
 //! output names only the index.
 
 use std::borrow::Borrow;
+use std::collections::BTreeMap;
 
 use ncdb_core::cbor;
 use ncdb_core::ids::SpaceId as CoreSpaceId;
@@ -35,11 +36,6 @@ pub struct Query {
 /// SDK's design, and prints as `[redacted]`.
 #[derive(Clone, PartialEq)]
 pub struct Cursor(view::Cursor);
-
-/// The targets of one item of a page through a reference: each its
-/// reference's name, its collection and the object as a read gives it.
-#[cfg(any(test, feature = "bridge"))]
-pub(crate) type Targets = Vec<(String, String, Object)>;
 
 /// One page of a query: its objects in index order, the cursor after the
 /// last one, and whether more objects follow it.
@@ -123,16 +119,25 @@ impl Query {
                 .is_empty(),
             None => false,
         };
+        let through = inner
+            .model
+            .index(&self.collection, &self.index)
+            .is_some_and(|index| index.keys.iter().any(|(key, _)| key.contains('.')));
         let items = page
             .rows
             .iter()
             .map(|(space, id)| {
-                Object::read(inner, *space, &self.collection, *id)?.ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::StorageFailed,
-                        crate::texts::error::INDEX_ROW_WITHOUT_OBJECT,
-                    )
-                })
+                let object =
+                    Object::read(inner, *space, &self.collection, *id)?.ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::StorageFailed,
+                            crate::texts::error::INDEX_ROW_WITHOUT_OBJECT,
+                        )
+                    })?;
+                if !through {
+                    return Ok(object);
+                }
+                Ok(object.with_targets(targets(inner, self, *space, *id)?))
             })
             .collect::<Result<_, _>>()?;
         Ok(Page {
@@ -143,61 +148,67 @@ impl Query {
     }
 }
 
+/// The targets of one item of a page through a reference, as the bridge
+/// gives them: each its reference's name, its collection and the object as
+/// a read gives it.
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) type Targets = Vec<(String, String, Object)>;
+
 #[cfg(any(test, feature = "bridge"))]
 impl Query {
-    /// For an index through a reference, per item of `page`, a page of
-    /// this query, the targets it reads through, where they resolve (RFC
-    /// 0018, "The form"); empty for any other index. The bridge gives them
-    /// to the TypeScript SDK as `$targets`; the Rust page has no public
-    /// form of them yet (NOC-643).
-    pub(crate) fn targets(&self, inner: &Inner, page: &Page) -> Result<Vec<Targets>, Error> {
-        let rows: Vec<_> = page
+    /// The targets of each item of `page`, a page of this query, as the
+    /// bridge gives them to the TypeScript SDK as `$targets`: each with
+    /// its reference's name and its collection. Empty for an item read
+    /// through any other index.
+    pub(crate) fn targets(&self, _inner: &Inner, page: &Page) -> Result<Vec<Targets>, Error> {
+        Ok(page
             .items
             .iter()
-            .map(|item| (item.space().0, item.id().0))
-            .collect();
-        targets(inner, self, &rows)
+            .map(|item| {
+                item.targets()
+                    .iter()
+                    .map(|(reference, target)| {
+                        (
+                            reference.clone(),
+                            target.collection().to_owned(),
+                            target.clone(),
+                        )
+                    })
+                    .collect()
+            })
+            .collect())
     }
 }
 
-/// The targets each row of a page of an index through a reference reads
-/// through, where they resolve: none for any other index.
-#[cfg(any(test, feature = "bridge"))]
+/// The target of each reference that the index of `query`, an index
+/// through a reference, reads through for the row `id` of `space`, where it
+/// resolves (RFC 0018, "Which rows it holds"), as a read of it in its own
+/// space gives it.
 fn targets(
     inner: &Inner,
     query: &Query,
-    rows: &[(CoreSpaceId, ncdb_core::ids::ObjectId)],
-) -> Result<Vec<Targets>, Error> {
-    let through = inner
-        .model
-        .index(&query.collection, &query.index)
-        .is_some_and(|index| index.keys.iter().any(|(key, _)| key.contains('.')));
-    if !through {
-        return Ok(Vec::new());
-    }
-    rows.iter()
-        .map(|(space, id)| {
-            let found = inner
-                .view
-                .through_targets(&query.collection, &query.index, *space, *id)
-                .map_err(crate::error::storage)?;
-            let mut read = Vec::with_capacity(found.len());
-            for (reference, space, id) in found {
-                let collections = match inner.model.field(&query.collection, &reference) {
-                    Some(view::Field::Ref(r)) => r.collections.clone(),
-                    Some(view::Field::Link(l)) => l.collections.clone(),
-                    _ => Default::default(),
-                };
-                for collection in &collections {
-                    if let Some(object) = Object::read(inner, space, collection, id)? {
-                        read.push((reference, collection.clone(), object));
-                        break;
-                    }
-                }
+    space: CoreSpaceId,
+    id: ncdb_core::ids::ObjectId,
+) -> Result<BTreeMap<String, Object>, Error> {
+    let found = inner
+        .view
+        .through_targets(&query.collection, &query.index, space, id)
+        .map_err(crate::error::storage)?;
+    let mut read = BTreeMap::new();
+    for (reference, space, id) in found {
+        let collections = match inner.model.field(&query.collection, &reference) {
+            Some(view::Field::Ref(r)) => r.collections.clone(),
+            Some(view::Field::Link(l)) => l.collections.clone(),
+            _ => Default::default(),
+        };
+        for collection in &collections {
+            if let Some(object) = Object::read(inner, space, collection, id)? {
+                read.insert(reference, object);
+                break;
             }
-            Ok(read)
-        })
-        .collect()
+        }
+    }
+    Ok(read)
 }
 
 fn lookup(
