@@ -7,9 +7,9 @@
 // it (built and checked, never pushed), on a push to main that changes it
 // and by hand on main (built, checked and pushed to ghcr.io). Only the job
 // that pushes holds packages: write, and it logs in with the run's own
-// token. The base image is pinned by digest and apt reads a dated Ubuntu
-// snapshot, so a rebuild installs the same packages. The pushed digest is
-// what release.yml pins.
+// token. The base image is pinned by digest; the packages come from
+// Ubuntu's archive at build time, and the pushed digest, which release.yml
+// pins, is what fixes them.
 //
 // Every check also rejects its mutants (scripts/lib/workflow-checks.mjs).
 import assert from "node:assert/strict";
@@ -109,59 +109,20 @@ runWorkflowChecks({
       },
     },
     {
-      name: "apt installs WebKitGTK 4.1 and the Tauri build libraries from a dated snapshot",
+      name: "apt installs WebKitGTK 4.1 and the Tauri build libraries, with retries, and keeps no lists",
       check: (ctx) => {
         const text = dockerfile(ctx);
-        assert.match(text, /^ARG SNAPSHOT=\d{8}T\d{6}Z$/m, "no dated snapshot");
         const runs = runInstructions(ctx).join("\n");
-        const commands = runs.match(/apt-get (?:update|install)[^&\n]*/g) ?? [];
-        // Every apt-get reads the snapshot, except the bootstrap of the CA
-        // certificates the snapshot's HTTPS needs: that reads the noble
-        // release pocket alone, which never changes, and installs only them.
-        const offSnapshot = commands.filter(
-          (c) => !c.includes('--snapshot "$SNAPSHOT"'),
-        );
-        assert.equal(
-          offSnapshot.length,
-          2,
-          "one update, one install, off the snapshot",
-        );
-        assert.match(
-          runs,
-          /printf 'deb http:\/\/archive\.ubuntu\.com\/ubuntu noble main\\n' > \/tmp\/release-only\/noble\.list/,
-        );
-        for (const c of offSnapshot) {
-          assert.match(
-            c,
-            /-o Dir::Etc::SourceList=\/tmp\/release-only\/noble\.list/,
-            c,
-          );
-          assert.match(
-            c,
-            /-o Dir::Etc::SourceParts=\/tmp\/release-only\/none/,
-            c,
-          );
-        }
-        const bootstrap = offSnapshot.find((c) =>
-          c.startsWith("apt-get install"),
-        );
-        assert.ok(bootstrap, "no bootstrap install");
-        assert.match(bootstrap, /--no-install-recommends ca-certificates\s*$/);
-        assert.ok(
-          commands.some((c) =>
-            c.startsWith('apt-get update --snapshot "$SNAPSHOT"'),
-          ),
-          "no update from the snapshot",
-        );
-        const install =
-          commands.find((c) =>
-            c.startsWith('apt-get install --snapshot "$SNAPSHOT"'),
-          ) ?? "";
+        const commands = runs.match(/apt-get [^&\n]*/g) ?? [];
+        assert.equal(commands.length, 2, "one update, one install");
+        for (const c of commands)
+          assert.match(c, /-o Acquire::Retries=\d+/, `${c}: no retries`);
+        const install = commands.find((c) => / install /.test(c)) ?? "";
         assert.match(install, /--no-install-recommends/);
         for (const pkg of PACKAGES)
           assert.ok(
             install.split(/\s+/).includes(pkg),
-            `${pkg} is not installed from the snapshot`,
+            `${pkg} is not installed`,
           );
         assert.match(runs, /rm -rf \/var\/lib\/apt\/lists/);
         assert.match(
@@ -171,9 +132,9 @@ runWorkflowChecks({
         );
       },
       mutants: {
-        "no snapshot": (ctx) => {
+        "no retries": (ctx) => {
           ctx.dockerfile = ctx.dockerfile.replaceAll(
-            ' --snapshot "$SNAPSHOT"',
+            " -o Acquire::Retries=3",
             "",
           );
         },
@@ -186,24 +147,6 @@ runWorkflowChecks({
             "libwebkit2gtk-4.0-dev",
           );
         },
-        "the bootstrap reads every pocket": (ctx) => {
-          ctx.dockerfile = ctx.dockerfile.replace(
-            / -o Dir::Etc::SourceParts=\/tmp\/release-only\/none/g,
-            "",
-          );
-        },
-        "the bootstrap installs more": (ctx) => {
-          ctx.dockerfile = ctx.dockerfile.replace(
-            "--no-install-recommends ca-certificates",
-            "--no-install-recommends ca-certificates curl",
-          );
-        },
-        "the bootstrap from updates": (ctx) => {
-          ctx.dockerfile = ctx.dockerfile.replace(
-            "ubuntu noble main",
-            "ubuntu noble-updates main",
-          );
-        },
         "no C compiler": (ctx) => {
           ctx.dockerfile = ctx.dockerfile.replace(" build-essential", "");
         },
@@ -211,6 +154,12 @@ runWorkflowChecks({
           ctx.dockerfile = ctx.dockerfile.replaceAll(
             " --no-install-recommends",
             "",
+          );
+        },
+        "keeps the lists": (ctx) => {
+          ctx.dockerfile = ctx.dockerfile.replace(
+            "rm -rf /var/lib/apt/lists/*",
+            "true",
           );
         },
         "no source label": (ctx) => {

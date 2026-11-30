@@ -7,26 +7,18 @@
 #
 # .github/workflows/tauri-build-image.yml builds it and pushes it to
 # ghcr.io/nocentraldb/tauri-build; release.yml pins the pushed digest. The
-# base is pinned by digest and apt reads Ubuntu's snapshot of SNAPSHOT, so
-# a rebuild installs the same packages. To update them, raise SNAPSHOT (and
-# the base digest), let the workflow push, and pin the new digest.
+# base is pinned by digest; the packages come from Ubuntu's archive as it
+# stands when the image is built, so a rebuild may install newer versions.
+# Nothing uses a rebuilt image until a reviewed pull request pins its digest
+# in release.yml. Ubuntu's dated snapshots (snapshot.ubuntu.com) would pin the
+# packages too, but served this image's 433 packages at about one every five
+# seconds and with 503s, so the build could not finish in CI (NOC-699).
 # scripts/tauri-build-image-workflow.test.mjs asserts these rules.
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 LABEL org.opencontainers.image.source="https://github.com/nocentraldb/nocentraldb"
 LABEL org.opencontainers.image.description="Ubuntu 24.04 with WebKitGTK 4.1 and the Tauri 2 build libraries, for NoCentralDB's release workflow"
 
-ARG SNAPSHOT=20261130T000000Z
-
-# Ubuntu's snapshots are served over HTTPS only, and the base image has no
-# CA certificates. So ca-certificates comes first, from the noble release
-# pocket alone (http, signed like every Ubuntu archive), which never
-# changes after the release; everything else then comes from the snapshot.
-RUN mkdir /tmp/release-only \
-  && printf 'deb http://archive.ubuntu.com/ubuntu noble main\n' > /tmp/release-only/noble.list \
-  && apt-get update -o Dir::Etc::SourceList=/tmp/release-only/noble.list -o Dir::Etc::SourceParts=/tmp/release-only/none \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -o Dir::Etc::SourceList=/tmp/release-only/noble.list -o Dir::Etc::SourceParts=/tmp/release-only/none -y --no-install-recommends ca-certificates \
-  && rm -rf /tmp/release-only /var/lib/apt/lists/* \
-  && apt-get update --snapshot "$SNAPSHOT" \
-  && DEBIAN_FRONTEND=noninteractive apt-get install --snapshot "$SNAPSHOT" -y --no-install-recommends build-essential pkg-config ca-certificates file libwebkit2gtk-4.1-dev libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
+RUN apt-get -o Acquire::Retries=3 update \
+  && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends build-essential pkg-config ca-certificates file libwebkit2gtk-4.1-dev libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
   && rm -rf /var/lib/apt/lists/*
