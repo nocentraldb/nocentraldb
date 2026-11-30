@@ -1,0 +1,6 @@
+# 2026-11-30 · NOC-698 · A page keeps the worker a closed browser database gave back and opens the next database in it
+
+- Decided by: coding agent (NOC-698)
+- Why: WebKit does not take a worker's script from its cache when offline, even in the same page, so starting a new worker for each `nc.open` meant a loaded page could not reopen its local data without network. The worker already gives its OPFS handles and its Web Lock back before it stops (NOC-352), and the core takes the paused pool's handles again on the next open, so the same worker can serve the next open with a new core in its loaded module. RFC 0012's design stays as it is: one worker runs one open database at a time, tabs take the database per transaction, and the worker lock orders the handover. A worker whose core failed (NOC-426), or whose handles did not come free, still ends, and the next open starts a new one; the page keeps no more idle workers than it once had open at the same time.
+- Instead of: holding the worker's script (and its imports and the WebAssembly) in memory as a blob, which breaks the module's relative imports and needs a CSP that allows blob workers; one worker per page that never ends, which would keep a failed core and the handles of a worker whose release failed
+- Topics: sdk-ts, browser, worker, offline

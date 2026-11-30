@@ -10,10 +10,16 @@
 // The worker holds the Web Lock `nocentraldb/<name>/worker` from its open
 // on, while it may hold the database's OPFS handles, and the next worker
 // waits for it before it opens (NOC-352). Asked to stop, the worker answers
-// what it took, closes the database, gives the handles back, releases the
-// lock and ends itself. Ending it from the page would leave the handles to
-// the browser, which may free them later than the lock passes on, and the
-// next worker's open would fail. In WebKit the worker can give them back
+// what it took, closes the database, gives the handles back and releases
+// the lock. Then it waits, with a new core, for the page's next open, and
+// tells the page `{stopped: "idle"}`: WebKit does not take a worker's
+// script from its cache when offline, so a page that started a new worker
+// for each open could not reopen its data without network (NOC-698). A
+// worker whose core failed (NOC-426), or whose handles did not come free,
+// ends itself instead and tells the page `{stopped: "ended"}`. Ending it
+// from the page would leave the handles to the browser, which may free
+// them later than the lock passes on, and the next worker's open would
+// fail. In WebKit the worker can give them back
 // only while its page runs, so a tab that freezes right after it gave the
 // database up keeps them until it runs again; the next worker waits until
 // then (docs/getting-started-browser.md, "Safari"), and while it waits its
@@ -32,24 +38,37 @@ type Bridge = {
   release(): boolean;
 };
 
-const post = (message: { answer?: Uint8Array; event?: Uint8Array }) => {
+const post = (message: {
+  answer?: Uint8Array;
+  event?: Uint8Array;
+  stopped?: "idle" | "ended";
+}) => {
   const bytes = message.answer ?? message.event;
   (self as unknown as Worker).postMessage(message, bytes ? [bytes.buffer] : []);
 };
 
-const ready: Promise<Bridge> = init({
-  module_or_path: new URL("./wasm/nocentraldb_wasm_bg.wasm", import.meta.url),
-}).then(() => {
+/** A core with no database open, which gives its events to the page. */
+const fresh = (): Bridge => {
   const core = new Core() as Bridge;
   core.listen((event) => post({ event }));
   return core;
+};
+
+// The core of the current open: a new one after each stop, in the module
+// that stays loaded, so the next open needs no network (NOC-698).
+let bridge: Bridge | undefined;
+
+const ready: Promise<unknown> = init({
+  module_or_path: new URL("./wasm/nocentraldb_wasm_bg.wasm", import.meta.url),
+}).then(() => {
+  bridge = fresh();
 });
 
 // Requests are answered one at a time, in the order they came.
 let queue: Promise<unknown> = Promise.resolve();
 
 const core = guardCore(
-  ready.then((bridge) => (request) => bridge.handle(request)),
+  ready.then(() => (request) => (bridge as Bridge).handle(request)),
 );
 const answer = core.answer;
 
@@ -167,17 +186,28 @@ const open = async (name: string, request: Uint8Array) => {
   return answered;
 };
 
-/** Closes the database, gives its handles and the lock back, and ends the worker. */
+/** Closes the database and gives its handles and the lock back; then waits for the next open with a new core, or ends the worker when its core failed or the handles did not come free. */
 const stop = async () => {
   alive.stop();
+  let free = false;
   try {
-    (await ready).release();
+    await ready;
+    free = (bridge as Bridge).release();
   } catch {
     // The module did not load: there are no handles to give back.
   }
   held?.();
+  held = undefined;
   await freed;
-  self.close();
+  freed = Promise.resolve();
+  if (!free || core.broken()) {
+    post({ stopped: "ended" });
+    self.close();
+    return;
+  }
+  (bridge as Bridge & { free?: () => void }).free?.();
+  bridge = fresh();
+  post({ stopped: "idle" });
 };
 
 self.onmessage = (event: MessageEvent<Uint8Array | typeof STOP>) => {
