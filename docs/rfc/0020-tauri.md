@@ -26,7 +26,7 @@ It carries out the owner's decision on NOC-652 and builds on the SDK API of [RFC
 | How many databases, how many windows? | One open database per name in the app's process, shared by every window. Each page that opens it has a session of its own. |
 | What from the browser no longer applies? | Every rule about tabs, workers and OPFS: the lock per transaction, the syncing tab, `waitingForTab`, the worker's restart after a hidden page, `storageLost`, persistent storage. |
 | How do events reach the page? | Through one Tauri channel per session, which carries the answers and the events in the order the core sends them. |
-| Rich text? | The binding speaks the same calls. A window's close waits until its bindings have written. The page outbox of NOC-655 is not used. |
+| Rich text? | The binding speaks the same calls. A window's close waits until its bindings have written; on a reload or a navigation, the page outbox of NOC-655 keeps what they had not written yet. |
 | Who may call the plugin? | Only the windows the app grants the plugin's permission, and only pages of the app's own origin. |
 | How is it tested? | Rust tests on Tauri's mock runtime, and a test app built and run on Linux, macOS and Windows in CI, with each platform's keystore. |
 
@@ -50,7 +50,7 @@ The other terms are the [glossary's](../glossary.md).
 
 **The Rust crate** is `tauri-plugin-nocentraldb`, in `crates/tauri-plugin-nocentraldb`, published to crates.io with the other Rust crates and under the same version. Its name follows Tauri's convention for plugin crates, `tauri-plugin-<name>`, which Tauri's tooling and its users look for. It depends on `nocentraldb` with the feature `bridge`, and on `tauri` 2. The bridge stays a hidden module of `nocentraldb`: the crate's only public names are those of [On the Rust side](#on-the-rust-side), and the message protocol between the plugin and the page stays internal to the two packages.
 
-**The TypeScript side** is a subpath export of the package the page already uses, `@nocentraldb/sdk/tauri`, in `packages/sdk/src/tauri/`. It exports one function, `tauri()`, which gives `nc.open` a Tauri core. It lives in the SDK because it plugs into what the SDK keeps internal, its `Core` and `connect`, so no new internal name becomes public. The subpath keeps Tauri's code out of a browser bundle: an app that never imports it ships none of it. The subpath uses `@tauri-apps/api` for `invoke` and `Channel`, as an optional, exactly pinned entry in `peerDependencies`, as the SDK takes `yjs` (2026-11-27, NOC-564).
+**The TypeScript side** is a subpath export of the package the page already uses, `@nocentraldb/sdk/tauri`, in `packages/sdk/src/tauri/`. It exports one function, `tauri()`, which gives a `NativeCore`: an opaque value that `nc.open` takes as `core`, and that the app passes on as it is. It lives in the SDK because it plugs into what the SDK keeps internal, its `Core` and `connect`, so no new internal name becomes public. The subpath keeps Tauri's code out of a browser bundle: an app that never imports it ships none of it. The subpath uses `@tauri-apps/api` for `invoke` and `Channel`, as an optional, exactly pinned entry in `peerDependencies`, as the SDK takes `yjs` (2026-11-27, NOC-564).
 
 **Both halves come from one release.** The crate reaches the app through Cargo and the subpath through npm, so an app can update one and not the other. The bridge's protocol is not versioned, since the browser SDK ships both of its halves in one build. So the page's `open` sends the SDK's version, and the plugin refuses a page whose version differs from its own with `invalidValue`, and a text that names both versions and says to update both together. A versioned protocol that tolerates a difference was not taken: every later change of a call would need a rule for old pages, and the two packages are released together anyway.
 
@@ -118,7 +118,9 @@ The page never names a path, a key file, `inMemory` or `agent`. The plugin takes
 
 The plugin keeps at most one open `Db` per name for the whole app. The first session that opens a name opens the database with its options. A later session, from the same window or another, joins the open database:
 
-- a session whose lock differs from the open database's is refused with `modelRefused`, and one whose relay differs is refused as a browser tab is ([RFC 0012, "What changes for developers"](0012-multi-tab-browser-storage.md#what-changes-for-developers), points 2 and 3), so two relays never take turns on one database;
+- a session whose lock differs from the open database's is refused with `modelRefused`;
+- a session whose relay differs, a URL against another URL, a function or no relay, is refused with `invalidValue`, and its message names the database and says that every page that opens it names the same relay, so two relays never take turns on one database;
+- a session that gives an admission function where the open database has none, or none where it has one, is refused with `invalidValue` the same way, so no page's function goes uncalled in silence;
 - a session with a relay function gets the relay asks while it is the first session that gave one; when it ends, the next such session gets them.
 
 Every session reads and writes the same database, and each sees the others' writes through its fold events at once. The database closes when its last session ends: its relay connection ends, its subscriptions end, and every write that resolved is committed, as `db.close()` promises ([RFC 0009, "Open and close"](0009-sdk-api.md#open-and-close)). The next `nc.open` opens it again; native SQLite opens in milliseconds.
@@ -174,9 +176,9 @@ The editor binding speaks the calls it speaks to a worker: `richText.open` lease
 **An edit typed just before the page goes away.** The binding writes after a 500 ms pause in typing, and on hide ([decision](../../factory/decisions/2026-11-21-NOC-430-the-rich-text-editor-writes-a-change-at-each-pause-in-typing.md)). In a browser, a closed tab can end the worker before that write commits (NOC-651). In Tauri the core outlives the page: once a write's request has left the page, the core commits it, whatever happens to the page. What is left is the request that has not yet left a page that is going away. The plugin closes that gap for the cases it sees coming:
 
 - **A window that closes, or an app that quits.** The plugin holds the close until every session of that window has sent what its bindings hold and had it answered, for at most one second, and then lets the window close. When the app quits, it does the same for every window before the process ends. An app that handles the close itself, such as one that hides its window to the tray, keeps doing so; the plugin waits only when the window really closes.
-- **A reload or a navigation.** The binding's hide write goes out on `pagehide`, as in a browser. Whether the WebView still sends an IPC request from `pagehide` is measured on all three platforms ([Testing on Linux, macOS and Windows](#testing-on-linux-macos-and-windows)).
+- **A reload or a navigation.** The binding's hide write goes out on `pagehide`, as in a browser. WebView2 on Windows sends it. WebKit, on macOS and Linux, sends nothing a page asks for on `pagehide`, as the test app measured on all three platforms ([Testing on Linux, macOS and Windows](#testing-on-linux-macos-and-windows)). So the binding also uses the page outbox of NOC-655, as in a browser: on a hide it puts what it has not written yet into `localStorage`, synchronously, and the next open writes it ([RFC 0013, "When the page goes away: the outbox"](0013-rich-text.md#when-the-page-goes-away-the-outbox)).
 
-**The page outbox of NOC-655 is not used in Tauri.** That outbox keeps an unwritten edit in `localStorage`, in plaintext and outside the database, where erasure does not reach it. In Tauri the window's close waits for the write instead, so the content never has to wait in the WebView. What is not covered stays: a crash or a kill of the app's process loses the edit of the last pause, as it loses every write that had not resolved.
+**What the outbox costs.** It keeps an unwritten edit in `localStorage`, in plaintext and outside the database, where erasure does not reach it, until the next open writes it. The close and quit hold stays, so a window that closes writes through the plugin and leaves nothing in the WebView. What is not covered stays: a crash or a kill of the app's process loses the edit of the last pause, as it loses every write that had not resolved.
 
 ## The security boundary
 
@@ -191,7 +193,7 @@ Every page that can call the plugin reads and writes every database of the app, 
 
 Three layers, each on all three platforms:
 
-1. **The plugin on Tauri's mock runtime.** Rust tests build the plugin into `tauri::test::mock_builder()` and call its commands as a page would. They need no WebView and cover the sessions, the shared database, the refusals, the version check and a session's end. They run with `cargo test` in `pnpm gates` on Linux, and in CI on all three.
+1. **The plugin on Tauri's mock runtime.** Rust tests build the plugin into `tauri::test::mock_builder()` and call its commands as a page would. They need no WebView and cover the sessions, the shared database, the refusals, the version check and a session's end. They run in CI on all three, in the plugin's own job. `pnpm gates` runs them on macOS and Windows, and on a Linux machine that has the WebKitGTK and GTK headers Tauri links; on one without them it skips them and says why, so the gate needs no system package.
 2. **A test app.** `crates/tauri-plugin-nocentraldb/tests/app` is a minimal Tauri app whose page runs the SDK's tests through `core: tauri()`: open, write, read, subscribe, two windows on one database, a reload, a window's close with an unwritten rich-text edit, a quit, and pairing between two apps through a local relay. The page reports each result to the app's Rust side, which ends the process with the outcome. This works on every platform; WebDriver does not, since Tauri's driver has no macOS support.
 3. **The keystores.** The test app runs against each platform's real keystore: the runner's login keychain on macOS, the Credential Manager on Windows, and GNOME Keyring under `dbus-run-session` on Linux. One test runs Linux without a Secret Service and expects `keyStoreUnavailable`.
 
@@ -204,7 +206,7 @@ The CI workflow runs layers 1 to 3 on `ubuntu-24.04`, `macos-latest` and `window
 - **The SDK choosing Tauri on its own** when it runs in Tauri with the plugin present. It saves one line, but where the data lives would then depend on what the SDK finds, not on what the app said.
 - **One core per window.** Each window would open the database itself, with its own sync, and two cores would write one SQLite file and one keystore entry. One database per name shared by every window avoids all of it, which the browser cannot do and the app's process can.
 - **The app's Rust code using the same database,** with a Rust `Db` handle from the plugin, for example to sync while no window is open. The design leaves room for it, since the plugin holds the `Db`, but it adds a second way to open with its own options, so it waits until an app needs it.
-- **The page outbox of NOC-655 in Tauri as well.** It would cover a reload whose IPC request never left the page, at the cost of plaintext in the WebView's storage, where erasure does not reach it. The measurement of a reload decides whether the gap exists at all.
+- **The close and quit hold alone, with no outbox in Tauri.** It would keep every edit in the database and none in the WebView's storage, but on WebKit, on macOS and Linux, an edit typed just before a reload or a navigation would be lost, since nothing the page sends on `pagehide` reaches the plugin.
 
 ## What this does not do
 
@@ -212,13 +214,14 @@ The CI workflow runs layers 1 to 3 on `ubuntu-24.04`, `macos-latest` and `window
 - It does not separate windows: every granted page reaches every space of the app.
 - It does not protect content from code running in the app's process or a granted page, nor the keystore entry from other processes of the same user on Windows, or of the same session on Linux.
 - It does not keep an edit typed in the last 500 ms when the app crashes or is killed.
+- It does not keep every edit out of the WebView's storage: an edit typed just before a reload or a navigation waits in `localStorage`, in plaintext, until the next open writes it.
 - It does not let a page and the app's own Rust code share a database yet.
 
 ## Agreement with GENESIS.md
 
 - **The relay never reads content.** Nothing changes between the core and the relay: the core is the Rust SDK.
 - **Every copy converges.** The core is the same; only the channel to the page changes.
-- **Nothing is lost silently.** A window's close and a quit wait for the bindings' writes; a crash's limit is named. No second on-device format is added.
+- **Nothing is lost silently.** A window's close and a quit wait for the bindings' writes, and the page outbox keeps a reload's edit; a crash's limit is named. No on-device format is added beyond the browser's outbox.
 - **Say plainly what it does not do.** [What this does not do](#what-this-does-not-do) and the keystore table name the limits.
 - **A developer doesn't need to care about keys.** The keystore is the platform's, as with the Rust SDK, and no key reaches the page.
 - **The apps only read from a result that is computed.** The page reads the view through the core, as in a browser.
@@ -267,8 +270,16 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 - **2026-11-29 · The plugin needs the permission `nocentraldb:default` and accepts only pages of the app's own origin.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-needs-the-permission-nocentraldb-default-and-accepts-only-pages-of-the-app-s-own-origin.md))
 - **2026-11-29 · One database per name, shared by every window with a session per page, closed with its last session.** ([decision](../../factory/decisions/2026-11-29-NOC-669-a-tauri-app-keeps-one-database-per-name-shared-by-every-window-with-a-session-per-page.md))
 - **2026-11-29 · The plugin, as well as `nocentraldb-wasm`, turns on the hidden feature `bridge`, and the crates release in lockstep.** ([decision](../../factory/decisions/2026-11-29-NOC-669-the-tauri-plugin-also-turns-on-the-hidden-bridge-feature-and-the-crates-release-in-lockstep.md))
+- **2026-11-29 · A page that names another relay than the open database is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-that-names-another-relay-than-the-open-database-is-refused-with-invalidvalue.md))
+- **2026-11-29 · A page whose admission function differs from the open database's is refused with `invalidValue`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-a-tauri-page-whose-admission-function-differs-from-the-open-databases-is-refused-with-invalidvalue.md))
+- **2026-11-29 · `tauri()` returns a `NativeCore`, the opaque type `nc.open` takes as `core`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-tauri-returns-a-nativecore-which-nc-open-takes-as-core.md))
+- **2026-11-29 · The gate skips the plugin on Linux without the WebKitGTK headers, and the plugin's own CI job runs it on three platforms.** ([decision](../../factory/decisions/2026-11-29-NOC-674-the-gate-skips-the-tauri-plugin-on-linux-without-the-webkitgtk-headers-and-its-own-ci-job-runs-it-on-three-platforms.md))
+- **2026-11-29 · In a Tauri app the rich-text binding uses the page outbox of NOC-655 on a reload or a navigation, and a window's close and a quit still wait at most 1 s.** ([decision](../../factory/decisions/2026-11-29-NOC-674-a-tauri-app-keeps-a-reload-s-rich-text-edit-in-the-page-outbox-and-still-holds-a-close-for-at-most-1-s.md))
 
 ## History
 
 - 2026-11-29 · First published as a draft (NOC-656)
 - 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672, #571)
+- 2026-11-29 · The refusals of a page with another relay or admission, and the name `NativeCore`, are decided (NOC-673, #574)
+- 2026-11-29 · The gate runs the plugin only where Tauri's Linux headers are, and the plugin's CI job runs it on three platforms (NOC-674, #574)
+- 2026-11-30 · A reload's or a navigation's rich-text edit is kept by the page outbox of NOC-655, since WebKit sends nothing on `pagehide` (NOC-674, NOC-681)

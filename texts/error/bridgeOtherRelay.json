@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeOtherRelay",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database {name} is open in this app with another relay: every page that opens it names the same relay, or the same kind of relay function",
+  "when": "The Tauri plugin, on open of a database another page of the app holds open with another relay URL, a relay function where it has a URL, or no relay where it has one, or the reverse."
+}

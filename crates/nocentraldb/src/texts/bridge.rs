@@ -14,6 +14,12 @@ pub(crate) const WRITE_TAKES_OPS: &str =
 pub(crate) const NOT_AREFERENCE: &str =
     "a reference is a map of space and id, the target's space id and object id";
 
+/// `bridgeRecoverOpenDatabase` (invalidValue): The Tauri plugin, on open with
+/// recover of a database another page of the app holds open.
+pub(crate) fn recover_open_database(name: impl std::fmt::Display) -> String {
+    format!("the database {name} is open in this app already: recover opens a database no page holds open")
+}
+
 /// `bridgeArgumentIsABool` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a request whose option, such as personal or local of
 /// spaces.createAdHoc, is not a boolean.
@@ -46,6 +52,12 @@ pub(crate) const OPEN_TAKES_IN_MEMORY_OR_NAME: &str =
 /// TypeScript SDK: a write of a value no field type takes.
 pub(crate) const NOT_AFIELD_VALUE: &str =
     "not a value a field takes";
+
+/// `bridgeTauriKeyStoreUnavailable` (keyStoreUnavailable): The Tauri plugin, on
+/// open, when the platform keystore cannot be reached, such as a Linux session
+/// without a Secret Service.
+pub(crate) const TAURI_KEY_STORE_UNAVAILABLE: &str =
+    "the platform keystore is unavailable: on Linux, a Tauri app needs a running Secret Service, such as GNOME Keyring or KWallet, and in a Flatpak its manifest grants org.freedesktop.secrets";
 
 /// `bridgeNoSuchBinding` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a richText.write, richText.pull or richText.close of a
@@ -156,6 +168,13 @@ pub(crate) const OPEN_ALREADY: &str =
 pub(crate) const NOT_AMEMBER_ID: &str =
     "a member id is 64 lowercase hex digits";
 
+/// `bridgeOtherRelay` (invalidValue): The Tauri plugin, on open of a database
+/// another page of the app holds open with another relay URL, a relay function
+/// where it has a URL, or no relay where it has one, or the reverse.
+pub(crate) fn other_relay(name: impl std::fmt::Display) -> String {
+    format!("the database {name} is open in this app with another relay: every page that opens it names the same relay, or the same kind of relay function")
+}
+
 /// `bridgeNotAnElementsOp` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a write of a map value that is not nc.add(...) or
 /// nc.remove(...).
@@ -166,6 +185,13 @@ pub(crate) const NOT_AN_ELEMENTS_OP: &str =
 /// the TypeScript SDK: members.add with an empty list of invitations.
 pub(crate) const ADD_TAKES_AN_INVITATION: &str =
     "members.add takes at least one invitation";
+
+/// `bridgeOtherSdkVersion` (invalidValue): The Tauri plugin, on open from a
+/// page whose @nocentraldb/sdk is of another release than the plugin, or that
+/// sends no version.
+pub(crate) fn other_sdk_version(page: impl std::fmt::Display, plugin: impl std::fmt::Display) -> String {
+    format!("this page runs @nocentraldb/sdk {page}, and the app runs tauri-plugin-nocentraldb {plugin}: update both to the same release")
+}
 
 /// `bridgeNumberTooLarge` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a write of an integer above the largest a field holds.
@@ -183,10 +209,23 @@ pub(crate) const ROLE_IS_TEXT: &str =
 pub(crate) const NUMBER_TOO_SMALL: &str =
     "too small";
 
+/// `bridgeOtherAdmission` (invalidValue): The Tauri plugin, on open of a
+/// database another page of the app holds open with an admission function where
+/// this page gives none, or the reverse.
+pub(crate) fn other_admission(name: impl std::fmt::Display) -> String {
+    format!("the database {name} is open in this app with another admission: every page that opens it gives an admission function, or none does")
+}
+
 /// `bridgeAfterIsACursor` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: find given an after that is not a cursor.
 pub(crate) const AFTER_IS_ACURSOR: &str =
     "after is a cursor";
+
+/// `bridgeOtherLock` (modelRefused): The Tauri plugin, on open of a database
+/// another page of the app holds open with another lock.
+pub(crate) fn other_lock(name: impl std::fmt::Display) -> String {
+    format!("the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock")
+}
 
 /// `bridgeAddTakesInvitations` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: members.add without its invitations.
@@ -198,6 +237,11 @@ pub(crate) const ADD_TAKES_INVITATIONS: &str =
 pub(crate) fn no_such_op(op: impl std::fmt::Display) -> String {
     format!("no op {op}")
 }
+
+/// `bridgeOpenTakesAName` (invalidValue): The Tauri plugin, on open from a
+/// page: a name that breaks the browser's rule, inMemory, or no name.
+pub(crate) const OPEN_TAKES_ANAME: &str =
+    "in a Tauri app, open takes a name of 1 to 64 of a–z, 0–9, - and _, never inMemory or a path";
 
 /// `bridgeNotAChangeId` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: sync.isConfirmed (db.sync.isConfirmed) given a change that

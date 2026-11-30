@@ -41,6 +41,9 @@ export const OWNER_TAB_CLOSED = "the tab that held the database closed before it
 /** `notAQueryStartOne` (invalidValue): db.find, space.find, or a subscription to either, given something that is not a query. */
 export const NOT_AQUERY_START_ONE = "not a query; start one from an index, such as model.tasks.indexes.byPriority";
 
+/** `notANativeCore` (invalidValue): nc.open given a core option that no native core of the SDK made, such as a copy or a spread of one. */
+export const NOT_ANATIVE_CORE = "core takes what tauri() from @nocentraldb/sdk/tauri gives, as it is";
+
 /** `notADay` (invalidValue): A write of an nc.date() field given anything but such a string, a Date included. */
 export const notADay = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a day as a "YYYY-MM-DD" string, from 0001-01-01 to 9999-12-31`;

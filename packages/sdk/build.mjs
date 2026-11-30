@@ -10,6 +10,10 @@
 //    dist/ncdb/, right after step 2 (NOC-415; Carsten, 2026-11-23,
 //    NOC-443, A).
 //
+// After step 3, the build writes the package's version into
+// dist/tauri/version.js, which the page's open sends the Tauri plugin: the
+// plugin refuses a page of another release (RFC 0020, "The packages").
+//
 // The worker (dist/worker.js) finds dist/wasm/ with new URL(...,
 // import.meta.url), so an app's bundler copies what dist/ holds.
 //
@@ -31,6 +35,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,11 +133,28 @@ if (!tsOnly) {
   ]);
   run("node", [join(PACKAGE, "build-ncdb.mjs"), join(BUILD, "ncdb")]);
 }
-run(join(ROOT, "node_modules", ".bin", "tsc"), [
+// TypeScript's own entry, through Node: node_modules/.bin/tsc is a shell
+// script, which Windows cannot spawn without a shell (the Tauri test app
+// builds the SDK on every platform, NOC-672).
+run(process.execPath, [
+  join(ROOT, "node_modules", "typescript", "bin", "tsc"),
   "-p",
   join(PACKAGE, "tsconfig.build.json"),
   "--outDir",
   BUILD,
 ]);
+// The sources hold a placeholder no release has (src/tauri/version.ts).
+const VERSION_FILE = join(BUILD, "tauri", "version.js");
+const { version } = JSON.parse(
+  readFileSync(join(PACKAGE, "package.json"), "utf8"),
+);
+const source = readFileSync(VERSION_FILE, "utf8");
+if (!source.includes('"0.0.0-source"')) {
+  throw new Error(`${VERSION_FILE} holds no version placeholder`);
+}
+writeFileSync(
+  VERSION_FILE,
+  source.replace('"0.0.0-source"', JSON.stringify(version)),
+);
 swap();
 rmSync(BUILD, { recursive: true, force: true });

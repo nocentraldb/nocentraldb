@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ncdb-tauri-test-app",
+  "identifier": "io.nocentraldb.tauri-test-app",
+  "build": {
+    "frontendDist": "./page/dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "url": "index.html", "width": 480, "height": 320 }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}
