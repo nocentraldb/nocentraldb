@@ -29,16 +29,14 @@ export type Subscription = {
   again: boolean;
 };
 
-/** An object as the core answers it, with its fields beside `$id`, `$space` and `$deleted`; a trace, which carries `$moved`, reads as RFC 0016's `{ $id, $moved: { space } }` ("The SDK call and its notice"). Whether it also carries `$space` and `$deleted` waits for the owner (NOC-476, Q3). */
+/** An object as the core answers it, with its fields beside `$id`, `$space` and `$deleted`; a trace, which carries `$moved`, shows no fields (RFC 0016, "The SDK call and its notice"; Carsten, 2026-11-29, NOC-645, Q3). */
 export const flatten = ({
   fields,
   ...rest
 }: {
   fields: Record<string, unknown>;
 }): Record<string, unknown> =>
-  "$moved" in rest
-    ? { $id: (rest as { $id?: unknown }).$id, $moved: rest.$moved }
-    : { ...rest, ...fields };
+  "$moved" in rest ? rest : { ...rest, ...fields };
 
 /** 128 random bits from the browser's secure generator, as 32 hex digits (RFC 0002, "Object ids"). */
 export const randomId = (): Id => {

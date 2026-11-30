@@ -42,6 +42,7 @@ export {};
 import type { RecoveryCode } from "./account.ts";
 import type { RichTextReading } from "./anchored.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
+import type { LaterEdit } from "./later.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
 import type { Infer, model } from "./nc.ts";
@@ -74,6 +75,9 @@ type Read<C> = C extends AnyCollection ? Infer<C> & {
     readonly $id: Id;
     readonly $space: Id;
     readonly $deleted: boolean;
+    readonly $moved?: {
+        readonly space: Id;
+    };
 } : never;
 interface Cursor {
     toString(): string;
@@ -133,7 +137,24 @@ export interface Space {
         readonly notice: import("./members.ts").Notice;
         readonly ids: readonly Id[];
         readonly clearedLinks: number;
+        readonly conflicts: readonly {
+            readonly id: Id;
+            readonly field: string;
+        }[];
     }>;
+    readonly moves: {
+        laterEdits(): Promise<{
+            readonly id: Id;
+            readonly space: Id;
+            readonly edits: readonly LaterEdit[];
+        }[]>;
+        carryOver(edits: readonly LaterEdit[]): Promise<Written>;
+        conflicts(): Promise<{
+            readonly id: Id;
+            readonly space: Id;
+            readonly lost: readonly Id[];
+        }[]>;
+    };
     write(record: (tx: Tx) => void): Promise<Written>;
     richText(collection: AnyCollection, id: Id, field: string): Promise<import("./editor.ts").RichTextBinding>;
     readRichText(collection: AnyCollection, id: Id, field: string): Promise<RichTextReading>;
@@ -357,6 +378,7 @@ export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
+export type { LaterEdit } from "./later.ts";
 export type { Invitation, Notice } from "./members.ts";
 export * as nc from "./nc.ts";
 export type { ReadOnlyReason } from "./readonly.ts";
@@ -369,6 +391,29 @@ export interface KnownNames {
     readonly marks: readonly string[];
     readonly attributes?: Readonly<Record<string, readonly string[]>>;
 }
+// file: later.d.ts
+type Id = string;
+export type LaterEdit = {
+    readonly id: Id;
+    readonly change: string;
+    readonly position: number;
+    readonly kind: "set";
+    readonly field: string;
+    readonly value: unknown;
+} | {
+    readonly id: Id;
+    readonly change: string;
+    readonly position: number;
+    readonly kind: "add" | "remove";
+    readonly field: string;
+    readonly elements: readonly unknown[];
+} | {
+    readonly id: Id;
+    readonly change: string;
+    readonly position: number;
+    readonly kind: "delete" | "restore" | "other";
+};
+export {};
 // file: markdown.d.ts
 export interface FirstDocument {
     readonly "nc.firstDocument": true;
