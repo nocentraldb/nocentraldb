@@ -16,6 +16,8 @@ import { SetElements } from "./elements.ts";
 import type { LaterEdit } from "./later.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
+import type { NativeCore } from "./native.ts";
+import { connectNative } from "./nativeOpen.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
@@ -443,11 +445,15 @@ interface OpenOptions {
   recover?: string;
   /** Fetches an admission from the app's backend for the account's identity, `db.account.identity`, and answers its text, `ncdb-admit-1:...` (RFC 0015, "In the SDK"). The SDK calls it when the relay refuses a new space, presents the answer and pushes the space again, once; a function that throws leaves the space refused. The app handles a string, never a key. */
   admission?: (identity: string) => Promise<string>;
+  /** Where the core runs when not in the page's worker: `tauri()` from `@nocentraldb/sdk/tauri`, the core in a Tauri app's Rust process, on native SQLite and the platform keystore (RFC 0020). `persistentStorage` and `ifStorageLost` then have no effect, since native storage is never evicted. */
+  core?: NativeCore;
 }
 
 /** Opens this member's database in the browser. */
 export const open = (options: OpenOptions): Promise<Db> =>
-  connectWorker(options);
+  options.core === undefined
+    ? connectWorker(options)
+    : connectNative(options.core, options);
 
 /** Adds `elements` to a set or to many links (RFC 0009, "Field operations per field type"). */
 export const add = <E>(...elements: E[]): Elements<E> =>
