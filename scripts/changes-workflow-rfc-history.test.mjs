@@ -141,13 +141,13 @@ runWorkflowChecks({
       },
     },
     {
-      name: "the test-change step stays the job's own and comes before the RFC history step",
-      check: (ctx) => assert.ok(testChangesIndex(ctx) < rfcIndex(ctx)),
+      name: "the RFC history step comes right before the test-change step, which stays last",
+      check: (ctx) => assert.equal(rfcIndex(ctx) + 1, testChangesIndex(ctx)),
       mutants: {
-        "moves the RFC step before the test-change step": (ctx) => {
+        "moves the RFC step last": (ctx) => {
           const item = ctx.doc.getIn([...STEPS, rfcIndex(ctx)]);
           ctx.doc.deleteIn([...STEPS, rfcIndex(ctx)]);
-          ctx.doc.getIn(STEPS).items.splice(testChangesIndex(ctx), 0, item);
+          ctx.doc.getIn(STEPS).items.push(item);
         },
       },
     },
