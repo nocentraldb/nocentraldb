@@ -278,8 +278,4 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 
 ## History
 
-- 2026-11-29 · First published as a draft (NOC-656)
-- 2026-11-29 · Decided: the owner decided its nine open choices as the text states them (NOC-669, NOC-672, #571)
-- 2026-11-29 · The refusals of a page with another relay or admission, and the name `NativeCore`, are decided (NOC-673, #574)
-- 2026-11-29 · The gate runs the plugin only where Tauri's Linux headers are, and the plugin's CI job runs it on three platforms (NOC-674, #574)
-- 2026-11-30 · A reload's or a navigation's rich-text edit is kept by the page outbox of NOC-655, since WebKit sends nothing on `pagehide` (NOC-674, NOC-681)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0020` lists each decision whose topics name `rfc-0020`, with its date and its file.

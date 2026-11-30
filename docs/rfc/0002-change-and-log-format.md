@@ -584,18 +584,4 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-11 · RFC 0009 records UnknownKey, RFC 0002 the key-64 details (NOC-212, NOC-199, NOC-202, #197)
-- 2026-11-12 · The Rust SDK opens a database at a name on OPFS in the browser (NOC-175, NOC-231, #236)
-- 2026-11-12 · The RFCs record how a personal value is sealed and read (NOC-244, #248)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · RFC 0008, not RFC 0003, defines the control bodies (NOC-362, #389)
-- 2026-11-20 · A plain introduction to the ideas behind the format, at the owner's request (NOC-362, #387)
-- 2026-11-20 · Each guarantee to RFC 0003 and RFC 0004 stands in its own section, restructured for readers, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · Its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · Key 0 is "must understand", and a former member's own change pushed again is answered `duplicate`, as the owner answered (NOC-362, #396)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · The operation list names rich text's update, 5, and the move, 6 (NOC-474, #474)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
-- 2026-11-29 · The cursor says that a member that joins a space reads its control changes through `keys` first, and why (NOC-637, NOC-641)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0002` lists each decision whose topics name `rfc-0002`, with its date and its file.

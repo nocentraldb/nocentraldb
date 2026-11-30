@@ -728,17 +728,4 @@ It is used by [RFC 0007](0007-relay.md), the relay, which applies the membership
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-11 · The erasure sign-off compares accounts by account key and every recovery key (NOC-196, NOC-201, NOC-205, #200)
-- 2026-11-11 · RFC 0008 makes a shred final when accepted, and widens the sign-off for one admin account (NOC-229, #220)
-- 2026-11-12 · RFC 0008 gains the account key statement entry and the provisional erasure (NOC-187, NOC-230, #227)
-- 2026-11-12 · RFC 0008 says "concurrent" in step 5 and counts an add's own statement in step 1 (NOC-233, #233)
-- 2026-11-12 · RFC 0008 lets the first shred that is not taken back take effect (NOC-258, #259)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-20 · A plain introduction to the ideas behind it, and its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · A member keeps every key the envelopes of a generation unwrap to, and reads and writes with the one the generation's control change confirms (NOC-389)
-- 2026-11-20 · A shred over a gap in its causal past is waiting until the gap fills, and the SDK lists it as `waiting` (NOC-401)
-- 2026-11-21 · The TypeScript SDK erases a person and takes a provisional erasure back, so the status line names both SDKs (NOC-406)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0008` lists each decision whose topics name `rfc-0008`, with its date and its file.
