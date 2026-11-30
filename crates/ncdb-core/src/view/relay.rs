@@ -308,10 +308,7 @@ impl View {
 fn cursor(positions: &[u64]) -> u64 {
     let mut held = vec![false; positions.len() + 1];
     for &position in positions {
-        if let Some(slot) = usize::try_from(position)
-            .ok()
-            .and_then(|p| held.get_mut(p))
-        {
+        if let Some(slot) = usize::try_from(position).ok().and_then(|p| held.get_mut(p)) {
             *slot = true;
         }
     }
