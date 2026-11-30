@@ -287,8 +287,10 @@ interface ErasureEntry {
 interface SpaceEntry {
   readonly id: Id;
   readonly role: string | null;
-  /** Whether the space is of this database's model, or of another (RFC 0009, "Spaces of another model"). */
-  readonly model: "ours" | "another";
+  /** Whether this member is still joining the space; `db.spaces.get` is `notFound` for it until it opens (RFC 0009, "Spaces"). */
+  readonly joining: boolean;
+  /** Whether the space is of this database's model, or of another (RFC 0009, "Spaces of another model"); `null` while it is joining. */
+  readonly model: "ours" | "another" | null;
 }
 
 /** This member's database (RFC 0009, "Open and close"). */
@@ -298,9 +300,9 @@ export interface Db {
     create(): Promise<Space>;
     /** The space `id`; `notFound` when the copy holds none. */
     get(id: Id): Promise<Space>;
-    /** Every space of this member, with its role. */
+    /** Every space of this member, with its role, a space it is still joining too. */
     list(): Promise<SpaceEntry[]>;
-    /** Calls `listener` with the list, then with each new list when a space is added, left or removed, or its role changes (RFC 0009, "Spaces"). */
+    /** Calls `listener` with the list, then with each new list when a space is added, starts joining or opens, is left or removed, or its role changes (RFC 0009, "Spaces"). */
     subscribe(listener: (spaces: SpaceEntry[]) => void): Stop;
     /**
      * Creates an ad-hoc space for a sub-agent: a space with a fresh key, which syncs as any other, holding a copy of each object of `copy` as a new object with a fresh id (RFC 0009, "Sub-agents and ad-hoc spaces"; Carsten, 2026-11-16, NOC-351).

@@ -1,6 +1,7 @@
 //! Every space of the member, through `db.spaces.list()` (RFC 0009,
 //! "Spaces" and "Spaces of another model"): each space the copy holds,
-//! with the member's role in it and whether it is of the lock's model.
+//! with the member's role in it and whether it is of the lock's model, and
+//! each space it is still joining (RFC 0006, "A space being joined").
 
 use futures_core::Stream;
 
@@ -11,7 +12,21 @@ use crate::members::Role;
 use crate::space::Spaces;
 
 /// One space of the member, from [`Spaces::list`].
+///
+/// It is `#[non_exhaustive]` (Carsten, 2026-11-29, NOC-654), so a field
+/// added later breaks no app: an app reads its fields and does not build
+/// one.
+///
+/// ```compile_fail
+/// let info = nocentraldb::SpaceInfo {
+///     id: "00000000000000000000000000000000".parse().unwrap(),
+///     role: None,
+///     joining: false,
+///     model: Some(nocentraldb::SpaceModel::Ours),
+/// };
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct SpaceInfo {
     /// The space id.
     pub id: SpaceId,
@@ -21,8 +36,14 @@ pub struct SpaceInfo {
     /// relay answered `not_member` or `removed_member` for the space is
     /// removed, even though the relay serves it no removal to fold.
     pub role: Option<Role>,
-    /// Whether the space is of the lock's model.
-    pub model: SpaceModel,
+    /// Whether the member is still joining the space: the relay named it,
+    /// but the copy holds no space key yet that opens the `model.id` its
+    /// genesis names (RFC 0006, "A space being joined"). [`Spaces::get`]
+    /// answers `NotFound` for it until it opens.
+    pub joining: bool,
+    /// Whether the space is of the lock's model; `None` while the member
+    /// is joining it, since the genesis carries its `model.id` sealed.
+    pub model: Option<SpaceModel>,
 }
 
 /// Whether a space is of the lock's model (RFC 0009, "Spaces of another
@@ -47,11 +68,12 @@ impl SpaceModel {
 }
 
 impl Spaces<'_> {
-    /// Every space the copy holds, in the order of their ids. A space is
-    /// listed once the copy holds its genesis and the space key of its
-    /// first generation, which opens the `model.id` the genesis names; a
-    /// space the member joined is left out until then, as
-    /// [`Spaces::get`] answers `NotFound` for it.
+    /// Every space the copy holds, in the order of their ids. A space the
+    /// relay named in `welcome` or `added` is listed from then on: as
+    /// joining, with no model, until the copy holds its genesis and a space
+    /// key that opens the `model.id` the genesis names, while
+    /// [`Spaces::get`] answers `NotFound` for it; and as open from then on
+    /// (Carsten, 2026-11-29, NOC-637, NOC-654).
     pub async fn list(&self) -> Result<Vec<SpaceInfo>, Error> {
         Ok(list(&self.db.lock()))
     }
@@ -78,7 +100,9 @@ impl Spaces<'_> {
 
 /// Every space of `inner` [`Spaces::list`] lists, in the order of their ids:
 /// the account space is no app space, so it is left out (RFC 0010, "The
-/// account space").
+/// account space"). An account space the member is still joining cannot be
+/// told from an app space yet, since its genesis seals the `model.id`, so
+/// it is listed as joining until it opens.
 fn list(inner: &Inner) -> Vec<SpaceInfo> {
     let member = inner.member.key().id();
     let account = crate::account::id();
@@ -86,15 +110,20 @@ fn list(inner: &Inner) -> Vec<SpaceInfo> {
         .spaces
         .iter()
         .filter(|(_, state)| state.checks.model_id() != Some(account))
-        .filter_map(|(&space, state)| {
-            Some(SpaceInfo {
+        .map(|(&space, state)| {
+            let model = state
+                .checks
+                .model_id()
+                .map(|model| SpaceModel::of(model, inner.model_id));
+            SpaceInfo {
                 id: SpaceId(space),
                 role: match crate::sync::stopped(inner, space) {
                     true => None,
                     false => state.checks.resolved().role(member).map(Role::of),
                 },
-                model: SpaceModel::of(state.checks.model_id()?, inner.model_id),
-            })
+                joining: model.is_none(),
+                model,
+            }
         })
         .collect()
 }

@@ -23,7 +23,8 @@ fn listed(member: &Db, space: &Space, role: Option<Role>) -> bool {
         == vec![SpaceInfo {
             id: space.id(),
             role,
-            model: SpaceModel::Ours,
+            joining: false,
+            model: Some(SpaceModel::Ours),
         }]
 }
 

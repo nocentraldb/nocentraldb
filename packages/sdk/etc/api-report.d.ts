@@ -186,7 +186,8 @@ interface ErasureEntry {
 interface SpaceEntry {
     readonly id: Id;
     readonly role: string | null;
-    readonly model: "ours" | "another";
+    readonly joining: boolean;
+    readonly model: "ours" | "another" | null;
 }
 export interface Db {
     readonly spaces: {

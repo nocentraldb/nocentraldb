@@ -208,8 +208,9 @@ impl Events {
 }
 
 /// The space list as `spaces.list` answers it and the `spaces` event
-/// carries it: `[{"id": id, "role": text | null, "model": "ours" |
-/// "another"}]` (RFC 0009, "Spaces").
+/// carries it: `[{"id": id, "role": text | null, "joining": bool,
+/// "model": "ours" | "another" | null}]`, with `model` null while the
+/// space is joining (RFC 0009, "Spaces").
 pub(super) fn space_list(list: &[SpaceInfo]) -> Value {
     Value::Array(
         list.iter()
@@ -218,13 +219,15 @@ pub(super) fn space_list(list: &[SpaceInfo]) -> Value {
                     .role
                     .map_or(Value::Null, |role| Value::Text(role_name(role).into()));
                 let model = match info.model {
-                    SpaceModel::Ours => "ours",
-                    SpaceModel::Another => "another",
+                    Some(SpaceModel::Ours) => Value::Text("ours".into()),
+                    Some(SpaceModel::Another) => Value::Text("another".into()),
+                    None => Value::Null,
                 };
                 entries([
                     ("id", Value::Text(info.id.to_string())),
                     ("role", role),
-                    ("model", Value::Text(model.into())),
+                    ("joining", Value::Bool(info.joining)),
+                    ("model", model),
                 ])
             })
             .collect(),
