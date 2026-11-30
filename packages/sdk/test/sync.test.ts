@@ -140,7 +140,7 @@ test("pause and resume ask the core", async () => {
   const db = await connect(core, { model, lock, relay });
   await db.sync.pause();
   await db.sync.resume();
-  expect(calls.map(({ call }) => call).slice(1)).toEqual([
+  expect(calls.map(({ call }) => call).slice(2)).toEqual([
     "sync.pause",
     "sync.resume",
   ]);

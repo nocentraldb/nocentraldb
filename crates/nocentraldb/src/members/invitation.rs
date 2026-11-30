@@ -152,6 +152,16 @@ impl Invitation {
         }
     }
 
+    /// The id of the invitation's member: what an admin's
+    /// [`Members::list`](crate::Members::list) shows for it once it added
+    /// it, and what [`Db::member`](crate::Db::member) gives on the member's
+    /// own database. It is a hash of the two public keys the invitation
+    /// carries, so it is known before any space holds the member, and it
+    /// shows no secret (Carsten, 2026-11-29, NOC-661).
+    pub fn member(&self) -> crate::MemberId {
+        crate::MemberId(self.key.id())
+    }
+
     /// The fingerprint of the account that certified the member. An
     /// invitation of a member waiting to be paired has no account yet: its
     /// fingerprint is the member's own, over its member id under the context
