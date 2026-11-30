@@ -43,8 +43,6 @@ const line = (text, start) => {
 };
 
 const DISCUSSION = "https://github.com/nocentraldb/nocentraldb/discussions/127";
-const PUBLISHED =
-  "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)";
 
 /** The RFC without its History and its byte-exact examples. */
 const prose = () =>
@@ -128,8 +126,8 @@ test("the feedback line links the RFC's discussion", () => {
   assert.doesNotMatch(feedback, /no discussion of its own/);
 });
 
-test("History starts with the publication and records each later change", () => {
-  assertRecord(read(RFC), PUBLISHED);
+test("History is generated from the decision log", () => {
+  assertRecord(read(RFC), "0004");
 });
 
 // Each former decision and rejected option stands in its section. The comment

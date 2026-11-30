@@ -8,7 +8,7 @@
 // recommendation or draft wording; each of the seven decisions stands in its
 // section with the owner's name, date and ticket, and with the options not
 // taken; RFC 0004, RFC 0005 and RFC 0009 point to it and take its names; the
-// decision log records the decision; and "History" holds one line. The test
+// decision log records the decision, which its generated History lists. The test
 // checks the shape of the design document and the decisions it carries, not
 // whether the design is right: that is the owner's review of the pull
 // request.
@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assertRecord, historyLines } from "./lib/rfc-record.mjs";
+import { assertRecord, generatedHistory } from "./lib/rfc-record.mjs";
 import {
   assertLinksResolve,
   headings,
@@ -349,8 +349,10 @@ test("the decision log records the owner's decision on RFC 0011", () => {
   assert.match(entry, /^- Topics: .*rfc-0011/m);
 });
 
-test("History starts with the publication and records each later change", () => {
-  const [first] = historyLines(rfc());
-  assert.match(first, /^- 2026-11-12 · First published\b.*NOC-235/);
-  assertRecord(rfc(), first.slice(2));
+test("History is generated from the decision log, and holds the owner's decision on NOC-232", () => {
+  assertRecord(rfc(), "0011");
+  assert.ok(
+    generatedHistory("0011").some((line) => / · NOC-232 · /.test(line)),
+    "no NOC-232 decision in RFC 0011's History",
+  );
 });

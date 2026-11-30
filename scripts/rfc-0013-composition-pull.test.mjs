@@ -4,10 +4,10 @@
 // compositionend, so the binding defers its pull of what the core folded
 // while a composition is open, until compositionend and for at most 2 s.
 // The RFC states that, no longer states that the rebuild waits for
-// compositionend, and records the change under Decisions and History.
+// compositionend, and records the change under Decisions and in its generated History.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionEntries, historyLines } from "./lib/rfc-record.mjs";
+import { decisionEntries, generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0013-rich-text.md";
@@ -26,8 +26,8 @@ test("Decisions and History record the change, and the decision file supersedes 
   const entries = decisionEntries(rfc).filter((e) => e.includes("NOC-556"));
   assert.equal(entries.length, 1, entries.join("\n"));
   assert.ok(
-    historyLines(rfc).some((l) => /^- 2026-11-27 · .*NOC-556/.test(l)),
-    "a History line for NOC-556",
+    generatedHistory("0013").some((l) => /^- 2026-11-27 · NOC-556 · /.test(l)),
+    "a NOC-556 decision in RFC 0013's generated History",
   );
   const decision = read(DECISION);
   assert.match(decision, /Decided by: Carsten, 2026-11-27/);

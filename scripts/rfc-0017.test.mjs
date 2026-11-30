@@ -7,9 +7,9 @@
 // It names nobody who decided; the decision log does. The public names that
 // declared tools add were decided a day later (NOC-504): they stand in the
 // sections they belong to, with the other options under "Options not
-// taken", a short entry each under "Decisions" and a second History line.
-// The tests that asked for an "Open questions" section and for one History
-// line were rewritten for the decided text then. These tests check that
+// taken", and a short entry each under "Decisions"; its History is
+// generated from the decision log (NOC-517). The tests that asked for an
+// "Open questions" section were rewritten for the decided text then. These tests check that
 // each part is there; whether the design is right was the owner's review.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
@@ -18,7 +18,7 @@ import { test } from "node:test";
 import {
   assertRecord,
   decisionEntries,
-  historyLines,
+  generatedHistory,
 } from "./lib/rfc-record.mjs";
 import { headings, read, root, section } from "./lib/rfc-text.mjs";
 
@@ -58,12 +58,14 @@ test("RFC 0017 states its design directly and names nobody who decides", () => {
   assert.ok(!label, `an option label the reader must decode: ${label?.[0]}`);
 });
 
-test("RFC 0017's History is its publication and the decision on declared tools' names", () => {
-  const lines = historyLines(text());
-  assert.equal(lines[0], "- 2026-11-23 · First published (NOC-485)");
-  assert.equal(lines.length, 2);
-  assert.match(lines[1], /^- 2026-11-24 · .*\(NOC-504, #\d+\)$/);
-  assertRecord(text(), "2026-11-23 · First published (NOC-485)");
+test("RFC 0017's History is generated and holds the decisions on declared tools' names", () => {
+  assertRecord(text(), "0017");
+  assert.ok(
+    generatedHistory("0017").some((line) =>
+      /^- 2026-11-24 · NOC-504 · /.test(line),
+    ),
+    "no NOC-504 decision in RFC 0017's History",
+  );
 });
 
 test("RFC 0017's Decisions name the four answers on declared tools, each with its decision file", () => {

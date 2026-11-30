@@ -1,14 +1,14 @@
 // NOC-379: four gaps that NOC-362's review (#389) found, where the decision
 // log goes beyond an RFC without contradicting it. Each RFC now states what
 // the listed decisions decided, in the passage where it belongs, with an
-// entry under "Decisions" and a History line:
+// entry under "Decisions" and the decisions in its generated History:
 // - RFC 0010, the account space: NOC-266, NOC-310 and NOC-311;
 // - RFC 0009's error table: NOC-169, NOC-177 and NOC-267;
 // - RFC 0005: NOC-57 and NOC-251;
 // - RFC 0011: NOC-318's plugin fields in ad-hoc copies.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionEntries, historyLines } from "./lib/rfc-record.mjs";
+import { decisionEntries, generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const rfc = (n) =>
@@ -21,7 +21,7 @@ const rfc = (n) =>
     }[n],
   );
 
-/** Asserts that the RFC's Decisions name each ticket and History names NOC-379. */
+/** Asserts that the RFC's Decisions and its generated History name each ticket. */
 const recorded = (n, tickets) => {
   const entries = decisionEntries(rfc(n)).join("\n");
   for (const ticket of tickets) {
@@ -31,10 +31,14 @@ const recorded = (n, tickets) => {
       `RFC ${n}: no Decisions entry names ${ticket}`,
     );
   }
-  assert.ok(
-    historyLines(rfc(n)).some((l) => /\bNOC-379\b/.test(l)),
-    `RFC ${n}: no History line for NOC-379`,
-  );
+  const history = generatedHistory(n).join("\n");
+  for (const ticket of tickets) {
+    assert.match(
+      history,
+      new RegExp(` · ${ticket} · `),
+      `RFC ${n}: no decision of ${ticket} in its generated History`,
+    );
+  }
 };
 
 test("RFC 0010: a device creates the account space with its first app space, and a paired one creates none", () => {
