@@ -3,7 +3,9 @@
 // decision in factory/decisions/, named YYYY-MM-DD-<ticket>-<slug>.md, so two
 // pull requests never edit the same file. This script reads the folder and
 // prints it (`pnpm decisions`), and checks it for the gate
-// (`node scripts/decisions.mjs --check`, the task repo:decisions).
+// (`node scripts/decisions.mjs --check`, the task repo:decisions). An RFC's
+// History is generated from it (NOC-517): `pnpm decisions --rfc 0009` prints
+// one line per decision whose topics name `rfc-0009`.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,6 +20,7 @@ const DEFAULT_DIR = join(
 );
 
 const USAGE = `usage: pnpm decisions [--index] [--all] [--ticket <id>] [--topic <tag>] [--since <YYYY-MM-DD>]
+       pnpm decisions --rfc <NNNN>
        node scripts/decisions.mjs --check
 
 Prints the decision log in factory/decisions/, every current decision in full, in date order.
@@ -27,6 +30,8 @@ A decision that a later one names in Supersedes: is left out unless --all, --tic
   --ticket <id>     only decisions about this ticket, e.g. NOC-22, superseded ones marked
   --topic <tag>     only decisions with this topic, e.g. crypto, superseded ones marked
   --since <date>    only decisions made on or after this date
+  --rfc <NNNN>      the History of RFC NNNN: one line per decision whose topics name rfc-NNNN,
+                    with its date, ticket, title and file, superseded ones marked
   --check           check every file in the folder (the gate) and print nothing else
   --dir <path>      read another folder (for tests)`;
 
@@ -250,6 +255,27 @@ export function render(entries, options = {}) {
     .join("\n\n");
 }
 
+const RFC = /^\d{4}$/;
+
+/**
+ * The History of RFC `rfc` (its four digits): one line per decision whose
+ * topics name `rfc-<rfc>`, in date order, each with its date, its ticket, its
+ * title and its file. A superseded decision stays, marked with what
+ * superseded it: the History records what changed, not only what holds.
+ */
+export function history(entries, rfc) {
+  const by = supersededBy(entries);
+  return entries
+    .filter(({ topics }) => topics.includes(`rfc-${rfc}`))
+    .map(({ file, date, ticket, title }) => {
+      const line = `- ${date} · ${ticket} · ${title} · factory/decisions/${file}`;
+      return by.has(file)
+        ? `${line} · superseded by ${by.get(file).join(", ")}`
+        : line;
+    })
+    .join("\n");
+}
+
 function main(argv) {
   let values;
   try {
@@ -261,6 +287,7 @@ function main(argv) {
         ticket: { type: "string" },
         topic: { type: "string" },
         since: { type: "string" },
+        rfc: { type: "string" },
         check: { type: "boolean" },
         dir: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -276,6 +303,12 @@ function main(argv) {
     );
     return 2;
   }
+  if (values.rfc !== undefined && !RFC.test(values.rfc)) {
+    process.stderr.write(
+      `decisions: --rfc takes an RFC's four digits, such as 0009, not ${values.rfc}\n${USAGE}\n`,
+    );
+    return 2;
+  }
   if (values.help) {
     process.stdout.write(`${USAGE}\n`);
     return 0;
@@ -287,7 +320,10 @@ function main(argv) {
     return 1;
   }
   if (values.check) return 0;
-  const output = render(entries, values);
+  const output =
+    values.rfc === undefined
+      ? render(entries, values)
+      : history(entries, values.rfc);
   if (output) process.stdout.write(`${output}\n`);
   return 0;
 }
