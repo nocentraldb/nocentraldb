@@ -193,6 +193,7 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
          ORDER BY local_position",
     )?;
     let mut rows = statement.query([])?;
+    let mut parked_of = conn.prepare(PARKED)?;
     while let Some(row) = rows.next()? {
         let space = SpaceId(row.get(0)?);
         let frame: Vec<u8> = row.get(1)?;
@@ -206,7 +207,7 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
         let reason = reason.as_deref();
         let state = match row.get::<_, String>(2)?.as_str() {
             "folded" => State::Folded {
-                parked: parked(conn, space, id)?,
+                parked: parked(&mut parked_of, space, id)?,
             },
             "parked" => State::Parked(parse(&PARK, reason)?),
             "rejected" => State::Rejected(parse(&REJECT, reason)?),
@@ -228,12 +229,31 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
     Ok(logs)
 }
 
-/// The parked operations of a folded change, in order.
-fn parked(conn: &Connection, space: SpaceId, id: ChangeId) -> Result<Vec<ParkedOperation>, Error> {
-    let mut statement = conn.prepare(
-        "SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2
-         ORDER BY position",
-    )?;
+/// Whether any folded change holds an operation parked for `reason`: a
+/// pass that folds only such operations needs the log only then.
+pub(super) fn parks_any(conn: &Connection, reason: OperationParkReason) -> Result<bool, Error> {
+    let found = conn
+        .query_row(
+            "SELECT 1 FROM parked WHERE reason = ?1 LIMIT 1",
+            [name(&OPERATION, reason)],
+            |_| Ok(()),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+/// The statement of [`parked`]: `load` prepares it once and runs it for
+/// each folded change.
+const PARKED: &str = "SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2
+     ORDER BY position";
+
+/// The parked operations of a folded change, in order, read with
+/// `statement`, a prepared [`PARKED`].
+fn parked(
+    statement: &mut rusqlite::Statement<'_>,
+    space: SpaceId,
+    id: ChangeId,
+) -> Result<Vec<ParkedOperation>, Error> {
     let mut rows = statement.query(params![space.0, id.0])?;
     let mut parked = Vec::new();
     while let Some(row) = rows.next()? {

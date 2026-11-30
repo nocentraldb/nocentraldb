@@ -314,11 +314,13 @@ impl View {
             }
         }
         // A rebuild folds every change afresh; the tables that serve until
-        // it ends wait for a later open.
+        // it ends wait for a later open. Each pass reads the log only when
+        // it has work, so that an open with nothing to upgrade or lift
+        // reads it once, below (NOC-693).
         if rebuild.is_none() {
-            upgrade::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
+            upgrade::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
             crate::open_marks::mark("view.upgrade");
-            lift::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
+            lift::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
             crate::open_marks::mark("view.lift");
         }
         query::check(&tx, &serving.indexes)?;
