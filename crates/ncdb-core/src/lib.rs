@@ -58,6 +58,8 @@ pub mod model_lock;
 pub mod moves;
 pub mod object;
 mod one_key;
+#[doc(hidden)]
+pub mod open_marks;
 pub mod pairing;
 pub mod personal;
 pub mod plugins;
