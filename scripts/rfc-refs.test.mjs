@@ -154,10 +154,7 @@ const mutants = {
     /:15: the quote is not in section "The log"/,
   ],
   "a quote that names no single statement": [
-    sidecarWith(
-      '"A page holds at most 1,000 changes."',
-      '"A page"',
-    ),
+    sidecarWith('"A page holds at most 1,000 changes."', '"A page"'),
     /:11: the quote appears 2 times in section "Limits"; quote enough to name one statement/,
   ],
   "a section that is no heading of the RFC": [
@@ -256,8 +253,14 @@ test("--check exits 0 in silence on a valid sidecar, and 1 with every problem", 
     fixture(sidecarWith("ticket NOC-12", "ticket LIN-12; ticket noc-1")),
   );
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /^rfc-refs: docs\/rfc\/0042\.refs\.md:11: ticket LIN-12/m);
-  assert.match(bad.stderr, /^rfc-refs: docs\/rfc\/0042\.refs\.md:11: ticket noc-1/m);
+  assert.match(
+    bad.stderr,
+    /^rfc-refs: docs\/rfc\/0042\.refs\.md:11: ticket LIN-12/m,
+  );
+  assert.match(
+    bad.stderr,
+    /^rfc-refs: docs\/rfc\/0042\.refs\.md:11: ticket noc-1/m,
+  );
 });
 
 test("an unknown option exits 2 with the usage", () => {
