@@ -14,4 +14,4 @@ A page that is already loaded closes a database (or a tab gives it up and takes 
 Every open started a new Worker from the SDK's worker script, and WebKit does not take that script from its cache without network, even within the same page.
 
 ## Fix
-The page keeps the worker a closed database gave back and opens the next database in it, so a reopen fetches nothing. A worker whose core failed still ends, and the next open starts a new one.
+The page keeps the worker a closed database gave back and opens the next database in it, so a reopen fetches nothing. A worker whose core failed still ends, and the next open starts a new one; so does a reopen after the browser dropped the database's files, which then needs the network as before.
