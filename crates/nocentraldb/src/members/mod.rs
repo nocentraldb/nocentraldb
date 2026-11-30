@@ -391,6 +391,8 @@ mod known_tests;
 mod leave_tests;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod own_id_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod relay_tests;
 #[cfg(test)]

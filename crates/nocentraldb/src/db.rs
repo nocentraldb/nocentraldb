@@ -499,6 +499,15 @@ impl Db {
         Spaces { db: self }
     }
 
+    /// The id of this database's own member, readable as soon as the
+    /// database is open, before any space holds it: the id an admin's
+    /// [`Members::list`](crate::Members::list) shows once it added the
+    /// member, and what [`Invitation::member`](crate::Invitation::member)
+    /// gives. It is public (Carsten, 2026-11-29, NOC-661).
+    pub fn member(&self) -> crate::MemberId {
+        crate::MemberId(self.lock().member.key().id())
+    }
+
     /// The invitation of this database's member: its public identity,
     /// which an admin of a space adds with [`Members::add`](crate::Members::add)
     /// (RFC 0009, "Invitations and members").
