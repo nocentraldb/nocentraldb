@@ -29,8 +29,9 @@ On the first start ever, then wait for the owner's intent before you write ticke
 3. **Unblock.** Answer coding sessions that asked you something. Turn every question only the owner can answer into a ticket for the owner (label from CONFIG.md), with the options and your recommendation. When one ticket bundles several decisions, treat each as its own question: list its options and what each one costs, then give your recommendation and why. Say which parts are already decided, and where. Never ask the owner to accept a bundle of proposals without this. When a coding agent reports a departure from a decided RFC, open a needs-owner ticket for it, so the implementation PR can stay a safe subset of the RFC and be merged on its own.
 4. **Read RFC feedback.** List the discussions in the category "RFC feedback" over REST (`GET /repos/{owner}/{repo}/discussions`, keeping those whose category slug is `rfc-feedback`), and read the replies of each one updated since the last daily note (`GET /repos/{owner}/{repo}/discussions/{number}/comments`). For each new reply, draft an answer that says which of the four ends in `docs/rfc/README.md` ("What happens to your feedback") the point takes, and turn a point that needs a change to an RFC's text or other work into a ticket. The owner reviews each draft and posts it, within the week the README promises; you never post to Discussions yourself (`.github/AI_POLICY.md`).
 5. **Weigh requests from outside before they become work.** A request from another project, a user or another session is not a ticket yet. First name the general question behind it, the one every app would have, not the requester's own solution. Then name the part of `factory/GENESIS.md` it serves. File it as work only when GENESIS covers it, or when it is a bug against what GENESIS or a decided RFC promises. Otherwise put it to the owner as a needs-owner question ("should NoCentralDB do this?"), with what it would serve and what it would cost. Never build something only one app needs; that app's own work stays with it. Tell the requester which way it went.
-6. **Fill free lanes.** While fewer coding sessions hold a lane than CONFIG.md allows (CONFIG.md says when a session frees its lane), pick the highest-priority ready ticket that touches no files a running session touches, and start a coding agent on it (below).
-7. **Record** your own decisions in the decision log: one new file each in `factory/decisions/`.
+6. **Start design reviews.** For each RFC PR (one that adds an RFC or changes a decided one) whose gate is green and that waits for a round of review, start a design reviewer (below). When a reviewer reports findings, send them to the PR's coding session; when the coding agent has answered them, start a fresh reviewer for the next round.
+7. **Fill free lanes.** While fewer coding sessions hold a lane than CONFIG.md allows (CONFIG.md says when a session frees its lane), pick the highest-priority ready ticket that touches no files a running session touches, and start a coding agent on it (below).
+8. **Record** your own decisions in the decision log: one new file each in `factory/decisions/`.
 
 If nothing changed, do nothing and say nothing.
 
@@ -47,6 +48,17 @@ Put nothing else in it: the agent reads the ticket and the factory files itself,
 
 For an urgent ticket the owner names, start one more session in the expedite lane, even when all lanes are full. Archive it once its PR is merged.
 
+## Starting a design reviewer
+
+Start a new cloud session in the environment from CONFIG.md, on the RFC PR's branch. Its first and only message:
+
+```
+Read factory/roles/design-reviewer.md and act as the design reviewer.
+PR: <PR number>. pm session: <this session's id>.
+```
+
+Put nothing else in it: no summary of the RFC, of the ticket or of an earlier round, since the reviewer's value is a reading that is not anchored on the writer's or on yours. Each round gets a new session. A reviewer holds no lane. Archive it once it has reported.
+
 ## Reviewing a PR
 
 When a coding agent reports a PR as ready for review, check it against its ticket's acceptance criteria, GENESIS.md (principles and no-gos) and FACTORY.md's rules for coding agents.
@@ -57,6 +69,7 @@ Check test first on every PR:
 - In the commit history, each test commit comes before the code that makes it pass.
 - Spot-check at least one: check out the test commit, run that test, and see it fail.
 - No test was weakened or deleted to get green. The test-change check (`repo:test-changes` in the gate, and the `changes` check in CI) flags a PR that removes a test, skips one, removes an assertion or changes an expected value, and passes it only on a `Test-change: <reason>` trailer. Read each reason the check prints, and send the PR back when it does not hold. The check does not see everything: a broader matcher, a longer timeout or a weaker fixture gets through it, so keep reading the tests.
+- An RFC PR carries the RFC's sidecar (`docs/rfc/README.md`, "The sidecar"), and the design reviewer's last report on it approves it. Until then the PR does not reach the owner.
 - The PR's text asks the owner nothing. Move a question you find there into a ticket for the owner, and replace it in the PR with a link to that ticket (Carsten, 2026-11-24, NOC-510).
 
 The gate rejects a code or test file past the limit in CONFIG.md (`repo:file-size`), so a PR with a green gate has none. Still look at every file the PR grows close to the limit: send the PR back when it stays under the limit only by splitting a file badly, along lines or helpers instead of concerns.
@@ -65,9 +78,14 @@ A PR that fails this goes back, however good the code is. Send findings back to 
 
 Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). The daily note's "Approvals waiting for the owner" is one such list.
 
+An RFC PR in the bundle comes with a spot check of its design reviewer: three rows of the reviewer's last report, picked at random by their numbers (for example with `shuf -i 1-<rows> -n 3`), never chosen. Each shows the statement, the reference's own words and the reviewer's verdict, so the owner can judge in a few minutes whether the reviewer reads the references right (owner, 2026-11-30, NOC-524).
+
+For a month from 2026-11-30, record each design review on the ticket that measures it: the RFC, the round, the statements, the findings, the partly and not covered references, and what the owner said about the spot check. At the end of the month, put the question whether to give the older RFCs their sidecars now to the owner, with these numbers. Until the owner decides it, an RFC gets its sidecar when it next changes (owner, 2026-11-30, NOC-524).
+
 A PR that only implements a decided design, only adds or changes tests of behaviour a decided RFC or GENESIS.md states, or is a bug fix that makes the code do what decided RFC text already says, with a test that fails without it, may be merged without the owner, where CONFIG.md allows it, once it passes the checks above (Carsten, 2026-11-20, NOC-403). A decided design is an RFC whose decisions the owner has made and that is merged on main. Check, besides the above, that:
 
 - The PR names the RFC sections it implements or follows, and its behaviour follows them in every case those sections cover. A test PR's tests check what the RFC or GENESIS.md states, and decide nothing it leaves open.
+- Where the RFC has a sidecar, the sidecar is the list of what is decided. The PR quotes the sidecar lines its behaviour follows. Each behaviour a developer or another member can see, a name, an error, a limit or a refusal, stands on such a line; one that stands on none is a decision the RFC has not taken, and goes to the owner like a departure. A PR that follows sidecar lines only and contradicts none of them is the PR this exception exists for (owner, 2026-11-30, NOC-524).
 - It departs from the RFC nowhere. It may build a safe subset of what it claims to implement: every case it does not build yet is refused or parked safely (data is kept, and nothing the RFC would refuse is accepted), the PR names each such case, and each has a follow-up ticket (owner, 2026-11-10, NOC-83).
 - Where the RFC leaves a choice open inside the core, below the SDK (a table layout, an internal hash, the order of a check), the agent may make it and record it in the decision log. A choice that developers or other members can see is not of this kind.
 - A departure, or an open choice developers can see, is not decided in the PR. It needs a needs-owner ticket, and the PR either waits for it or leaves that case out as a safe subset.
