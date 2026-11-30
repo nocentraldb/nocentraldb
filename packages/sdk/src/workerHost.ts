@@ -12,12 +12,16 @@ import * as texts from "./texts.ts";
 /** What the page sends the worker, besides bridge requests, to end it (worker.ts). */
 const STOP = "stop";
 
-/** The worker that runs the core, shipped next to this module. */
-export const startWorker = (): Core => {
-  const worker = new Worker(new URL("./worker.js", import.meta.url), {
-    type: "module",
-    name: "nocentraldb",
-  });
+/** A worker as the page reaches it: the browser's, or a test's fake. */
+export interface WorkerLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  onmessage: ((message: MessageEvent) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+}
+
+/** Starts the core in a worker that `spawn` gives. */
+export const workers = (spawn: () => WorkerLike) => (): Core => {
+  const worker = spawn();
   const waiting: ((answer: Uint8Array) => void)[] = [];
   let failed: Error | undefined;
   const failing: ((error: Error) => void)[] = [];
@@ -58,3 +62,12 @@ export const startWorker = (): Core => {
     listen: events.listen,
   };
 };
+
+/** The worker that runs the core, shipped next to this module. */
+export const startWorker = workers(
+  () =>
+    new Worker(new URL("./worker.js", import.meta.url), {
+      type: "module",
+      name: "nocentraldb",
+    }),
+);
