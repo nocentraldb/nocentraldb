@@ -75,7 +75,7 @@ impl Spaces<'_> {
     /// [`Spaces::get`] answers `NotFound` for it; and as open from then on
     /// (Carsten, 2026-11-29, NOC-637, NOC-654). A space the member is
     /// removed from before it opens leaves the list, since it can never
-    /// open (Carsten, 2026-11-30, NOC-706).
+    /// open (NOC-706).
     pub async fn list(&self) -> Result<Vec<SpaceInfo>, Error> {
         Ok(list(&self.db.lock()))
     }
