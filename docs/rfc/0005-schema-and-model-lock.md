@@ -695,7 +695,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `ncdb model build` | Reads the schema and the previous lock, checks the change, writes `model.lock.json` | RFC 0001 |
 | `ncdb model check` | The same check, writes nothing, fails if the lock is out of date or the change is refused | new |
 | `--model`, `--lock` | The paths of the schema module and the lock; defaults `./model.ts` and `./model.lock.json` | new |
-| `ncdb model check --against <base lock> [<new lock>]` | Reads no schema; fails unless the new lock (default `--lock`) is an additive change of the base lock, by the same rule (NOC-704) | new |
+| `ncdb model check --against <base lock> [<new lock>]` | Reads no schema; fails unless the new lock (default `--lock`) is an additive change of the base lock, by the same rule | new |
 
 **`model.lock.json`** (an on-disk format):
 
@@ -738,6 +738,7 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - **2026-11-27 · A reference that names the person of a personal field is locked as `ncdb/link`.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-reference-that-names-the-person-of-a-personal-field-is-locked-as-ncdb-link.md))
 - **2026-11-27 · An edge collection is `nc.edge(ends, fields, options)`, as `nc.collection` takes fields and options.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-collection-is-nc-edge-ends-fields-options-as-nc-collection-takes-fields-and-options.md))
 - **2026-11-27 · An edge is unique per pair: its id is SHA-256 of `nocentraldb/edge`, the collection name and both ends, cut to 16 bytes.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-is-unique-per-pair-its-id-is-sha-256-of-nocentraldb-edge-the-collection-name-and-both-ends-cut-to-16-bytes.md))
+- **2026-11-30 · `ncdb model check --against <base lock> [<new lock>]` checks a lock against a base lock by the additive-change rule, and reads no schema.** ([decision](../../factory/decisions/2026-11-30-NOC-704-model-check-against-compares-two-locks-by-the-core-successor-rule.md))
 
 ## History
 
@@ -759,3 +760,4 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - 2026-11-27 · One reference type: an in-space reference resolves as a link, a reference that names a person is locked as a link, and `nc.ref` over a field locked as `ncdb/link` keeps it, as RFC 0018 decided (NOC-568)
 - 2026-11-28 · `nc.edge(ends, fields, options)`, the collection key `edge`, the end indexes, and the refusal of a change to an edge's ends, as RFC 0018's `nc.edge` decided (NOC-569)
 - 2026-11-29 · An index may name a through field, `reference.field`, which the lock writes as its path, as RFC 0018's R2 decided (NOC-570)
+- 2026-11-30 · `ncdb model check --against`, which checks a lock against a base lock without the schema, and the RFC's sidecar, `0005.refs.md` (NOC-704, #603)
