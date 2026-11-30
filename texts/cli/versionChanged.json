@@ -2,5 +2,5 @@
   "id": "cli.versionChanged",
   "kind": "cli",
   "text": "model version {from} -> {to}",
-  "when": "`ncdb model build`, after the lock's name, when it wrote a new model version; a line per change follows, then `cli.additive`."
+  "when": "`ncdb model build`, after the lock's name, when it wrote a new model version, and `ncdb model check --against`, after the new lock's name, when its model version is higher than the base lock's; a line per change follows, then `cli.additive`."
 }

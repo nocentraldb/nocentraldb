@@ -150,12 +150,16 @@ fn a_change_that_is_not_additive_is_refused_with_a_non_zero_exit() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr.starts_with(
-            "model.lock.json: refused, the change is not additive (model version stays 2)\n  x model.version: 1 is lower than 2.\n"
+            "model.lock.json: refused, the change is not additive (model version stays 2)\n  x model.version: 1 is lower than 2.\n    The lock is older than the previous one; it is not its successor.\n"
         ),
         "{}",
         run.stderr
     );
-    assert!(run.stderr.contains("  x people: "), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("\n  x collection people: removed."),
+        "{}",
+        run.stderr
+    );
     assert_eq!(fs::read_to_string(dir.join("model.lock.json")).unwrap(), v1);
 }
 

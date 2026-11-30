@@ -2,5 +2,5 @@
   "id": "cli.descriptionsChanged",
   "kind": "cli",
   "text": "descriptions changed (model version stays {version})",
-  "when": "`ncdb model build`, after the lock's name, when only descriptions changed, so the model version stays; a line per change follows."
+  "when": "`ncdb model build`, after the lock's name, when only descriptions changed, so the model version stays, and `ncdb model check --against` when the new lock differs from the base lock at the same model version; a line per change follows."
 }

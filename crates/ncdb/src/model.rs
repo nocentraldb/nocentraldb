@@ -57,7 +57,7 @@ fn build_or_check(host: &mut dyn Host, check: bool, paths: &Paths) -> Result<Str
 }
 
 /// The lock's text, or `None` when there is none yet.
-fn read(host: &mut dyn Host, path: &Path) -> Result<Option<String>, String> {
+pub(crate) fn read(host: &mut dyn Host, path: &Path) -> Result<Option<String>, String> {
     match host.read(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -68,7 +68,7 @@ fn read(host: &mut dyn Host, path: &Path) -> Result<Option<String>, String> {
 /// The previous lock, which must be one `ncdb model build` wrote: a lock
 /// whose hash does not match its content was edited by hand, and building
 /// on it would number the next version wrongly.
-fn parse(text: &str) -> Result<ModelLock, String> {
+pub(crate) fn parse(text: &str) -> Result<ModelLock, String> {
     let lock = ModelLock::from_json(text).map_err(texts::cannot_be_read)?;
     if lock.compute_hash() != lock.model.hash {
         return Err(texts::HAND_EDITED.into());
