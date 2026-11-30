@@ -12,7 +12,7 @@ It builds on the object model of [RFC 0002](0002-change-and-log-format.md) and [
 
 **At 0.1.** Not built. Release 0.1 has no call that moves an object; an app copies and deletes.
 
-**Out of scope.** Moving a whole space to another relay. Deleting a space, which the draft RFC 0014 designs. Moving an object between two databases that share no space. Streams, which carry their state as their RFC will define it; this RFC says only that a move carries a field's current value, whatever its type. A plugin field that holds a value is refused for now ([The SDK call and its notice](#the-sdk-call-and-its-notice)).
+**Out of scope.** Moving a whole space to another relay. Deleting a space, which the draft RFC 0014 designs. Moving an object between two databases that share no space. Streams, which carry their state as their RFC will define it; this RFC says only that a move carries a field's current value, whatever its type, with one exception: an object with a set plugin field is refused (`error.movePluginLater`) until its plugin defines how its field moves ([The SDK call and its notice](#the-sdk-call-and-its-notice)).
 
 ## Summary
 
@@ -241,7 +241,7 @@ await personal.moves.carryOver(later[0].edits);
 - **`space.move(objects, destination)`** takes objects the SDK read, as `createAdHoc` does, all from this space, and a space handle. It writes the new space first, then the old, and resolves once both are folded on this device. A refused change on either side shows in `space.status` and in `db.sync`, as for any write.
 - **It refuses**, with nothing written: an object of another space or one that is already moved (`invalidValue`); a mover that may not write in either space (`notAllowed`, `notMember`); a destination of another model (`spaceOfAnotherModel`); and, for personal fields, `noPerson` and `personKeyNotHeld`.
 - **A rich-text field that was written is refused for now in a move back**, with `notAllowed` and the text `error.moveRichTextBackLater`, writing nothing, when the new space's copy already holds the object ([Its rich-text fields](#its-rich-text-fields)).
-- **A plugin field that holds a value is refused for now**, with `notAllowed` and the text `error.movePluginLater`, writing nothing, because a plugin field's read is not a value its plugin's write takes, so the move cannot carry it yet. How such a field moves is open (NOC-489). An object whose plugin fields are unset moves.
+- **A plugin field that holds a value is refused until its plugin defines how its field moves**, with `notAllowed` and the text `error.movePluginLater`, writing nothing, because a plugin field's read is not a value its plugin's write takes, so the move cannot carry it. The plugin defines how its field moves, through an API that [RFC 0011](0011-plugin-field-types.md) gains later (NOC-692); until a plugin does, the move refuses its set field (Carsten, 2026-11-29, NOC-489). An object whose plugin fields are unset moves.
 - **The notice `objectMoved`** says what the move does not do, as every call that changes who can read does ([RFC 0003, "How the SDK hides keys"](0003-keys-and-cryptography.md#how-the-sdk-hides-keys)). It is the notice of moving data between spaces that RFC 0003 says comes later.
 - **A write to a moved object** is refused with `moved`, which names the new space.
 - **A read of the trace** gives `{ $id, $moved: { space } }` and no fields.
@@ -302,6 +302,8 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - **2026-11-27 · A move back of a written rich-text document is refused until a move back writes only the difference (NOC-581).** ([decision](../../factory/decisions/2026-11-27-NOC-560-a-move-back-of-a-written-rich-text-document-is-refused-until-it-writes-only-the-difference.md))
 - **2026-11-27 · A move writes references among the moved objects with the new space, and keeps references to objects left behind.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-move-writes-references-among-the-moved-objects-with-the-new-space-and-keeps-references-to-objects-left-behind.md))
 - **2026-11-29 · A move gives an edge whose ends it rewrites the id its new ends derive; the trace keeps the old id.** ([decision](../../factory/decisions/2026-11-29-NOC-622-a-move-gives-an-edge-whose-ends-it-rewrites-the-id-its-new-ends-derive.md))
+- **2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, through an API RFC 0011 gains later (NOC-692).** ([decision](../../factory/decisions/2026-11-29-NOC-489-a-move-refuses-an-object-with-a-set-plugin-field-until-its-plugin-defines-how-its-field-moves.md))
+
 
 ## History
 
@@ -311,3 +313,4 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - 2026-11-27 · A move and an ad-hoc copy re-create a rich-text field's document under the mover's client id, and a move back of a written one is refused for now (NOC-539, NOC-543, NOC-560, #520)
 - 2026-11-27 · A move writes references among the moved objects with the new space; an in-space reference to the moved object reads moved, as RFC 0018 decided (NOC-568)
 - 2026-11-29 · An edge moved with its ends takes the id they derive in the new space, and `space.references` follows references reached through a trace, as the owner decided (NOC-622, NOC-623)
+- 2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, an API RFC 0011 gains later, as the owner decided (NOC-489, NOC-692, #583)
