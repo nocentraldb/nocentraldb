@@ -40,6 +40,8 @@ interface Member {
   /** The fingerprint of the account `account` is linked into, when this database knows the link; `null` otherwise (RFC 0010, "Linking accounts drawn per database"). */
   readonly linkedTo: string | null;
   readonly kind: "device" | "agent" | "subAgent";
+  /** For a sub-agent, the id of the agent that signed its certificate; absent for devices and agents (Carsten, 2026-11-30, NOC-684 A). */
+  readonly parent?: string;
   /** Its role; `null` while no membership of it is folded. */
   readonly role: Role | null;
   /** Whether it is this member. */

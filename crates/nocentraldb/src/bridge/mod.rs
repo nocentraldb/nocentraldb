@@ -509,6 +509,7 @@ impl Bridge {
             session: self.session,
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
+        ncdb_core::open_marks::mark("bridge.open");
         self.db = Some(db);
         Ok(entries([
             ("identity", identity),

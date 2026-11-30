@@ -82,10 +82,14 @@ pub(crate) async fn place(name: &str, new: impl FnOnce() -> Keys) -> Result<Plac
             crate::texts::error::NO_PERSISTENT_STORAGE,
         ));
     }
+    ncdb_core::open_marks::mark("place.install");
     let path = format!("/{name}/{FILE}");
     let existed = exists(&path).await.map_err(refused)?;
+    ncdb_core::open_marks::mark("place.exists");
     reserve(SLOTS).await.map_err(refused)?;
+    ncdb_core::open_marks::mark("place.reserve");
     let keys = load_or_create(name, existed, new).await?;
+    ncdb_core::open_marks::mark("place.keys");
     let storage = match persisted().await {
         true => Storage::Persistent,
         false => Storage::BestEffort,

@@ -10,6 +10,8 @@
 //! positions still hold (RFC 0007, "Restores and the relay epoch"). A
 //! space's cursor is derived from the positions, not stored.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{OptionalExtension, params};
 
 use super::schema;
@@ -242,22 +244,36 @@ impl View {
     /// reached the log) but never higher: a member that pulls from it
     /// skips no change.
     pub fn relay_cursor(&self, space: SpaceId) -> Result<u64, Error> {
+        Ok(self.relay_cursors()?.get(&space).copied().unwrap_or(0))
+    }
+
+    /// The cursor of every space whose log holds a change the relay
+    /// confirmed, as [`View::relay_cursor`] gives it; a space missing here
+    /// has cursor 0. One pass over the log table, in its own order, reads
+    /// them all: walking a space's rows through the `(space_id,
+    /// change_id)` index looks each row up at a random place of the table,
+    /// which a browser's small page cache made cost more than linearly in
+    /// the number of changes (NOC-694).
+    pub fn relay_cursors(&self) -> Result<BTreeMap<SpaceId, u64>, Error> {
         let mut statement = self.conn.prepare(
-            "SELECT relay_position FROM log WHERE space_id = ?1
-             AND relay_position IS NOT NULL ORDER BY relay_position",
+            "SELECT space_id, relay_position FROM log NOT INDEXED
+             WHERE relay_position IS NOT NULL",
         )?;
-        let mut rows = statement.query([space.0])?;
-        let mut cursor = 0u64;
+        let mut rows = statement.query([])?;
+        let mut positions: BTreeMap<SpaceId, Vec<u64>> = BTreeMap::new();
         while let Some(row) = rows.next()? {
-            let position = u64::try_from(row.get::<_, i64>(0)?)
+            let space: [u8; 16] = row
+                .get::<_, Vec<u8>>(0)?
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_SPACE))?;
+            let position = u64::try_from(row.get::<_, i64>(1)?)
                 .map_err(|_| Error::Corrupt(texts::UNREADABLE_RELAY_POSITION))?;
-            match position {
-                p if p <= cursor => {}
-                p if p == cursor + 1 => cursor = p,
-                _ => break,
-            }
+            positions.entry(SpaceId(space)).or_default().push(position);
         }
-        Ok(cursor)
+        Ok(positions
+            .into_iter()
+            .map(|(space, positions)| (space, cursor(&positions)))
+            .collect())
     }
 
     /// Forgets every relay position, of every space: the relay's epoch
@@ -284,6 +300,22 @@ impl View {
         }
         Ok(changes)
     }
+}
+
+/// The highest position `c` such that `positions` holds every position
+/// from 1 to `c`, in any order and with repeats. `c` cannot exceed the
+/// number of positions, so a table of that size finds it in linear time.
+fn cursor(positions: &[u64]) -> u64 {
+    let mut held = vec![false; positions.len() + 1];
+    for &position in positions {
+        if let Some(slot) = usize::try_from(position).ok().and_then(|p| held.get_mut(p)) {
+            *slot = true;
+        }
+    }
+    held.iter()
+        .skip(1)
+        .position(|held| !held)
+        .unwrap_or(positions.len()) as u64
 }
 
 /// The `meta` key of the relay epoch, as 32 lowercase hex digits.

@@ -4,7 +4,7 @@
 
 mod support;
 
-use nocentraldb::{Role, SpaceInfo, SpaceModel};
+use nocentraldb::{Role, SpaceModel};
 use support::{now, open};
 
 #[test]
@@ -20,17 +20,17 @@ fn every_space_the_member_created_is_listed_with_the_admin_role_and_our_model() 
     let first = now(db.spaces().create()).unwrap();
     let second = now(db.spaces().create()).unwrap();
 
-    let mut listed = now(db.spaces().list()).unwrap();
-
-    listed.sort_by_key(|info| info.id);
-    let mut expected: Vec<SpaceInfo> = [first.id(), second.id()]
+    let mut listed: Vec<_> = now(db.spaces().list())
+        .unwrap()
         .into_iter()
-        .map(|id| SpaceInfo {
-            id,
-            role: Some(Role::Admin),
-            model: SpaceModel::Ours,
-        })
+        .map(|info| (info.id, info.role, info.joining, info.model))
         .collect();
-    expected.sort_by_key(|info| info.id);
+
+    listed.sort_by_key(|(id, ..)| *id);
+    let mut expected: Vec<_> = [first.id(), second.id()]
+        .into_iter()
+        .map(|id| (id, Some(Role::Admin), false, Some(SpaceModel::Ours)))
+        .collect();
+    expected.sort_by_key(|(id, ..)| *id);
     assert_eq!(listed, expected);
 }

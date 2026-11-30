@@ -189,7 +189,7 @@ async fn joins_after(rotations: usize) {
     }
     let listed = now(db.spaces().list()).unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].model, SpaceModel::Ours);
+    assert_eq!(listed[0].model, Some(SpaceModel::Ours));
     let written = now(project.write(|tx| {
         tx.create("tasks", [("title", Value::from("mine"))])?;
         Ok(())

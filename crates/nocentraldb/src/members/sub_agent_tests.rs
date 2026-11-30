@@ -103,3 +103,38 @@ fn an_agent_adds_a_sub_agent_and_signs_its_certificate() {
     let refused = now(theirs.members().add(&invitation, writer())).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed);
 }
+
+/// `MemberInfo::parent` names the agent that signed a sub-agent's
+/// certificate, and is `None` for devices and agents (Carsten, 2026-11-30,
+/// NOC-684 A).
+#[test]
+fn a_sub_agent_lists_the_agent_that_signed_its_certificate_as_its_parent() {
+    let account = SigningKey::from_bytes(&[0x5a; 32]);
+    let parent = agent(7, &account);
+    let project = space(&parent);
+    let child = sub_agent();
+    let invitation = now(child.invitation());
+    now(project.members().add(&invitation, writer())).unwrap();
+
+    let members = now(project.members().list()).unwrap();
+
+    let me = members.iter().find(|m| m.is_self).unwrap();
+    let added = members.iter().find(|m| !m.is_self).unwrap();
+    assert_eq!(added.kind, MemberKind::SubAgent);
+    assert_eq!(added.parent, Some(me.id));
+    assert_eq!(added.parent, Some(parent.member()));
+    // The agent itself has no parent.
+    assert_eq!(me.kind, MemberKind::Agent);
+    assert_eq!(me.parent, None);
+}
+
+#[test]
+fn a_device_has_no_parent() {
+    let device = database();
+    let project = space(&device);
+
+    let members = now(project.members().list()).unwrap();
+
+    assert_eq!(members[0].kind, MemberKind::Device);
+    assert_eq!(members[0].parent, None);
+}

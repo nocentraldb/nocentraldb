@@ -29,11 +29,12 @@ const ADDED = {
 
 type Call = { call: string; args: Record<string, unknown> };
 
-/** A fake core that answers the membership calls, and `members.add` with `add`. */
+/** A fake core that answers the membership calls, `members.add` with `add`, and `members.list` with `listed` when given. */
 const fake = (
   add: (args: Record<string, unknown>) => Record<string, unknown> = () => ({
     ok: { notice: ADDED },
   }),
+  listed?: readonly Record<string, unknown>[],
 ) => {
   const calls: Call[] = [];
   const core: Core = {
@@ -49,6 +50,7 @@ const fake = (
         case "members.add":
           return encode({ id, ...add(args) });
         case "members.list":
+          if (listed !== undefined) return ok(listed);
           return ok([
             {
               id: MEMBER,
@@ -221,4 +223,30 @@ test("their types are RFC 0009's", async () => {
     role: "admin",
   });
   expectTypeOf(added.notice.code).toEqualTypeOf<string>();
+});
+
+test("members.list gives a sub-agent's parent, the id of the agent that signed its certificate, and no parent for devices and agents (NOC-684 A)", async () => {
+  const AGENT = "cd".repeat(32);
+  const SUB_AGENT = "ef".repeat(32);
+  const member = (id: string, kind: string, parent?: string) => ({
+    id,
+    account: FINGERPRINT,
+    linkedTo: null,
+    kind,
+    role: "writer",
+    self: false,
+    ...(parent === undefined ? {} : { parent }),
+  });
+  const { core } = fake(undefined, [
+    member(MEMBER, "device"),
+    member(AGENT, "agent"),
+    member(SUB_AGENT, "subAgent", AGENT),
+  ]);
+  const db = await connect(core, { model, lock });
+  const project = await db.spaces.create();
+  const [device, agent, subAgent] = await project.members.list();
+  expectTypeOf(subAgent?.parent).toEqualTypeOf<string | undefined>();
+  expect(subAgent?.parent).toBe(AGENT);
+  expect(device).not.toHaveProperty("parent");
+  expect(agent).not.toHaveProperty("parent");
 });

@@ -18,9 +18,9 @@ const report = (error: unknown) => {
   element("#error").textContent = String(error);
 };
 
-/** The space the tasks are added to: the device's first, or a new one. */
+/** The space the tasks are added to: the device's first open one, or a new one. */
 const theSpace = async (db: Db): Promise<Space> => {
-  const [first] = await db.spaces.list();
+  const first = (await db.spaces.list()).find((space) => !space.joining);
   return first ? db.spaces.get(first.id) : db.spaces.create();
 };
 

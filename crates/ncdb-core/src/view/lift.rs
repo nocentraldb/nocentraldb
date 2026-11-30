@@ -7,6 +7,8 @@
 //!
 //! It runs on every open with checks, and opens a change only when the
 //! checks no longer park it: with the rule in force, nothing is opened.
+//! It reads the logs only when an operation is parked for its author's
+//! account (NOC-693).
 
 use std::collections::BTreeMap;
 
@@ -24,12 +26,16 @@ use crate::receive::Checks;
 pub(super) fn run<C: Checks>(
     conn: &Connection,
     model: &Model,
-    logs: BTreeMap<SpaceId, Log>,
+    load: impl FnOnce() -> Result<BTreeMap<SpaceId, Log>, Error>,
     mut checks: Option<impl FnMut(SpaceId) -> C>,
 ) -> Result<(), Error> {
     let Some(factory) = checks.as_mut() else {
         return Ok(());
     };
+    if !super::log_table::parks_any(conn, OperationParkReason::RichTextOtherAccount)? {
+        return Ok(());
+    }
+    let logs = load()?;
     let mut lifted = BTreeMap::new();
     for (space, log) in logs {
         let parked: Vec<_> = log

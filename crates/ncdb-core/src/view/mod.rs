@@ -288,12 +288,15 @@ impl View {
         // apply.
         conn.execute_batch("PRAGMA journal_size_limit = 4194304;")?;
         let tx = conn.unchecked_transaction()?;
+        crate::open_marks::mark("view.pragmas");
         // A rebuild cut off by a close starts again (NOC-227).
         schema::drop_staging(&tx)?;
         let mut serving = model;
         let mut rebuild = None;
         let mut checks = checks;
-        match schema::open(&tx, &serving, lock, registry)? {
+        let fit = schema::open(&tx, &serving, lock, registry)?;
+        crate::open_marks::mark("view.schema");
+        match fit {
             schema::Fit::Current => {}
             schema::Fit::Migrate(additions) => {
                 let logs = log_table::load(&tx)?;
@@ -311,14 +314,21 @@ impl View {
             }
         }
         // A rebuild folds every change afresh; the tables that serve until
-        // it ends wait for a later open.
+        // it ends wait for a later open. Each pass reads the log only when
+        // it has work, so that an open with nothing to upgrade or lift
+        // reads it once, below (NOC-693).
         if rebuild.is_none() {
-            upgrade::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
-            lift::run(&tx, &serving, log_table::load(&tx)?, checks.as_mut())?;
+            upgrade::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
+            crate::open_marks::mark("view.upgrade");
+            lift::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
+            crate::open_marks::mark("view.lift");
         }
         query::check(&tx, &serving.indexes)?;
+        crate::open_marks::mark("view.check");
         let logs = log_table::load(&tx)?;
+        crate::open_marks::mark("view.load");
         tx.commit()?;
+        crate::open_marks::mark("view.commit");
         Ok(View {
             conn,
             model: serving,

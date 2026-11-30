@@ -1,7 +1,9 @@
 //! What a view keeps of its relay across a reopen (NOC-145; RFC 0007,
 //! "Restores and the relay epoch"): the relay epoch its relay positions
 //! belong to, and each space's cursor, derived from those positions as the
-//! highest position up to which the log holds every one.
+//! highest position up to which the log holds every one. Syncing reads
+//! the cursors of every space at once when it starts, in one pass over
+//! the log table (NOC-694).
 
 mod support;
 
@@ -92,5 +94,46 @@ fn a_cursor_counts_only_its_own_space_and_goes_with_the_positions() {
     assert_eq!(view.relay_cursor(other.space).unwrap(), 0);
 
     view.forget_relay_positions().unwrap();
+    assert_eq!(view.relay_cursor(space.space).unwrap(), 0);
+}
+
+#[test]
+fn the_cursors_of_every_space_are_read_at_once_and_kept_across_a_reopen() {
+    let db = TempDb::new("relay-cursors");
+    let mut space = Space::new(A);
+    let mut other = Space::with_nonce(A, [9; 16]);
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        let changes = received(&mut view, &mut space);
+        let others = received(&mut view, &mut other);
+        // Confirmed out of local order, with a gap at 3.
+        for (change, position) in [(4, 1), (0, 2), (1, 4), (2, 5)] {
+            view.confirm(space.space, changes[change].id(), position)
+                .unwrap();
+        }
+        for (change, position) in [(0, 1), (1, 2), (2, 3)] {
+            view.confirm(other.space, others[change].id(), position)
+                .unwrap();
+        }
+    }
+
+    let view = View::open(&db.0, &lock()).unwrap();
+    let cursors = view.relay_cursors().unwrap();
+
+    assert_eq!(cursors.get(&space.space), Some(&2));
+    assert_eq!(cursors.get(&other.space), Some(&3));
+    assert_eq!(view.relay_cursor(space.space).unwrap(), 2);
+    assert_eq!(view.relay_cursor(other.space).unwrap(), 3);
+}
+
+#[test]
+fn a_space_without_a_confirmed_change_has_cursor_0() {
+    let mut view = View::open_in_memory(&lock()).unwrap();
+    let mut space = Space::new(A);
+    received(&mut view, &mut space);
+
+    let cursors = view.relay_cursors().unwrap();
+
+    assert_eq!(cursors.get(&space.space).copied().unwrap_or(0), 0);
     assert_eq!(view.relay_cursor(space.space).unwrap(), 0);
 }

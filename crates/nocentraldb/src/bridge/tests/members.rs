@@ -268,3 +268,55 @@ fn an_invitation_answers_its_members_id_which_the_admin_lists_after_the_add() {
         .expect("the added member");
     assert_eq!(field(&them, "id"), Some(&member));
 }
+
+/// `members.list` gives a sub-agent's `parent`, the member id of the agent
+/// that signed its certificate, and leaves the key out for devices and
+/// agents (Carsten, 2026-11-30, NOC-684 A).
+#[test]
+fn members_list_names_a_sub_agents_parent_and_no_one_elses() {
+    use crate::db::{Db, OpenOptions};
+    use crate::members::tests::{now, space, writer};
+
+    let lock = include_str!("../../../tests/model/model.lock.json");
+    let account = ed25519_dalek::SigningKey::from_bytes(&[0x5a; 32]);
+    let agent = now(Db::open_as(
+        OpenOptions::new(lock).in_memory().agent(),
+        [7; 32],
+        [7 ^ 0x80; 32],
+        account,
+    ))
+    .expect("the test lock opens");
+    let child =
+        now(Db::open(OpenOptions::new(lock).in_memory().sub_agent())).expect("the test lock opens");
+    let project = space(&agent);
+    now(project.members().add(&now(child.invitation()), writer())).unwrap();
+    let args = map(&[("space", text(&project.id().to_string()))]);
+
+    let Ok(Value::Array(listed)) = now(crate::bridge::members::list(&agent, &args)) else {
+        panic!("not a list");
+    };
+
+    let of = |id: crate::MemberId| {
+        listed
+            .iter()
+            .find(|m| field(m, "id") == Some(&text(&id.to_string())))
+            .expect("listed")
+    };
+    let parent = of(agent.member());
+    assert_eq!(field(parent, "kind"), Some(&text("agent")));
+    assert_eq!(field(parent, "parent"), None);
+    let sub_agent = of(child.member());
+    assert_eq!(field(sub_agent, "kind"), Some(&text("subAgent")));
+    assert_eq!(
+        field(sub_agent, "parent"),
+        Some(&text(&agent.member().to_string()))
+    );
+}
+
+#[test]
+fn a_device_lists_no_parent() {
+    let mut bridge = opened();
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let listed = members(&mut bridge, &space);
+    assert_eq!(field(&listed[0], "parent"), None);
+}
