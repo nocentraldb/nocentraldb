@@ -1,0 +1,104 @@
+# The image publish-crates in release.yml builds the crates in (NOC-699,
+# owner 2026-11-30): .github/images/tauri-build/Dockerfile, Ubuntu 24.04 with
+# the WebKitGTK 4.1 headers and the other libraries a Tauri 2 crate needs on
+# Linux, so that release.yml installs nothing from apt (NOC-221). apt runs
+# here only, when the image is built, never in a release.
+#
+# - `check` runs on a pull request that changes the image or this file: it
+#   builds the image and checks that WebKitGTK 4.1 is in it, with
+#   contents: read only. It pushes nothing.
+# - `publish` runs on a push to main that changes them, and by hand on main
+#   (Actions -> tauri-build-image -> Run workflow): it builds and checks the
+#   image the same way and pushes it to ghcr.io/nocentraldb/tauri-build,
+#   tagged with the commit. Only this job holds packages: write, and it logs
+#   in with the run's own token. The run's summary names the pushed digest,
+#   which release.yml pins; a new image changes nothing until a pull request
+#   pins its digest there.
+#
+# Pulling the base and building retry once, each under a timeout, as the
+# browser jobs pull Playwright's image. scripts/tauri-build-image-workflow.test.mjs
+# asserts these rules.
+name: tauri-build-image
+
+on:
+  pull_request:
+    paths:
+      - ".github/images/tauri-build/**"
+      - ".github/workflows/tauri-build-image.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/images/tauri-build/**"
+      - ".github/workflows/tauri-build-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-build-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/nocentraldb/tauri-build
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image, with a timeout and one retry
+        timeout-minutes: 45
+        run: |
+          for attempt in 1 2; do
+            if timeout 1200 docker build -t "$IMAGE:$GITHUB_SHA" -f .github/images/tauri-build/Dockerfile .github/images/tauri-build; then exit 0; fi
+            echo "::warning::docker build failed (attempt $attempt)"
+            sleep 30
+          done
+          exit 1
+      - name: WebKitGTK 4.1 and a C compiler are in the image
+        run: docker run --rm "$IMAGE:$GITHUB_SHA" sh -c 'pkg-config --modversion webkit2gtk-4.1 javascriptcoregtk-4.1 libsoup-3.0 gtk+-3.0 && cc --version'
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image, with a timeout and one retry
+        timeout-minutes: 45
+        run: |
+          for attempt in 1 2; do
+            if timeout 1200 docker build -t "$IMAGE:$GITHUB_SHA" -f .github/images/tauri-build/Dockerfile .github/images/tauri-build; then exit 0; fi
+            echo "::warning::docker build failed (attempt $attempt)"
+            sleep 30
+          done
+          exit 1
+      - name: WebKitGTK 4.1 and a C compiler are in the image
+        run: docker run --rm "$IMAGE:$GITHUB_SHA" sh -c 'pkg-config --modversion webkit2gtk-4.1 javascriptcoregtk-4.1 libsoup-3.0 gtk+-3.0 && cc --version'
+      - name: Log in to ghcr.io with the run's token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the image
+        run: docker push "$IMAGE:$GITHUB_SHA"
+      - name: The digest to pin in release.yml
+        run: |
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          echo "Pushed $digest"
+          printf 'Pin this image in release.yml:\n\n```\n%s\n```\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
