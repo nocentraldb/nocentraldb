@@ -44,12 +44,13 @@ pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay) {
         {
             sync.puts = puts;
         }
-        // A log that cannot be read leaves nothing to push again; pushing
-        // reads it again and ends the session.
-        let _ = super::again::load(&mut inner);
+        ncdb_core::open_marks::mark("sync.puts");
+        super::again::load(&mut inner);
+        ncdb_core::open_marks::mark("sync.refused");
         // An epoch or cursor that cannot be read is left out: the first
         // `welcome` then forgets the positions and pulls from 0.
         let _ = super::apply::load(&mut inner);
+        ncdb_core::open_marks::mark("sync.cursors");
     }
     let db = Arc::downgrade(inner);
     #[cfg(target_arch = "wasm32")]
