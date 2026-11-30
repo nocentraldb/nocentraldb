@@ -39,3 +39,21 @@ fn an_authors_refused_changes_are_listed_in_local_order_with_their_codes() {
     assert!(m.log.relay_refusal(kept.id()).is_none());
     assert_eq!(m.log.refused_by(member(9)).count(), 0);
 }
+
+#[test]
+fn every_refused_change_is_listed_in_local_order_and_a_cleared_one_no_longer() {
+    let mut m = Member::default();
+    m.receive(&envelope(FOUNDER, 1, 0));
+    let first = m.receive(&sealed(FOUNDER, 2, 0, vec![set_title(1)]));
+    let cleared = m.receive(&sealed(FOUNDER, 3, 0, vec![set_title(2)]));
+    let second = m.receive(&sealed(FOUNDER, 4, 0, vec![set_title(3)]));
+    for change in [&second, &cleared, &first] {
+        m.log
+            .record_relay_refusal(change.id(), RelayRefusal("membership_rule".into()));
+    }
+    m.log.clear_relay_refusal(cleared.id());
+
+    let refused: Vec<_> = m.log.refused().collect();
+
+    assert_eq!(refused, [first.id(), second.id()]);
+}

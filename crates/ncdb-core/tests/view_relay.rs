@@ -142,6 +142,10 @@ fn a_reopened_view_keeps_positions_and_refusals() {
         ids(&view.unconfirmed(space.space).unwrap()),
         ids(&changes[2..])
     );
+    // The log in memory knows the refusal too, so syncing reads it from
+    // there when it starts, not from the table (NOC-694).
+    let refused: Vec<_> = view.log(space.space).unwrap().refused().collect();
+    assert_eq!(refused, [changes[1].id()]);
 }
 
 #[test]
