@@ -10,8 +10,11 @@
 // cache when offline, not even in the same page, so a new worker for each
 // open meant a loaded page could not reopen its data without network. A
 // worker whose core failed ends instead (NOC-426), and the next open starts
-// a new one. The page holds no more idle workers than it once had open at
-// the same time.
+// a new one. A reused worker that still cannot open the storage after its
+// retries, as when the browser dropped the pool's directory under it
+// (NOC-445), says it is `stale` and ends, and the page sends that open to a
+// new worker, which needs the network as every open did before. The page
+// holds no more idle workers than it once had open at the same time.
 
 import type { Core } from "./connect.ts";
 import { NcError } from "./error.ts";
@@ -28,11 +31,12 @@ export interface WorkerLike {
   onerror: ((event: ErrorEvent) => void) | null;
 }
 
-/** What the worker sends the page: an answer, an event, or, once stopped, whether it is `idle` for the next open or `ended`. */
+/** What the worker sends the page: an answer, an event, once stopped whether it is `idle` for the next open or `ended`, or, reused, that it could not open the storage and ended (`stale`). */
 type FromWorker = {
   answer?: Uint8Array;
   event?: Uint8Array;
   stopped?: "idle" | "ended";
+  stale?: true;
 };
 
 /** Starts the core in a worker: one that an earlier database gave back, or a new one from `spawn`. */
@@ -49,7 +53,10 @@ export const workers = (spawn: () => WorkerLike) => {
   return (): Core => {
     const reused: WorkerLike | undefined = idle.values().next().value;
     if (reused !== undefined) idle.delete(reused);
-    const worker = reused ?? spawn();
+    let worker = reused ?? spawn();
+    // A reused worker's requests, copied until its first answer, so that
+    // a new worker can take them over when it turns out `stale`.
+    let unconfirmed: Uint8Array[] | undefined = reused && [];
     const waiting: ((answer: Uint8Array) => void)[] = [];
     let failed: Error | undefined;
     // Set once this open gave the worker back: a later call must not reach
@@ -62,24 +69,50 @@ export const workers = (spawn: () => WorkerLike) => {
     // The worker sends `{answer}` for each request, in order, `{event}`
     // for what the core reports unasked, and `{stopped}` once it gave the
     // database back.
-    worker.onmessage = (message: MessageEvent<FromWorker>) => {
-      const { answer, event, stopped } = message.data;
-      if (stopped !== undefined) {
-        if (stopped === "idle") park(worker);
-        return;
-      }
-      if (event !== undefined) {
-        events.emit(event);
-        return;
-      }
-      failing.shift();
-      if (answer !== undefined) waiting.shift()?.(answer);
+    const send = (request: Uint8Array) => {
+      unconfirmed?.push(request.slice());
+      worker.postMessage(request, [request.buffer]);
     };
-    worker.onerror = (event) => {
-      failed = new NcError("storageFailed", texts.workerFailed(event.message));
-      for (const fail of failing.splice(0)) fail(failed);
-      waiting.length = 0;
+    const bind = (bound: WorkerLike) => {
+      bound.onmessage = (message: MessageEvent<FromWorker>) => {
+        const { answer, event, stopped, stale } = message.data;
+        if (stale) {
+          // It ended without answering: a new worker runs what it took.
+          const taken = unconfirmed ?? [];
+          unconfirmed = undefined;
+          if (given) {
+            const closed = new NcError("closed", texts.DATABASE_CLOSED);
+            for (const fail of failing.splice(0)) fail(closed);
+            waiting.length = 0;
+            return;
+          }
+          worker = spawn();
+          bind(worker);
+          for (const request of taken) send(request);
+          return;
+        }
+        if (stopped !== undefined) {
+          if (stopped === "idle") park(bound);
+          return;
+        }
+        if (event !== undefined) {
+          events.emit(event);
+          return;
+        }
+        unconfirmed = undefined;
+        failing.shift();
+        if (answer !== undefined) waiting.shift()?.(answer);
+      };
+      bound.onerror = (event) => {
+        failed = new NcError(
+          "storageFailed",
+          texts.workerFailed(event.message),
+        );
+        for (const fail of failing.splice(0)) fail(failed);
+        waiting.length = 0;
+      };
     };
+    bind(worker);
     return {
       call: (request) =>
         new Promise((resolve, reject) => {
@@ -89,7 +122,7 @@ export const workers = (spawn: () => WorkerLike) => {
           if (failed) return reject(failed);
           waiting.push(resolve);
           failing.push(reject);
-          worker.postMessage(request, [request.buffer]);
+          send(request);
         }),
       // The worker answers what it took, gives the database's storage back
       // and says whether it waits for the next open or ended (NOC-352,
