@@ -36,7 +36,12 @@ const file = (date, ticket, title, topics, supersedes) =>
 const OLD = "2026-11-10-NOC-3-pages-hold-500-changes.md";
 const NEW = "2026-11-12-NOC-7-pages-hold-1000-changes.md";
 const FILES = {
-  [OLD]: file("2026-11-10", "NOC-3", "Pages hold 500 changes", "relay, rfc-0007"),
+  [OLD]: file(
+    "2026-11-10",
+    "NOC-3",
+    "Pages hold 500 changes",
+    "relay, rfc-0007",
+  ),
   [NEW]: file(
     "2026-11-12",
     "NOC-7",
@@ -104,7 +109,10 @@ for (const bad of ["7", "rfc-0007", "00070", "abcd"]) {
   test(`--rfc ${bad} is refused: it takes the RFC's four digits`, (t) => {
     const result = run("--rfc", bad, "--dir", folder(t));
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /--rfc takes an RFC's four digits, such as 0009/);
+    assert.match(
+      result.stderr,
+      /--rfc takes an RFC's four digits, such as 0009/,
+    );
   });
 }
 
