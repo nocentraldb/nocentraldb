@@ -124,7 +124,7 @@ test("opens, writes, reads, closes and reopens the database on OPFS", async () =
     { lock, MODEL, space: written.space, id: written.id },
   );
   assert.deepEqual(reread.spaces, [
-    { id: written.space, role: "admin", model: "ours" },
+    { id: written.space, role: "admin", joining: false, model: "ours" },
   ]);
   assert.equal(reread.title, "Ship the SDK");
   await context.close();
@@ -439,7 +439,7 @@ test("db.spaces.subscribe follows the list, and the last admin cannot leave", as
   );
   assert.deepEqual(result.seen[0], []);
   assert.deepEqual(result.seen[1], [
-    { id: result.id, role: "admin", model: "ours" },
+    { id: result.id, role: "admin", joining: false, model: "ours" },
   ]);
   assert.equal(result.refused, "lastAdmin");
   assert.deepEqual(errors, []);
