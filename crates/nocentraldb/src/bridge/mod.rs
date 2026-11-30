@@ -484,8 +484,11 @@ impl Bridge {
         }
         let db = Db::open(options).await?;
         let (status, sync) = db.sync().watch();
+        ncdb_core::open_marks::mark("bridge.sync_watch");
         let (durability, durability_watch) = db.durability_watch();
+        ncdb_core::open_marks::mark("bridge.durability");
         let (view, view_watch) = db.view().watch();
+        ncdb_core::open_marks::mark("bridge.view_watch");
         self.events = Some(Events {
             feed: db.folds(),
             sync: Arc::new(Mutex::new(sync)),
@@ -496,6 +499,7 @@ impl Bridge {
             asks,
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
+        ncdb_core::open_marks::mark("bridge.identity");
         self.db = Some(db);
         Ok(entries([
             ("identity", identity),

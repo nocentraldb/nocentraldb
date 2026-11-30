@@ -224,6 +224,7 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
         }
         log.release(id);
     }
+    crate::open_marks::mark("log.load");
     Ok(logs)
 }
 
