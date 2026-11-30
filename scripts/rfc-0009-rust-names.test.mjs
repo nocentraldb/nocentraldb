@@ -33,8 +33,10 @@ test("The Rust SDK lists spaces().list() with SpaceInfo, Role and SpaceModel", (
   assert.match(bullet, /`db\.spaces\(\)\.list\(\)` returns `Vec<SpaceInfo>`/);
   assert.match(
     bullet,
-    /`SpaceInfo \{ id: SpaceId, role: Option<Role>, model: SpaceModel \}`/,
+    /`SpaceInfo \{ id: SpaceId, role: Option<Role>, joining: bool, model: Option<SpaceModel> \}`/,
   );
+  assert.match(bullet, /`SpaceInfo` is `#\[non_exhaustive\]`/);
+  assert.match(bullet, /`joining: true` and `model: None`/);
   assert.match(bullet, /`None`[^.]*removed[^.]*no membership[^.]*folded/);
   assert.match(bullet, /`Role::\{Reader, Writer, Admin\}`/);
   assert.match(bullet, /`SpaceModel::\{Ours, Another\}`/);

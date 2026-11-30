@@ -186,9 +186,7 @@ fn get_on_a_joining_space_is_not_found() {
     let (space, changes) = shared(model_id(), CoreRole::Writer, false);
     receive(&db, &all(&changes));
 
-    let error = now(db.spaces().get(SpaceId(space.space)))
-        .err()
-        .expect("no handle while joining");
+    let error = now(db.spaces().get(SpaceId(space.space))).expect_err("no handle while joining");
 
     assert_eq!(error.code(), crate::ErrorCode::NotFound);
 }

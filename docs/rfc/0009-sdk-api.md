@@ -1014,7 +1014,7 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - 2026-11-29 · db.durability reports droppedEdits in TypeScript, the outbox entries a tab could not write (NOC-655)
 - 2026-11-29 · `db.account.origin` and `Account::origin()` say whether the database created its account, paired into it or recovered it (NOC-586, NOC-682)
 - 2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, an API RFC 0011 gains later, as RFC 0016 records (NOC-489, NOC-692, #583)
-- 2026-11-30 · A space entry gains `joining`, and its `model` is `null` / `None` while the space is joining; Rust's `SpaceInfo` becomes `#[non_exhaustive]` (NOC-654, NOC-659)
 - 2026-11-29 · An ad-hoc copy points a reference among the copied objects at the copy, and clears and counts a reference to an object not copied (NOC-668, NOC-676)
 - 2026-11-29 · `db.member` and `invitation.member`, `Db::member()` and `Invitation::member()`: a member reads its own id before any space holds it (NOC-661, NOC-665)
 - 2026-11-29 · In Rust, `Object::target(reference)` gives an object's targets from a page through a reference (NOC-643)
+- 2026-11-30 · A space entry gains `joining`, and its `model` is `null` / `None` while the space is joining; Rust's `SpaceInfo` becomes `#[non_exhaustive]` (NOC-654, NOC-659)
