@@ -373,7 +373,10 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: node scripts/release/set-version.mjs "${TAG#v}"
-      - run: cargo build --release --locked
+      # The Tauri plugin needs WebKitGTK's headers on Linux, which this
+      # workflow may not install from apt (NOC-221); it is published by hand
+      # until NOC-699 builds it in an image. v0.2.0-beta.1's build failed here.
+      - run: cargo build --release --locked --workspace --exclude tauri-plugin-nocentraldb
       # The SDK's build runs wasm-bindgen from target/tools
       # (packages/sdk/build.mjs).
       - name: Install wasm-bindgen
