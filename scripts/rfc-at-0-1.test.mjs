@@ -3,7 +3,7 @@
 // the AWS relay backend is built and deployed, the relay stores on SQLite
 // locally or on DynamoDB with S3 at 0.1 (Postgres and adapters come later),
 // and the owning tab of a browser database is RFC 0006's design for 0.1,
-// with its Safari limit, which RFC 0012 replaces after 0.1.
+// with its Safari limit, which RFC 0012 replaces later.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -35,9 +35,9 @@ test("the relay diagram names only 0.1's storage as built", () => {
   assert.ok(found.includes("SQLite locally, or"), found.join(" | "));
   assert.ok(found.includes("DynamoDB with S3 on AWS"));
   const postgres = found.filter((l) => /Postgres/.test(l));
-  assert.deepEqual(postgres, ["Postgres comes after 0.1"]);
+  assert.deepEqual(postgres, ["Postgres comes later"]);
   const adapter = found.filter((l) => /adapter/i.test(l));
-  assert.deepEqual(adapter, ["An adapter, after 0.1"]);
+  assert.deepEqual(adapter, ["An adapter, later"]);
 });
 
 test("RFC 0006's owning tab names Safari's limit and RFC 0012", () => {

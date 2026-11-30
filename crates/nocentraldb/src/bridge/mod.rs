@@ -176,8 +176,12 @@ mod asks;
 mod erase;
 mod erasures;
 mod events;
+mod find;
 mod members;
 mod moves;
+// The databases of a native host, such as the Tauri plugin (RFC 0020).
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod references;
 mod reports;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
@@ -187,10 +191,14 @@ mod rich_text;
 #[cfg(test)]
 mod tests;
 mod values;
+mod write;
 
 pub use events::Events;
 use events::{space_list, space_status, sync_status};
-use values::{equal, fields, items, read};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::{Databases, VERSION};
+use values::read;
+use write::write;
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -205,9 +213,16 @@ use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::Role;
 use crate::query::Cursor;
 
-/// The worker's side of the bridge: at most one open database.
+/// One session of the bridge, the worker's side of one page: at most one
+/// open database, which a native host shares between sessions
+/// ([`Databases`]).
 pub struct Bridge {
     db: Option<Db>,
+    /// This session's number, by which the database's asks reach it.
+    session: u64,
+    /// Where a native session opens its database (RFC 0020).
+    #[cfg(not(target_arch = "wasm32"))]
+    home: Option<native::Home>,
     /// The fold events of the open database.
     events: Option<Events>,
     /// The cursors of the pages `find` answered, by the handle the SDK
@@ -257,11 +272,26 @@ impl Default for Bridge {
     }
 }
 
+/// A native session that ends without `close` ends as `close` ends it: a
+/// page that reloads or a window that closes (RFC 0020, "A session per
+/// page").
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        if self.home.is_some() {
+            self.close();
+        }
+    }
+}
+
 impl Bridge {
     /// A bridge with no database open.
     pub fn new() -> Bridge {
         Bridge {
             db: None,
+            session: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            home: None,
             events: None,
             cursors: BTreeMap::new(),
             next_cursor: 0,
@@ -348,6 +378,7 @@ impl Bridge {
             "account.removeMember" => account::remove_member(&db, args).await,
             "admission.answer" => match &self.events {
                 Some(events) => events.asks.answer(
+                    self.session,
                     args,
                     "admission",
                     crate::texts::bridge::ADMISSION_ANSWER_TAKES_AREQUEST,
@@ -356,6 +387,7 @@ impl Bridge {
             },
             "relay.answer" => match &self.events {
                 Some(events) => events.asks.answer(
+                    self.session,
                     args,
                     "relay",
                     crate::texts::bridge::RELAY_ANSWER_TAKES_AREQUEST,
@@ -448,41 +480,21 @@ impl Bridge {
             events.feed.close();
         }
         self.cursors.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        native::leave(self);
     }
 
     async fn open(&mut self, args: &Value) -> Result<Value, Failed> {
         if self.db.is_some() {
             return Err(invalid(crate::texts::bridge::OPEN_ALREADY));
         }
-        let mut options = OpenOptions::new(text(args, "lock")?);
-        match (get(args, "inMemory"), get(args, "name")) {
-            (Some(Value::Bool(true)), None) => options = options.in_memory(),
-            #[cfg(target_arch = "wasm32")]
-            (None | Some(Value::Bool(false)), Some(Value::Text(name))) => {
-                options = options.browser(name)
-            }
-            _ => {
-                return Err(invalid(crate::texts::bridge::OPEN_TAKES_IN_MEMORY_OR_NAME));
-            }
-        }
-        let asks = asks::Asks::default();
-        match get(args, "relay") {
-            Some(Value::Text(relay)) => options = options.relay(relay),
-            Some(Value::Bool(true)) => {
-                options.relay = Some(crate::relay::Relay::given(asks.relay()));
-            }
-            _ => {}
-        }
-        if let Some(Value::Bool(true)) = get(args, "pairing") {
-            options = options.pairing();
-        }
-        if let Some(Value::Text(words)) = get(args, "recover") {
-            options = options.recover(words);
-        }
-        if let Some(Value::Bool(true)) = get(args, "admission") {
-            options.admission = Some(asks.fetch());
-        }
-        let db = Db::open(options).await?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let (db, asks) = match self.home {
+            Some(_) => native::open(self, args).await?,
+            None => self.open_alone(args).await?,
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (db, asks) = self.open_alone(args).await?;
         let (status, sync) = db.sync().watch();
         let (durability, durability_watch) = db.durability_watch();
         let (view, view_watch) = db.view().watch();
@@ -494,6 +506,7 @@ impl Bridge {
             durability: Arc::new(Mutex::new(durability_watch)),
             view: Arc::new(Mutex::new(view_watch)),
             asks,
+            session: self.session,
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");
@@ -510,134 +523,42 @@ impl Bridge {
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
         ]))
     }
-}
 
-impl Bridge {
-    /// `{"query": {"collection", "index", "equal"?, "take"?, "after"?},
-    /// "space"?}`: a page of a declared index, in one space when it names
-    /// one (RFC 0009, "Queries and indexes"). Answers `{"items": [object],
-    /// "cursor": handle | null, "hasMore": bool}`.
-    async fn find(&mut self, db: &Db, args: &Value) -> Result<Value, Failed> {
-        let Some(query) = get(args, "query") else {
-            return Err(invalid(crate::texts::bridge::FIND_TAKES_AQUERY));
-        };
-        let (collection, index) = (text(query, "collection")?, text(query, "index")?);
-        let mut built = db.index(collection, index)?;
-        match get(query, "equal") {
-            Some(Value::Array(values)) => {
-                let values = equal(&db.lock().model, collection, index, values)?;
-                built = built.equal(values);
+    /// Opens a database of this session alone: in memory, or in the
+    /// browser at a name on OPFS.
+    async fn open_alone(&mut self, args: &Value) -> Result<(Db, asks::Asks), Failed> {
+        let mut options = OpenOptions::new(text(args, "lock")?);
+        match (get(args, "inMemory"), get(args, "name")) {
+            (Some(Value::Bool(true)), None) => options = options.in_memory(),
+            #[cfg(target_arch = "wasm32")]
+            (None | Some(Value::Bool(false)), Some(Value::Text(name))) => {
+                options = options.browser(name)
             }
-            None => {}
-            Some(_) => return Err(invalid(crate::texts::bridge::EQUAL_IS_AN_ARRAY)),
-        }
-        match get(query, "take") {
-            Some(Value::Unsigned(n)) => {
-                built = built.take(usize::try_from(*n).unwrap_or(usize::MAX));
+            _ => {
+                return Err(invalid(crate::texts::bridge::OPEN_TAKES_IN_MEMORY_OR_NAME));
             }
-            None => {}
-            Some(_) => return Err(invalid(crate::texts::bridge::TAKE_IS_ANUMBER)),
         }
-        match get(query, "after") {
-            Some(Value::Unsigned(handle)) => match self.cursors.get(handle) {
-                Some(cursor) => built = built.after(cursor.clone()),
-                None => {
-                    return Err(Failed(
-                        "cursorOfAnotherModel".into(),
-                        "the cursor is not of this database; start from the first page".into(),
-                        None,
-                    ));
-                }
-            },
-            None => {}
-            Some(_) => return Err(invalid(crate::texts::bridge::AFTER_IS_ACURSOR)),
-        }
-        let page = match get(args, "space") {
-            Some(_) => db.spaces().get(space_id(args)?).await?.find(&built).await?,
-            None => db.find(&built).await?,
-        };
-        let targets = built.targets(&db.lock(), &page)?;
-        let cursor = match page.cursor.clone() {
-            Some(cursor) => {
-                self.next_cursor += 1;
-                self.cursors.insert(self.next_cursor, cursor);
-                Value::Unsigned(self.next_cursor)
+        let asks = asks::Asks::default();
+        match get(args, "relay") {
+            Some(Value::Text(relay)) => options = options.relay(relay),
+            Some(Value::Bool(true)) => {
+                options.relay = Some(crate::relay::Relay::given(asks.relay()));
+                asks.hold(self.session, asks::RELAY);
             }
-            None => Value::Null,
-        };
-        Ok(entries([
-            ("items", Value::Array(items(&page, &targets))),
-            ("cursor", cursor),
-            ("hasMore", Value::Bool(page.has_more)),
-        ]))
+            _ => {}
+        }
+        if let Some(Value::Bool(true)) = get(args, "pairing") {
+            options = options.pairing();
+        }
+        if let Some(Value::Text(words)) = get(args, "recover") {
+            options = options.recover(words);
+        }
+        if let Some(Value::Bool(true)) = get(args, "admission") {
+            options.admission = Some(asks.fetch());
+            asks.hold(self.session, asks::ADMISSION);
+        }
+        Ok((Db::open(options).await?, asks))
     }
-}
-
-/// `{"space": id, "ops": [op]}`, written as one change. Each op's tree is
-/// dropped once read, and the transaction takes the values read: the
-/// records are held whole once at a time, not three times (NOC-422).
-async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
-    let space = db.spaces().get(space_id(&args)?).await?;
-    let model = db.lock().model.clone();
-    let Value::Map(mut args) = args else {
-        unreachable!("space_id read a map");
-    };
-    let Some(Value::Array(ops)) = args.remove(&Key::Text("ops".into())) else {
-        return Err(invalid(crate::texts::bridge::WRITE_TAKES_OPS));
-    };
-    let mut parsed = Vec::with_capacity(ops.len());
-    for op in ops {
-        let op = &op;
-        let collection = text(op, "collection")?.to_owned();
-        let values = match get(op, "values") {
-            Some(Value::Map(map)) => fields(&model, &collection, map)?,
-            None => Vec::new(),
-            Some(_) => return Err(invalid(crate::texts::bridge::VALUES_IS_AMAP)),
-        };
-        let kind = text(op, "op")?;
-        let id = match (kind, get(op, "id")) {
-            ("create", None) => None,
-            ("create" | "update" | "delete" | "restore", _) => Some(object_id(op, "id")?),
-            (other, _) => return Err(invalid(crate::texts::bridge::no_such_op(other))),
-        };
-        parsed.push((kind.to_owned(), collection, id, values));
-    }
-    let written = space
-        .write(|tx| {
-            for (kind, collection, id, values) in parsed {
-                let collection = collection.as_str();
-                let values = values
-                    .iter()
-                    .map(|(name, value)| (name.as_str(), value.clone()));
-                match (kind.as_str(), id) {
-                    ("create", Some(id)) => {
-                        tx.create_at(collection, id.0, values)?;
-                    }
-                    ("create", None) => {
-                        tx.create(collection, values)?;
-                    }
-                    ("update", Some(id)) => tx.update(collection, id, values)?,
-                    ("restore", Some(id)) => tx.restore(collection, id)?,
-                    (_, Some(id)) => tx.delete(collection, id)?,
-                    _ => unreachable!("parsed above"),
-                }
-            }
-            Ok(())
-        })
-        .await?;
-    Ok(entries([
-        ("change", Value::Text(written.change.to_string())),
-        (
-            "ids",
-            Value::Array(
-                written
-                    .ids
-                    .iter()
-                    .map(|id| Value::Text(id.to_string()))
-                    .collect(),
-            ),
-        ),
-    ]))
 }
 
 fn role_name(role: Role) -> &'static str {

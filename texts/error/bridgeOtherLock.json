@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeOtherLock",
+  "kind": "error",
+  "code": "modelRefused",
+  "text": "the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock",
+  "when": "The Tauri plugin, on open of a database another page of the app holds open with another lock."
+}

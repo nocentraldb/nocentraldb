@@ -95,3 +95,47 @@ fn a_change_to_a_project_reorders_the_filings_and_reaches_their_space() {
     assert_eq!(private_fold.changes[0].ids, vec![filed_second]);
     assert_eq!(private_fold.changes[0].origin, Origin::Local);
 }
+
+// The targets of a page through a reference (RFC 0018, "The form"; NOC-643):
+// each object of the page names the target of each reference the index
+// reads through with `Object::target`, as a read of it in its own space;
+// an object read any other way names none.
+#[test]
+fn an_object_of_a_page_through_a_reference_names_its_targets() {
+    let db = now(Db::open(OpenOptions::new(&through_lock()).in_memory())).unwrap();
+    let team = now(db.spaces().create()).unwrap();
+    let private = now(db.spaces().create()).unwrap();
+    let project = made(&team, "projects", "garden");
+    let area = Value::from(Reference::new(
+        private.id(),
+        made(&private, "areas", "home"),
+    ));
+    let filing = now(private.create(
+        "projectAreas",
+        [
+            ("project", Value::from(Reference::new(team.id(), project))),
+            ("area", area.clone()),
+        ],
+    ))
+    .unwrap()
+    .ids[0];
+
+    let query = db
+        .index("projectAreas", "byProjectName")
+        .unwrap()
+        .where_eq([area.clone()]);
+    let page = now(db.find(query)).unwrap();
+    let item = &page.items[0];
+    let target = item.target("project").expect("the filing's project");
+    assert_eq!(target.id(), project);
+    assert_eq!(target.space(), team.id());
+    assert_eq!(target.get::<&str>("name").unwrap(), Some("garden"));
+    assert!(item.target("area").is_none(), "the index reads no area");
+
+    // The same filing read by id, or through its end index, names none.
+    let read = now(private.get("projectAreas", filing)).unwrap().unwrap();
+    assert!(read.target("project").is_none());
+    let by_area = db.index("projectAreas", "byArea").unwrap().where_eq([area]);
+    let page = now(db.find(by_area)).unwrap();
+    assert!(page.items[0].target("project").is_none());
+}

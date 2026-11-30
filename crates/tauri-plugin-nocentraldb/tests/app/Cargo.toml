@@ -1,0 +1,19 @@
+# A minimal Tauri app that runs the plugin in a real WebView (RFC 0020,
+# "Testing on Linux, macOS and Windows", layer 2). A workspace of its own,
+# with its own Cargo.lock: it links the platform's WebView, which the
+# repository's other crates never do. run.mjs builds and runs it.
+[workspace]
+
+[package]
+name = "ncdb-tauri-test-app"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+tauri = { version = "=2.13.0" }
+tauri-plugin-nocentraldb = { path = "../.." }
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", default-features = false }

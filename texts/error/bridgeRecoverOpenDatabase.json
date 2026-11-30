@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeRecoverOpenDatabase",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database {name} is open in this app already: recover opens a database no page holds open",
+  "when": "The Tauri plugin, on open with recover of a database another page of the app holds open."
+}

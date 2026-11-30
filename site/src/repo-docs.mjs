@@ -34,6 +34,11 @@ export const REPO_DOCS = [
     label: "Getting started in the browser",
   },
   {
+    file: "getting-started-tauri.md",
+    slug: "docs/guides/tauri",
+    label: "Getting started in a Tauri app",
+  },
+  {
     file: "bulk-import.md",
     slug: "docs/guides/bulk-import",
     label: "Bursts of writes",

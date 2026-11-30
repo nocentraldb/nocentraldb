@@ -45,6 +45,7 @@ import type { Durability, ViewStatus } from "./durability.ts";
 import type { LaterEdit } from "./later.ts";
 import type { FirstDocument } from "./markdown.ts";
 import type { Invitation, Members } from "./members.ts";
+import type { NativeCore } from "./native.ts";
 import type { Infer, model } from "./nc.ts";
 import type { SpaceStatus } from "./status.ts";
 import type { SyncStatus } from "./sync.ts";
@@ -281,6 +282,7 @@ interface OpenOptions {
     pairing?: "request";
     recover?: string;
     admission?: (identity: string) => Promise<string>;
+    core?: NativeCore;
 }
 export declare const open: (options: OpenOptions) => Promise<Db>;
 export declare const add: <E>(...elements: E[]) => Elements<E>;
@@ -380,6 +382,7 @@ export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { LaterEdit } from "./later.ts";
 export type { Invitation, Notice } from "./members.ts";
+export type { NativeCore } from "./native.ts";
 export * as nc from "./nc.ts";
 export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
@@ -458,6 +461,12 @@ export interface Members {
     }>;
 }
 export declare const invitation: (text: string) => Invitation;
+export {};
+// file: native.d.ts
+declare const native: unique symbol;
+export interface NativeCore {
+    readonly [native]: true;
+}
 export {};
 // file: nc.d.ts
 import { edit } from "./anchored.ts";

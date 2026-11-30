@@ -29,6 +29,12 @@ mod through;
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
 mod reports;
+// Native sessions on a directory of the host (RFC 0020).
+#[cfg(not(target_arch = "wasm32"))]
+mod shared;
+// Runs a relay on a tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
+mod shared_relay;
 // Rich text is built only with the compiler cfg `ncdb_rich_text` (NOC-468).
 #[cfg(ncdb_rich_text)]
 mod rich_text;

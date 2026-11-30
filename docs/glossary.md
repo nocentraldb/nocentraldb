@@ -6,7 +6,7 @@ How to read it:
 
 - **Term** is the word we write. Code names, where they differ, follow in backticks.
 - **Avoid** lists the words a reader might expect instead, and that we do not use for this concept. Some of them are right for another concept; then the row says which.
-- **0.1** says when a concept is not in release 0.1 yet. A text never describes such a concept as something that works today.
+- **0.2** says when a concept is not in release 0.2 yet. A text never describes such a concept as something that works today.
 
 ## The product
 
@@ -14,9 +14,9 @@ How to read it:
 | --- | --- | --- |
 | NoCentralDB | The product, written as one word with three capitals. The packages are `@nocentraldb/sdk` and `nocentraldb`, the command-line tool is `ncdb`. | NoCentralDb, Nocentraldb, NCDB, "No Central DB" |
 | local-first database | What NoCentralDB is: every member works on its own full copy, and can read even if the network isn't available. | offline-first database, sync engine, CRDT database (all three are close, and none says what we mean) |
-| SDK | An app uses the following libraries (SDKs): the TypeScript SDK (`@nocentraldb/sdk`) or the Rust SDK (`nocentraldb`). In 0.1 the TypeScript SDK runs in the browser only. | client library, driver, client (a "client" is any program that talks to the relay) |
+| SDK | An app uses the following libraries (SDKs): the TypeScript SDK (`@nocentraldb/sdk`) or the Rust SDK (`nocentraldb`). In 0.2 the TypeScript SDK runs in the browser only. | client library, driver, client (a "client" is any program that talks to the relay) |
 | core | The Rust code below both SDKs (`ncdb-core`). It runs natively and as WebAssembly in the browser. The same core everywhere: behaviour never forks by platform. | engine (except in "the engine's field types"), runtime, backend |
-| `ncdb` | The command-line tool. In 0.1 it builds and checks the lock (`ncdb model build`, `ncdb model check`). | the CLI, when the name fits ("`ncdb model build`", not "the CLI command") |
+| `ncdb` | The command-line tool. In 0.2 it builds and checks the lock (`ncdb model build`, `ncdb model check`), from crates.io or through `npx ncdb` with `@nocentraldb/sdk`. | the CLI, when the name fits ("`ncdb model build`", not "the CLI command") |
 | pre-release | An alpha or a beta. Alphas come after every product change on `main`, betas and releases by tag ([release management](release-management.md)). | preview, early access, launch |
 
 ## Spaces and members
@@ -31,7 +31,7 @@ How to read it:
 | sub-agent | An agent that another agent starts for one task. It gets an ad-hoc space with only what the task needs, never its parent's keys. | subagent, child agent, worker (a "worker" is the browser's Web Worker) |
 | ad-hoc space | A space an agent creates for a sub-agent, holding copies of only the objects the task needs. | temporary space, scratch space, sandbox |
 | account | What joins one person's devices and agents, with an account key, an identity and a fingerprint. Devices of one account pair with each other; a second account signs off an erasure. | user, profile, login, identity (the identity is what names an account across key changes) |
-| identity | The account's identity: its recovery key, which the account key statement in each certificate names. For an account whose certificates carry no statement, it is the account key. A recovery or a lost device leaves it as it is. The relay admits an account by it (release 0.1 still by its account key), and an admission names it. `db.account.identity` is the recovery key in hexadecimal, and it is public. | account (the identity names an account; it is not the account), identity key (the member key is not the identity) |
+| identity | The account's identity: its recovery key, which the account key statement in each certificate names. For an account whose certificates carry no statement, it is the account key. A recovery or a lost device leaves it as it is. The relay admits an account by it, and an admission names it. `db.account.identity` is the recovery key in hexadecimal, and it is public. | account (the identity names an account; it is not the account), identity key (the member key is not the identity) |
 | account space | The space that records an account's devices and agents, its account key statements and the spaces each device belongs to. Its members are the account's devices, each an admin. Its records are sealed content the relay cannot read. | account database, profile |
 | certificate | The account key's signature that a member belongs to an account, as a device or as an agent. An invitation carries it. A sub-agent's certificate is signed by its parent agent instead. | credential, attestation |
 | invitation | The text a joining member gives an admin: its public keys and its account's fingerprint, never a secret (`ncdb-invite-1:…`). The joining member creates it; an admin adds it. | invite (as a noun), invite link, join code, token |
@@ -54,11 +54,12 @@ How to read it:
 | collection | A kind of object in the model, such as `tasks`. | table (the local view has tables; the model has collections), type, entity |
 | object | One item of a collection, with an id, in one space. | record, row (a row is in the local view's tables), document (a document is rich text), entity, item |
 | field | One named value of an object, with a field type. | column, property, attribute |
-| field type | What a field holds and how concurrent changes to it merge: basic values, sets, links, references and personal fields in 0.1. Plugin field types ([RFC 0011](rfc/0011-plugin-field-types.md)) let a developer add their own. | data type, kind |
+| field type | What a field holds and how concurrent changes to it merge: basic values, sets, links, references, personal fields, days, points in time and rich text in 0.2. Plugin field types ([RFC 0011](rfc/0011-plugin-field-types.md)) let a developer add their own. | data type, kind |
 | personal field | A field marked `.personal(…)`, encrypted with the person key of the person it is about, so that erasing that person makes it unreadable. | PII field, private field, sensitive field |
 | link | A field that points to another object in the same space (`nc.link`, `nc.links`). | reference (a reference is the field that may point into another space), relation, foreign key, pointer |
 | reference | A field that points to one object, possibly in another space (`nc.ref`); its Rust value is `Reference { space, id }`. It gives no access to the target's space. | link (a link stays in its space), pointer |
-| rich text, stream | Field types that are reserved in the schema and come after 0.1. | **0.1:** never described as working |
+| rich text | The field type of a shared document, built on Yjs (`nc.richText`). It is in both SDKs and in `@nocentraldb/tiptap`. | collaborative text |
+| stream | A field type that is reserved in the schema and comes later. | **0.2:** never described as working |
 | index | An order the model declares over a collection's fields. Every query runs through one. | view (a view is the local copy's computed result) |
 | query | A read through one declared index, with its leading fields fixed, answering one page. | filter, search, lookup |
 | page | The objects a query answers, in index order, with a cursor for the next page. | result set, batch, chunk |
@@ -82,11 +83,11 @@ How to read it:
 
 | Term | Meaning | Avoid |
 | --- | --- | --- |
-| relay | The server that checks signatures and membership, appends encrypted changes to a space's log and hands them out from a cursor. It holds no keys and cannot read content; it does see metadata. In 0.1 it runs locally on SQLite (`ncdb-relay`) or serverless on AWS (DynamoDB and S3). | sync server, backend, server (but see the exception below), hub, cloud, broker |
+| relay | The server that checks signatures and membership, appends encrypted changes to a space's log and hands them out from a cursor. It holds no keys and cannot read content; it does see metadata. In 0.2 it runs locally on SQLite (`ncdb-relay`) or serverless on AWS (DynamoDB and S3). | sync server, backend, server (but see the exception below), hub, cloud, broker |
 | metadata | What the relay sees: which key is in which space, when and how much each key writes, the key generations and when they change, the rhythm of work, and who reads which space from where. | traffic data, telemetry |
 | sync | The background exchange of changes between a member and the relay. `db.sync` reports the connection and the unconfirmed changes. | replication, push and pull, upload |
-| admission | What lets an account create spaces on a relay: a signed text (`ncdb-admit-1:…`) for the account's identity, with the relay's id, the time it lapses and how many spaces the identity may create. RFC 0015 also calls it an admission token. The app's backend signs it; the SDK fetches it through the `admission` option of `nc.open` and presents it with `admit`. It gates only the creation of spaces: when it lapses, the identity's spaces keep working. | invitation (an invitation lets an admin add a member to a space), allowlist (the operator's list of accounts); **0.1:** not in release 0.1 |
-| admission key | The Ed25519 key with which an app's backend signs admissions. Only the backend holds it. The operator configures its public half on the relay, once per app: in `NCDB_ADMISSION_KEYS` on AWS, or with `--admission-key` for a self-hosted `ncdb-relay`. | account key, member key (those are an account's and a member's; this one is the app's); **0.1:** not in release 0.1 |
+| admission | What lets an account create spaces on a relay: a signed text (`ncdb-admit-1:…`) for the account's identity, with the relay's id, the time it lapses and how many spaces the identity may create. RFC 0015 also calls it an admission token. The app's backend signs it; the SDK fetches it through the `admission` option of `nc.open` and presents it with `admit`. It gates only the creation of spaces: when it lapses, the identity's spaces keep working. | invitation (an invitation lets an admin add a member to a space), allowlist (the operator's list of accounts) |
+| admission key | The Ed25519 key with which an app's backend signs admissions. Only the backend holds it. The operator configures its public half on the relay, once per app: in `NCDB_ADMISSION_KEYS` on AWS, or with `--admission-key` for a self-hosted `ncdb-relay`. | account key, member key (those are an account's and a member's; this one is the app's) |
 
 **Exception: "server" on the landing page.** The landing page's hero and its scenario explain the mechanism in plain words, and there the relay is "a server in the cloud", drawn as "Cloud server" (Carsten, 2026-11-12, "The landing page leads with speed, in two colours"; `site/scripts/landing.test.mjs` holds it). From the code section on, the page says "relay", and so does every other text.
 
@@ -100,21 +101,21 @@ How to read it:
 | space key | The key a space's content is encrypted with. Removing a member rotates it. | room key |
 | rotation, rotate | Replacing a space key with a new generation, chained to the earlier ones, so that a member that left or was removed cannot read what is written after. | rekey, key rollover |
 | person key | One key per person per space, which encrypts that person's personal fields. | user key, PII key |
-| erasure, erase | Making a person's personal fields unreadable by destroying their person keys, in every space of the database where the member may write (`Db::erase`, notice `Erased`). In 0.1, the Rust SDK erases; the browser SDK reads the erasure audit. | delete (deleting an object is something else), forget, wipe, purge, shredding (as the name of the whole act) |
+| erasure, erase | Making a person's personal fields unreadable by destroying their person keys, in every space of the database where the member may write (`Db::erase`, notice `Erased`). In 0.2, both SDKs erase, and every member reads the erasure audit. | delete (deleting an object is something else), forget, wipe, purge, shredding (as the name of the whole act) |
 | shred | Destroying one person key in one space, the step of an erasure in one space (`Erased.shreds`). Used in the RFCs and the API, not as the reader's name for the act. | burn, revoke (revoking is what removing a member does) |
 | sign-off | The approval of a second account that an erasure needs, carried as text between the apps (`ncdb-erase-1:…` request, `sign_off`). With only one account in a space, the erasure is provisional for 7 days and can be taken back. | approval, co-sign, countersignature |
 | erasure request | The text (`ncdb-erase-1:…`) a device that performed an erasure gives a second account to sign off. | erase request, deletion request |
 | erasure audit | `space.erasures.list()`: for each erasure in a space, whether it is final, provisional or taken back, who performed it and who signed it off, and which members confirmed that they destroyed the key. Every member may read it. | erasure log, deletion record |
-| work order | A clean-up job that one member claims and another validates. | **0.1:** not in 0.1; never described as working |
-| compaction, archive | Moving history into a signed, encrypted archive. | **0.1:** not in 0.1; never described as working |
+| work order | A clean-up job that one member claims and another validates. | **0.2:** not in 0.2; never described as working |
+| compaction, archive | Moving history into a signed, encrypted archive. | **0.2:** not in 0.2; never described as working |
 
 ## The browser
 
 | Term | Meaning | Avoid |
 | --- | --- | --- |
-| browser | Where the TypeScript SDK runs in 0.1. Name engines as Chromium, Firefox and Safari; the tests run in Playwright's Chromium, Firefox and WebKit, and WebKit is not Safari. | web (as a noun), Chrome (unless the branded browser is meant) |
+| browser | Where the TypeScript SDK runs in 0.2. Name engines as Chromium, Firefox and Safari; the tests run in Playwright's Chromium, Firefox and WebKit, and WebKit is not Safari. | web (as a noun), Chrome (unless the branded browser is meant) |
 | database | What `nc.open` opens: one member's copy and keys, under a name, in this origin's private file system (OPFS). | store, DB (in prose), storage (the browser's storage is where the database lives) |
-| tab | A browser tab of the app. In 0.1 several tabs share one database: one tab owns it and the others reach it through that tab. In Safari, a tab whose owner is frozen waits (`waitingForTab`). | window (a private window is something else), page (a page is a query's answer) |
+| tab | A browser tab of the app. In 0.2 several tabs share one database: one tab owns it and the others reach it through that tab. In Safari, a tab whose owner is frozen waits (`waitingForTab`). | window (a private window is something else), page (a page is a query's answer) |
 | private window | A browser window that keeps no data. In Firefox and Safari it has no OPFS, and `nc.open` refuses with `storageUnavailable`; in Chromium the database is deleted when the window closes, and after about ten minutes with no database open, which the next `nc.open` reports with `storageLost`. | incognito (name it only for Chrome), private mode |
 | durability | What a browser copy could lose: `db.durability` reports `persistent` or `best-effort` storage, the unconfirmed changes and `waitingForTab`. | persistence (except the browser's "persistent storage"), safety |
 
