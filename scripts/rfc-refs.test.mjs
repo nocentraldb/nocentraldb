@@ -6,11 +6,18 @@
 // with its own message, so a rule that cannot fail is caught on every run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { checkSidecars } from "./rfc-refs.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "rfc-refs.mjs");
@@ -269,4 +276,24 @@ test("an unknown option exits 2 with the usage", () => {
   });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /usage: node scripts\/rfc-refs\.mjs --check/);
+});
+
+test("pnpm gates runs the check as repo:rfc-refs", () => {
+  const moon = parseYaml(
+    readFileSync(join(dirname(script), "..", "moon.yml"), "utf8"),
+  );
+  const task = moon.tasks["rfc-refs"];
+  assert.ok(task, "moon.yml has no task `rfc-refs`");
+  assert.equal(task.command, "node scripts/rfc-refs.mjs --check");
+  for (const input of [
+    "/docs/rfc/**/*",
+    "/factory/decisions/**/*",
+    "/factory/GENESIS.md",
+    "/factory/CONFIG.md",
+    "/scripts/rfc-refs.mjs",
+    "/scripts/decisions.mjs",
+  ]) {
+    assert.ok(task.inputs.includes(input), `inputs lack ${input}`);
+  }
+  assert.ok(moon.tasks.gates.deps.includes("~:rfc-refs"), "gates deps");
 });
