@@ -229,3 +229,42 @@ fn adding_several_invitations_stops_at_the_first_that_fails_and_keeps_the_member
     );
     assert_eq!(members(&mut bridge, &space).len(), 2);
 }
+
+/// An invitation also answers its member's id, before any space holds the
+/// member, and it is the id an admin lists once it added it (NOC-665; the
+/// owner's NOC-661 C, Carsten, 2026-11-29).
+#[test]
+fn an_invitation_answers_its_members_id_which_the_admin_lists_after_the_add() {
+    let mut other = opened();
+    let answer = ok(&mut other, "invitation", map(&[]));
+    let member = field(&answer, "member").expect("a member id").clone();
+    let id = as_text(&member);
+    assert!(
+        id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        "{id}"
+    );
+
+    let mut bridge = opened();
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    ok(
+        &mut bridge,
+        "members.add",
+        map(&[
+            ("space", space.clone()),
+            (
+                "invitations",
+                Value::Array(vec![field(&answer, "text").unwrap().clone()]),
+            ),
+            ("role", text("writer")),
+            (
+                "fingerprint",
+                field(&answer, "fingerprint").unwrap().clone(),
+            ),
+        ]),
+    );
+    let them = members(&mut bridge, &space)
+        .into_iter()
+        .find(|m| field(m, "self") == Some(&Value::Bool(false)))
+        .expect("the added member");
+    assert_eq!(field(&them, "id"), Some(&member));
+}

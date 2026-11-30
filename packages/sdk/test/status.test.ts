@@ -92,10 +92,11 @@ test("a space comes with its status, read with space.status.current()", async ()
   });
   expect(calls.map(({ call }) => call)).toEqual([
     "open",
+    "invitation",
     "spaces.create",
     "space.status",
   ]);
-  expect(calls[2]?.args).toEqual({ space: SPACE });
+  expect(calls[3]?.args).toEqual({ space: SPACE });
 });
 
 test("its values keep their details: reasons, refusals, a newer model, provisional erasures", async () => {
