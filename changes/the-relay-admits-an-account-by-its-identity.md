@@ -1,7 +1,7 @@
 ---
 type: fix
 tickets: [NOC-420]
-introduced: cycle
+introduced: 0.1.0
 components: [relay]
 ---
 ## Symptom
