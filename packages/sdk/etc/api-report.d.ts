@@ -442,6 +442,7 @@ interface Member {
     readonly account: string;
     readonly linkedTo: string | null;
     readonly kind: "device" | "agent" | "subAgent";
+    readonly parent?: string;
     readonly role: Role | null;
     readonly self: boolean;
 }

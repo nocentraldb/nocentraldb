@@ -81,7 +81,8 @@ pub(super) async fn add(db: &Db, args: &Value) -> Result<Value, Failed> {
 
 /// `members.list` `{"space": id}`: `[{"id": member, "account":
 /// fingerprint, "linkedTo": fingerprint | null, "kind": "device" | "agent"
-/// | "subAgent", "role": text | null, "self": bool}]`.
+/// | "subAgent", "parent"?: member, "role": text | null, "self": bool}]`;
+/// `parent` only for a sub-agent (Carsten, 2026-11-30, NOC-684 A).
 pub(super) async fn list(db: &Db, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
     let members = space.members().list().await?;
@@ -94,24 +95,31 @@ pub(super) async fn list(db: &Db, args: &Value) -> Result<Value, Failed> {
                     MemberKind::Agent => "agent",
                     MemberKind::SubAgent => "subAgent",
                 };
-                entries([
-                    ("id", Value::Text(member.id.to_string())),
-                    ("account", Value::Text(member.account.to_string())),
-                    (
-                        "linkedTo",
-                        member
-                            .linked_to
-                            .map_or(Value::Null, |into| Value::Text(into.to_string())),
-                    ),
-                    ("kind", Value::Text(kind.into())),
-                    (
-                        "role",
-                        member
-                            .role
-                            .map_or(Value::Null, |role| Value::Text(role_name(role).into())),
-                    ),
-                    ("self", Value::Bool(member.is_self)),
-                ])
+                let parent = member
+                    .parent
+                    .map(|parent| ("parent", Value::Text(parent.to_string())));
+                entries(
+                    [
+                        ("id", Value::Text(member.id.to_string())),
+                        ("account", Value::Text(member.account.to_string())),
+                        (
+                            "linkedTo",
+                            member
+                                .linked_to
+                                .map_or(Value::Null, |into| Value::Text(into.to_string())),
+                        ),
+                        ("kind", Value::Text(kind.into())),
+                        (
+                            "role",
+                            member
+                                .role
+                                .map_or(Value::Null, |role| Value::Text(role_name(role).into())),
+                        ),
+                        ("self", Value::Bool(member.is_self)),
+                    ]
+                    .into_iter()
+                    .chain(parent),
+                )
             })
             .collect(),
     ))
