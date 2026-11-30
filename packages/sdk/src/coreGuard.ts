@@ -69,5 +69,7 @@ export const guardCore = (ready: Promise<Handle>) => {
       broken = true;
       waiting?.(error);
     },
+    /** Whether the core failed: a worker that holds it ends instead of serving the next open (NOC-698). */
+    broken: () => broken,
   };
 };
