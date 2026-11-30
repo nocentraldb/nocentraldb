@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use ncdb_core::membership::{Certificate, MemberKind, Role as CoreRole};
 use ncdb_core::pairing::{self as core, CheckError, LinkStatement};
 use ncdb_core::recovery::{RecoveryCode as CoreCode, WORD_LIST};
+use ncdb_core::view::Origin;
 use zeroize::Zeroizing;
 
 use crate::db::{Db, Inner, lock};
@@ -257,6 +258,14 @@ impl Account<'_> {
             if joined {
                 inner.view.set_joined().map_err(storage)?;
             }
+            // The database keeps that it paired into the account, before
+            // its key record says so (NOC-586).
+            if let Err(error) = inner.view.set_origin(Origin::Paired) {
+                if joined {
+                    let _ = inner.view.clear_joined();
+                }
+                return Err(storage(error));
+            }
             let keys = Keys {
                 member: inner.member.clone(),
                 account,
@@ -277,11 +286,16 @@ impl Account<'_> {
             if joined {
                 let _ = inner.view.clear_joined();
             }
+            let _ = match inner.origin {
+                Some(origin) => inner.view.set_origin(origin),
+                None => inner.view.clear_origin(),
+            };
             return Err(error);
         }
         let mut inner = lock(&self.db.inner);
         inner.account = keys.account;
         inner.code = None;
+        inner.origin = Some(Origin::Paired);
         if link.is_some() {
             // It joined the account: a device of it added it to the account
             // space, so it creates none of its own.

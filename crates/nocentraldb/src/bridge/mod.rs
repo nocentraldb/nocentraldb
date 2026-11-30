@@ -66,9 +66,9 @@
 //! ad-hoc spaces"), in `ad_hoc.rs`: `spaces.createAdHoc`,
 //! `space.sourceOf` and `space.copyOf`.
 //!
-//! The call of NOC-476, moving objects (RFC 0016, "The SDK call and its
-//! notice"), in `moves.rs`: `space.move`. A `get` of a trace also
-//! answers `"$moved": {"space": id}`.
+//! The calls of NOC-476, moving objects (RFC 0016), in `moves.rs`:
+//! `space.move` and `space.moves.laterEdits`, `.carryOver` and
+//! `.conflicts`; a `get` of a trace also answers `"$moved": {"space": id}`.
 //!
 //! The call of NOC-315, slice 2, in `erasures.rs`: `erasures.list`
 //! `{"space": id}`, the audit of the space's erasures (RFC 0009,
@@ -116,15 +116,13 @@
 //! `ncdb_rich_text` (NOC-640). `richText.read` reads a field for an agent's anchored edits, which
 //! a write sends as `{"$edit": ...}` (`rich_text.rs`; NOC-464).
 //!
-//! For RFC 0015's `db.account.identity` (NOC-469), `open` and
-//! `account.completePairing` also answer `"identity"`: the account's
-//! recovery key in hex, or `null` while the database waits to be paired.
-//!
 //! The calls of NOC-316, slice 2, in `account.rs`: `account.pair` `{"kind":
 //! "device" | "agent", "invitation": text}` answers `{"answer": text,
 //! "added": [{"space": id, "notice": notice}], "askAdmins": [id]}`;
 //! `account.completePairing` `{"answer": text}` answers `{"notices":
-//! [notice], "identity": text}`.
+//! [notice], "identity": text, "origin": "paired"}`. `open` answers
+//! `"identity"` and `"origin"` too, each `null` while the database waits
+//! to be paired (`db.account.identity` and `.origin`; NOC-469, NOC-586).
 //!
 //! The call of NOC-316, slice 3, in `account.rs`: `account.removeMember`
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
@@ -340,7 +338,7 @@ impl Bridge {
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
             "references.throughTraces" => references::through_traces(&db, args).await,
             "references.follow" => references::follow(&db, args).await,
-            "space.move" => moves::move_objects(&db, args).await,
+            name if name.starts_with("space.move") => moves::call(&db, name, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,
@@ -497,10 +495,11 @@ impl Bridge {
             view: Arc::new(Mutex::new(view_watch)),
             asks,
         });
-        let identity = account::identity(&db);
+        let (identity, origin) = (account::identity(&db), account::origin(&db));
         self.db = Some(db);
         Ok(entries([
             ("identity", identity),
+            ("origin", origin),
             ("sync", sync_status(&status)),
             ("durability", reports::durability(&durability)),
             ("view", reports::view(&view)),

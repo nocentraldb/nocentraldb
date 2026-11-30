@@ -75,6 +75,8 @@ describe("nc.open", () => {
         call: "open",
         args: { lock: JSON.stringify(lock), name: "default" },
       },
+      // The member id `db.member` gives (NOC-665).
+      { id: 2, call: "invitation", args: {} },
     ]);
   });
 
@@ -180,13 +182,14 @@ describe("spaces", () => {
     expect(all).toEqual([{ id: SPACE, role: "admin" }]);
     expect(calls(requests)).toEqual([
       "open",
+      "invitation",
       "spaces.create",
       "space.status",
       "spaces.get",
       "space.status",
       "spaces.list",
     ]);
-    expect(requests[3]?.args).toEqual({ space: SPACE });
+    expect(requests[4]?.args).toEqual({ space: SPACE });
   });
 
   test("get of a space the copy does not hold rejects with notFound", async () => {

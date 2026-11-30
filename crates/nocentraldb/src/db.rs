@@ -63,6 +63,9 @@ pub(crate) struct Inner {
     pub(crate) code: Option<ncdb_core::recovery::RecoveryCode>,
     /// `AccountRecovered`, when this open recovered the account.
     pub(crate) recovered: Option<crate::members::Notice>,
+    /// How the database came to its account, as the table `origin` keeps
+    /// it (NOC-586); `None` while it waits to be paired.
+    pub(crate) origin: Option<ncdb_core::view::Origin>,
     /// Where the key record lives, to keep it again when it changes.
     pub(crate) home: keys::Home,
     /// What the account certifies the member as: a device or an agent.
@@ -409,6 +412,20 @@ impl Db {
             (Some(_), true) => Some(crate::members::Notice::ACCOUNT_RECOVERED),
             (None, _) => None,
         };
+        // The open that draws the account keeps how the database came to
+        // it beside its log (NOC-586): a database that waits to be paired,
+        // or a sub-agent, holds no account and keeps nothing yet.
+        if drawn.get() {
+            let origin = match (&code, options.pairing || options.sub_agent) {
+                (Some(_), _) => Some(ncdb_core::view::Origin::Recovered),
+                (None, true) => None,
+                (None, false) => Some(ncdb_core::view::Origin::Created),
+            };
+            if let Some(origin) = origin {
+                view.set_origin(origin).map_err(view_error)?;
+            }
+        }
+        let origin = view.origin().map_err(view_error)?;
         let model = Arc::new(crate::account::app_model(view.model()));
         let mut spaces: BTreeMap<_, _> = view
             .spaces()
@@ -430,6 +447,7 @@ impl Db {
             account: keys.account,
             code: keys.code,
             recovered,
+            origin,
             home,
             kind: match (options.sub_agent, options.agent) {
                 (true, _) => MemberKind::SubAgent,
@@ -447,6 +465,8 @@ impl Db {
             agent: Default::default(),
         };
         let mut inner = inner;
+        // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
+        crate::account::settle(&mut inner)?;
         crate::account::reconcile(&mut inner)?;
         crate::moving::resume(&mut inner)?;
         let inner = Arc::new(Mutex::new(inner));
@@ -477,6 +497,15 @@ impl Db {
     /// The spaces of the member.
     pub fn spaces(&self) -> Spaces<'_> {
         Spaces { db: self }
+    }
+
+    /// The id of this database's own member, readable as soon as the
+    /// database is open, before any space holds it: the id an admin's
+    /// [`Members::list`](crate::Members::list) shows once it added the
+    /// member, and what [`Invitation::member`](crate::Invitation::member)
+    /// gives. It is public (Carsten, 2026-11-29, NOC-661).
+    pub fn member(&self) -> crate::MemberId {
+        crate::MemberId(self.lock().member.key().id())
     }
 
     /// The invitation of this database's member: its public identity,

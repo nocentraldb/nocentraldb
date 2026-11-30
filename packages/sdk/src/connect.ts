@@ -162,6 +162,7 @@ export const connect = async (
   };
 
   let opened: Cbor;
+  let member: string;
   try {
     opened = await ask("open", {
       lock: JSON.stringify(options.lock),
@@ -171,6 +172,10 @@ export const connect = async (
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });
+    // This member's id, which `db.member` gives at once (NOC-661 C). The
+    // invitation call answers it in every tab, the owner's and the others'.
+    member = ((await ask("invitation", {})) as { member?: string } | null)
+      ?.member as string;
   } catch (error) {
     core.terminate();
     throw error;
@@ -535,7 +540,7 @@ export const connect = async (
       ),
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
-      ...movesOf(ask, read, id),
+      ...movesOf(ask, read, id, dated),
       references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
@@ -627,6 +632,7 @@ export const connect = async (
         listener(await find(query)),
       ),
     invitation: async () => ownInvitation(await ask("invitation", {})),
+    member,
     sync: {
       current: () => sync,
       subscribe: (listener) => {

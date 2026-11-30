@@ -2,7 +2,7 @@
 
 This guide builds a small task list on NoCentralDB's TypeScript SDK, the package `@nocentraldb/sdk`, in a web page. You start with one database in one browser. Then you open the page in a second tab, sync through a relay that cannot read your data, and add a second member to a space.
 
-NoCentralDB 0.1 is a pre-release: this guide uses only what 0.1 ships, and names and formats can still change before 1.0. Every TypeScript snippet below is type-checked against the SDK in the repository's gates, so the guide cannot drift from the SDK's API.
+NoCentralDB 0.2 is a pre-release: this guide uses only what 0.2 ships, and names and formats can still change before 1.0. Every TypeScript snippet below is type-checked against the SDK in the repository's gates, so the guide cannot drift from the SDK's API.
 
 For a finished page that does the first half of this, see [apps/tasks-ts](../apps/tasks-ts/README.md). [RFC 0009](rfc/0009-sdk-api.md) describes every call. The Rust SDK has [a guide of its own](getting-started.md).
 
@@ -11,7 +11,7 @@ For a finished page that does the first half of this, see [apps/tasks-ts](../app
 - Rust, as `rust-toolchain.toml` pins it, to compile the SDK's core to WebAssembly. `rustup` installs it on the first `cargo` call.
 - Node.js 24 or later and pnpm.
 - A browser with the origin private file system (OPFS), Web Locks and `BroadcastChannel`. Current Chromium, Firefox and Safari have them. The repository runs the SDK's browser tests in Playwright's builds of Chromium, Firefox and WebKit, in a normal window, and the owner handover in a private window too; Playwright's WebKit is not Safari. Only what an engine cannot do is skipped there, with the reason in the test: the tests of a Chromium private window, since Firefox and WebKit have no OPFS in a private window, and one test with a real IME, which Playwright drives only in Chromium.
-- A clone of this repository. In 0.1 you build your app inside it, in a folder under `apps/`, as [apps/tasks-ts](../apps/tasks-ts/README.md) does: `ncdb`, which builds the lock, comes from the clone, and the app's build compiles the SDK from it. The SDK's pre-releases are also on npm, as [Getting started](https://nocentraldb.io/docs/) shows; `ncdb` is not. Run every command below from the clone's root.
+- A clone of this repository. In 0.2 you build your app inside it, in a folder under `apps/`, as [apps/tasks-ts](../apps/tasks-ts/README.md) does: `ncdb`, which builds the lock, comes from the clone, and the app's build compiles the SDK from it. The SDK's pre-releases are also on npm, as [Getting started](https://nocentraldb.io/docs/) shows, and carry `ncdb`. Run every command below from the clone's root.
 
 ## 1. Make the app
 
@@ -102,7 +102,7 @@ npx ncdb model build
 npx ncdb model check
 ```
 
-`npx ncdb` runs the same code as the `ncdb` that `cargo install ncdb` installs, compiled to WebAssembly, so it reads the same options, writes the same lock and says the same. Like that `ncdb`, it runs the schema with Node.js 24 or later, here the Node.js that runs `npx`. The schema module must load as an ES module: give the app's `package.json` `"type": "module"`. The SDK's alphas (the npm dist-tag `alpha`) carry the bin; its betas and releases carry it from the next beta on. `ncdb model check` fits a CI step: it fails when the lock is missing or out of date.
+`npx ncdb` runs the same code as the `ncdb` that `cargo install ncdb` installs, compiled to WebAssembly, so it reads the same options, writes the same lock and says the same. Like that `ncdb`, it runs the schema with Node.js 24 or later, here the Node.js that runs `npx`. The schema module must load as an ES module: give the app's `package.json` `"type": "module"`. The SDK's alphas, betas and releases carry the bin from 0.2 on. `ncdb model check` fits a CI step: it fails when the lock is missing or out of date.
 
 Each program below is a version of `apps/my-tasks/src/app.ts`. Build it and serve the page:
 

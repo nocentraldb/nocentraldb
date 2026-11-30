@@ -118,8 +118,9 @@ pub(super) fn pairing_fingerprint(args: &Value) -> Result<Value, Failed> {
 }
 
 /// `account.completePairing` `{"answer": text}`, on the new database:
-/// `{"notices": [notice]}` (NOC-321 point 5). A text that is no answer is
-/// `invalidValue`, naming what is wrong, never a byte.
+/// `{"notices": [notice], "identity": text, "origin": "paired"}` (NOC-321
+/// point 5; NOC-586). A text that is no answer is `invalidValue`, naming
+/// what is wrong, never a byte.
 pub(super) async fn complete_pairing(db: &Db, args: &Value) -> Result<Value, Failed> {
     let answer = PairingAnswer::from_str(text(args, "answer")?)?;
     let notices = db.account().complete_pairing(&answer).await?;
@@ -129,6 +130,7 @@ pub(super) async fn complete_pairing(db: &Db, args: &Value) -> Result<Value, Fai
             Value::Array(notices.into_iter().map(notice_of).collect()),
         ),
         ("identity", identity(db)),
+        ("origin", origin(db)),
     ]))
 }
 
@@ -137,6 +139,15 @@ pub(super) async fn complete_pairing(db: &Db, args: &Value) -> Result<Value, Fai
 /// paired (RFC 0015, "In the SDK").
 pub(super) fn identity(db: &Db) -> Value {
     db.account().identity().map_or(Value::Null, Value::Text)
+}
+
+/// How the database came to its account, as `open` and
+/// `account.completePairing` answer it: `"created"`, `"paired"` or
+/// `"recovered"`, or `null` while it waits to be paired (NOC-586).
+pub(super) fn origin(db: &Db) -> Value {
+    db.account()
+        .origin()
+        .map_or(Value::Null, |origin| Value::Text(origin.as_str().into()))
 }
 
 /// `account.removeMember` `{"member": id, "recover": words}`, on a device
