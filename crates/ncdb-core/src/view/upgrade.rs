@@ -29,16 +29,18 @@ const OPERATIONS: &str = "6";
 
 /// Folds what an older core parked and this core knows, unless the view
 /// already did, and records that it did. Without `checks`, it does so only
-/// when nothing waits.
+/// when nothing waits. It reads the logs with `load` only when the view
+/// did not record it yet.
 pub(super) fn run<C: Checks>(
     conn: &Connection,
     model: &Model,
-    mut logs: BTreeMap<SpaceId, Log>,
+    load: impl FnOnce() -> Result<BTreeMap<SpaceId, Log>, Error>,
     checks: Option<impl FnMut(SpaceId) -> C>,
 ) -> Result<(), Error> {
     if meta(conn, "operations")?.as_deref() == Some(OPERATIONS) {
         return Ok(());
     }
+    let mut logs = load()?;
     let waits = logs.values().any(|log| {
         log.folded_sealed()
             .iter()
