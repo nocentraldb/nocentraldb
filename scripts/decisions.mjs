@@ -162,6 +162,9 @@ function parse(file, text) {
   };
 }
 
+/** One decision file's entry: its date, tickets, title, topics and supersedes. */
+export const parseDecision = (file, text) => parse(file, text).entry;
+
 /**
  * Every decision in `dir`, sorted by file name (date order, same day by
  * name), and every problem the gate reports, as `<file>: <problem>`.
