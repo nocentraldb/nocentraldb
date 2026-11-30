@@ -119,7 +119,7 @@ const GATES_ARGV = [
   "--summary",
   "normal",
 ];
-const TIMEOUT_MINUTES = 45;
+const TIMEOUT_MINUTES = 75;
 const CONCURRENCY = {
   group: `ci-${gh("github.event_name == 'pull_request' && github.ref || github.sha")}`,
   "cancel-in-progress": gh("github.event_name == 'pull_request'"),
@@ -368,6 +368,9 @@ const checks = [
       // (NOC-503).
       "restores the old 30-minute timeout": (ctx) =>
         ctx.doc.setIn(["jobs", "gates", "timeout-minutes"], 30),
+      // 45 minutes cancelled a cold rebuild of the whole workspace (NOC-701).
+      "restores the old 45-minute timeout": (ctx) =>
+        ctx.doc.setIn(["jobs", "gates", "timeout-minutes"], 45),
     },
   },
   {
