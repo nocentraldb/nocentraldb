@@ -55,11 +55,13 @@ pub(super) fn spaces(inner: &Inner) -> Vec<SpaceId> {
 /// and its first `welcome` forgets every position.
 pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
     let epoch = inner.view.relay_epoch()?;
-    let spaces: Vec<SpaceId> = inner.view.spaces().collect();
     let mut cursors = BTreeMap::new();
     if epoch.is_some() {
-        for space in spaces {
-            cursors.insert(space, inner.view.relay_cursor(space)?);
+        // One pass over the log for every space (NOC-694); a space with no
+        // confirmed change starts at 0.
+        let known = inner.view.relay_cursors()?;
+        for space in inner.view.spaces() {
+            cursors.insert(space, known.get(&space).copied().unwrap_or(0));
         }
     }
     let sync = sync(inner);

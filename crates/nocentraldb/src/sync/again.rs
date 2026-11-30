@@ -24,15 +24,19 @@ fn rejected(inner: &Inner, space: SpaceId, id: ChangeId) -> bool {
 }
 
 /// Takes the refused changes of every space the database holds, as the
-/// log has them when the database opens.
-pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
+/// log has them when the database opens. The log in memory knows them,
+/// so this reads no row of the log table (NOC-694).
+pub(super) fn load(inner: &mut Inner) {
     let spaces: Vec<SpaceId> = inner.spaces.keys().copied().collect();
     for space in spaces {
-        for (change, _) in inner.view.refused(space)? {
-            refused(inner, space, change.id());
+        let ids: Vec<ChangeId> = match inner.view.log(space) {
+            Some(log) => log.refused().collect(),
+            None => continue,
+        };
+        for id in ids {
+            refused(inner, space, id);
         }
     }
-    Ok(())
 }
 
 /// Keeps the change `id` of `space`, which the relay just refused.

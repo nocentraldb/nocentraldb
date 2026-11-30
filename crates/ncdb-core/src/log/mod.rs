@@ -284,6 +284,15 @@ impl Log {
             })
     }
 
+    /// Every change the relay refused, in local order, read from the log
+    /// in memory: syncing takes them when it starts (NOC-694).
+    pub fn refused(&self) -> impl Iterator<Item = ChangeId> + '_ {
+        let positions: BTreeSet<Position> = self.refused.values().flatten().copied().collect();
+        positions
+            .into_iter()
+            .map(|position| self.entries[index(position)].id)
+    }
+
     /// Records the relay's refusal of a change the log holds, beside the
     /// change; its state stays as it is (RFC 0002, "A change the relay refuses
     /// after the member folded it"). Returns `false`, and records
