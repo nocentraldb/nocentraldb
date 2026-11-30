@@ -2,7 +2,7 @@
 // `ncdb` does (NOC-415): on the same project, both say the same, exit with
 // the same code and write the same lock.
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { buildBoth, type Files, type Run, runIn, schema } from "./ncdbRuns.ts";
 
 const V1 = schema(`
@@ -59,6 +59,12 @@ const WITHOUT_PRIORITY = V1.replace("priority: nc.int(),", "").replace(
   /nc\.index\(\["status", "priority"\], \{ equal: 1 \}\)/,
   'nc.index(["status"])',
 );
+
+// Every test but the last two spawns the native ncdb and the npm ncdb, some
+// several times, and compares what they write. Under the full gates run,
+// with the Rust tests next to it, one took over vitest's default 5 s
+// (NOC-703); this bound fits a loaded runner.
+vi.setConfig({ testTimeout: 60_000 });
 
 let both: { native: string; npm: string };
 /** The lock the native build writes from V1, the start of later runs. */
