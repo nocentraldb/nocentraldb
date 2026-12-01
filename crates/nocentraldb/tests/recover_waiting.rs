@@ -129,3 +129,12 @@ fn a_database_that_holds_an_account_still_refuses_the_recovery_code() {
     assert_eq!(phone.member(), member);
     assert_eq!(phone.account().origin(), Some(AccountOrigin::Paired));
 }
+
+/// The open that may replace a key record awaits it without holding the
+/// keystore, so its future stays `Send`, as the Tauri plugin needs it.
+#[test]
+fn opening_is_send() {
+    fn send<T: Send>(_: &T) {}
+    let open = Db::open(OpenOptions::new(LOCK).in_memory());
+    send(&open);
+}
