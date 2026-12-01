@@ -269,3 +269,57 @@ fn files_the_sdk_did_not_write_stay_in_the_directory() {
     assert!(data.join("notes.txt").exists());
     assert!(store.users().is_empty());
 }
+
+#[test]
+fn the_public_call_deletes_a_database_whose_keys_are_in_a_named_key_file() {
+    let dir = Dir::new("public");
+    let data = dir.0.join("data");
+    let key_file = dir.0.join("member.keys");
+    Db::open_with_store(
+        OpenOptions::new(LOCK).path(&data).key_file(&key_file),
+        &unavailable,
+    )
+    .unwrap();
+
+    run(crate::delete_database_with(
+        &data,
+        crate::DeleteDatabase {
+            key_file: Some(key_file.clone()),
+            ..crate::DeleteDatabase::default()
+        },
+    ))
+    .unwrap();
+
+    assert!(!data.exists());
+    assert!(!key_file.exists());
+}
+
+#[test]
+fn the_public_call_refuses_unconfirmed_changes_unless_they_are_discarded() {
+    let dir = Dir::new("public-discard");
+    let data = dir.0.join("data");
+    let key_file = dir.0.join("member.keys");
+    let db = Db::open_with_store(
+        OpenOptions::new(LOCK).path(&data).key_file(&key_file),
+        &unavailable,
+    )
+    .unwrap();
+    let space = run(db.spaces().create()).unwrap();
+    drop((space, db));
+    reached(&data, false);
+    let keep = crate::DeleteDatabase {
+        key_file: Some(key_file.clone()),
+        ..crate::DeleteDatabase::default()
+    };
+
+    let refused = run(crate::delete_database_with(&data, keep.clone())).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue);
+    assert!(data.join("nocentraldb.sqlite").exists());
+
+    let discard = crate::DeleteDatabase {
+        discard_unconfirmed: true,
+        ..keep
+    };
+    run(crate::delete_database_with(&data, discard)).unwrap();
+    assert!(!data.exists());
+}
