@@ -60,15 +60,23 @@ fn manifest() -> Manifest {
         default_permission: Some(PermissionSet {
             identifier: "default".into(),
             description: String::new(),
-            permissions: vec!["allow-open".into(), "allow-call".into()],
+            permissions: vec![
+                "allow-open".into(),
+                "allow-call".into(),
+                "allow-delete-database".into(),
+            ],
         }),
-        permissions: BTreeMap::from([allow("open"), allow("call")]),
+        permissions: BTreeMap::from([allow("open"), allow("call"), allow("delete_database")]),
         permission_sets: BTreeMap::new(),
         global_scope_schema: None,
     }
 }
 
-pub(super) fn window(app: &App<MockRuntime>, label: &str, url: WebviewUrl) -> WebviewWindow<MockRuntime> {
+pub(super) fn window(
+    app: &App<MockRuntime>,
+    label: &str,
+    url: WebviewUrl,
+) -> WebviewWindow<MockRuntime> {
     WebviewWindowBuilder::new(app, label, url)
         .build()
         .expect("the window builds")
