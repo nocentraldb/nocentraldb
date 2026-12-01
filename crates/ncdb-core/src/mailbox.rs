@@ -10,13 +10,14 @@
 //! Ed25519 signature is deterministic, so every device of the account
 //! publishes the same bytes for the same account key.
 //!
-//! This module holds the record only. The mailbox key's derivation from the
-//! account key and the two seals of a request and an answer are not built
-//! here.
+//! This module holds what the relay needs to check a record: its format,
+//! the digest the account key signs, and the check. Signing a record, the
+//! mailbox key's derivation from the account key and the two seals of a
+//! request and an answer are not built here.
 
 use std::fmt;
 
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::cbor::{self, Value};
@@ -51,22 +52,6 @@ pub struct MailboxRecord {
 impl MailboxRecord {
     /// The context in front of the signed map.
     pub const CONTEXT: &'static [u8] = b"nocentraldb/pairing-mailbox";
-
-    /// The record of `mailbox_key`, signed by `account`, the key that
-    /// `statement` names.
-    pub fn sign(
-        account: &SigningKey,
-        statement: AccountKeyStatement,
-        mailbox_key: [u8; 32],
-    ) -> MailboxRecord {
-        let mut record = MailboxRecord {
-            statement,
-            mailbox_key,
-            signature: [0; 64],
-        };
-        record.signature = account.sign(&record.digest()).to_bytes();
-        record
-    }
 
     /// What the account key signs: the SHA-256 hash of the context and the
     /// canonical map of keys 1 and 2.

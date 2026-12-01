@@ -25,7 +25,7 @@ fn statement(number: u64) -> AccountKeyStatement {
 }
 
 fn record() -> MailboxRecord {
-    MailboxRecord::sign(&account(), statement(1), [0x77; 32])
+    signed(&account(), statement(1), [0x77; 32])
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn the_account_key_signs_the_context_and_the_map_of_keys_1_and_2() {
 #[test]
 fn a_record_signed_by_another_key_does_not_verify() {
     let other = SigningKey::from_bytes(&[0x2B; 32]);
-    let forged = MailboxRecord::sign(&other, statement(1), [0x77; 32]);
+    let forged = signed(&other, statement(1), [0x77; 32]);
     assert!(!forged.verify(&recovery().public()));
 }
 
@@ -81,7 +81,7 @@ fn a_changed_mailbox_key_does_not_verify() {
 fn a_statement_that_does_not_verify_fails_the_record() {
     let mut broken = statement(1);
     broken.number = 2;
-    let record = MailboxRecord::sign(&account(), broken, [0x77; 32]);
+    let record = signed(&account(), broken, [0x77; 32]);
     assert!(!record.verify(&recovery().public()));
 }
 
@@ -114,4 +114,20 @@ fn a_record_with_another_key_or_a_wrong_length_is_refused() {
 fn the_sealed_sizes_are_fixed() {
     assert_eq!(mailbox::SEALED_REQUEST, 317);
     assert_eq!(mailbox::SEALED_ANSWER, 398);
+}
+
+/// Signs a mailbox record as a device of the account does: the account
+/// key signs the record's digest.
+pub fn signed(
+    account: &SigningKey,
+    statement: AccountKeyStatement,
+    mailbox_key: [u8; 32],
+) -> MailboxRecord {
+    let mut record = MailboxRecord {
+        statement,
+        mailbox_key,
+        signature: [0; 64],
+    };
+    record.signature = ed25519_dalek::Signer::sign(account, &record.digest()).to_bytes();
+    record
 }

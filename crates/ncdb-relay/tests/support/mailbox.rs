@@ -9,7 +9,7 @@ use ed25519_dalek::SigningKey;
 use ncdb_core::ids::MemberId;
 use ncdb_core::keys::RecoveryKey;
 use ncdb_core::mailbox::MailboxRecord;
-use ncdb_core::membership::{Certificate, MemberKind};
+use ncdb_core::membership::{AccountKeyStatement, Certificate, MemberKind};
 use ncdb_relay::sqlite::SqliteStore;
 use ncdb_relay::{Config, Relay};
 
@@ -59,7 +59,7 @@ pub fn device(who: Who, number: u64) -> Certificate {
 /// The mailbox record the account key `number` signs.
 pub fn record(number: u64) -> MailboxRecord {
     let account = account_key(number);
-    MailboxRecord::sign(
+    signed(
         &account,
         statement(&recovery(), &account, number),
         [0x40 + number as u8; 32],
@@ -108,4 +108,20 @@ pub fn sealed_request(n: u8) -> Vec<u8> {
 /// Sealed answer bytes of the right length.
 pub fn sealed_answer(n: u8) -> Vec<u8> {
     vec![n; 398]
+}
+
+/// Signs a mailbox record as a device of the account does: the account
+/// key signs the record's digest.
+pub fn signed(
+    account: &SigningKey,
+    statement: AccountKeyStatement,
+    mailbox_key: [u8; 32],
+) -> MailboxRecord {
+    let mut record = MailboxRecord {
+        statement,
+        mailbox_key,
+        signature: [0; 64],
+    };
+    record.signature = ed25519_dalek::Signer::sign(account, &record.digest()).to_bytes();
+    record
 }

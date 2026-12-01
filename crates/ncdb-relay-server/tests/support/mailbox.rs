@@ -35,7 +35,7 @@ pub fn device(who: Who) -> Certificate {
 
 /// The account's mailbox record.
 pub fn record() -> MailboxRecord {
-    MailboxRecord::sign(&account_key(), statement(), [0x44; 32])
+    signed(&account_key(), statement(), [0x44; 32])
 }
 
 /// The member id of `who`, as bytes.
@@ -122,4 +122,20 @@ pub fn assert_closed(message: &Value, id: &[u8], reason: &str) {
     assert_eq!(kind(message), "pairing-closed", "{message:?}");
     assert_eq!(bytes(field(message, 3)), id);
     assert_eq!(super::text(field(message, 4)), reason);
+}
+
+/// Signs a mailbox record as a device of the account does: the account
+/// key signs the record's digest.
+pub fn signed(
+    account: &SigningKey,
+    statement: AccountKeyStatement,
+    mailbox_key: [u8; 32],
+) -> MailboxRecord {
+    let mut record = MailboxRecord {
+        statement,
+        mailbox_key,
+        signature: [0; 64],
+    };
+    record.signature = ed25519_dalek::Signer::sign(account, &record.digest()).to_bytes();
+    record
 }
