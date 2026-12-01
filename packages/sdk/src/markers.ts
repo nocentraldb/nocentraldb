@@ -79,5 +79,13 @@ export const browserMarkers = (): Markers | undefined => {
       await (await twins(true)).getFileHandle(name, { create: true });
       await withStore("readwrite", (store) => store.put(true, name));
     },
+    forget: async (name) => {
+      await withStore("readwrite", (store) => store.delete(name));
+      try {
+        await (await twins(false)).removeEntry(name);
+      } catch (error) {
+        if ((error as DOMException).name !== "NotFoundError") throw error;
+      }
+    },
   };
 };

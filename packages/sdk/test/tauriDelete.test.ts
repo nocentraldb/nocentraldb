@@ -70,7 +70,9 @@ test("a core no native core of the SDK made is refused", async () => {
   await expect(
     nc.deleteDatabase({
       name: "notes",
-      core: Object.freeze({}) as Parameters<typeof nc.deleteDatabase>[0]["core"],
+      core: Object.freeze({}) as Parameters<
+        typeof nc.deleteDatabase
+      >[0]["core"],
     }),
   ).rejects.toMatchObject({ code: "invalidValue" });
 });
