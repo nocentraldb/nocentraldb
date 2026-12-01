@@ -33,17 +33,12 @@ import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
-import {
-  agedBy,
-  notify,
-  spaceStatusOf,
-  syncStatusOf,
-} from "./reports.ts";
+import { notify, syncStatusOf } from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
+import { spaceStatuses } from "./spaceStatuses.ts";
 import { recordOps } from "./spaceTx.ts";
-import type { SpaceStatus } from "./status.ts";
 import { guardLoss } from "./storageLost.ts";
 import type { SyncStatus } from "./sync.ts";
 import { browserPage, type Platform, tabCore } from "./tabs.ts";
@@ -240,41 +235,11 @@ export const connect = async (
   const isConfirmed = async (change: string) =>
     (await ask("sync.isConfirmed", { change })) === true;
 
-  // Each space's newest status, when it came, and who follows it, shared
-  // by every handle of the space: the core answers `space.status` with it,
-  // and sends a `spaceStatus` event whenever it changes. A provisional
-  // erasure's age growing with the clock is no change (NOC-742), so
-  // `current()` adds the time since the status came.
-  const statuses = new Map<
-    Id,
-    {
-      status: SpaceStatus;
-      at: number;
-      listeners: Set<(status: SpaceStatus) => void>;
-    }
-  >();
-  const statusChanged = (id: Id, raw: unknown) => {
-    const entry = statuses.get(id);
-    if (entry === undefined) return;
-    entry.status = spaceStatusOf(raw);
-    entry.at = Date.now();
-    notify(entry.listeners, entry.status);
-  };
+  const statuses = spaceStatuses();
   /** A handle of the space `id`, with its status, which the core follows from now on. */
   const read = readObjects();
   const handleOf = async (id: Id): Promise<Space> => {
-    const raw = await ask("space.status", { space: id });
-    const entry = statuses.get(id);
-    if (entry === undefined) {
-      statuses.set(id, {
-        status: spaceStatusOf(raw),
-        at: Date.now(),
-        listeners: new Set(),
-      });
-    } else {
-      entry.status = spaceStatusOf(raw);
-      entry.at = Date.now();
-    }
+    statuses.answered(id, await ask("space.status", { space: id }));
     return space(id);
   };
 
@@ -330,7 +295,7 @@ export const connect = async (
       return;
     }
     if (message.event === "spaceStatus") {
-      statusChanged((message as { space: Id }).space, message.status);
+      statuses.changed((message as { space: Id }).space, message.status);
       return;
     }
     if (message.event === "reopened") {
@@ -338,9 +303,9 @@ export const connect = async (
       // space yet and its reads may differ, so everything is read again.
       relay = (message as { relay?: string }).relay;
       synced((message as { sync?: unknown }).sync);
-      for (const id of statuses.keys()) {
+      for (const id of statuses.ids()) {
         ask("space.status", { space: id }).then(
-          (raw) => statusChanged(id, raw),
+          (raw) => statuses.changed(id, raw),
           () => {},
         );
       }
@@ -570,24 +535,7 @@ export const connect = async (
           >,
         takeBack: takeBackOf(ask, id),
       },
-      status: {
-        current: () => {
-          const { status, at } = statuses.get(id) as {
-            status: SpaceStatus;
-            at: number;
-          };
-          return agedBy(status, Date.now() - at);
-        },
-        subscribe: (listener) => {
-          const entry = statuses.get(id);
-          if (entry === undefined || closed) return () => {};
-          entry.listeners.add(listener);
-          listener(entry.status);
-          return () => {
-            entry.listeners.delete(listener);
-          };
-        },
-      },
+      status: statuses.reportOf(id, () => closed),
       get: (collection, object) => get(id, collection, object) as never,
       find: (query) => find(query, id),
       subscribe: ((
@@ -710,7 +658,7 @@ export const connect = async (
         syncListeners.clear();
         spaceList.clear();
         reports.clear();
-        for (const entry of statuses.values()) entry.listeners.clear();
+        statuses.clear();
         for (const waiter of syncWaiters) {
           waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
         }
