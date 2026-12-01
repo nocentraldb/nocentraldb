@@ -13,8 +13,12 @@ checked against RFC 0019's example, the bytes E5 82 94 F2 E9 A2 27 48.
 
 A fingerprint's words read its 32-byte digest in order: the byte at an even
 offset from the two-syllable list, the byte at an odd offset from the
-three-syllable list. Two files, each line `<name>: <32 words>`, the words
+three-syllable list. Three files, each line `<name>: <words>`, the words
 separated by one space:
+
+  example.txt            RFC 0019's example, the eight bytes E5 82 94 F2 E9 A2
+                         27 48 at the start of a digest, named by their hex
+                         digits, and their eight words
 
   digests.txt            sixteen digests that together show every word of
                          both lists once: digest k holds the bytes
@@ -56,9 +60,11 @@ def words(digest):
 
 
 example = bytes.fromhex("e58294f2e9a22748")
-assert [(THREE if i % 2 else TWO)[b] for i, b in enumerate(example)] == (
+example_words = [(THREE if i % 2 else TWO)[b] for i, b in enumerate(example)]
+assert example_words == (
     "topmost Istanbul Pluto vagabond treadmill Pacific brackish dictator".split()
 ), "RFC 0019's example"
+(HERE / "example.txt").write_text(f"{example.hex()}: {' '.join(example_words)}\n")
 
 digests = [
     bytes((32 * k + j + k // 8) % 256 for j in range(32)) for k in range(16)

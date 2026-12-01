@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 const COMMITTED: &str = include_str!("../../../docs/rfc/vectors/0019/pgp-word-list.txt");
 const COMMITTED_SHA256: &str =
     include_str!("../../../docs/rfc/vectors/0019/pgp-word-list.txt.sha256");
+const EXAMPLE: &str = include_str!("../../../docs/rfc/vectors/0019/example.txt");
 const DIGESTS: &str = include_str!("../../../docs/rfc/vectors/0019/digests.txt");
 
 fn hex(bytes: &[u8]) -> String {
@@ -43,7 +44,10 @@ fn the_embedded_list_is_the_committed_one_with_its_sha256() {
 fn the_list_holds_512_different_words_of_letters() {
     let list: Vec<&str> = WORD_LIST.lines().collect();
     assert_eq!(list.len(), 512);
-    assert!(list.iter().all(|word| word.chars().all(|c| c.is_ascii_alphabetic())));
+    assert!(
+        list.iter()
+            .all(|word| word.chars().all(|c| c.is_ascii_alphabetic()))
+    );
     let mut sorted = list.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -52,12 +56,15 @@ fn the_list_holds_512_different_words_of_letters() {
 
 #[test]
 fn the_rfcs_example_reads_as_it_gives() {
+    let (start, expected) = EXAMPLE.trim().split_once(": ").unwrap();
+    assert_eq!(start, "e58294f2e9a22748");
     let mut bytes = [0u8; 32];
-    bytes[..8].copy_from_slice(&[0xE5, 0x82, 0x94, 0xF2, 0xE9, 0xA2, 0x27, 0x48]);
+    bytes[..8].copy_from_slice(&digest(&format!("{start:0<64}"))[..8]);
     assert_eq!(
-        words(&bytes)[..8],
-        ["topmost", "Istanbul", "Pluto", "vagabond", "treadmill", "Pacific", "brackish", "dictator"]
+        words(&bytes)[..8].join(" "),
+        "topmost Istanbul Pluto vagabond treadmill Pacific brackish dictator"
     );
+    assert_eq!(words(&bytes)[..8].join(" "), expected);
 }
 
 #[test]
@@ -77,7 +84,11 @@ fn a_byte_reads_from_the_list_of_its_offsets_parity() {
     let same = [0x00; 32];
     let read = words(&same);
     for (offset, word) in read.iter().enumerate() {
-        let expected = if offset % 2 == 0 { "aardvark" } else { "adroitness" };
+        let expected = if offset % 2 == 0 {
+            "aardvark"
+        } else {
+            "adroitness"
+        };
         assert_eq!(*word, expected, "offset {offset}");
     }
     assert_eq!(words(&[0xFF; 32])[..2], ["Zulu", "Yucatan"]);
