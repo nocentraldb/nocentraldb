@@ -9,12 +9,8 @@
 import { expect, expectTypeOf, test } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
-import {
-  type IncomingPairing,
-  NcError,
-  nc,
-  type PairingRequest,
-} from "../src/index.ts";
+import { NcError } from "../src/error.ts";
+import { type IncomingPairing, nc, type PairingRequest } from "../src/index.ts";
 
 const model = nc.model({
   tasks: nc.collection({ title: nc.string() }),
@@ -239,9 +235,7 @@ test("accept sends the typed words at their positions and gives what pair gives"
   const stop = db.account.pairingRequests().subscribe(() => {});
   await tick();
   send({ event: "pairingRequests", requests: [SHOWN] });
-  const [request] = db.account.pairingRequests().current() as [
-    IncomingPairing,
-  ];
+  const [request] = db.account.pairingRequests().current() as [IncomingPairing];
   const [a, b] = request.challenge();
   const accepted = request.accept([`Word${a}`, `Word${b}`]);
   await tick();
@@ -258,8 +252,8 @@ test("accept sends the typed words at their positions and gives what pair gives"
   await tick();
   finish("account.declinePairing");
   await declined;
-  expect(calls.find((c) => c.call === "account.declinePairing")?.args).toEqual(
-    { request: REQUEST_ID },
-  );
+  expect(calls.find((c) => c.call === "account.declinePairing")?.args).toEqual({
+    request: REQUEST_ID,
+  });
   stop();
 });

@@ -8,6 +8,31 @@ export interface PairingAnswer {
     toString(): string;
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
+export interface PairingRequest {
+    readonly fingerprint: string;
+    readonly fingerprintWords: readonly string[];
+    readonly until: Date;
+    readonly completed: Promise<{
+        readonly notices: readonly import("./members.ts").Notice[];
+    }>;
+    withdraw(): Promise<void>;
+}
+export interface IncomingPairing {
+    readonly kind: "device" | "agent";
+    readonly fingerprint: string;
+    readonly fingerprintWords: readonly string[];
+    readonly postedAt: Date;
+    readonly until: Date;
+    challenge(): readonly [number, number];
+    accept(answers: readonly [string, string]): Promise<{
+        readonly added: readonly {
+            readonly space: string;
+            readonly notice: import("./members.ts").Notice;
+        }[];
+        readonly askAdmins: readonly string[];
+    }>;
+    decline(): Promise<void>;
+}
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -255,6 +280,13 @@ export interface Db {
         completePairing(answer: import("./account.ts").PairingAnswer): Promise<{
             readonly notices: readonly import("./members.ts").Notice[];
         }>;
+        requestPairing(request: {
+            identity: string;
+        }): Promise<import("./account.ts").PairingRequest>;
+        pairingRequests(): {
+            current(): readonly import("./account.ts").IncomingPairing[];
+            subscribe(listener: (requests: readonly import("./account.ts").IncomingPairing[]) => void): Stop;
+        };
         removeMember(member: string, options: {
             recover: string;
         }): Promise<{
@@ -390,6 +422,8 @@ export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
 export type { SyncStatus } from "./sync.ts";
 export type PairingAnswer = import("./account.ts").PairingAnswer;
+export type PairingRequest = import("./account.ts").PairingRequest;
+export type IncomingPairing = import("./account.ts").IncomingPairing;
 // file: known.d.ts
 export interface KnownNames {
     readonly nodes: readonly string[];
