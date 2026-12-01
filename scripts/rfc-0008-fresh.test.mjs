@@ -18,8 +18,6 @@ import { headings, read, root, section, slug } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0008-membership.md";
 const DISCUSSION = "https://github.com/nocentraldb/nocentraldb/discussions/148";
-const PUBLISHED =
-  "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)";
 
 const part = (anchor) => section(read(RFC), anchor);
 
@@ -92,7 +90,7 @@ test("the status, the discussion and History", () => {
   const feedback = line(read(RFC), "**How to give feedback.**");
   assert.ok(links(feedback, DISCUSSION), "the discussion #148 is not linked");
   assert.ok(links(feedback, "README.md#giving-feedback"));
-  assertRecord(read(RFC), PUBLISHED);
+  assertRecord(read(RFC), "0008");
 });
 
 // Each former decision stands in its section. The comment names the decision

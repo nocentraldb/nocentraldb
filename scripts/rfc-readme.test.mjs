@@ -1,10 +1,12 @@
 // Holds the rule for how a decided RFC changes (NOC-100, NOC-165):
 // docs/rfc/README.md says that an RFC is published as a fresh text with each
 // choice in its section and no list of decisions, that "Decisions" appears
-// only with the first decision made after publication, that History starts
-// with one line at publication, that a later change is written into the
-// RFC's text with a dated History line that names its pull request and the
-// decision under "Decisions", and that an RFC has no amendment sections. Its "What happens to
+// only with the first decision made after publication, that a later change
+// is written into the RFC's text with the decision under "Decisions", that
+// History is generated from the decision log (NOC-517): a pull request that
+// changes an RFC adds a decision file with the RFC's topic, or says in its
+// body why the change decides nothing, and that an RFC has no amendment
+// sections. Its "What happens to
 // your feedback" list and CONTRIBUTING.md say the same. The test
 // checks that each rule is there and where it points; whether the wording is
 // right is the review of the PR.
@@ -35,9 +37,20 @@ test(`the RFC README has a "${HEADING}" section with the rule`, () => {
     /written into the (RFC's )?text/,
     "the change goes into the text",
   );
-  assert.match(rule, /"History"/, "a History line records the change");
-  assert.match(rule, /dated/, "the History line is dated");
-  assert.match(rule, /pull request/, "the History line names the pull request");
+  assert.match(rule, /"History"/, "History records the change");
+  assert.match(rule, /generated from the decision log/, "History is generated");
+  assert.match(rule, /`rfc-NNNN`/, "the decision file names the RFC's topic");
+  assert.match(
+    rule,
+    /`RFC-change: <reason>`/,
+    "a change that decides nothing says why in the pull request's body",
+  );
+  assert.match(rule, /decides nothing/);
+  assert.match(
+    rule,
+    /scripts\/check-rfc-history\.mjs/,
+    "the rule names the check that holds it",
+  );
   assert.match(rule, /"Decisions"/, "the decision goes under Decisions");
   assert.match(
     rule,
@@ -61,11 +74,12 @@ test("the rule says a published RFC states its design directly, with no list of 
   assert.match(rule, /"decision S13"/, "no references to a decision by its id");
 });
 
-test("the rule says Decisions appears only after publication, and History starts with one line", () => {
+test("the rule says Decisions appears only after publication, and the RFC's own History section holds only its pointer", () => {
   const rule = section(readme(), HEADING);
   assert.match(rule, /only once a decision is made after publication/);
   assert.match(rule, /new findings/);
-  assert.match(rule, /starts at publication with one line/);
+  assert.match(rule, /holds only the line that points to it/);
+  assert.match(rule, /never edit the same line/, "the reason: no conflicts");
   assert.match(rule, /git log/, "the drafts' history is in git");
 });
 
@@ -79,10 +93,11 @@ test("the RFC README speaks of amendments only to rule them out", () => {
   assert.doesNotMatch(rest, /amendment/i);
 });
 
-test("the intro says each RFC is one complete text with a History section", () => {
+test("the intro says each RFC is one complete text whose History is generated", () => {
   const intro = readme().split("\n| RFC |")[0];
   assert.match(intro, /complete text/);
   assert.match(intro, /"History"/);
+  assert.match(intro, /`pnpm decisions --rfc NNNN`/);
 });
 
 test("the first end of a feedback point is a change to the RFC's text", () => {
@@ -91,7 +106,11 @@ test("the first end of a feedback point is a change to the RFC's text", () => {
   assert.ok(first, "the list has no first item");
   assert.match(first, /change to the RFC's text/);
   assert.ok(first.includes(`(${ANCHOR})`), `the item does not link ${ANCHOR}`);
-  assert.match(first, /discussion/, "its History line links the discussion");
+  assert.match(
+    first,
+    /pull request links back to the discussion/,
+    "its pull request links the discussion",
+  );
 });
 
 test("CONTRIBUTING.md names the same ends, without amendments", () => {

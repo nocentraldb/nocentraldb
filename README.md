@@ -25,7 +25,7 @@ Check out more [use cases](https://nocentraldb.io/docs/use-cases/) for **NoCentr
 
 ## Install
 
-NoCentralDB 0.1 is in beta: 0.1.0-beta.1 is on npm and crates.io. You install:
+NoCentralDB 0.2 is in beta: 0.2.0-beta.2 is on npm and crates.io. You install:
 
 - the TypeScript SDK, `@nocentraldb/sdk`, from npm, for web apps in the browser:
 
@@ -36,10 +36,10 @@ NoCentralDB 0.1 is in beta: 0.1.0-beta.1 is on npm and crates.io. You install:
 - the Rust SDK, `nocentraldb`, for native apps, servers and agents, from crates.io:
 
   ```sh
-  cargo add nocentraldb@0.1.0-beta.1
+  cargo add nocentraldb@0.2.0-beta.2
   ```
 
-- the command-line tool `ncdb`, which builds `model.lock.json` from your model, from crates.io with `cargo install ncdb --version 0.1.0-beta.1`. The [guides](https://nocentraldb.io/docs/guides/rust/) run it from a clone of this repository.
+- the command-line tool `ncdb`, which builds `model.lock.json` from your model, from crates.io with `cargo install ncdb --version 0.2.0-beta.2`. The [guides](https://nocentraldb.io/docs/guides/rust/) run it from a clone of this repository.
 
 ## Code examples
 

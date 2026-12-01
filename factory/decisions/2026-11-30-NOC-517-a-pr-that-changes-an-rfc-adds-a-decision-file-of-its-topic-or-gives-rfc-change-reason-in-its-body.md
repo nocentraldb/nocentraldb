@@ -1,0 +1,6 @@
+# 2026-11-30 · NOC-517 · A pull request that changes an RFC adds a decision file whose topics name it, or its body gives `RFC-change: <reason>`, and the `changes` check holds it until one is there
+
+- Decided by: Carsten, 2026-11-30, on NOC-517 (the check); its form by the coding agent on NOC-517
+- Why: a generated History is complete only if every change that decides something comes with its decision file. `scripts/check-rfc-history.mjs` compares the pull request with its base: each RFC file it adds or changes (`docs/rfc/NNNN-<title>.md`, not the sidecar or the index) needs a decision file the pull request adds whose `Topics:` name `rfc-NNNN`. A decision file that only gains the topic does not count, since it records nothing new. Otherwise the body needs a line that starts `RFC-change:` and gives a reason of at least two words, which the check prints for pm's review. The reason is read from the body, which pm and the owner read, not from a commit message.
+- Instead of: a commit trailer like `Test-change:`, which a reviewer does not see in the pull request's text; a check in `pnpm gates`, which cannot read the pull request's body; trusting each writer to remember the decision file.
+- Topics: rfc, decision-log, gates, ci

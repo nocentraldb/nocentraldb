@@ -871,17 +871,4 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that "the same set 
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-12 · RFC 0011, plugin field types, as the owner decided on NOC-232 (NOC-235, NOC-232, #231)
-- 2026-11-12 · The RFCs record how a personal value is sealed and read (NOC-244, #248)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · Personal fields are no later field type, and the core cannot prove a plugin converges (NOC-362, #389)
-- 2026-11-20 · What the merge rules rely on follows the rules, restructured for readers, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · A plain introduction to the ideas behind it, and its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-21 · Days and points in time, two basic value types, as the owner answered (NOC-412, NOC-434, #430)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Operation 5 is the rich-text update and 6 the move; a link to a moved object reads moved, and a reference follows the trace, as RFC 0016 decided (NOC-474, #474)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
-- 2026-11-27 · A reference into its own space resolves as a link does, as RFC 0018 decided (NOC-568)
-- 2026-11-29 · An index through a reference depends on a cross-space reference's state, as member-local information, as RFC 0018's R2 decided (NOC-570)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0004` lists each decision whose topics name `rfc-0004`, with its date and its file.

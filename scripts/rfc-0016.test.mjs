@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assertRecord, historyLines } from "./lib/rfc-record.mjs";
+import { assertRecord, generatedHistory } from "./lib/rfc-record.mjs";
 import { headings, read, root, section } from "./lib/rfc-text.mjs";
 
 const file = () => {
@@ -53,10 +53,12 @@ test("RFC 0016 states its design directly, with no list of decisions", () => {
   assert.ok(!label, `an option label the reader must decode: ${label?.[0]}`);
 });
 
-test("RFC 0016's History starts with its publication and keeps the record form", () => {
-  const lines = historyLines(text());
-  assert.equal(lines[0], "- 2026-11-22 · First published (NOC-447)");
-  assertRecord(text(), "2026-11-22 · First published (NOC-447)");
+test("RFC 0016's History is generated and holds its NOC-447 decisions", () => {
+  assertRecord(text(), "0016");
+  assert.ok(
+    generatedHistory("0016").some((line) => / · NOC-447 · /.test(line)),
+    "no NOC-447 decision in RFC 0016's History",
+  );
 });
 
 // Each open choice has its own section, which states what the design does

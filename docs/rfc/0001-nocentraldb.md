@@ -195,16 +195,4 @@ Two forms were not taken. Groups as members of many spaces, as the first draft o
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-11 · The erasure sign-off compares accounts by account key and every recovery key (NOC-196, NOC-201, NOC-205, #200)
-- 2026-11-11 · RFC 0008 makes a shred final when accepted, and widens the sign-off for one admin account (NOC-229, #220)
-- 2026-11-11 · RFC 0001 follows RFC 0008, a shred is final when accepted (NOC-224, #229)
-- 2026-11-12 · RFC 0008 gains the account key statement entry and the provisional erasure (NOC-187, NOC-230, #227)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · RFC 0001 opens with what the product is for, as the landing page's hero does (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · No passkey unlocks the browser's keys in v1 (NOC-362, #389)
-- 2026-11-20 · "Why now" says why agents need their data at the speed of local memory, in the owner's words (NOC-362, #387)
-- 2026-11-20 · Erasure stays a work order, with 0.1's `Db::erase` as an interim call, as the owner answered (NOC-362, #396)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0001` lists each decision whose topics name `rfc-0001`, with its date and its file.

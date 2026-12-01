@@ -44,6 +44,14 @@
 # pull request's own commits, since the squash commit's message does not
 # keep them as trailers.
 #
+# RFC History (NOC-517): an RFC's History is generated from the decision
+# log, so the step before it holds a pull request that changes an RFC and adds
+# no decision file whose topics name it, unless its body gives
+# `RFC-change: <reason>` (scripts/check-rfc-history.mjs). The body is part
+# of the input, so the job also runs on `edited`. On a pull request the
+# step writes the event's body to a file, passed through env, never into
+# the script; in the merge queue the step `pr` fetches it through the API.
+#
 # scripts/changes-workflow.test.mjs asserts these rules by structure;
 # scripts/changes-workflow-merge-ref.test.mjs and
 # scripts/changes-workflow-merge-queue.test.mjs run the steps that pick the
@@ -52,7 +60,7 @@ name: changes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   merge_group:
     types: [checks_requested]
 
@@ -99,6 +107,7 @@ jobs:
           echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
           skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
       - name: Base for the Rust API
         id: base-worktree
         env:
@@ -155,6 +164,16 @@ jobs:
           SKIP: ${{ (contains(github.event.pull_request.labels.*.name, 'skip-changes') || steps.pr.outputs.skip == 'true') && '--skip' || '' }}
           BREAKING: ${{ (steps.semver.outcome == 'failure' || steps.api.outputs.breaking == 'true') && '--require-breaking' || '' }}
         run: node scripts/release/check-fragments.mjs --base HEAD^1 --head HEAD $SKIP $BREAKING
+      - name: RFC history
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
+          HEAD: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$EVENT" != merge_group ]; then printf '%s\n' "$BODY" > "$RUNNER_TEMP/pr-body.md"; fi
+          node scripts/check-rfc-history.mjs --base "$BASE" --head "$HEAD" --body-file "$RUNNER_TEMP/pr-body.md"
       - name: Test changes
         if: ${{ !cancelled() }}
         env:

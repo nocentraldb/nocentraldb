@@ -18,8 +18,6 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 const RFC = "docs/rfc/0002-change-and-log-format.md";
 const DISCUSSION = "https://github.com/nocentraldb/nocentraldb/discussions/125";
-const PUBLISHED =
-  "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)";
 
 /** GitHub's heading anchor: lower case, punctuation dropped, spaces to dashes. */
 const slug = (heading) =>
@@ -133,8 +131,8 @@ test("the feedback line links the RFC's discussion", () => {
   assert.doesNotMatch(line, /no discussion of its own/);
 });
 
-test("History starts with the publication and records each later change", () => {
-  assertRecord(read(RFC), PUBLISHED);
+test("History is generated from the decision log", () => {
+  assertRecord(read(RFC), "0002");
 });
 
 // Each former decision stands in its section: what was chosen, why, and the

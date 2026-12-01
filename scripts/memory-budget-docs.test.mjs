@@ -2,13 +2,13 @@
 // (Carsten, 2026-11-23, NOC-451, question 1 A; NOC-479), stands where a
 // developer plans against it: docs/bulk-import.md and RFC 0007's "Large
 // changes" state the same sentence, the RFC records it under Decisions with
-// its decision file and in History, and the guide says that a phone was not
+// its decision file and in its generated History, and the guide says that a phone was not
 // measured and that the guard runs only for releases.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decisionEntries, historyLines } from "./lib/rfc-record.mjs";
+import { decisionEntries, generatedHistory } from "./lib/rfc-record.mjs";
 import { read, root, section } from "./lib/rfc-text.mjs";
 
 const BUDGET =
@@ -44,7 +44,7 @@ test("RFC 0007's limits state the budget once, in Large changes", () => {
   assert.equal(text.split(BUDGET).length, 2, "the sentence stands once");
 });
 
-test("RFC 0007 records the budget under Decisions and in History", () => {
+test("RFC 0007 records the budget under Decisions and in its generated History", () => {
   const text = read(RFC);
   const entry = decisionEntries(text).find((e) => e.includes(DECISION));
   assert.ok(entry, "a Decisions entry links the decision file");
@@ -55,9 +55,9 @@ test("RFC 0007 records the budget under Decisions and in History", () => {
     "the decision log names who decided",
   );
   assert.ok(
-    historyLines(text).some(
-      (l) => l.startsWith("- 2026-11-23 · ") && l.includes("NOC-479"),
+    generatedHistory("0007").some((l) =>
+      l.startsWith("- 2026-11-23 · NOC-479 · "),
     ),
-    "History has a line for NOC-479",
+    "RFC 0007's generated History has a NOC-479 decision",
   );
 });

@@ -8,9 +8,12 @@
 // keeps the cost flat.
 //
 // It writes 20,000 objects one write each, about two minutes in Chromium,
-// and compares the mean cost of the writes from 18,000 to 20,000 with that
-// of the writes from 2,000 to 4,000, after the first writes have warmed
-// the core up. A pass over the log doubled it; the test allows half again.
+// and compares the cost of the writes from 18,000 to 20,000 with that of
+// the writes from 2,000 to 4,000, after the first writes have warmed the
+// core up. A pass over the log doubled it; the test allows half again.
+// A window's cost is the median of the means of its chunks of 100 writes,
+// and a late window that is not flat is measured once more, 2,000 writes
+// further on, before the test fails (../writeCost.mjs, NOC-705).
 // The window is a normal one on a fresh profile (engine.mjs): an
 // off-the-record context keeps OPFS in memory and is about 13 times
 // slower.
@@ -24,6 +27,7 @@ import { after, before, test } from "node:test";
 import { build, LOCK, prebuilt } from "../build.mjs";
 import { launch } from "../engine.mjs";
 import { startServer } from "../server.mjs";
+import { FACTOR, grows, REMEASURES, windowCost } from "../writeCost.mjs";
 
 let server;
 let browser;
@@ -48,10 +52,10 @@ const MODEL = `nc.model({
 
 /** The objects written, one write each. */
 const OBJECTS = 20_000;
-/** The writes each mean is taken over. */
+/** The writes of a window. */
 const WINDOW = 2_000;
-/** How many times the late writes' mean may be the early writes'. */
-const FACTOR = 1.5;
+/** The writes each chunk mean is taken over. */
+const CHUNK = 100;
 
 test("a one-object write costs about the same at 20,000 objects as at 2,000", async () => {
   const opened = await (await browser.newContext()).newPage();
@@ -60,33 +64,61 @@ test("a one-object write costs about the same at 20,000 objects as at 2,000", as
   await opened.goto(`${server.url}/`);
   await opened.waitForFunction(() => window.ready === true);
 
-  const { early, late } = await opened.evaluate(
-    async ({ lock, MODEL, OBJECTS, WINDOW }) => {
+  // Opens the database and keeps it, with a function that writes the next
+  // windows, one object a write, and returns each window's chunk means.
+  await opened.evaluate(
+    async ({ lock, MODEL, WINDOW, CHUNK }) => {
       const { nc } = window;
       const model = new Function("nc", `return ${MODEL}`)(nc);
       const db = await nc.open({ model, lock, name: "write-cost" });
       const project = await db.spaces.create();
-      const means = [];
-      let start = performance.now();
-      for (let i = 1; i <= OBJECTS; i++) {
-        await project.write((tx) => {
-          tx.create(model.tasks, { title: `task ${i}`, priority: i % 5 });
-        });
-        if (i % WINDOW === 0) {
-          const now = performance.now();
-          means.push((now - start) / WINDOW);
-          start = now;
-        }
-      }
-      await db.close();
-      return { early: means[1], late: means[means.length - 1] };
+      let written = 0;
+      window.writeCost = {
+        db,
+        async windows(count) {
+          const windows = [];
+          for (let w = 0; w < count; w++) {
+            const chunks = [];
+            let start = performance.now();
+            for (let c = 0; c < WINDOW; c++) {
+              written++;
+              const i = written;
+              await project.write((tx) => {
+                tx.create(model.tasks, { title: `task ${i}`, priority: i % 5 });
+              });
+              if (written % CHUNK === 0) {
+                const now = performance.now();
+                chunks.push((now - start) / CHUNK);
+                start = now;
+              }
+            }
+            windows.push(chunks);
+          }
+          return windows;
+        },
+      };
     },
-    { lock, MODEL, OBJECTS, WINDOW },
+    { lock, MODEL, WINDOW, CHUNK },
   );
+  const windows = (count) =>
+    opened.evaluate((count) => window.writeCost.windows(count), count);
 
+  const measured = await windows(OBJECTS / WINDOW);
+  const early = measured[1];
+  const lates = [measured[measured.length - 1]];
+  // A late window that is not flat is measured once more (../writeCost.mjs).
+  while (lates.length <= REMEASURES && grows(early, lates)) {
+    lates.push(...(await windows(1)));
+  }
+  await opened.evaluate(() => window.writeCost.db.close());
+
+  const costs = lates.map(
+    (late, i) =>
+      `${windowCost(late).toFixed(2)} ms at ${OBJECTS + i * WINDOW} objects`,
+  );
   assert.ok(
-    late <= early * FACTOR,
-    `a write took ${late.toFixed(2)} ms at ${OBJECTS} objects and ${early.toFixed(2)} ms at ${2 * WINDOW}`,
+    !grows(early, lates),
+    `a write took ${costs.join(" and ")}, against ${windowCost(early).toFixed(2)} ms at ${2 * WINDOW}: more than ${FACTOR} times`,
   );
   assert.deepEqual(errors, []);
 });

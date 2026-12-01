@@ -76,7 +76,14 @@ const toolchainStep = (ctx) =>
 /** A GitHub Actions expression, `${{ … }}`, as the workflow spells it. */
 const gh = (expression) => `\${{ ${expression} }}`;
 
-const TYPES = ["opened", "synchronize", "reopened", "labeled", "unlabeled"];
+const TYPES = [
+  "opened",
+  "synchronize",
+  "reopened",
+  "edited",
+  "labeled",
+  "unlabeled",
+];
 const ON = {
   pull_request: { types: TYPES },
   merge_group: { types: ["checks_requested"] },
@@ -121,6 +128,7 @@ git fetch --no-tags --quiet origin "refs/pull/$number/head"
 echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
 skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
 echo "skip=$skip" >> "$GITHUB_OUTPUT"
+gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
 `,
 };
 const TEST_CHANGES_ENV = {
@@ -152,7 +160,7 @@ const TIMEOUT_MINUTES = 15;
 
 const checks = [
   {
-    name: "runs on pull_request with the five types incl. labeled and unlabeled, and in the merge queue",
+    name: "runs on pull_request with the six types incl. edited, labeled and unlabeled, and in the merge queue",
     check: (ctx) => assert.deepEqual(workflow(ctx).on, ON),
     mutants: {
       "drops merge_group": (ctx) => ctx.doc.deleteIn(["on", "merge_group"]),

@@ -408,13 +408,4 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 
 ## History
 
-- 2026-11-28 · First published as a draft (NOC-593)
-- 2026-11-28 · The mailbox key is decided: one per account, derived from the account key (NOC-596, #534)
-- 2026-11-28 · Devices and agents pair through the mailbox, and the account key crosses the relay sealed (NOC-597, #534)
-- 2026-11-28 · The fingerprint's second form is decided: 32 words of the PGP word list (NOC-600, #534)
-- 2026-11-28 · The relay's pairing messages, fixed sizes and error codes are decided (NOC-602, #534)
-- 2026-11-28 · Who may post, and which accounts have a mailbox, are decided (NOC-598, #534)
-- 2026-11-28 · A request's lifetime and the mailbox's limits are decided (NOC-599, #534)
-- 2026-11-28 · The SDK's names are decided (NOC-601, #534)
-- 2026-11-28 · One scan with the answer through the mailbox, and two typed fingerprint words before accepting a request without a scan (NOC-607, #534)
-- 2026-11-28 · The names of the one-scan way's calls are decided (NOC-610, #534)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0019` lists each decision whose topics name `rfc-0019`, with its date and its file.
