@@ -328,7 +328,11 @@ export type RichTextStatus = {
 } | {
     readonly status: "readOnly";
     readonly reason?: ReadOnlyReason;
+} | {
+    readonly status: "notSaved";
+    readonly code: NotSavedCode;
 };
+export type NotSavedCode = "storageFull" | "storageFailed" | "richTextForeignUpdate";
 export interface RichTextBinding {
     readonly doc: Y.Doc;
     onReload(listener: (doc: Y.Doc) => void): () => void;
@@ -339,6 +343,7 @@ export interface RichTextBinding {
     readonly vocabulary: Vocabulary;
     composing(open: boolean): void;
     known(names: KnownNames): void;
+    retry(): Promise<void>;
     close(): Promise<void>;
 }
 // file: erase.d.ts
@@ -378,7 +383,7 @@ export type { RecoveryCode } from "./account.ts";
 export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
-export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
+export type { NotSavedCode, RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { LaterEdit } from "./later.ts";
