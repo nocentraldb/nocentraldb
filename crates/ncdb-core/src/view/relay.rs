@@ -319,4 +319,4 @@ fn cursor(positions: &[u64]) -> u64 {
 }
 
 /// The `meta` key of the relay epoch, as 32 lowercase hex digits.
-const RELAY_EPOCH: &str = "relay_epoch";
+pub(super) const RELAY_EPOCH: &str = "relay_epoch";
