@@ -396,3 +396,51 @@ fn a_recovered_account_key_is_numbered_by_the_time_and_signed_by_the_recovery_ke
         assert!(keys.code.is_none(), "the person holds the code");
     }
 }
+
+/// A keystore that refuses to keep a record while `refuse` is set.
+#[derive(Clone, Default)]
+struct Refusing(Fake, Arc<std::sync::atomic::AtomicBool>);
+
+impl SecretStore for Refusing {
+    fn get(&self, user: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        self.0.get(user)
+    }
+
+    fn set(&self, user: &str, record: &[u8]) -> Result<(), Error> {
+        if self.1.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::new(ErrorCode::StorageFailed, "the keystore refused"));
+        }
+        self.0.set(user, record)
+    }
+
+    fn delete(&self, user: &str) -> Result<(), Error> {
+        self.0.delete(user)
+    }
+}
+
+/// A recovery onto a database waiting to be paired whose key record cannot
+/// be kept fails, and the database still waits, with the member key it
+/// drew and no origin (NOC-710; NOC-586 puts the origin back).
+#[test]
+fn a_recovery_whose_key_record_is_not_kept_leaves_the_waiting_database_as_it_was() {
+    let dir = Dir::new("recover-waiting");
+    let keystore = Refusing::default();
+    let store = || Ok(Box::new(keystore.clone()) as Box<dyn SecretStore>);
+    let options = || OpenOptions::new(LOCK).path(dir.0.join("data"));
+    let drawn = Db::open_with_store(options().pairing(), &store)
+        .unwrap()
+        .member();
+    keystore.1.store(true, std::sync::atomic::Ordering::Relaxed);
+
+    let words = RecoveryCode::generate().words();
+    let error = Db::open_with_store(options().recover(&words), &store).unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::StorageFailed);
+    keystore
+        .1
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let waiting = Db::open_with_store(options().pairing(), &store).unwrap();
+    assert_eq!(waiting.member(), drawn);
+    assert_eq!(waiting.account().origin(), None);
+    assert_eq!(waiting.account().identity(), None);
+}
