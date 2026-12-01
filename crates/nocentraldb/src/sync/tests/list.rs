@@ -181,6 +181,36 @@ fn a_space_the_relay_named_before_any_change_of_it_is_joining_without_a_role() {
 }
 
 #[test]
+fn a_joining_space_whose_member_was_removed_before_it_opened_leaves_the_list() {
+    let db = database();
+    let (mut space, changes) = shared(model_id(), CoreRole::Writer, false);
+    let last = changes.last().expect("the admin's envelope");
+    let removed = space.remove(ADMIN, ME, 0, &[last]);
+    receive(&db, &all(&changes));
+    assert!(now(db.spaces().list()).unwrap()[0].joining);
+
+    receive(&db, &[&removed]);
+
+    assert_eq!(now(db.spaces().list()).unwrap(), vec![]);
+}
+
+#[tokio::test]
+async fn subscribe_yields_a_list_without_a_joining_space_once_its_member_is_removed() {
+    let db = database();
+    let (mut space, changes) = shared(model_id(), CoreRole::Writer, false);
+    let last = changes.last().expect("the admin's envelope");
+    let removed = space.remove(ADMIN, ME, 0, &[last]);
+    receive(&db, &all(&changes));
+    let mut lists = db.spaces().subscribe();
+    assert!(next(&mut lists).await[0].joining);
+
+    receive(&db, &[&removed]);
+    db.lock().status.notify();
+
+    assert!(next(&mut lists).await.is_empty());
+}
+
+#[test]
 fn get_on_a_joining_space_is_not_found() {
     let db = database();
     let (space, changes) = shared(model_id(), CoreRole::Writer, false);
