@@ -49,6 +49,7 @@ pub mod clock;
 pub mod envelope;
 pub mod field;
 pub mod field_op;
+pub mod fingerprint_words;
 pub mod ids;
 pub mod keys;
 pub mod link;
