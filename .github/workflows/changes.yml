@@ -20,7 +20,9 @@
 # installed by the step before it. It may fail without failing the job, so
 # the fragment step still runs and turns its finding into a requirement; a
 # warning then says that a failure without a failed lint is the tool's own
-# and wants a re-run, not a breaking fragment. The TypeScript API report is
+# and wants a re-run, not a breaking fragment. The step before it installs
+# libwebkit2gtk-4.1-dev from apt, which tauri-plugin-nocentraldb's rustdoc
+# needs (NOC-699). The TypeScript API report is
 # diffed against the report committed at HEAD^1 (exit 3: a removed or
 # changed line). Either finding adds --require-breaking, which the
 # skip-changes label never waives.
@@ -42,6 +44,14 @@
 # pull request's own commits, since the squash commit's message does not
 # keep them as trailers.
 #
+# RFC History (NOC-517): an RFC's History is generated from the decision
+# log, so the step before it holds a pull request that changes an RFC and adds
+# no decision file whose topics name it, unless its body gives
+# `RFC-change: <reason>` (scripts/check-rfc-history.mjs). The body is part
+# of the input, so the job also runs on `edited`. On a pull request the
+# step writes the event's body to a file, passed through env, never into
+# the script; in the merge queue the step `pr` fetches it through the API.
+#
 # scripts/changes-workflow.test.mjs asserts these rules by structure;
 # scripts/changes-workflow-merge-ref.test.mjs and
 # scripts/changes-workflow-merge-queue.test.mjs run the steps that pick the
@@ -50,7 +60,7 @@ name: changes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   merge_group:
     types: [checks_requested]
 
@@ -97,6 +107,7 @@ jobs:
           echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
           skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
       - name: Base for the Rust API
         id: base-worktree
         env:
@@ -117,6 +128,15 @@ jobs:
       - name: Crates with a baseline
         id: packages
         run: node scripts/release/semver-packages.mjs --baseline "$RUNNER_TEMP/baseline" >> "$GITHUB_OUTPUT"
+      # tauri-plugin-nocentraldb's rustdoc needs WebKitGTK's headers; without
+      # them the semver step fails and reads as a breaking change (NOC-699).
+      - name: WebKitGTK 4.1 for the Tauri plugin
+        id: webkitgtk
+        if: steps.packages.outputs.any == 'true'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libwebkit2gtk-4.1-dev
       - name: Rust API against the base
         id: semver
         if: steps.packages.outputs.any == 'true'
@@ -144,6 +164,16 @@ jobs:
           SKIP: ${{ (contains(github.event.pull_request.labels.*.name, 'skip-changes') || steps.pr.outputs.skip == 'true') && '--skip' || '' }}
           BREAKING: ${{ (steps.semver.outcome == 'failure' || steps.api.outputs.breaking == 'true') && '--require-breaking' || '' }}
         run: node scripts/release/check-fragments.mjs --base HEAD^1 --head HEAD $SKIP $BREAKING
+      - name: RFC history
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
+          HEAD: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$EVENT" != merge_group ]; then printf '%s\n' "$BODY" > "$RUNNER_TEMP/pr-body.md"; fi
+          node scripts/check-rfc-history.mjs --base "$BASE" --head "$HEAD" --body-file "$RUNNER_TEMP/pr-body.md"
       - name: Test changes
         if: ${{ !cancelled() }}
         env:

@@ -399,10 +399,4 @@ It adds an index form and through fields to [RFC 0005](0005-schema-and-model-loc
 
 ## History
 
-- 2026-11-27 · First published as a draft (NOC-551)
-- 2026-11-27 · Decided: the owner answered its open choices (NOC-552, #515)
-- 2026-11-28 · `nc.edge` is built, apart from "An end that moves" (NOC-569)
-- 2026-11-28 · In TypeScript, `tx.create` on an edge collection returns `void`, as the owner decided (NOC-620)
-- 2026-11-29 · An index through a reference is built, with `$targets` in TypeScript, and measured natively and in Chromium (NOC-570)
-- 2026-11-29 · "An end that moves" and `space.references` are built: an edge moved or copied with its ends takes the id they derive, and `follow` replaces an edge to follow its end, as the owner decided (NOC-622, NOC-623)
-- 2026-11-29 · In Rust, `Object::target` gives the targets that TypeScript reads as `$targets`, as the owner decided (NOC-643)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0018` lists each decision whose topics name `rfc-0018`, with its date and its file.

@@ -1,6 +1,6 @@
 # RFCs
 
-NoCentralDB is designed in the open. Each RFC here describes one part of the design. It says at its top whether it is a draft or decided, and it states the current design as one complete text. Its "History" section starts with its publication and lists by date what changed since, and in which pull request.
+NoCentralDB is designed in the open. Each RFC here describes one part of the design. It says at its top whether it is a draft or decided, and it states the current design as one complete text. Its "History" is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc NNNN` lists each decision that changed RFC NNNN, by date, with its file.
 
 | RFC | Title |
 | --- | --- |
@@ -44,16 +44,16 @@ A decided RFC changes by rewriting its text, never by adding to it. A pull reque
 
 1. The change is written into the text where it belongs, so that the RFC reads as if it had been written that way from the start. The pull request adds no amendment section and no mark such as "(Amendment 3)": an RFC has no amendment sections.
 2. The decision goes under "Decisions", in short form: when, what changed, and a link to its entry in the decision log ([`factory/decisions/`](../../factory/decisions/)). The entry names nobody who decided: the decision log's entry says who decided, why, and which options were not taken. Where a decision was made on its ticket and has no entry yet, the line names the ticket. This section appears only once a decision is made after publication, on new findings.
-3. A dated line in "History" names the pull request, and the discussion the change came from, if any.
+3. The pull request adds the decision's file to the decision log with the RFC's topic, `rfc-NNNN`, which puts it into the RFC's "History". A change that decides nothing, such as a typo, a link or a wording that says the same, gets no History entry: the pull request's body says why instead, in a line `RFC-change: <reason>`. The `changes` check holds a pull request that changes an RFC and does neither ([`scripts/check-rfc-history.mjs`](../../scripts/check-rfc-history.mjs)).
 4. The RFC's sidecar names what decided each of its statements, as [The sidecar](#the-sidecar) says. An RFC that has no sidecar yet gets one for its whole text.
 
-"History" starts at publication with one line, and each later change adds one. The git log keeps how the drafts got there. A change to a decision waits for the owner, as every RFC decision does. A withdrawn decision stays under "Decisions", marked as withdrawn.
+"History" is generated from the decision log: one entry for each decision whose topics name the RFC, with its date and its file, a superseded decision marked as such. The RFC's own "History" section holds only the line that points to it, so two pull requests that change one RFC never edit the same line. The git log keeps how the drafts got there. A change to a decision waits for the owner, as every RFC decision does. A withdrawn decision stays under "Decisions", marked as withdrawn.
 
 ## The sidecar
 
 The RFC's text names no decision by its id. What decided each statement stands next to it, in a sidecar file: `NNNN.refs.md` beside the RFC `NNNN-<title>.md`. A new RFC comes with its sidecar, and so does every change to a decided RFC; an RFC that has not changed since 2026-11-30 gets its sidecar when it next changes.
 
-The sidecar holds one line for each statement that decides something a developer, another member, the relay or the disk can observe: a name, a format, a limit, a behaviour, a refusal, a guarantee or its limits. Explanation, examples and the reasons why need no line, and neither do the lines of "Decisions" and "History", which name their source already. Each line stands under the heading of the RFC section its statement is in, quotes the statement, and names what decided it:
+The sidecar holds one line for each statement that decides something a developer, another member, the relay or the disk can observe: a name, a format, a limit, a behaviour, a refusal, a guarantee or its limits. Explanation, examples and the reasons why need no line, and neither do the lines of "Decisions", which name their source already, or the "History" section, which is generated. Each line stands under the heading of the RFC section its statement is in, quotes the statement, and names what decided it:
 
 ```markdown
 # References of RFC 0020
@@ -78,7 +78,7 @@ The gate checks the form: each section is a heading of the RFC, each quote still
 
 We read every reply and answer within a week. Each point ends in one of four ways, and the answer in the discussion says which:
 
-1. **A change to the RFC's text.** The change is written into the RFC as [How a decided RFC changes](#how-a-decided-rfc-changes) says, and its History line links back to the discussion. A change to a decision waits for the owner, as every RFC decision does.
+1. **A change to the RFC's text.** The change is written into the RFC as [How a decided RFC changes](#how-a-decided-rfc-changes) says, and its pull request links back to the discussion. A change to a decision waits for the owner, as every RFC decision does.
 2. **A ticket.** Work the point asks for, outside the RFC's text, becomes a ticket in the project's tracker. The tracker is not public, so the reply says when the work ships.
 3. **An answer in the FAQ.** A question the RFC already answers, but not clearly enough, becomes a FAQ entry.
 4. **No change, with the reason.** The design keeps what it says, and the reply explains why.

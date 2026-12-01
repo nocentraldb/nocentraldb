@@ -206,15 +206,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), which lets developers add field ty
 
 ## History
 
-- 2026-11-12 · First published, with the design the owner decided on NOC-232 (NOC-235)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-20 · Its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · `ncdb-harness` is published after 0.1, as the owner answered (NOC-362, #396)
-- 2026-11-22 · An ad-hoc copy leaves a plugin field unset and counts it (NOC-379, NOC-318, #449)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
-- 2026-11-27 · A rich-text field's vocabulary is the one configuration that may grow (NOC-553, NOC-558, NOC-554, #509)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0011` lists each decision whose topics name `rfc-0011`, with its date and its file.
 
 ## How this RFC is tested
 

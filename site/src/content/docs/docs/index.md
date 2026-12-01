@@ -34,8 +34,8 @@ The beta of the TypeScript SDK is on npm, and the Rust SDK and `ncdb` are on cra
 
 ```sh
 npm install @nocentraldb/sdk@beta
-cargo add nocentraldb@0.1.0-beta.1
-cargo install ncdb --version 0.1.0-beta.1
+cargo add nocentraldb@0.2.0-beta.2
+cargo install ncdb --version 0.2.0-beta.2
 ```
 
 ## A first look at the code

@@ -2,6 +2,7 @@
 
 <!-- Short and to the point: the goal of this change, and how it reaches it. Write for a reader who knows nothing about it yet; link documents where they help, but do not assume the reader has read them. -->
 <!-- Then the issue or RFC section it answers, e.g. "Closes #123" or "RFC 0001, Where we want your advice, point 2". A pull request without one is closed unless it is a typo fix. -->
+<!-- A change to an RFC adds a decision file whose topics name the RFC (rfc-NNNN). One that decides nothing, such as a typo, a link or a wording that says the same, says why instead, on a line of its own that starts with "RFC-change:" and the reason (docs/rfc/README.md, "How a decided RFC changes"). -->
 
 ## How it is implemented
 

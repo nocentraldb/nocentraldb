@@ -699,23 +699,4 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operation map carr
 
 ## History
 
-- 2026-11-22 · First published (NOC-411, #422)
-- 2026-11-22 · The binding's example rebuilds from `onContentError`; a composition holds the write and a rebuild; one UndoManager outlives rebuilds; the guard reloads once, as the owner decided after the browser spike (NOC-455, NOC-467, #454)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · RFC 0004 gives number 5 to the rich-text update and reserves 7 to 63 (NOC-474, #474)
-- 2026-11-27 · A rich-text field declares its vocabulary in the schema and the lock, which may only grow (NOC-553, NOC-558, NOC-554, #509)
-- 2026-11-27 · The binding defers its pull while a composition is open instead of a rebuild waiting for `compositionend`, as the owner decided after the spike on NOC-555 (NOC-556, NOC-461)
-- 2026-11-27 · The binding reports its status through `body.status` and `body.onStatus`, and `space.richText` answers `notSupported` without rich text in the core (NOC-538, NOC-461)
-- 2026-11-27 · `ncEditor` builds and rebuilds the editor and hands each one to `onEditor`, instead of `body.rebuild(editor)`; it tells the guard its placeholders through `body.known` (NOC-538, NOC-575, NOC-461)
-- 2026-11-27 · `NcMention` shows the name its `label` gives for the target, and a placeholder until then (NOC-579, NOC-461)
-- 2026-11-27 · A move and an ad-hoc copy re-create the document under the mover's client id, and a move back of a written one is refused for now (NOC-539, NOC-543, NOC-560, #520)
-- 2026-11-28 · Until a dependency update, the fold parks a rich-text update by a member of another account than the space's creating account, and the SDKs refuse that member's rich-text writes (NOC-603, NOC-605, #537)
-- 2026-11-28 · A rich-text field folds in stamp order with nothing pending, behind a structure check, instead of in any order of arrival (NOC-611, NOC-605, #537)
-- 2026-11-28 · A rejected change's placeholders take its place in stamp order instead of coming after every other operation (NOC-616, NOC-611, #537)
-- 2026-11-28 · The binding writes back the deletions of empty mark pairs that Yjs's formatting cleanup makes on a pull, for the convergence of formatting (NOC-617, NOC-621)
-- 2026-11-28 · The rule for authors of another account gets its names, `richTextOtherAccount` for the error, the park reason and the binding's read-only reason; moves and copies are refused and linked accounts count as another account; the npm package ships rich text, with `@nocentraldb/tiptap` (NOC-608, NOC-625, NOC-609, NOC-606)
-- 2026-11-28 · The agent's read and edit get their public shapes; the Rust example reads `body.version()` (NOC-624, NOC-464)
-- 2026-11-28 · At the 2 s cap of a composition, a pulled change with a node or mark the editor lacks waits for `compositionend`, as the owner decided after the spike on NOC-555 (NOC-627, NOC-626)
-- 2026-11-29 · An edit the core has not answered when the page goes away waits in an outbox in `localStorage`, which the next open writes, as the owner decided on NOC-651 (NOC-655, #566)
-- 2026-11-29 · The Rust crates on crates.io ship rich text, as the npm package does (NOC-628, NOC-640)
-- 2026-11-29 · A first document's refusals, an unwritten field reading unset and the Rust read signatures stay as built, and Yjs documents come in through Markdown only, as the owner decided (NOC-588, NOC-530, #583)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0013` lists each decision whose topics name `rfc-0013`, with its date and its file.

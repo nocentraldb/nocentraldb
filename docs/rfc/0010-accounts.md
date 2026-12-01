@@ -299,23 +299,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-12 · RFC 0008 gains the account key statement entry and the provisional erasure (NOC-187, NOC-230, #227)
-- 2026-11-12 · RFC 0009 and RFC 0010 record the Rust names and formats of accounts (NOC-262, NOC-273, #267)
-- 2026-11-12 · RFC 0003 and RFC 0010 record the pairing invitation, the key record format 2 and recovery's number (NOC-285, #289)
-- 2026-11-13 · RFC 0009 and RFC 0010 record the member fingerprint, recovered() and the pending link statement (NOC-288, NOC-289, NOC-291, #298)
-- 2026-11-13 · Tests that linking deletes the old key, keeps the fold's old account and old memberships, and certifies new spaces with the new key (NOC-269, #316)
-- 2026-11-14 · members.list() shows a linked account's old fingerprint as linked to the person's (MemberInfo::linked_to) (NOC-269, #319)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · `removeMember` takes the recovery code (NOC-362, #389)
-- 2026-11-20 · Its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-22 · The account space says when a device creates it, which one is the account's, how its records' ids and indexes work, and what the table `joined` keeps (NOC-379, NOC-266, NOC-310, NOC-311, #449)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
-- 2026-11-23 · The space status's `onlyMember` is built, in both SDKs, and "What it restores" names it (NOC-494)
-- 2026-11-23 · Confirming the recovery code asks for two of its words back (NOC-502, #484)
-- 2026-11-29 · The account space says how the database came to its account, kept in the table `origin`, and `db.account.origin` reads it (NOC-586, NOC-682)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0010` lists each decision whose topics name `rfc-0010`, with its date and its file.
 
 ## How this RFC is tested
 

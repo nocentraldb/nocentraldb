@@ -10,7 +10,7 @@
 // still stand in the text; the decision log records the owner's decision on
 // the RFC as a whole; and, as every RFC now reads as freshly written
 // (NOC-165), the status says in one sentence that the owner decided it, and
-// "History" holds the one line of its first publication. The test checks the
+// its "History" is generated from the decision log (NOC-517). The test checks the
 // shape of the design document, not whether the design is right; that is the
 // owner's review of the pull request.
 import assert from "node:assert/strict";
@@ -208,11 +208,8 @@ test("the decision log records the owner's decision on RFC 0010", () => {
   assert.match(entry, /^- Topics: .*rfc-0010/m);
 });
 
-test("History starts with the publication and records each later change", () => {
-  assertRecord(
-    read(),
-    "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)",
-  );
+test("History is generated from the decision log", () => {
+  assertRecord(read(), "0010");
   // NOC-165: the intro names no decision of another RFC by its id.
   const rfc = read();
   assert.doesNotMatch(rfc, /decision S15/);

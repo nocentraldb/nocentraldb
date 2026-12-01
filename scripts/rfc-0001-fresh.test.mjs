@@ -20,8 +20,6 @@ import { headings, read, root, section, slug } from "./lib/rfc-text.mjs";
 const RFC = "docs/rfc/0001-nocentraldb.md";
 const FAQ = "docs/faq.md";
 const DISCUSSION = "https://github.com/nocentraldb/nocentraldb/discussions/21";
-const PUBLISHED =
-  "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)";
 
 const part = (anchor, path = RFC) => section(read(path), anchor);
 
@@ -81,7 +79,7 @@ test("the status, the discussion and History", () => {
     links(part("how-to-give-advice"), DISCUSSION),
     "the discussion #21 is not linked",
   );
-  assertRecord(read(RFC), PUBLISHED);
+  assertRecord(read(RFC), "0001");
 });
 
 test("groups leave the design, as a section of the design, with the options not taken", () => {

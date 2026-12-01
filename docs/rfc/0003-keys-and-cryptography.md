@@ -601,25 +601,4 @@ It makes them more precise in these points:
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-11 · RFC 0009 and RFC 0006 record the space status names and the confirmed_accounts table; RFC 0003 wording (NOC-195, #179)
-- 2026-11-11 · RFC 0003 records the wrapped bytes of a person-key record (NOC-206, NOC-209, #196)
-- 2026-11-11 · The erasure sign-off compares accounts by account key and every recovery key (NOC-196, NOC-201, NOC-205, #200)
-- 2026-11-11 · The Rust SDK puts and fetches person-key records, holds keys in memory (NOC-206, NOC-222, #207)
-- 2026-11-11 · RFC 0003 gives the invitation's text form and byte layout, with test vectors (NOC-180, #211)
-- 2026-11-11 · RFC 0008 makes a shred final when accepted, and widens the sign-off for one admin account (NOC-229, #220)
-- 2026-11-12 · RFC 0008 gains the account key statement entry and the provisional erasure (NOC-187, NOC-230, #227)
-- 2026-11-12 · The Rust SDK keeps the member's keys in IndexedDB under a WebCrypto key (NOC-175, #226)
-- 2026-11-12 · The RFCs record how a personal value is sealed and read (NOC-244, #248)
-- 2026-11-12 · RFC 0003 and RFC 0010 record the pairing invitation, the key record format 2 and recovery's number (NOC-285, #289)
-- 2026-11-15 · A sub-agent's identity: OpenOptions::sub_agent, the version 3 invitation, and an agent's add (NOC-318, #342)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · An erasure, ad-hoc spaces and a sub-agent's key record follow the owner's decisions on NOC-320 and NOC-326; pairing is how a private key leaves a device (NOC-362, #389)
-- 2026-11-20 · A plain introduction to the ideas behind the keys, at the owner's request (NOC-362, #387)
-- 2026-11-20 · Its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-20 · Erasure stays a work order, with 0.1's `Db::erase` as an interim call, and two notices come later, as the owner answered (NOC-362, #396)
-- 2026-11-20 · A member that holds several keys for a generation opens its changes with the one the generation's control change confirms (NOC-389)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · The notice of moving data between spaces is RFC 0016's `objectMoved` (NOC-474, #474)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0003` lists each decision whose topics name `rfc-0003`, with its date and its file.

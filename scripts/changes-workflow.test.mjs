@@ -76,7 +76,14 @@ const toolchainStep = (ctx) =>
 /** A GitHub Actions expression, `${{ … }}`, as the workflow spells it. */
 const gh = (expression) => `\${{ ${expression} }}`;
 
-const TYPES = ["opened", "synchronize", "reopened", "labeled", "unlabeled"];
+const TYPES = [
+  "opened",
+  "synchronize",
+  "reopened",
+  "edited",
+  "labeled",
+  "unlabeled",
+];
 const ON = {
   pull_request: { types: TYPES },
   merge_group: { types: ["checks_requested"] },
@@ -121,6 +128,7 @@ git fetch --no-tags --quiet origin "refs/pull/$number/head"
 echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
 skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
 echo "skip=$skip" >> "$GITHUB_OUTPUT"
+gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
 `,
 };
 const TEST_CHANGES_ENV = {
@@ -152,7 +160,7 @@ const TIMEOUT_MINUTES = 15;
 
 const checks = [
   {
-    name: "runs on pull_request with the five types incl. labeled and unlabeled, and in the merge queue",
+    name: "runs on pull_request with the six types incl. edited, labeled and unlabeled, and in the merge queue",
     check: (ctx) => assert.deepEqual(workflow(ctx).on, ON),
     mutants: {
       "drops merge_group": (ctx) => ctx.doc.deleteIn(["on", "merge_group"]),
@@ -563,6 +571,72 @@ const checks = [
         const step = list.items.splice(prStep(ctx), 1)[0];
         list.items.splice(baselineStep(ctx) + 1, 0, step);
       },
+    },
+  },
+  {
+    name: "installs WebKitGTK 4.1 from apt, bounded and with retries, before cargo-semver-checks builds the Tauri plugin",
+    check: (ctx) => {
+      // tauri-plugin-nocentraldb's rustdoc needs WebKitGTK's headers
+      // (NOC-699, owner 2026-11-30); without them the semver step fails and
+      // reads as a breaking change.
+      const index = at(ctx, (step) => step.id === "webkitgtk");
+      const step = steps(ctx)[index];
+      assert.ok(
+        packagesStep(ctx) < index,
+        "installs before it knows the crates",
+      );
+      assert.ok(index < semverStep(ctx), "installs after the semver step");
+      assert.equal(step.if, steps(ctx)[semverStep(ctx)].if);
+      assert.ok(
+        Number.isInteger(step["timeout-minutes"]) &&
+          step["timeout-minutes"] <= 10,
+        "the install has no short timeout-minutes",
+      );
+      const run = String(step.run);
+      assert.match(run, /sudo apt-get -o Acquire::Retries=3 update/);
+      assert.match(
+        run,
+        /sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libwebkit2gtk-4\.1-dev\s*$/m,
+      );
+    },
+    mutants: {
+      "no install": (ctx) =>
+        ctx.doc.deleteIn([
+          ...STEPS,
+          at(ctx, (step) => step.id === "webkitgtk"),
+        ]),
+      "after the semver step": (ctx) => {
+        const index = at(ctx, (step) => step.id === "webkitgtk");
+        const step = ctx.doc.getIn([...STEPS, index]);
+        ctx.doc.deleteIn([...STEPS, index]);
+        const items = ctx.doc.getIn(STEPS).items;
+        items.splice(semverStep(ctx) + 1, 0, step);
+      },
+      "WebKitGTK 4.0": (ctx) => {
+        const index = at(ctx, (step) => step.id === "webkitgtk");
+        const run = String(steps(ctx)[index].run);
+        ctx.doc.setIn([...STEPS, index, "run"], run.replace("4.1", "4.0"));
+      },
+      "no retries": (ctx) => {
+        const index = at(ctx, (step) => step.id === "webkitgtk");
+        const run = String(steps(ctx)[index].run);
+        ctx.doc.setIn(
+          [...STEPS, index, "run"],
+          run.replaceAll(" -o Acquire::Retries=3", ""),
+        );
+      },
+      "no timeout": (ctx) =>
+        ctx.doc.deleteIn([
+          ...STEPS,
+          at(ctx, (step) => step.id === "webkitgtk"),
+          "timeout-minutes",
+        ]),
+      "on every run": (ctx) =>
+        ctx.doc.deleteIn([
+          ...STEPS,
+          at(ctx, (step) => step.id === "webkitgtk"),
+          "if",
+        ]),
     },
   },
   {
