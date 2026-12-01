@@ -1,7 +1,10 @@
 // Fails when a tracked code or test file is longer than the limit that
 // factory/CONFIG.md sets in its row "Largest code or test file" (NOC-43).
 // Code is every file git tracks with one of the extensions below, outside
-// node_modules/ and target/. Runs from the repository root
+// node_modules/ and target/, except a generated API report
+// (etc/api-report*.d.ts), which lists a package's whole public API and is
+// written by scripts/release/api-report.mjs, not by hand (Carsten,
+// 2026-12-01, NOC-750). Runs from the repository root
 // (scripts/check-file-size.test.mjs runs it in fixture repositories). Node
 // built-ins and git only.
 import { execFileSync } from "node:child_process";
@@ -13,7 +16,10 @@ const CODE = /\.(rs|ts|tsx|js|mjs|cjs|sh|py)$/;
 // Not written by hand: installed packages and build output, at any depth.
 // Lock files and docs carry no code extension, so CODE leaves them out.
 const GENERATED = /(^|\/)(node_modules|target)\//;
-const isChecked = (path) => CODE.test(path) && !GENERATED.test(path);
+// A generated API report, at any depth (NOC-750).
+const API_REPORT = /(^|\/)etc\/api-report[^/]*\.d\.ts$/;
+const isChecked = (path) =>
+  CODE.test(path) && !GENERATED.test(path) && !API_REPORT.test(path);
 
 /** Lines as wc counts them, plus a last line that has no newline. */
 const countLines = (text) => {
