@@ -34,8 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     # A hung step stops here instead of at GitHub's 6-hour default. The gate
     # tasks take about 29 minutes since the rich-text tasks joined them, and
-    # the cache save comes after, so 30 cancelled every run (NOC-503).
-    timeout-minutes: 45
+    # the cache save comes after, so 30 cancelled every run (NOC-503). A
+    # change that rebuilds the whole workspace cold (a version raise, the root
+    # manifests) took more than 45 since the Tauri plugin joined it (NOC-701).
+    timeout-minutes: 75
     steps:
       # Default (shallow) checkout depth on purpose: CI runs every task of
       # every project and uses no moon affected detection, so it needs no history.

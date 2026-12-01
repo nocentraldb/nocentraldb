@@ -14,7 +14,8 @@
 # scripts/release-workflow-publish.test.mjs (verify, build, publish and
 # commit-back), scripts/release-workflow-registries.test.mjs (publish-crates
 # and publish-npm, which publish betas and releases to crates.io and stage
-# them on npm), scripts/release-ruleset.test.mjs (the release app's token
+# them on npm), scripts/release-workflow-crates-image.test.mjs (the image
+# publish-crates builds the crates in, and no apt anywhere), scripts/release-ruleset.test.mjs (the release app's token
 # in commit-back and app-token-check) and
 # scripts/release-workflow-memory.test.mjs (the memory budget guard, which
 # verify runs for beta and stable tags only).
@@ -374,8 +375,9 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
         run: node scripts/release/set-version.mjs "${TAG#v}"
       # The Tauri plugin needs WebKitGTK's headers on Linux, which this
-      # workflow may not install from apt (NOC-221); it is published by hand
-      # until NOC-699 builds it in an image. v0.2.0-beta.1's build failed here.
+      # workflow may not install from apt (NOC-221), and it ships no binary;
+      # publish-crates builds it in our WebKitGTK image (NOC-699).
+      # v0.2.0-beta.1's build failed here before it was left out.
       - run: cargo build --release --locked --workspace --exclude tauri-plugin-nocentraldb
       # The SDK's build runs wasm-bindgen from target/tools
       # (packages/sdk/build.mjs).
@@ -471,6 +473,15 @@ jobs:
     # missing. It runs in the environment registry-publish, which crates.io's
     # trusted publisher of each crate names, so no other job can mint a
     # crates.io token (NOC-376).
+    # The verification runs cargo in our own image (NOC-699), which holds
+    # WebKitGTK 4.1 for tauri-plugin-nocentraldb, so this workflow installs
+    # nothing from apt (NOC-221): .github/images/tauri-build, pushed by
+    # tauri-build-image.yml and pinned here by digest.
+    # scripts/release/cargo-in-image.sh runs it with the checkout and the
+    # toolchain mounted read-only and no variable of the runner's, so no
+    # token reaches the container; the publish (cargo publish --no-verify)
+    # runs on the runner. scripts/release-workflow-crates-image.test.mjs
+    # asserts this.
     needs: [verify, publish]
     if: needs.verify.outputs.dry_run != 'true'
     environment: registry-publish
@@ -487,6 +498,9 @@ jobs:
         shell: bash
     env:
       TAG: ${{ needs.verify.outputs.tag }}
+      # Our image with WebKitGTK 4.1, by digest; tauri-build-image.yml's run
+      # summary names the digest of each image it pushes.
+      TAURI_BUILD_IMAGE: ghcr.io/nocentraldb/tauri-build@sha256:3976352010f1a64ecd5716e020fef35b8e5c504427e2923f84ef5a1e4940dab0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -510,7 +524,18 @@ jobs:
       # The tag is vX.Y.Z or vX.Y.Z-beta.N; the version to publish drops the v.
       - name: Write the full version into this checkout
         run: node scripts/release/set-version.mjs "${TAG#v}"
-      - name: Package and build every crate, without a token
+      - name: Our image, with a short timeout and one retry
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2; do
+            if timeout 240 docker pull "$TAURI_BUILD_IMAGE"; then exit 0; fi
+            echo "::warning::docker pull failed (attempt $attempt)"
+            sleep 15
+          done
+          exit 1
+      - name: Package and build every crate in the image, without a token
+        env:
+          CRATES_PUBLISH_CARGO: scripts/release/cargo-in-image.sh
         run: node scripts/release/crates-publish.mjs --version "${TAG#v}" --verify-only
       - name: crates.io token through Trusted Publishing
         id: crates-io-auth

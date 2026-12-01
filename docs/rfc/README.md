@@ -40,13 +40,39 @@ A decided RFC still takes feedback. Its decisions change only through a decided 
 
 A newly published RFC states its design directly. Each choice sits in the section it belongs to: what was chosen, a sentence on why, and the options not taken where a reader would ask "why not X?". There is no list of decisions, and there are no references such as "decision S13".
 
-A decided RFC changes by rewriting its text, never by adding to it. A pull request that changes a decided RFC does three things:
+A decided RFC changes by rewriting its text, never by adding to it. A pull request that changes a decided RFC does four things:
 
 1. The change is written into the text where it belongs, so that the RFC reads as if it had been written that way from the start. The pull request adds no amendment section and no mark such as "(Amendment 3)": an RFC has no amendment sections.
 2. The decision goes under "Decisions", in short form: when, what changed, and a link to its entry in the decision log ([`factory/decisions/`](../../factory/decisions/)). The entry names nobody who decided: the decision log's entry says who decided, why, and which options were not taken. Where a decision was made on its ticket and has no entry yet, the line names the ticket. This section appears only once a decision is made after publication, on new findings.
 3. A dated line in "History" names the pull request, and the discussion the change came from, if any.
+4. The RFC's sidecar names what decided each of its statements, as [The sidecar](#the-sidecar) says. An RFC that has no sidecar yet gets one for its whole text.
 
 "History" starts at publication with one line, and each later change adds one. The git log keeps how the drafts got there. A change to a decision waits for the owner, as every RFC decision does. A withdrawn decision stays under "Decisions", marked as withdrawn.
+
+## The sidecar
+
+The RFC's text names no decision by its id. What decided each statement stands next to it, in a sidecar file: `NNNN.refs.md` beside the RFC `NNNN-<title>.md`. A new RFC comes with its sidecar, and so does every change to a decided RFC; an RFC that has not changed since 2026-11-30 gets its sidecar when it next changes.
+
+The sidecar holds one line for each statement that decides something a developer, another member, the relay or the disk can observe: a name, a format, a limit, a behaviour, a refusal, a guarantee or its limits. Explanation, examples and the reasons why need no line, and neither do the lines of "Decisions" and "History", which name their source already. Each line stands under the heading of the RFC section its statement is in, quotes the statement, and names what decided it:
+
+```markdown
+# References of RFC 0020
+
+## Keys, pairing and recovery
+
+- "No key reaches the page, the WebView's storage or the IPC." → GENESIS "The SDK manages keys so developers never handle one."; RFC 0003 "<words of RFC 0003>"
+
+## The security boundary
+
+- "The plugin refuses `open` from a page that is not of the app's own origin, whatever the capability says." → decision 2026-11-29-NOC-669-the-tauri-plugin-needs-the-permission-nocentraldb-default-and-accepts-only-pages-of-the-app-s-own-origin.md
+```
+
+- **The first line** is `# References of RFC NNNN`. Prose may follow before the first section; after it, every line is a heading, a reference line or blank.
+- **A section** is `## ` and a heading of the RFC, at any level, written as the RFC writes it. Text before the RFC's first `##` heading stands under its title.
+- **A reference line** is `- "<quote>" → <reference>; <reference>`. The quote is the statement's own words, as short as names it: it stands exactly once in its section, line breaks counting as spaces.
+- **A reference** is one of four: `decision <file>`, a file of the decision log that no later decision supersedes; `ticket <id>`, a ticket in which the owner decided, or was asked to decide, the statement; `GENESIS "<quote>"`, words of `factory/GENESIS.md`; or `RFC NNNN "<quote>"`, words of another RFC.
+
+The gate checks the form: each section is a heading of the RFC, each quote still stands in its section, each decision file exists and is current, each ticket id has the tracker's form, and each GENESIS or RFC quote still stands there (`node scripts/rfc-refs.mjs --check`). It does not reach the tracker, so whether a cited ticket exists, and whether a reference covers its statement, is the design reviewer's to check ([`factory/roles/design-reviewer.md`](../../factory/roles/design-reviewer.md)). The reviewer, a session that did not write the RFC, quotes each reference's own words next to its statement and finds it covered, partly covered or not covered; a statement with no line is a finding too. The RFC goes to the owner once every statement has a reference that covers it.
 
 ## What happens to your feedback
 
