@@ -1,15 +1,15 @@
 // Erasing one person after another in one space, in the browser
 // (NOC-742): on one database of one account, without a relay, a space
 // whose members all belong to the account takes provisional erasures (RFC
-// 0008, "A provisional erasure in a space with one account"). A customer
-// measured, on 0.2.0-beta.2, the first `db.erase` at about 40 ms, the
-// second, in a space that already held the first's provisional shred, at
+// 0008, "A provisional erasure in a space with one account"). Under Vitest
+// browser mode, on 0.2.0-beta.2, the first `db.erase` took about 40 ms,
+// the second, in a space that already held the first's provisional shred,
 // 2 to 24 s, and the third never returned.
 //
-// The test does what the customer's script does: it writes three people
+// The test does what that reproduction does: it writes three people
 // into one space, then erases each in turn, every step awaited (read the
 // person, `db.erasureRequest`, `db.account.signOff`, `db.erase`), with and
-// without persistent storage requested. The model is the customer's,
+// without persistent storage requested. The model is the reproduction's,
 // eraseAgain/model.ts, with its lock beside it. Every erasure must return
 // within a bound far above what an erasure costs and far below the
 // seconds the bug cost; a slow erasure under load is measured once more,
@@ -48,7 +48,7 @@ const lock = JSON.parse(
   ),
 );
 
-/** eraseAgain/model.ts, as the customer declares it. */
+/** eraseAgain/model.ts, as the reproduction declares it. */
 const MODEL = `nc.model({
   people: nc.collection(
     {
