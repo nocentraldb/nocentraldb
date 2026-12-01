@@ -65,6 +65,7 @@ pub(crate) fn hold(key: PathBuf) -> Held {
 }
 
 /// `InvalidValue` when the database at `key` is open in this process.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn ensure_closed(key: &Path) -> Result<(), Error> {
     closed(&open(), key)
 }
