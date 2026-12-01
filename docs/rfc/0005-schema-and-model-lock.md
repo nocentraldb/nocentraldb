@@ -672,7 +672,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `nc.oneOf` | A choice from a fixed list of options, basic value | RFC 0001 |
 | `nc.date` | A calendar day, basic value | new |
 | `nc.timestamp` | A point in time to the millisecond, in UTC, basic value | new |
-| `nc.set` | A set of basic values | new |
+| `nc.set` | A set of basic values other than days and points in time (`nc.date`, `nc.timestamp`) | new |
 | `nc.link` | A link to one object | new |
 | `nc.links` | Links to many objects | RFC 0001 |
 | `nc.ref` | A reference to one object, which may live in another space | new |
