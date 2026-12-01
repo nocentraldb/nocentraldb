@@ -77,6 +77,8 @@ mod changes;
 mod clock;
 mod date;
 mod db;
+#[cfg(not(target_arch = "wasm32"))]
+mod delete;
 mod durability;
 mod edge;
 mod encode;
@@ -167,6 +169,8 @@ pub struct HowItWorks;
 mod agent_tests;
 #[cfg(test)]
 mod clear_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod delete_tests;
 #[cfg(test)]
 mod durability_tests;
 #[cfg(test)]
