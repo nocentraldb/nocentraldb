@@ -49,9 +49,27 @@ fn slot_lock(slot: &Slot) -> std::sync::MutexGuard<'_, Option<Waker>> {
     slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Whether two reads of a followed value are the same, so that a follower
+/// is not told of the second. A value that holds a reading of the clock,
+/// such as a provisional erasure's age, leaves the clock out; a value
+/// that changes by itself with the clock would keep its follower busy
+/// (NOC-742).
+pub(crate) trait Same {
+    /// Whether `self` and `other` are the same, but for the passing time.
+    fn same(&self, other: &Self) -> bool;
+}
+
+/// The sync status holds no reading of the clock.
+impl Same for SyncStatus {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
 /// A stream of what `read` reads of the database: at once, and again
-/// whenever it differs from what the stream last yielded. Whatever may
-/// change it calls [`Notify::notify`]. Dropping the stream stops it.
+/// whenever it is not the [`Same`] as what the stream last yielded.
+/// Whatever may change it calls [`Notify::notify`]. Dropping the stream
+/// stops it.
 struct Follow<T, F> {
     inner: Arc<Mutex<Inner>>,
     slot: Arc<Slot>,
@@ -61,7 +79,7 @@ struct Follow<T, F> {
 
 impl<T, F> Stream for Follow<T, F>
 where
-    T: Clone + PartialEq + Unpin,
+    T: Clone + Same + Unpin,
     F: Fn(&Inner) -> T + Unpin,
 {
     type Item = T;
@@ -69,7 +87,7 @@ where
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
         let inner = lock(&self.inner);
         let now = (self.read)(&inner);
-        if self.last.as_ref() == Some(&now) {
+        if self.last.as_ref().is_some_and(|last| last.same(&now)) {
             *slot_lock(&self.slot) = Some(cx.waker().clone());
             return Poll::Pending;
         }
@@ -85,7 +103,7 @@ pub(crate) fn follow<T, F>(
     read: F,
 ) -> impl Stream<Item = T> + Unpin + use<T, F>
 where
-    T: Clone + PartialEq + Unpin,
+    T: Clone + Same + Unpin,
     F: Fn(&Inner) -> T + Unpin,
 {
     let slot = lock(inner).status.slot();
@@ -110,20 +128,21 @@ pub(crate) struct Watch<T> {
 }
 
 #[cfg(any(test, feature = "bridge"))]
-impl<T: Clone + PartialEq> Watch<T> {
-    /// What `read` reads now, when it differs from what was last taken;
-    /// `None` when it does not, or the database is gone.
+impl<T: Clone + Same> Watch<T> {
+    /// What `read` reads now, when it is not the [`Same`] as what was last
+    /// taken; `None` when it is, or the database is gone.
     pub(crate) fn take(&mut self) -> Option<T> {
         let inner = self.inner.upgrade()?;
         let now = (self.read)(&lock(&inner));
-        if now == self.last {
+        if now.same(&self.last) {
             return None;
         }
         self.last = now.clone();
         Some(now)
     }
 
-    /// Whether what `read` reads differs from what was last taken. Wakes
+    /// Whether what `read` reads is not the [`Same`] as what was last
+    /// taken. Wakes
     /// `waker` on the next change, so a caller that registers before it
     /// checks misses none.
     pub(crate) fn changed(&self, waker: &Waker) -> bool {
@@ -132,7 +151,7 @@ impl<T: Clone + PartialEq> Watch<T> {
         };
         let inner = lock(&inner);
         *slot_lock(&self.slot) = Some(waker.clone());
-        (self.read)(&inner) != self.last
+        !(self.read)(&inner).same(&self.last)
     }
 }
 

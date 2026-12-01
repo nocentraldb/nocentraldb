@@ -166,7 +166,7 @@ export interface Space {
   readonly status: {
     /** The report as it is now. */
     current(): SpaceStatus;
-    /** Calls `listener` with the report at once, and again whenever it changes. */
+    /** Calls `listener` with the report at once, and again whenever it changes. A provisional erasure's age growing with the clock is not a change by itself: the report passed carries the age as of then, and `current()` gives it as of now. */
     subscribe(listener: (status: SpaceStatus) => void): Stop;
   };
   /**

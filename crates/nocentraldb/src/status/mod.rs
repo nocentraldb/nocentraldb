@@ -154,6 +154,24 @@ pub struct Refused {
     pub code: String,
 }
 
+/// Two statuses are the same when they differ at most in the age of
+/// their provisional erasures, which grows with the clock: the age counts
+/// from when this device first held the shred, a time that does not change
+/// (NOC-218 A). A status a follower is given carries the age as of then.
+impl crate::sync::Same for SpaceStatus {
+    fn same(&self, other: &Self) -> bool {
+        let ageless = |status: &SpaceStatus| {
+            let mut status = status.clone();
+            for erasure in &mut status.provisional_erasures {
+                erasure.age = Duration::ZERO;
+            }
+            status
+        };
+        self.provisional_erasures.len() == other.provisional_erasures.len()
+            && ageless(self) == ageless(other)
+    }
+}
+
 impl Space {
     /// The status of this space: what the member's copy holds that a read
     /// does not show.
@@ -169,7 +187,10 @@ impl SpaceStatusReport<'_> {
     }
 
     /// Follows the status: the stream yields it at once, and again
-    /// whenever it changes. Dropping the stream stops it.
+    /// whenever it changes. A provisional erasure's age grows with the
+    /// clock and is not a change by itself: a status the stream yields
+    /// carries the age as of then, and `current()` gives it as of now.
+    /// Dropping the stream stops it.
     pub fn subscribe(&self) -> impl Stream<Item = SpaceStatus> + Unpin + use<> {
         let space = self.space.id().0;
         crate::sync::follow(self.space.inner(), move |inner: &Inner| {

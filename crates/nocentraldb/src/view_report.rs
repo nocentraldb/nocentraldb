@@ -32,6 +32,13 @@ pub struct ViewStatus {
     pub rebuild: Option<RebuildProgress>,
 }
 
+/// The view's status holds no reading of the clock.
+impl crate::sync::Same for ViewStatus {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
 /// How far a rebuild of the view is, in frames of the log: `folded` of
 /// `total`. The total grows while changes arrive during the rebuild.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
