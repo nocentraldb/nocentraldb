@@ -45,3 +45,11 @@ fn the_lock_of_the_browser_erasure_test_is_what_the_build_writes_from_its_schema
         "scripts/sdk-browser/erase/model.lock.json",
     );
 }
+
+#[test]
+fn the_lock_of_the_browser_test_that_erases_in_turn_is_what_the_build_writes_from_its_schema() {
+    check(
+        "scripts/sdk-browser/eraseAgain/model.ts",
+        "scripts/sdk-browser/eraseAgain/model.lock.json",
+    );
+}

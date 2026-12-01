@@ -1,0 +1,6 @@
+# 2026-12-01 · NOC-742 · A followed status is new only when more than the passing time changed it
+
+- Decided by: the coding agent, on NOC-742 (a choice below the SDK; pm informed)
+- Why: a value the SDK follows (the space status, the sync status, the view's report, the space list, the durability) is compared with the last one through the trait `crate::sync::Same`, and a part that is a reading of the clock, such as a provisional erasure's `age`, is left out of that comparison. Comparing a value that grows with the clock by `==` kept the browser worker's event loop sending `spaceStatus` events without end and stalled every call behind it for seconds or for good. A follower gets the value with the clock as of then; `current()` reads it as of now, in Rust from the core and in TypeScript by adding the time since the status came. A new followed value that holds a reading of the clock implements `Same` without it.
+- Instead of: an event per millisecond, which is the bug; dropping `age` from the status for a time of first holding, which would change RFC 0009's public `ProvisionalErasure` and the decided TypeScript `age` in milliseconds (NOC-176); a throttle on the event loop, which would still send events no state change caused.
+- Topics: sdk-rust, sdk-ts, status, browser, erasure, rfc-0009
