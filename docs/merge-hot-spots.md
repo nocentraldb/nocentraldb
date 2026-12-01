@@ -10,17 +10,18 @@ This list comes from the last 50 pull requests merged into `main` before NOC-512
 | ---- | --: | ----------------- | --- |
 | `texts/texts.json` | 8 | A new text, in id order, next to the other new texts of the same feature | One file per text, `texts/<kind>/<name>.json` ([texts/README.md](../texts/README.md)) |
 | `crates/nocentraldb/src/texts/error.rs`, `bridge.rs` and the other generated text modules | 4 and 3 | The new text's constant, in id order, so beside the feature's other new texts | The modules list their texts by a hash of their ids, so two new texts land side by side only by chance, about once in as many texts as the module holds. When they do, take either side of the generated file and run `node scripts/texts.mjs --write` |
+| The "History" of `docs/rfc/0009-sdk-api.md`, `0007-relay.md`, `0015-relay-admission.md` and `0010-accounts.md` | 11, 6, 5, 4 | A dated line at the end of "History" | Generated from the decision log: one entry per decision whose topics name the RFC, printed by `pnpm decisions --rfc NNNN` (NOC-517). The RFC's own "History" section holds one line that never changes ([docs/rfc/README.md](rfc/README.md#how-a-decided-rfc-changes)) |
 
 Change fragments were no hot spot: each pull request adds its own file under `changes/`.
 
-## Waiting for the owner
+## Not decided yet
 
 | File | PRs | What they changed |
 | ---- | --: | ----------------- |
-| `docs/rfc/0009-sdk-api.md` | 11 | Mostly a line at the end of "Decisions" and of "History", besides the section the feature changes |
+| `docs/rfc/0009-sdk-api.md` | 11 | A line at the end of "Decisions", besides the section the feature changes |
 | `docs/rfc/0007-relay.md`, `0015-relay-admission.md`, `0010-accounts.md` | 6, 5, 4 | The same, and the sections the feature changes |
 
-How an RFC's History line is written without two pull requests conflicting is the owner's choice, NOC-517. Until it is decided these lists stay as they are.
+An RFC's "Decisions" list still takes a line at its end from each pull request that decides something about the RFC. Whether it is generated from the decision log as "History" is, is not decided yet.
 
 ## Staying
 

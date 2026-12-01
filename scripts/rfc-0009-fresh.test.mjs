@@ -20,8 +20,6 @@ import { headings, read, root, section, slug } from "./lib/rfc-text.mjs";
 const RFC = "docs/rfc/0009-sdk-api.md";
 const RFC_0010 = "docs/rfc/0010-accounts.md";
 const DISCUSSIONS = "https://github.com/nocentraldb/nocentraldb/discussions/";
-const PUBLISHED =
-  "2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)";
 
 /** The text of RFC 0009's section `anchor`, which must exist. */
 const part = (anchor, path = RFC) => section(read(path), anchor);
@@ -112,8 +110,8 @@ test("the feedback lines of RFC 0009 and RFC 0010 link their discussions", () =>
   }
 });
 
-test("History starts with the publication and records each later change", () => {
-  assertRecord(read(RFC), PUBLISHED);
+test("History is generated from the decision log", () => {
+  assertRecord(read(RFC), "0009");
 });
 
 // Each former decision stands in its section. The comment names the decision

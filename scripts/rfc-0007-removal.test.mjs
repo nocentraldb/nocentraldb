@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0007-relay.md";
@@ -33,7 +34,7 @@ test("The errors says which error carries a removal, and what the member does wi
   }
 });
 
-test("Decisions records NOC-383 with its decision file, and History a dated line", () => {
+test("Decisions records NOC-383 with its decision file, which the generated History lists", () => {
   const decisions = section(read(RFC), "decisions");
   const entry = decisions.split("\n").find((l) => l.includes("NOC-383"));
   assert.ok(entry, "no Decisions entry for NOC-383");
@@ -46,6 +47,8 @@ test("Decisions records NOC-383 with its decision file, and History a dated line
   const file = entry.match(/\]\(\.\.\/\.\.\/(factory\/decisions\/[^)]+)\)/);
   assert.ok(file, `the entry links no decision file: ${entry}`);
   assert.ok(existsSync(file[1]), `${file[1]} is missing`);
-  const history = section(read(RFC), "history");
-  assert.match(history, /^- 2026-11-20 · .*NOC-383/m);
+  assert.ok(
+    generatedHistory("0007").some((l) => l.includes(file[1])),
+    `${file[1]} is not in RFC 0007's generated History`,
+  );
 });

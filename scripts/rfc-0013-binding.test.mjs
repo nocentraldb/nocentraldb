@@ -21,12 +21,11 @@ import { assertRecord, decisionEntries } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0013-rich-text.md";
-const PUBLISHED = "2026-11-22 · First published (NOC-411, #422)";
 const binding = () => section(read(RFC), "an-editor-the-binding");
 
 test("History and Decisions record the change after publication", () => {
   const rfc = read(RFC);
-  assertRecord(rfc, PUBLISHED);
+  assertRecord(rfc, "0013");
   const entries = decisionEntries(rfc).filter((e) => e.includes("NOC-467"));
   assert.equal(entries.length, 3, entries.join("\n"));
   for (const entry of entries) {

@@ -483,24 +483,4 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that every member "
 
 ## History
 
-- 2026-11-10 · First published (RFC 0001 to RFC 0010 rewritten as fresh texts, NOC-165)
-- 2026-11-11 · RFC 0009 and RFC 0006 record the space status names and the confirmed_accounts table; RFC 0003 wording (NOC-195, #179)
-- 2026-11-11 · RFC 0008 makes a shred final when accepted, and widens the sign-off for one admin account (NOC-229, #220)
-- 2026-11-12 · The Rust SDK opens a database at a name on OPFS in the browser (NOC-175, NOC-231, #236)
-- 2026-11-12 · The Rust SDK reports provisional erasures and finalizes them after 7 days (NOC-234, #244)
-- 2026-11-14 · One tab owns a browser database, and the other tabs reach it (NOC-177, #325)
-- 2026-11-15 · db.durability, db.view and nc.open's persistentStorage in the TypeScript SDK (slice 3) (NOC-315, #332)
-- 2026-11-15 · A hidden owner tab gives the database up, and the visible tab takes it over (NOC-332, #344)
-- 2026-11-16 · A browser window without OPFS refuses nc.open with storageUnavailable (Safari and Firefox private windows) (NOC-347, #376)
-- 2026-11-16 · db.durability reports waitingForTab while a tab waits for another tab's storage (Safari, frozen owner) (NOC-355, #380)
-- 2026-11-19 · The RFC follows the glossary's terms, says under its status what 0.1 builds, and states no stale fact about the code (NOC-362, #387)
-- 2026-11-19 · Decisions and History record the decisions and changes since the RFC's publication (NOC-362, #388)
-- 2026-11-19 · The table `ad_hoc_copies`, what a rebuild keeps, and RFC 0012's verdict on `OPFSCoopSyncVFS` (NOC-362, #389)
-- 2026-11-20 · A plain introduction to the ideas behind it, and its dependencies moved to the end, content unchanged, at the owner's request (NOC-362, #387)
-- 2026-11-21 · A day and a point in time sort as numbers, in time order (NOC-412, #430)
-- 2026-11-23 · Its status line and its Decisions entries name nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-23 · Inline attributions keep the date and the ticket and name nobody who decided; the decision log records it (NOC-481, #475)
-- 2026-11-23 · nc.open reports a browser database whose files Chromium dropped in a private window with storageLost (NOC-445)
-- 2026-11-29 · Derive keeps the values of an index through a reference, and a row it fills counts as touched (NOC-570)
-- 2026-11-29 · A space being joined: the member folds the control changes `keys` returns before its first pull, each page then folds as it arrives, and what an app sees until the space opens (NOC-637, NOC-641)
-- 2026-11-29 · A rich-text binding keeps what is unanswered as its page hides in an outbox in `localStorage`; a new owner writes it first (NOC-651, NOC-655, #566)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0006` lists each decision whose topics name `rfc-0006`, with its date and its file.

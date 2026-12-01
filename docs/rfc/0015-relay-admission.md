@@ -239,6 +239,4 @@ It changes who may create a space in [RFC 0007](0007-relay.md#what-the-relay-che
 
 ## History
 
-- 2026-11-22 · First published (NOC-413, #423)
-- 2026-11-23 · Its status line names nobody who decided; the decision log records it (NOC-454, #449)
-- 2026-11-27 · Admission tokens names `--admission-key`, with which a self-hosted `ncdb-relay` takes its admission keys (NOC-500)
+This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0015` lists each decision whose topics name `rfc-0015`, with its date and its file.
