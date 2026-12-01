@@ -1,0 +1,6 @@
+{
+  "id": "core.pairingSealLength",
+  "kind": "core",
+  "text": "a sealed pairing message of the wrong length",
+  "when": "The core's reason when a pairing request or answer of RFC 0019 is not sealed or does not open; the SDK maps it to its own error and drops it: a sealed request is not 317 bytes, or a sealed answer not 398."
+}

@@ -1,0 +1,6 @@
+{
+  "id": "core.pairingSealRecipientKey",
+  "kind": "core",
+  "text": "not a key a pairing seal is sealed to",
+  "when": "The core's reason when a pairing request or answer of RFC 0019 is not sealed or does not open; the SDK maps it to its own error and drops it: the mailbox key or the new device's agreement key is not one HPKE seals to."
+}
