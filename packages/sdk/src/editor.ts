@@ -32,13 +32,10 @@ export type RichTextStatus =
   | { readonly status: "shown" }
   | { readonly status: "notFullyShown"; readonly reason: string }
   | { readonly status: "readOnly"; readonly reason?: ReadOnlyReason }
-  | { readonly status: "notSaved"; readonly code: NotSavedCode };
-
-/** Why a binding reports `notSaved`: the error code of the write the core could not store, or `richTextForeignUpdate` (NOC-734, NOC-728). */
-export type NotSavedCode =
-  | "storageFull"
-  | "storageFailed"
-  | "richTextForeignUpdate";
+  | {
+      readonly status: "notSaved";
+      readonly code: "storageFull" | "storageFailed" | "richTextForeignUpdate";
+    };
 
 /** A binding on a rich-text field, which `space.richText` opens. */
 export interface RichTextBinding {

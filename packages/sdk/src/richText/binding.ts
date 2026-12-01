@@ -47,12 +47,7 @@
 //   `leased` moves the document to the client id the new lease holds, if
 //   it differs; items written before keep theirs (NOC-647).
 import * as Y from "yjs";
-import type {
-  NotSavedCode,
-  RichTextBinding,
-  RichTextStatus,
-  Vocabulary,
-} from "../editor.ts";
+import type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
 import type { KnownNames } from "../known.ts";
 import type { ReadOnlyReason } from "../readonly.ts";
 import {
@@ -63,7 +58,6 @@ import {
 } from "./guard.ts";
 
 export type {
-  NotSavedCode,
   RichTextBinding,
   RichTextStatus,
   Vocabulary,
@@ -110,6 +104,9 @@ export interface Binding extends RichTextBinding {
   /** Calls `listener` each time the core has answered every write, accepted or refused, and nothing waits (NOC-655). */
   onAnswered(listener: () => void): () => void;
 }
+
+/** Why a binding reports `notSaved` (NOC-734, NOC-728). */
+type NotSavedCode = Extract<RichTextStatus, { status: "notSaved" }>["code"];
 
 /** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
 const OTHER_ACCOUNT = "richTextOtherAccount";

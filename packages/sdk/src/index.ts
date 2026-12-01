@@ -23,8 +23,6 @@ export type {
   RichTextStatus,
   Vocabulary,
 } from "./editor.ts";
-/** Why a rich-text binding reports `notSaved` (RFC 0013, "An editor: the binding"; NOC-734, NOC-728). */
-export type { NotSavedCode } from "./editor.ts";
 /** An erasure request, its sign-offs and what `db.erase` did (RFC 0009, "Erasing a person"; NOC-406). */
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */

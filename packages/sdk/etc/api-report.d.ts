@@ -330,9 +330,8 @@ export type RichTextStatus = {
     readonly reason?: ReadOnlyReason;
 } | {
     readonly status: "notSaved";
-    readonly code: NotSavedCode;
+    readonly code: "storageFull" | "storageFailed" | "richTextForeignUpdate";
 };
-export type NotSavedCode = "storageFull" | "storageFailed" | "richTextForeignUpdate";
 export interface RichTextBinding {
     readonly doc: Y.Doc;
     onReload(listener: (doc: Y.Doc) => void): () => void;
@@ -384,7 +383,6 @@ export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } fr
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
-export type { NotSavedCode } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 export type { KnownNames } from "./known.ts";
 export type { LaterEdit } from "./later.ts";

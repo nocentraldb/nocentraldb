@@ -50,7 +50,10 @@ test("an update from another Y.Doc is not shown as if stored: the binding reload
   const other = new Y.Doc();
   Y.applyUpdate(other, Y.encodeStateAsUpdate(body.doc));
   typeInto(other, "Foreign.");
-  Y.applyUpdate(body.doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(body.doc)));
+  Y.applyUpdate(
+    body.doc,
+    Y.encodeStateAsUpdate(other, Y.encodeStateVector(body.doc)),
+  );
   await body.hidden();
   await settle();
   // What the binding typed itself is written; the foreign items never are.
