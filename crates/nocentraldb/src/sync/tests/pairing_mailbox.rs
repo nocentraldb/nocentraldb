@@ -76,7 +76,7 @@ async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
     let relay = LocalRelay::start().await;
     let (laptop, project) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     assert!(requests(&mut followed, 0).await.is_empty());
 
     let phone = waiting(&relay.url()).await;
@@ -129,7 +129,7 @@ async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
     let relay = LocalRelay::start().await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let agent = Db::open(
         OpenOptions::new(LOCK)
             .in_memory()
@@ -157,7 +157,7 @@ async fn a_declined_request_fails_its_completion_and_leaves_the_list() {
     let relay = LocalRelay::start().await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
     let shown = requests(&mut followed, 1).await;
@@ -173,7 +173,7 @@ async fn a_withdrawn_request_leaves_the_list() {
     let relay = LocalRelay::start().await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
     requests(&mut followed, 1).await;
@@ -186,7 +186,7 @@ async fn a_request_already_answered_is_accepted_no_more() {
     let relay = LocalRelay::start().await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
     let shown = requests(&mut followed, 1).await;
@@ -246,5 +246,52 @@ async fn a_database_that_is_not_waiting_to_be_paired_requests_nothing() {
         .request_pairing(&identity)
         .await
         .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_request_while_one_is_open_is_refused_on_the_device() {
+    let relay = LocalRelay::start().await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let _followed = laptop.account().pairing_requests().unwrap().subscribe();
+    let phone = waiting(&relay.url()).await;
+    let first = posted(&phone, &identity).await;
+    let second = phone
+        .account()
+        .request_pairing(&identity)
+        .await
+        .unwrap_err();
+    assert_eq!(second.code(), ErrorCode::NotAllowed);
+    first.withdraw().await.unwrap();
+    posted(&phone, &identity).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_database_without_the_account_key_follows_no_requests() {
+    let relay = LocalRelay::start().await;
+    let phone = waiting(&relay.url()).await;
+    let refused = phone.account().pairing_requests().unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+    let agent = Db::open(
+        OpenOptions::new(LOCK)
+            .in_memory()
+            .relay(&relay.url())
+            .pairing()
+            .agent(),
+    )
+    .await
+    .unwrap();
+    let refused = agent.account().pairing_requests().unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+    let alone = Db::open_as(
+        OpenOptions::new(LOCK).in_memory(),
+        [LAPTOP; 32],
+        [LAPTOP ^ 0x80; 32],
+        account(),
+    )
+    .await
+    .unwrap();
+    let refused = alone.account().pairing_requests().unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed);
 }

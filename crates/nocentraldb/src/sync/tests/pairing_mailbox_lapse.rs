@@ -38,7 +38,7 @@ async fn asked(
     now(laptop.spaces().create()).unwrap();
     synced(&laptop).await;
     let identity = laptop.account().identity().unwrap();
-    let mut followed = laptop.account().pairing_requests().subscribe();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = Db::open(
         OpenOptions::new(LOCK)
             .in_memory()
@@ -84,7 +84,12 @@ async fn a_request_nobody_answers_in_time_fails_with_pairing_expired() {
         .unwrap_err();
     assert_eq!(failed.code(), ErrorCode::PairingExpired);
     eventually("the laptop no longer shows it", || {
-        laptop.account().pairing_requests().current().is_empty()
+        laptop
+            .account()
+            .pairing_requests()
+            .unwrap()
+            .current()
+            .is_empty()
     })
     .await;
 }
@@ -102,7 +107,7 @@ async fn a_request_still_open_by_the_relays_clock_keeps_waiting() {
             .await
             .is_err()
     );
-    let shown = laptop.account().pairing_requests().current();
+    let shown = laptop.account().pairing_requests().unwrap().current();
     shown[0].decline().await.unwrap();
     let failed = tokio::time::timeout(Duration::from_secs(10), completed)
         .await
@@ -116,7 +121,7 @@ async fn an_answer_sent_while_the_new_device_is_offline_reaches_it_once_it_recon
     let relay = LocalRelay::start().await;
     let (laptop, phone, request, _kept) = asked(&relay, Duration::from_secs(600)).await;
     phone.sync().pause().await;
-    let shown = laptop.account().pairing_requests().current();
+    let shown = laptop.account().pairing_requests().unwrap().current();
     let [first, second] = shown[0].challenge();
     let words = request.fingerprint_words();
     shown[0]

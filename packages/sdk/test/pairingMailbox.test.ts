@@ -30,6 +30,7 @@ type Call = { call: string; args: Record<string, unknown> };
 /** A fake core whose later calls answer what `results` gives for them, as `later` events once `finish` runs. */
 const fake = (
   results: Record<string, { ok?: unknown; error?: unknown }> = {},
+  opened: string | null = IDENTITY,
 ) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: Call[] = [];
@@ -53,7 +54,7 @@ const fake = (
       if (call === "open") {
         return encode({
           id,
-          ok: { sync: { connection: "connected" }, identity: null },
+          ok: { sync: { connection: "connected" }, identity: opened },
         });
       }
       if (later.has(call)) {
@@ -113,18 +114,22 @@ test("requestPairing posts the request and gives its fingerprint, words and unti
 });
 
 test("completed resolves with the notices and the account's identity once the pairing completed", async () => {
-  const { core, finish } = fake({
-    "account.requestPairing": { ok: POSTED_REQUEST },
-    "account.pairingCompleted": {
-      ok: { notices: [PAIRED], identity: IDENTITY, origin: "paired" },
+  const { core, finish } = fake(
+    {
+      "account.requestPairing": { ok: POSTED_REQUEST },
+      "account.pairingCompleted": {
+        ok: { notices: [PAIRED], identity: IDENTITY, origin: "paired" },
+      },
     },
-  });
+    null,
+  );
   const db = await connect(core, { model, lock, relay, pairing: "request" });
   const asked = db.account.requestPairing({ identity: IDENTITY });
   await tick();
   finish("account.requestPairing");
   const request = await asked;
   await tick();
+  expect(db.account.identity).toBe(null);
   finish("account.pairingCompleted");
   expect(await request.completed).toEqual({ notices: [PAIRED] });
   expect(db.account.identity).toBe(IDENTITY);
@@ -256,4 +261,12 @@ test("accept sends the typed words at their positions and gives what pair gives"
     request: REQUEST_ID,
   });
   stop();
+});
+
+test("pairingRequests on a database waiting to be paired throws notAllowed at once", async () => {
+  const { core } = fake({}, null);
+  const db = await connect(core, { model, lock, relay, pairing: "request" });
+  expect(() => db.account.pairingRequests()).toThrow(
+    expect.objectContaining({ code: "notAllowed" }),
+  );
 });
