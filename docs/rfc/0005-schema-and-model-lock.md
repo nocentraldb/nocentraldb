@@ -279,6 +279,7 @@ An index is local: it is built from the view on each device and never travels in
 ncdb model build            # reads ./model.ts, writes ./model.lock.json
 ncdb model build --model src/model.ts --lock src/model.lock.json
 ncdb model check            # in CI: fails if the lock is out of date or the change is not additive
+ncdb model check --against base.lock.json   # in CI: fails if ./model.lock.json is not an additive change of base.lock.json
 ```
 
 The lock is JSON, in one canonical form, so a reviewer reads the change to the model in the pull request, and every runtime parses it the same way. The forms not taken:
@@ -671,7 +672,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `nc.oneOf` | A choice from a fixed list of options, basic value | RFC 0001 |
 | `nc.date` | A calendar day, basic value | new |
 | `nc.timestamp` | A point in time to the millisecond, in UTC, basic value | new |
-| `nc.set` | A set of basic values | new |
+| `nc.set` | A set of basic values other than days and points in time (`nc.date`, `nc.timestamp`) | new |
 | `nc.link` | A link to one object | new |
 | `nc.links` | Links to many objects | RFC 0001 |
 | `nc.ref` | A reference to one object, which may live in another space | new |
@@ -694,6 +695,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `ncdb model build` | Reads the schema and the previous lock, checks the change, writes `model.lock.json` | RFC 0001 |
 | `ncdb model check` | The same check, writes nothing, fails if the lock is out of date or the change is refused | new |
 | `--model`, `--lock` | The paths of the schema module and the lock; defaults `./model.ts` and `./model.lock.json` | new |
+| `ncdb model check --against <base lock> [<new lock>]` | Reads no schema; fails unless the new lock (default `--lock`) is an additive change of the base lock, by the same rule | new |
 
 **`model.lock.json`** (an on-disk format):
 
@@ -736,6 +738,7 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - **2026-11-27 · A reference that names the person of a personal field is locked as `ncdb/link`.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-reference-that-names-the-person-of-a-personal-field-is-locked-as-ncdb-link.md))
 - **2026-11-27 · An edge collection is `nc.edge(ends, fields, options)`, as `nc.collection` takes fields and options.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-collection-is-nc-edge-ends-fields-options-as-nc-collection-takes-fields-and-options.md))
 - **2026-11-27 · An edge is unique per pair: its id is SHA-256 of `nocentraldb/edge`, the collection name and both ends, cut to 16 bytes.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-is-unique-per-pair-its-id-is-sha-256-of-nocentraldb-edge-the-collection-name-and-both-ends-cut-to-16-bytes.md))
+- **2026-11-30 · `ncdb model check --against <base lock> [<new lock>]` checks a lock against a base lock by the additive-change rule, and reads no schema.** ([decision](../../factory/decisions/2026-11-30-NOC-704-model-check-against-compares-two-locks-by-the-core-successor-rule.md))
 
 ## History
 

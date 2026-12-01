@@ -1,5 +1,7 @@
 //! `ncdb`, the NoCentralDB command line: `ncdb model build` and
-//! `ncdb model check` (RFC 0005, `docs/rfc/0005-schema-and-model-lock.md`).
+//! `ncdb model check` (RFC 0005, `docs/rfc/0005-schema-and-model-lock.md`),
+//! and `ncdb model check --against`, which compares two locks ([`against`],
+//! NOC-704).
 //!
 //! The schema is a TypeScript module, so `ncdb` runs it with Node.js
 //! ([`schema`]) to get its description. Everything else, building the lock
@@ -9,6 +11,7 @@
 //! through a [`host::Host`], so `@nocentraldb/sdk`'s `ncdb` bin runs this
 //! same code compiled to wasm (NOC-415).
 
+mod against;
 mod args;
 pub mod host;
 mod model;
@@ -52,6 +55,7 @@ pub fn run_on(host: &mut dyn Host, args: &[String]) -> Outcome {
     match args::parse(args) {
         Ok(Command::Help) => Outcome::out(0, USAGE.into()),
         Ok(Command::Model { check, paths }) => model::run(host, check, &paths),
+        Ok(Command::Against { base, paths }) => against::run(host, &base, &paths.lock),
         Err(message) => Outcome::err(2, format!("ncdb: {message}\n{USAGE}")),
     }
 }

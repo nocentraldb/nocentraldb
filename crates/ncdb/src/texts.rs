@@ -28,13 +28,14 @@ pub(crate) fn cannot_be_written(error: impl std::fmt::Display) -> String {
 pub(crate) const NO_SCHEMA_FILE: &str =
     "no such file; the schema module is ./model.ts unless --model names another.";
 
-/// `optionNeedsPath`: `--model` or `--lock` given last, or followed by another
-/// option; the usage follows.
+/// `optionNeedsPath`: `--model`, `--lock` or `--against` given last, or
+/// followed by another option; the usage follows.
 pub(crate) fn option_needs_path(option: impl std::fmt::Display) -> String {
     format!("{option} needs a path")
 }
 
-/// `lockMissing`: `ncdb model check` when there is no lock at `--lock`.
+/// `lockMissing`: `ncdb model check` when there is no lock at `--lock`, or at
+/// the new lock's path given after `--against`'s base lock.
 pub(crate) fn lock_missing(lock: impl std::fmt::Display) -> String {
     format!("{lock}: missing; run ncdb model build.")
 }
@@ -68,6 +69,11 @@ pub(crate) fn description_unreadable(error: impl std::fmt::Display) -> String {
 pub(crate) const NO_COMMAND: &str =
     "no command";
 
+/// `againstTwoLocks`: `ncdb model check --against <base lock> <new lock>` also
+/// given `--lock`; the usage follows.
+pub(crate) const AGAINST_TWO_LOCKS: &str =
+    "--against takes the new lock after the base lock or from --lock, not both";
+
 /// `rewriteCanonical`: After `cli.outOfDate`, from `ncdb model check`, when the
 /// lock describes the model but is not written in its canonical form, so
 /// `build` would only rewrite it.
@@ -92,8 +98,9 @@ pub(crate) const NODE_VERSION_UNKNOWN: &str =
     "of an unknown version";
 
 /// `refusedNotAdditive`: `ncdb model build` and `ncdb model check` when the
-/// core refuses the change against the previous lock; each refusal follows on a
-/// line of its own.
+/// core refuses the change against the previous lock, and `ncdb model check
+/// --against` when it refuses the new lock against the base lock; each refusal
+/// follows on a line of its own.
 pub(crate) fn refused_not_additive(lock: impl std::fmt::Display, version: impl std::fmt::Display) -> String {
     format!("{lock}: refused, the change is not additive (model version stays {version})")
 }
@@ -105,7 +112,7 @@ pub(crate) const MODEL_NEEDS_COMMAND: &str =
 /// `usage`: `ncdb --help`, `ncdb -h` or `ncdb help` prints it; after a usage
 /// error, `ncdb` prints it below the error.
 pub(crate) const USAGE: &str =
-    "usage: ncdb model build [--model <path>] [--lock <path>]\u{a}       ncdb model check [--model <path>] [--lock <path>]\u{a}\u{a}build reads the schema module (--model, default ./model.ts, which exports\u{a}`model`) and the previous lock (--lock, default ./model.lock.json), refuses a\u{a}change that clients on the previous model could not keep, and writes the lock.\u{a}check does the same and writes nothing: it fails when the lock is missing or\u{a}out of date, or the change is refused. Both run the schema with Node.js 24 or\u{a}later, found on PATH.\u{a}";
+    "usage: ncdb model build [--model <path>] [--lock <path>]\u{a}       ncdb model check [--model <path>] [--lock <path>]\u{a}       ncdb model check --against <base lock> [<new lock>]\u{a}\u{a}build reads the schema module (--model, default ./model.ts, which exports\u{a}`model`) and the previous lock (--lock, default ./model.lock.json), refuses a\u{a}change that clients on the previous model could not keep, and writes the lock.\u{a}check does the same and writes nothing: it fails when the lock is missing or\u{a}out of date, or the change is refused. Both run the schema with Node.js 24 or\u{a}later, found on PATH.\u{a}\u{a}check --against reads no schema: it passes when the new lock (default --lock)\u{a}is an additive change of the base lock, and fails when either lock is missing\u{a}or cannot be read, or the change is refused.\u{a}";
 
 /// `schemaExportsNoModel`: After the schema module's name, when the module
 /// imports but exports no `model` made with `nc.model`.
@@ -113,13 +120,21 @@ pub(crate) const SCHEMA_EXPORTS_NO_MODEL: &str =
     "exports no model; export the model as `export const model = nc.model(...)`.";
 
 /// `additive`: `ncdb model build`, the last line of a new model version's
-/// report: the change is additive.
+/// report: the change is additive. `ncdb model check --against`, the last line
+/// when the new lock is an additive change of the base lock.
 pub(crate) fn additive(from: impl std::fmt::Display, to: impl std::fmt::Display) -> String {
     format!("additive: clients on model version {from} keep every change written under version {to}.")
 }
 
-/// `unknownOption`: `ncdb model build` and `ncdb model check` given an option
-/// other than `--model` or `--lock`; the usage follows.
+/// `againstMissing`: `ncdb model check --against` when there is no lock at the
+/// base lock's path.
+pub(crate) fn against_missing(lock: impl std::fmt::Display) -> String {
+    format!("{lock}: missing; --against needs the base lock to compare with.")
+}
+
+/// `unknownOption`: `ncdb model build` given an option other than `--model` or
+/// `--lock`, `ncdb model check` one other than these and `--against`, or a path
+/// that does not follow `--against`'s base lock; the usage follows.
 pub(crate) fn unknown_option(option: impl std::fmt::Display) -> String {
     format!("unknown option: {option}")
 }
@@ -150,7 +165,9 @@ pub(crate) fn out_of_date(lock: impl std::fmt::Display, would: impl std::fmt::Di
 }
 
 /// `descriptionsChanged`: `ncdb model build`, after the lock's name, when only
-/// descriptions changed, so the model version stays; a line per change follows.
+/// descriptions changed, so the model version stays, and `ncdb model check
+/// --against` when the new lock differs from the base lock at the same model
+/// version; a line per change follows.
 pub(crate) fn descriptions_changed(version: impl std::fmt::Display) -> String {
     format!("descriptions changed (model version stays {version})")
 }
@@ -169,7 +186,9 @@ pub(crate) fn node_too_old(major: impl std::fmt::Display, version: impl std::fmt
 }
 
 /// `versionChanged`: `ncdb model build`, after the lock's name, when it wrote a
-/// new model version; a line per change follows, then `cli.additive`.
+/// new model version, and `ncdb model check --against`, after the new lock's
+/// name, when its model version is higher than the base lock's; a line per
+/// change follows, then `cli.additive`.
 pub(crate) fn version_changed(from: impl std::fmt::Display, to: impl std::fmt::Display) -> String {
     format!("model version {from} -> {to}")
 }

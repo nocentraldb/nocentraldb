@@ -2,5 +2,5 @@
   "id": "cli.unknownOption",
   "kind": "cli",
   "text": "unknown option: {option}",
-  "when": "`ncdb model build` and `ncdb model check` given an option other than `--model` or `--lock`; the usage follows."
+  "when": "`ncdb model build` given an option other than `--model` or `--lock`, `ncdb model check` one other than these and `--against`, or a path that does not follow `--against`'s base lock; the usage follows."
 }

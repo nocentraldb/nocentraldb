@@ -1,0 +1,6 @@
+{
+  "id": "cli.againstTwoLocks",
+  "kind": "cli",
+  "text": "--against takes the new lock after the base lock or from --lock, not both",
+  "when": "`ncdb model check --against <base lock> <new lock>` also given `--lock`; the usage follows."
+}

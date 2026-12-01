@@ -243,6 +243,64 @@ describe("npx ncdb model check answers what the native ncdb answers", () => {
   });
 });
 
+describe("npx ncdb model check --against answers what the native ncdb answers (NOC-704)", () => {
+  /** The lock the native build writes from V2 on lockV1. */
+  let lockV2: string;
+
+  beforeAll(() => {
+    const run = runIn(
+      { native: both.native },
+      { "model.ts": V2, "model.lock.json": lockV1 },
+      ["model", "build"],
+    );
+    if (run.lock === null) throw new Error(run.stderr);
+    lockV2 = run.lock;
+  }, 60_000);
+
+  const against = ["model", "check", "--against", "base.lock.json"];
+
+  test("for an additive change, which passes", () => {
+    const run = same(
+      { "base.lock.json": lockV1, "model.lock.json": lockV2 },
+      against,
+    );
+    expect(run).toMatchObject({ code: 0, stderr: "", lock: lockV2 });
+    expect(run.stdout).toContain("additive: ");
+  });
+
+  test("for a change that is not additive, which it refuses", () => {
+    const run = same(
+      { "base.lock.json": lockV2, "model.lock.json": lockV1 },
+      against,
+    );
+    expect(run).toMatchObject({ code: 1, stdout: "", lock: lockV1 });
+    expect(run.stderr).toContain("refused, the change is not additive");
+  });
+
+  test("for a lock that is missing or cannot be read, which it refuses", () => {
+    expect(same({ "model.lock.json": lockV2 }, against).code).toBe(1);
+    expect(same({ "base.lock.json": lockV1 }, against).code).toBe(1);
+    const unreadable = same(
+      { "base.lock.json": "not a lock", "model.lock.json": lockV2 },
+      against,
+    );
+    expect(unreadable.code).toBe(1);
+    expect(unreadable.stderr).toContain("base.lock.json: cannot be read: ");
+  });
+
+  test("without reading the schema", () => {
+    const run = same(
+      {
+        "model.ts": 'throw new Error("boom");\n',
+        "base.lock.json": lockV1,
+        "model.lock.json": lockV2,
+      },
+      against,
+    );
+    expect(run.code).toBe(0);
+  });
+});
+
 describe("@nocentraldb/sdk ships the bin", () => {
   const read = (path: string) =>
     readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

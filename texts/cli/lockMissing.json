@@ -2,5 +2,5 @@
   "id": "cli.lockMissing",
   "kind": "cli",
   "text": "{lock}: missing; run ncdb model build.",
-  "when": "`ncdb model check` when there is no lock at `--lock`."
+  "when": "`ncdb model check` when there is no lock at `--lock`, or at the new lock's path given after `--against`'s base lock."
 }

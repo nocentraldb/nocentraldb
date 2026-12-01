@@ -14,7 +14,16 @@ pub struct Paths {
 
 pub enum Command {
     Help,
-    Model { check: bool, paths: Paths },
+    Model {
+        check: bool,
+        paths: Paths,
+    },
+    /// `ncdb model check --against <base lock> [<new lock>]` (NOC-704): the
+    /// new lock is `paths.lock`, the schema is not read.
+    Against {
+        base: PathBuf,
+        paths: Paths,
+    },
 }
 
 pub fn parse(args: &[String]) -> Result<Command, String> {
@@ -32,17 +41,35 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         model: PathBuf::from("model.ts"),
         lock: PathBuf::from("model.lock.json"),
     };
-    let mut rest = rest.iter();
+    let mut base = None;
+    let (mut lock_option, mut new_lock_after_base) = (false, false);
+    let mut rest = rest.iter().peekable();
     while let Some(option) = rest.next() {
         let target = match *option {
             "--model" => &mut paths.model,
-            "--lock" => &mut paths.lock,
+            "--lock" => {
+                lock_option = true;
+                &mut paths.lock
+            }
+            "--against" if check => base.insert(PathBuf::new()),
             other => return Err(texts::unknown_option(other)),
         };
         match rest.next() {
             Some(value) if !value.starts_with("--") => *target = PathBuf::from(value),
             _ => return Err(texts::option_needs_path(option)),
         }
+        if *option == "--against"
+            && let Some(new_lock) = rest.next_if(|word| !word.starts_with("--"))
+        {
+            paths.lock = PathBuf::from(new_lock);
+            new_lock_after_base = true;
+        }
     }
-    Ok(Command::Model { check, paths })
+    if lock_option && new_lock_after_base {
+        return Err(texts::AGAINST_TWO_LOCKS.into());
+    }
+    Ok(match base {
+        Some(base) => Command::Against { base, paths },
+        None => Command::Model { check, paths },
+    })
 }
