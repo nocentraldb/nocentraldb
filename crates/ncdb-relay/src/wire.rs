@@ -8,6 +8,12 @@
 
 use std::collections::BTreeMap;
 
+mod pairing;
+pub use pairing::{
+    Closed, PairingRequest, mailbox, pairing_answer, pairing_closed, pairing_posted,
+    pairing_request,
+};
+
 use crate::store::{Entry, Epoch, PersonKeyId, PersonKeyRecord, Position};
 use crate::{ErrorCode, Keys, Pushed};
 use ncdb_core::cbor::{self, Key, Value};
@@ -138,6 +144,9 @@ pub enum Request {
         /// The request id.
         req: u64,
     },
+    /// A request of an account's pairing mailbox (RFC 0019, "In the
+    /// protocol").
+    Pairing(PairingRequest),
 }
 
 impl Request {
@@ -155,6 +164,7 @@ impl Request {
             | Request::PutPersonKeys { req, .. }
             | Request::Admit { req, .. }
             | Request::Ping { req } => Some(*req),
+            Request::Pairing(request) => Some(request.req()),
         }
     }
 }
@@ -312,7 +322,7 @@ fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<Request> {
             admission: fields.bytes(3)?,
         }),
         "ping" => Some(Request::Ping { req: req? }),
-        _ => None,
+        _ => pairing::read(kind, req, fields).map(Request::Pairing),
     }
 }
 
@@ -623,7 +633,17 @@ pub fn pong(req: u64) -> Vec<u8> {
 
 /// `error {req, code}`: never a frame or any content.
 pub fn error(req: Option<u64>, code: ErrorCode) -> Vec<u8> {
-    message("error", req, vec![(3, Value::Text(code.code().to_owned()))])
+    error_after(req, code, None)
+}
+
+/// `error {req, code, retry after}`: the seconds after which the member
+/// may retry at key 4, when there are any.
+pub fn error_after(req: Option<u64>, code: ErrorCode, retry_after: Option<u64>) -> Vec<u8> {
+    let mut fields = vec![(3, Value::Text(code.code().to_owned()))];
+    if let Some(seconds) = retry_after {
+        fields.push((4, Value::Unsigned(seconds)));
+    }
+    message("error", req, fields)
 }
 
 /// `error {req, code, removal}`, the error that ends a removed member's

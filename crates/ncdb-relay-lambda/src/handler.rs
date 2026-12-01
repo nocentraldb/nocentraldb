@@ -405,6 +405,13 @@ where
                     .await
             }
             Request::Ping { req } => self.send(call, wire::pong(req)).await,
+            // The AWS backend keeps no pairing mailbox yet (NOC-731): the
+            // relay serves no account's mailbox (RFC 0019, "In the
+            // protocol").
+            Request::Pairing(pairing) => {
+                self.fail(call, Some(pairing.req()), ErrorCode::UnknownMailbox)
+                    .await
+            }
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(call, None, ErrorCode::Malformed).await
             }
@@ -582,5 +589,6 @@ pub fn kind(request: &Request) -> &'static str {
         Request::PutPersonKeys { .. } => "put-person-keys",
         Request::Admit { .. } => "admit",
         Request::Ping { .. } => "ping",
+        Request::Pairing(pairing) => pairing.kind(),
     }
 }

@@ -48,6 +48,14 @@ pub enum ErrorCode {
     BadCursor,
     /// The member or the space exceeded its quota.
     RateLimited,
+    /// The relay holds no mailbox record for the identity, so no device of
+    /// the account could open a pairing request, or it does not serve the
+    /// account (RFC 0019, "In the protocol").
+    UnknownMailbox,
+    /// The request id names no open pairing request or wait this connection
+    /// may answer or ask about, or the member id no open wait for the
+    /// account (RFC 0019, "In the protocol").
+    UnknownRequest,
     /// The backend failed or timed out. Nothing was appended.
     Unavailable,
 }
@@ -75,6 +83,8 @@ impl ErrorCode {
             ErrorCode::Compacted => "compacted",
             ErrorCode::BadCursor => "bad_cursor",
             ErrorCode::RateLimited => "rate_limited",
+            ErrorCode::UnknownMailbox => "unknown_mailbox",
+            ErrorCode::UnknownRequest => "unknown_request",
             ErrorCode::Unavailable => "unavailable",
         }
     }

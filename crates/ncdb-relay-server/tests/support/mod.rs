@@ -8,6 +8,7 @@
 pub mod space;
 
 pub mod http;
+pub mod mailbox;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -100,6 +101,21 @@ pub async fn server_with_max_handshakes(max: usize) -> (SocketAddr, TempDir) {
 /// "Admission tokens").
 pub async fn server_with_admission_keys(keys: BTreeSet<[u8; 32]>) -> (SocketAddr, TempDir) {
     configured(|config| config.admission_keys = keys, |server| server).await
+}
+
+/// As [`server`], also serving the account of this identity, and with
+/// `settings` applied to the relay core's configuration (RFC 0019, "Which
+/// accounts have a mailbox").
+pub async fn server_serving(
+    identity: [u8; 32],
+    settings: impl FnOnce(&mut ncdb_relay::Config),
+    configure: impl FnOnce(Server<SqliteStore>) -> Server<SqliteStore>,
+) -> (SocketAddr, TempDir) {
+    let settings = |config: &mut ncdb_relay::Config| {
+        config.allowed_accounts.insert(identity);
+        settings(config);
+    };
+    configured(settings, configure).await
 }
 
 async fn server_with(

@@ -29,6 +29,11 @@
 //! [`Relay::begin_upload`], [`Relay::fill_upload`], [`Relay::push_frames`],
 //! [`Relay::begin_download`] and [`Relay::download`].
 //!
+//! An account's pairing mailbox (RFC 0019, "R1. A pairing mailbox per
+//! account") is [`pairing`]: who follows it, who posts to it and who
+//! answers, its limits and its lifetime. Its backend interface is
+//! [`store::pairing::PairingStore`], apart from [`store::RelayStore`].
+//!
 //! **What this does not do yet.** No restore procedure beyond drawing a
 //! new epoch.
 
@@ -41,6 +46,7 @@ mod keys_page;
 mod known;
 mod large;
 pub mod page;
+pub mod pairing;
 pub mod record;
 mod relay;
 mod removal;
