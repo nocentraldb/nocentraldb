@@ -85,16 +85,17 @@ test("RFC 0010: a linked or paired database creates no account space before the 
   recorded("0010", ["NOC-266", "NOC-310", "NOC-311"]);
 });
 
-test("RFC 0009's error table names the codes of NOC-169, NOC-177 and NOC-267", () => {
+test("RFC 0009's error table names the codes of NOC-169, NOC-177, NOC-267 and NOC-710", () => {
   const text = section(rfc("0009"), "errors");
   assert.match(text, /`members\.remove`[^|]*itself[^|]*`space\.leave/);
   assert.match(text, /not a current member of the space/);
   assert.match(text, /last admin[^|]*lowers its own role/);
   assert.match(text, /waiting to be paired[^|]*creates no space/);
-  assert.match(text, /recovery code[^|]*database that exists/);
+  assert.match(text, /recovery code to a database that holds an account/);
+  assert.match(text, /waiting to be paired that a device of the account has already added to spaces/);
   assert.match(text, /may or may not have run/);
   assert.match(text, /lock differs from the owning tab's/);
-  recorded("0009", ["NOC-169", "NOC-177", "NOC-267"]);
+  recorded("0009", ["NOC-169", "NOC-177", "NOC-267", "NOC-710"]);
 });
 
 test("RFC 0005: every sealed change of a space of another model parks, whatever its key 64 says", () => {
