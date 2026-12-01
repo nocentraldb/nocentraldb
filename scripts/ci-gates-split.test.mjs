@@ -75,13 +75,23 @@ const moon = (...args) => {
   return JSON.parse(run.stdout);
 };
 
-/** Every task moon knows, or those a query selects, as `project:task`. */
+/** Every task moon knows, or those a query selects, by `project:task`. */
 const tasks = (query) =>
-  Object.entries(moon("query", "tasks", ...(query ? [query] : [])).tasks)
-    .flatMap(([project, byId]) =>
-      Object.keys(byId).map((t) => `${project}:${t}`),
-    )
-    .sort();
+  new Map(
+    Object.entries(
+      moon("query", "tasks", ...(query ? [query] : [])).tasks,
+    ).flatMap(([project, byId]) =>
+      Object.entries(byId).map(([id, task]) => [`${project}:${id}`, task]),
+    ),
+  );
+
+/** The tasks that run nothing themselves, such as every project's `gates`. */
+const noops = () =>
+  new Set(
+    [...tasks().entries()]
+      .filter(([, task]) => task.command === "noop" && !task.script)
+      .map(([target]) => target),
+  );
 
 /**
  * The targets `moon exec <targets> --query <query>` starts from: each
@@ -89,7 +99,7 @@ const tasks = (query) =>
  * query selects it. The query filters the targets, not their dependencies.
  */
 const selected = ({ targets, query }) => {
-  const pool = tasks(query);
+  const pool = [...tasks(query).keys()];
   return targets.flatMap((target) =>
     target.startsWith(":")
       ? pool.filter((id) => id.endsWith(target))
@@ -97,7 +107,11 @@ const selected = ({ targets, query }) => {
   );
 };
 
-/** The tasks the action graph of `targets` runs, as a sorted list. */
+/**
+ * The tasks the action graph of `targets` runs, as a sorted list, without
+ * the no-op tasks that only collect others: `pnpm gates` reaches
+ * `ncdb-core:gates`, a part reaches `ncdb-core:gates-native` instead.
+ */
 const runs = (targets) => {
   assert.ok(targets.length > 0, "no target selected");
   const { data } = moon("action-graph", "--json", ...targets);
@@ -105,10 +119,13 @@ const runs = (targets) => {
     ...new Set(
       Object.values(data)
         .filter((node) => node.action === "run-task")
-        .map((node) => node.params.target),
+        .map((node) => node.params.target)
+        .filter((target) => !NOOPS.has(target)),
     ),
   ].sort();
 };
+
+const NOOPS = noops();
 
 /** The CI jobs that run a part of the gate, with the script each runs. */
 const parts = () =>
