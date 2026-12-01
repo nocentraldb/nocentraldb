@@ -69,6 +69,10 @@ const fake = (status: Record<string, unknown> = NEW) => {
   return { core, calls, send };
 };
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 test("a space comes with its status, read with space.status.current()", async () => {
   const { core, calls } = fake();
   const db = await connect(core, { model, lock });
@@ -100,6 +104,8 @@ test("a space comes with its status, read with space.status.current()", async ()
 });
 
 test("its values keep their details: reasons, refusals, a newer model, provisional erasures", async () => {
+  // The clock stands still, so the erasure's age reads as the core sent it.
+  vi.useFakeTimers();
   const erasure = {
     change: CHANGE,
     age: 1500,
@@ -135,10 +141,6 @@ test("missingPersonKeys counts the person keys the device does not hold", async 
   const status = (await db.spaces.get(SPACE)).status.current();
   expect(status.missingPersonKeys).toBe(2);
   expectTypeOf(status.missingPersonKeys).toEqualTypeOf<number>();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 // NOC-742: the core sends a new status when something in it changes, not

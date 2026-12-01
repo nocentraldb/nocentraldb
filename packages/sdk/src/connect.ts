@@ -33,7 +33,12 @@ import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
-import { notify, spaceStatusOf, syncStatusOf } from "./reports.ts";
+import {
+  agedBy,
+  notify,
+  spaceStatusOf,
+  syncStatusOf,
+} from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
 import { spaceListOf } from "./spaceList.ts";
@@ -235,17 +240,24 @@ export const connect = async (
   const isConfirmed = async (change: string) =>
     (await ask("sync.isConfirmed", { change })) === true;
 
-  // Each space's newest status and who follows it, shared by every handle
-  // of the space: the core answers `space.status` with it, and sends a
-  // `spaceStatus` event whenever it changes.
+  // Each space's newest status, when it came, and who follows it, shared
+  // by every handle of the space: the core answers `space.status` with it,
+  // and sends a `spaceStatus` event whenever it changes. A provisional
+  // erasure's age growing with the clock is no change (NOC-742), so
+  // `current()` adds the time since the status came.
   const statuses = new Map<
     Id,
-    { status: SpaceStatus; listeners: Set<(status: SpaceStatus) => void> }
+    {
+      status: SpaceStatus;
+      at: number;
+      listeners: Set<(status: SpaceStatus) => void>;
+    }
   >();
   const statusChanged = (id: Id, raw: unknown) => {
     const entry = statuses.get(id);
     if (entry === undefined) return;
     entry.status = spaceStatusOf(raw);
+    entry.at = Date.now();
     notify(entry.listeners, entry.status);
   };
   /** A handle of the space `id`, with its status, which the core follows from now on. */
@@ -254,9 +266,14 @@ export const connect = async (
     const raw = await ask("space.status", { space: id });
     const entry = statuses.get(id);
     if (entry === undefined) {
-      statuses.set(id, { status: spaceStatusOf(raw), listeners: new Set() });
+      statuses.set(id, {
+        status: spaceStatusOf(raw),
+        at: Date.now(),
+        listeners: new Set(),
+      });
     } else {
       entry.status = spaceStatusOf(raw);
+      entry.at = Date.now();
     }
     return space(id);
   };
@@ -554,7 +571,13 @@ export const connect = async (
         takeBack: takeBackOf(ask, id),
       },
       status: {
-        current: () => (statuses.get(id) as { status: SpaceStatus }).status,
+        current: () => {
+          const { status, at } = statuses.get(id) as {
+            status: SpaceStatus;
+            at: number;
+          };
+          return agedBy(status, Date.now() - at);
+        },
         subscribe: (listener) => {
           const entry = statuses.get(id);
           if (entry === undefined || closed) return () => {};
