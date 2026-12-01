@@ -1,6 +1,6 @@
 // `nc.deleteDatabase` (RFC 0009, "Deleting a database"; NOC-531): deletes
 // a closed database with its keys, in a browser or through a native core.
-// deleteWorker.ts says how.
+// deleteWorker.ts says how. Its file name is one word, as every module the API report names (site/src/api-reference.mjs).
 
 import { deleteNative, deleteWith, type Platform } from "./deleteWorker.ts";
 import { browserMarkers } from "./markers.ts";

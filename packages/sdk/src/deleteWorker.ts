@@ -13,7 +13,7 @@
 
 import { decode, encode } from "./cbor.ts";
 import type { Core } from "./connect.ts";
-import type { DeleteOptions } from "./deleteDatabase.ts";
+import type { DeleteOptions } from "./deletion.ts";
 import { NcError } from "./error.ts";
 import type { NativeCore } from "./native.ts";
 import { deleterOf } from "./nativeStart.ts";
