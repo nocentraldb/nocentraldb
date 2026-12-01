@@ -298,7 +298,8 @@ impl Db {
                 .finish()
                 .await;
         }
-        Db::open_with(options, None, &keys::store::platform).await
+        let opened = Db::open_with(options, None, &keys::store::platform)?;
+        opened.finish().await
     }
 
     /// Opens the database with keys from `store` in place of the
@@ -306,8 +307,9 @@ impl Db {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn open_with_store(options: OpenOptions, store: &Store<'_>) -> Result<Db, Error> {
         // A native key record is kept without waiting.
+        let opened = Db::open_with(options, None, store)?;
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        match std::pin::pin!(Db::open_with(options, None, store)).poll(&mut cx) {
+        match std::pin::pin!(opened.finish()).poll(&mut cx) {
             std::task::Poll::Ready(opened) => opened,
             std::task::Poll::Pending => unreachable!("a native open never waits"),
         }
@@ -325,15 +327,20 @@ impl Db {
         account: ed25519_dalek::SigningKey,
     ) -> Result<Db, Error> {
         let keys = Keys::of_account(Secrets::new(signing, agreement), account);
-        Db::open_with(options, Some(keys), &keys::store::platform).await
+        let opened = Db::open_with(options, Some(keys), &keys::store::platform)?;
+        opened.finish().await
     }
 
-    async fn open_with(
+    /// Opens the database without waiting; the caller awaits
+    /// [`Opened::finish`] in a statement of its own, so that the keystore,
+    /// which is not `Sync`, is not held across it and `Db::open` stays
+    /// `Send`.
+    fn open_with(
         options: OpenOptions,
         given: Option<Keys>,
         store: &Store<'_>,
-    ) -> Result<Db, Error> {
-        Db::open_placed(options, given, store, None)?.finish().await
+    ) -> Result<Opened, Error> {
+        Db::open_placed(options, given, store, None)
     }
 
     /// Opens the database at the place the options name; a browser
