@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use ncdb_core::cbor::{self, Key, Value};
 use ncdb_core::ids::SpaceId;
 
+pub(crate) mod pairing;
+
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
 
