@@ -92,7 +92,10 @@ test("RFC 0009's error table names the codes of NOC-169, NOC-177, NOC-267 and NO
   assert.match(text, /last admin[^|]*lowers its own role/);
   assert.match(text, /waiting to be paired[^|]*creates no space/);
   assert.match(text, /recovery code to a database that holds an account/);
-  assert.match(text, /waiting to be paired that a device of the account has already added to spaces/);
+  assert.match(
+    text,
+    /waiting to be paired that a device of the account has already added to spaces/,
+  );
   assert.match(text, /may or may not have run/);
   assert.match(text, /lock differs from the owning tab's/);
   recorded("0009", ["NOC-169", "NOC-177", "NOC-267", "NOC-710"]);
