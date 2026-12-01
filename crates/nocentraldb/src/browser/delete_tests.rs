@@ -2,7 +2,9 @@
 //! and its keys in IndexedDB. A database that reached a relay and holds
 //! changes no relay confirmed is refused unless the app discards them, and
 //! one this worker has open is never deleted. They need OPFS in a dedicated
-//! worker: the `sdk-keys` step of browser-view.yml runs them in Chromium.
+//! worker, which Node lacks, so they are `#[ignore]`d in the gates as every
+//! OPFS test of `browser::tests` is; the `sdk-keys` step of browser-view.yml
+//! runs them with `--include-ignored` in Chromium.
 
 use ncdb_core::view::browser::exists;
 use wasm_bindgen_test::wasm_bindgen_test as test;
