@@ -283,6 +283,7 @@ fn debug_output_holds_no_sealed_bytes() {
 fn leaked(byte: u8) -> [String; 4] {
     let run = [byte; 12];
     let listed = format!("{run:?}");
+    let listed = listed.trim_matches(['[', ']']);
     let hex: String = run.iter().map(|b| format!("{b:02x}")).collect();
     let base64 = match byte {
         0xEE => "7u7u7u7u7u7u7u7u",
@@ -290,7 +291,7 @@ fn leaked(byte: u8) -> [String; 4] {
         _ => unreachable!("only the bytes this test seals"),
     };
     [
-        listed[1..listed.len() - 1].to_string(),
+        listed.to_string(),
         hex.to_uppercase(),
         hex,
         base64.to_string(),
