@@ -69,8 +69,11 @@ pub fn record(number: u64) -> MailboxRecord {
 /// An agent of the account.
 pub fn agent(who: Who) -> Certificate {
     let account = account_key(1);
-    Certificate::sign(&account, key(who).id(), MemberKind::Agent)
-        .with_statement(statement(&recovery(), &account, 1))
+    Certificate::sign(&account, key(who).id(), MemberKind::Agent).with_statement(statement(
+        &recovery(),
+        &account,
+        1,
+    ))
 }
 
 /// A relay on a fresh SQLite database that serves the account by its

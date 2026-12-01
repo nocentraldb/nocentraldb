@@ -10,9 +10,9 @@ mod support;
 
 use ncdb_core::change::Change;
 use ncdb_core::membership::{Certificate, MemberKind};
+use ncdb_relay::conformance::block_on;
 use ncdb_relay::store::{Admitted, RelayStore};
 use ncdb_relay::{ErrorCode, Relay};
-use ncdb_relay::conformance::block_on;
 use support::genesis::genesis_of;
 use support::mailbox::{
     LIFE, START, account_key, agent, device, identity, member, record, relay, set_now,
@@ -104,11 +104,8 @@ fn a_record_of_another_statement_or_badly_signed_is_not_allowed() {
     assert_eq!(followed, Err(ErrorCode::NotAllowed));
     let mut forged = record(1);
     forged.mailbox_key[0] ^= 1;
-    let followed = block_on(relay.follow_mailbox(
-        member(PHONE),
-        &device(PHONE, 1).encode(),
-        &forged.encode(),
-    ));
+    let followed =
+        block_on(relay.follow_mailbox(member(PHONE), &device(PHONE, 1).encode(), &forged.encode()));
     assert_eq!(followed, Err(ErrorCode::NotAllowed));
     assert_eq!(
         block_on(relay.mailbox(identity())),
@@ -163,7 +160,11 @@ fn a_relay_keeps_no_mailbox_for_an_account_it_does_not_serve() {
 #[test]
 fn an_account_with_a_member_in_a_space_the_relay_holds_is_served() {
     let (listing, dir) = relay();
-    let pushed = push_one(&listing, LAPTOP, &genesis_of(LAPTOP, device(LAPTOP, 1), [3; 16]));
+    let pushed = push_one(
+        &listing,
+        LAPTOP,
+        &genesis_of(LAPTOP, device(LAPTOP, 1), [3; 16]),
+    );
     assert!(matches!(pushed, ncdb_relay::Pushed::Accepted(1)));
     // The same storage, under a relay that lists no account.
     let mut config = listing.config().clone();

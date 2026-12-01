@@ -7,8 +7,8 @@ mod support;
 
 use ncdb_relay::conformance::block_on;
 use ncdb_relay::pairing::{PairingError, Status};
-use ncdb_relay::store::pairing::RequestId;
 use ncdb_relay::sqlite::SqliteStore;
+use ncdb_relay::store::pairing::RequestId;
 use ncdb_relay::{ErrorCode, Relay};
 use support::mailbox::{
     LIFE, START, device, identity, member, record, relay, sealed_answer, sealed_request, set_now,
@@ -74,8 +74,7 @@ fn sealed_bytes_of_another_length_are_malformed() {
     assert_eq!(posted, Err(code(ErrorCode::Malformed)));
     let posted = block_on(relay.request_pairing(member(NEW), identity(), sealed_request(1)));
     let id = posted.unwrap().id;
-    let answered =
-        block_on(relay.answer_pairing(Some(identity()), id, Some(vec![1; 399])));
+    let answered = block_on(relay.answer_pairing(Some(identity()), id, Some(vec![1; 399])));
     assert_eq!(answered, Err(ErrorCode::Malformed));
     block_on(relay.wait_pairing(member(NEW + 1), identity())).unwrap();
     let sent = block_on(relay.send_pairing(Some(identity()), member(NEW + 1), vec![1; 397]));
@@ -102,7 +101,9 @@ fn a_ninth_open_one_waits_until_the_oldest_lapses() {
     // The oldest lapses at START + LIFE: 539.5 seconds from now, rounded up.
     assert_eq!(ninth, Err(rate_limited(Some(540))));
     set_now(START + LIFE);
-    assert!(block_on(relay.request_pairing(member(NEW + 8), identity(), sealed_request(9))).is_ok());
+    assert!(
+        block_on(relay.request_pairing(member(NEW + 8), identity(), sealed_request(9))).is_ok()
+    );
 }
 
 #[test]
@@ -113,7 +114,9 @@ fn a_follower_answers_a_request_once_and_its_poster_reads_the_answer() {
         .id;
     assert_eq!(
         block_on(relay.pairing_status(member(NEW), id)),
-        Ok(Status::Open { until: START + LIFE })
+        Ok(Status::Open {
+            until: START + LIFE
+        })
     );
     let answered = block_on(relay.answer_pairing(Some(identity()), id, Some(sealed_answer(2))));
     assert_eq!(answered, Ok(member(NEW)));
@@ -125,7 +128,11 @@ fn a_follower_answers_a_request_once_and_its_poster_reads_the_answer() {
         block_on(relay.pairing_status(member(NEW), id)),
         Ok(Status::Answered(Some(sealed_answer(2))))
     );
-    assert!(block_on(relay.open_requests(Some(identity()))).unwrap().is_empty());
+    assert!(
+        block_on(relay.open_requests(Some(identity())))
+            .unwrap()
+            .is_empty()
+    );
     // Another member asks about a request it did not post.
     assert_eq!(
         block_on(relay.pairing_status(member(NEW + 1), id)),
@@ -176,8 +183,14 @@ fn a_declined_request_tells_its_poster_without_bytes() {
 #[test]
 fn a_wait_is_answered_by_member_id_and_closes() {
     let (relay, _dir) = followed();
-    let id = block_on(relay.wait_pairing(member(NEW), identity())).unwrap().id;
-    assert!(block_on(relay.open_requests(Some(identity()))).unwrap().is_empty());
+    let id = block_on(relay.wait_pairing(member(NEW), identity()))
+        .unwrap()
+        .id;
+    assert!(
+        block_on(relay.open_requests(Some(identity())))
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         block_on(relay.send_pairing(Some(identity()), member(NEW), sealed_answer(4))),
         Ok(id)
@@ -241,17 +254,19 @@ fn a_sweep_deletes_what_lapsed_by_the_relays_clock() {
     set_now(START + LIFE);
     let lapsed = block_on(relay.sweep_pairings()).unwrap();
     assert_eq!(lapsed.len(), 1);
-    assert_eq!((lapsed[0].id, lapsed[0].open, lapsed[0].wait), (id, true, false));
+    assert_eq!(
+        (lapsed[0].id, lapsed[0].open, lapsed[0].wait),
+        (id, true, false)
+    );
 }
 
 #[test]
 fn debug_output_holds_no_sealed_bytes() {
     let (relay, _dir) = followed();
-    let posted = block_on(relay.request_pairing(member(NEW), identity(), sealed_request(0xEE)))
-        .unwrap();
+    let posted =
+        block_on(relay.request_pairing(member(NEW), identity(), sealed_request(0xEE))).unwrap();
     let open = block_on(relay.open_requests(Some(identity()))).unwrap();
-    block_on(relay.answer_pairing(Some(identity()), posted.id, Some(sealed_answer(0xDD))))
-        .unwrap();
+    block_on(relay.answer_pairing(Some(identity()), posted.id, Some(sealed_answer(0xDD)))).unwrap();
     let status = block_on(relay.pairing_status(member(NEW), posted.id)).unwrap();
     let shown = format!("{posted:?} {open:?} {status:?}");
     assert!(!shown.contains("238") && !shown.to_lowercase().contains("eeee"));
