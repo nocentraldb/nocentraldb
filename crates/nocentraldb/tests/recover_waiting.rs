@@ -132,6 +132,8 @@ fn a_database_that_holds_an_account_still_refuses_the_recovery_code() {
 
 /// The open that may replace a key record awaits it without holding the
 /// keystore, so its future stays `Send`, as the Tauri plugin needs it.
+/// In the browser no future is `Send`.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn opening_is_send() {
     fn send<T: Send>(_: &T) {}
