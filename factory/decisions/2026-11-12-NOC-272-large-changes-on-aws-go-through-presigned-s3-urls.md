@@ -11,4 +11,4 @@
 
   Presigning leaves the backend's `tokens` table unused behind API Gateway. pm takes its removal to the owner as its own question; this change does not delete it.
 - Instead of: serving the token URLs through a second, HTTP API in front of the same function, which RFC 0007 does not describe and which would pass large frames through Lambda; or marking an upload filled through an S3 event, which adds a trigger and a second function.
-- Topics: relay, aws, s3, large-changes
+- Topics: relay, aws, s3, large-changes, impl
