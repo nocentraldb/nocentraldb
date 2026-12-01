@@ -16,6 +16,9 @@
   "scripts": {
     "gates": "moon exec :gates --force --base HEAD --head HEAD --on-failure continue --summary normal",
     "gates:dev": "moon run :gates",
+    "gates:core-native": "moon exec repo:gates-core-native --force --base HEAD --head HEAD --on-failure continue --summary normal",
+    "gates:core-wasm": "moon exec repo:gates-core-wasm --force --base HEAD --head HEAD --on-failure continue --summary normal",
+    "gates:other": "moon exec :gates repo:gates-core-other --query 'project!=ncdb-core' --force --base HEAD --head HEAD --on-failure continue --summary normal",
     "decisions": "node scripts/decisions.mjs",
     "texts": "node scripts/texts.mjs"
   },
