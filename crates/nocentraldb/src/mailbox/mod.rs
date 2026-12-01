@@ -131,6 +131,14 @@ pub(crate) struct Received {
     pub(crate) invitation: Invitation,
 }
 
+/// The open requests hold no reading of the clock: their times are the
+/// relay's, as it sent them.
+impl crate::sync::Same for Vec<Received> {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
 /// This database's own open request.
 pub(crate) struct Outgoing {
     pub(crate) id: [u8; 16],
