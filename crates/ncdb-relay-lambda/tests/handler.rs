@@ -384,3 +384,37 @@ async fn a_kept_record_names_the_member_and_every_space_it_subscribed_to() {
     assert_eq!(kept.member, Some(member));
     assert_eq!(kept.spaces, [stays, left]);
 }
+
+/// The AWS backend keeps no pairing mailbox until NOC-731: every pairing
+/// request of RFC 0019 is answered `unknown_mailbox`, and the log line
+/// names its type and never its sealed bytes.
+#[tokio::test]
+async fn a_pairing_request_is_answered_unknown_mailbox_until_the_aws_backend_keeps_one() {
+    let (handler, _dir) = handler();
+    let now = ncdb_relay_lambda::contract::now();
+    let member = Connection {
+        stage: Stage::Member(MemberId([0x10; 32])),
+        connected_at: now,
+        expires_at: now + MAX_CONNECTION_AGE,
+    };
+    handler.connections().put(RECORDED, member).await.unwrap();
+    let request = Value::Map(
+        [
+            (Key::Unsigned(1), Value::Text("request-pairing".into())),
+            (Key::Unsigned(2), Value::Unsigned(9)),
+            (Key::Unsigned(3), Value::Bytes(vec![0x19; 32])),
+            (Key::Unsigned(4), Value::Bytes(vec![0xEE; 317])),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let body = ncdb_relay::wire::to_text(&cbor::encode(&request));
+    let line = handler.handle(live(&MESSAGE.replace(HELLO, &body))).await;
+    let posts = posts(handler_api(&handler));
+    assert_eq!(posts.len(), 1);
+    assert_eq!(kind(&posts[0].1), "error");
+    assert_eq!(code(&posts[0].1), "unknown_mailbox");
+    assert_eq!(field(&posts[0].1, 2), Some(&Value::Unsigned(9)));
+    assert_eq!(line.kind, Some("request-pairing"));
+    assert!(!line.to_string().to_lowercase().contains("eeee"));
+}
