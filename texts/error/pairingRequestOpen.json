@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingRequestOpen",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this database has a pairing request open; withdraw it before it asks again",
+  "when": "Account::request_pairing (db.account.requestPairing) while an earlier request of this database is open, which the relay answers with rate_limited."
+}

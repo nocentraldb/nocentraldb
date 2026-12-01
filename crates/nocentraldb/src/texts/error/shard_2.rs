@@ -95,6 +95,12 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
     format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
 }
 
+/// `answerOfAnotherAccount` (invalidCertificate): PairingRequest::completed
+/// (request.completed) when the answer that came through the relay carries
+/// another recovery key than the identity the app gave.
+pub(crate) const ANSWER_OF_ANOTHER_ACCOUNT: &str =
+    "the pairing answer is of another account than the one this database asked";
+
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
 /// removed_member for.

@@ -418,6 +418,8 @@ pub(crate) enum Answer {
     /// mailbox.
     PairingClosed {
         id: [u8; 16],
+        /// Why: the SDK forgets a closed request whatever the reason.
+        #[cfg_attr(not(test), allow(dead_code))]
         reason: String,
     },
     /// `pong`, `ok` or a type this SDK does not read.

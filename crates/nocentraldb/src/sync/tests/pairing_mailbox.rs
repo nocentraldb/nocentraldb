@@ -34,6 +34,26 @@ async fn laptop(relay: &LocalRelay) -> (Db, crate::Space) {
     (laptop, project)
 }
 
+/// The request `db` posts to the account `identity`, once a device of the
+/// account follows the mailbox: until then, the relay holds no record and
+/// answers `unknown_mailbox`.
+async fn posted(db: &Db, identity: &str) -> crate::PairingRequest {
+    let start = std::time::Instant::now();
+    loop {
+        match db.account().request_pairing(identity).await {
+            Ok(request) => return request,
+            Err(error) if error.code() == ErrorCode::UnknownMailbox => {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no mailbox in time"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+}
+
 /// The next list of requests the stream yields that holds `count`.
 async fn requests(
     stream: &mut (impl futures_core::Stream<Item = Vec<IncomingPairing>> + Unpin),
@@ -60,10 +80,13 @@ async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
     assert!(requests(&mut followed, 0).await.is_empty());
 
     let phone = waiting(&relay.url()).await;
-    let request = phone.account().request_pairing(&identity).await.unwrap();
+    let request = posted(&phone, &identity).await;
     let invitation = now(phone.invitation());
     assert_eq!(request.fingerprint(), invitation.fingerprint());
-    assert_eq!(request.fingerprint_words(), invitation.fingerprint().words());
+    assert_eq!(
+        request.fingerprint_words(),
+        invitation.fingerprint().words()
+    );
 
     let shown = requests(&mut followed, 1).await;
     let chosen = &shown[0];
@@ -95,7 +118,10 @@ async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
         .unwrap();
     assert_eq!(notices[0].code, NoticeCode::DevicePaired);
     assert_eq!(phone.account().identity(), Some(identity));
-    assert!(requests(&mut followed, 0).await.is_empty(), "the request closed");
+    assert!(
+        requests(&mut followed, 0).await.is_empty(),
+        "the request closed"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -113,7 +139,7 @@ async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
     )
     .await
     .unwrap();
-    let request = agent.account().request_pairing(&identity).await.unwrap();
+    let request = posted(&agent, &identity).await;
     let shown = requests(&mut followed, 1).await;
     assert_eq!(shown[0].kind(), PairKind::Agent);
     let [first, second] = shown[0].challenge();
@@ -133,7 +159,7 @@ async fn a_declined_request_fails_its_completion_and_leaves_the_list() {
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().subscribe();
     let phone = waiting(&relay.url()).await;
-    let request = phone.account().request_pairing(&identity).await.unwrap();
+    let request = posted(&phone, &identity).await;
     let shown = requests(&mut followed, 1).await;
     shown[0].decline().await.unwrap();
     let failed = request.completed().await.unwrap_err();
@@ -149,7 +175,7 @@ async fn a_withdrawn_request_leaves_the_list() {
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().subscribe();
     let phone = waiting(&relay.url()).await;
-    let request = phone.account().request_pairing(&identity).await.unwrap();
+    let request = posted(&phone, &identity).await;
     requests(&mut followed, 1).await;
     request.withdraw().await.unwrap();
     assert!(requests(&mut followed, 0).await.is_empty());
@@ -162,7 +188,7 @@ async fn a_request_already_answered_is_accepted_no_more() {
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().subscribe();
     let phone = waiting(&relay.url()).await;
-    let request = phone.account().request_pairing(&identity).await.unwrap();
+    let request = posted(&phone, &identity).await;
     let shown = requests(&mut followed, 1).await;
     shown[0].decline().await.unwrap();
     let [first, second] = shown[0].challenge();

@@ -61,10 +61,7 @@ fn the_relay_reads_what_a_device_of_the_account_sends() {
             record: vec![0x04; 50]
         }
     );
-    assert_eq!(
-        read(unfollow_mailbox(9)),
-        Sent::UnfollowMailbox { req: 9 }
-    );
+    assert_eq!(read(unfollow_mailbox(9)), Sent::UnfollowMailbox { req: 9 });
     assert_eq!(
         read(answer_pairing(10, &ID, Some(&[0x05; 398]))),
         Sent::AnswerPairing {
@@ -109,7 +106,13 @@ fn the_sdk_reads_what_the_relay_sends() {
         }
         _ => panic!("pairing-request"),
     }
-    match decode(&relay::pairing_answer(None, RequestId(ID), Some(&[0x05; 398]))).unwrap() {
+    match decode(&relay::pairing_answer(
+        None,
+        RequestId(ID),
+        Some(&[0x05; 398]),
+    ))
+    .unwrap()
+    {
         Answer::PairingAnswer { req, id, sealed } => {
             assert_eq!((req, id, sealed), (None, ID, Some(vec![0x05; 398])));
         }

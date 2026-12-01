@@ -57,11 +57,7 @@ pub(crate) fn answer_pairing(req: u64, id: &[u8; 16], sealed: Option<&[u8]>) -> 
 
 /// `pairing-status {req, request id}`.
 pub(crate) fn pairing_status(req: u64, id: &[u8; 16]) -> Vec<u8> {
-    message(
-        "pairing-status",
-        Some(req),
-        vec![Value::Bytes(id.to_vec())],
-    )
+    message("pairing-status", Some(req), vec![Value::Bytes(id.to_vec())])
 }
 
 /// `withdraw-pairing {req, request id}`.

@@ -1,0 +1,7 @@
+{
+  "id": "error.fingerprintWordWrong",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "word {position} does not match the new device's fingerprint, and the request stays open for a corrected answer",
+  "when": "IncomingPairing::accept (request.accept) when a word typed from the new device's screen is not its fingerprint word at that position; it names the position, never a word."
+}

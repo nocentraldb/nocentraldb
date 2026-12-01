@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingNeedsRelay",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this database syncs with no relay, so it pairs nobody through one",
+  "when": "Account::request_pairing (db.account.requestPairing) and IncomingPairing::accept or decline on a database opened without a relay."
+}

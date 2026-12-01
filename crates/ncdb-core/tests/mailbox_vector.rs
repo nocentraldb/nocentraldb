@@ -56,7 +56,9 @@ fn member() -> MemberKey {
 fn answer_bytes() -> Vec<u8> {
     let text = ANSWER_TEXT.trim().strip_prefix("ncdb-pair-1:").unwrap();
     let text: String = text.to_owned();
-    data_encoding::BASE64URL_NOPAD.decode(text.as_bytes()).unwrap()
+    data_encoding::BASE64URL_NOPAD
+        .decode(text.as_bytes())
+        .unwrap()
 }
 
 fn request_ikm() -> [u8; 32] {

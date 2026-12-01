@@ -8,6 +8,13 @@
 pub(crate) const PAIR_NEEDS_ACCOUNT_KEY: &str =
     "this database holds no account key, so it pairs nobody";
 
+/// `fingerprintWordWrong` (invalidValue): IncomingPairing::accept
+/// (request.accept) when a word typed from the new device's screen is not its
+/// fingerprint word at that position; it names the position, never a word.
+pub(crate) fn fingerprint_word_wrong(position: impl std::fmt::Display) -> String {
+    format!("word {position} does not match the new device's fingerprint, and the request stays open for a corrected answer")
+}
+
 /// `noWebCrypto` (keyStoreUnavailable): nc.open in a browser context without
 /// WebCrypto, which wraps the member's keys.
 pub(crate) const NO_WEB_CRYPTO: &str =
@@ -83,6 +90,12 @@ pub(crate) fn space_of_another_model(id: impl std::fmt::Display, space_model: im
     format!("the space {id} is of the model {space_model}, the lock is of the model {lock_model}")
 }
 
+/// `pairingRequestOpen` (notAllowed): Account::request_pairing
+/// (db.account.requestPairing) while an earlier request of this database is
+/// open, which the relay answers with rate_limited.
+pub(crate) const PAIRING_REQUEST_OPEN: &str =
+    "this database has a pairing request open; withdraw it before it asks again";
+
 /// `recoveryOntoWaitingWithSpaces` (invalidValue): Opening with a recovery code
 /// a database that waits to be paired and that a device of the account already
 /// added to spaces, which hold its member key.
@@ -114,6 +127,19 @@ pub(crate) const RECOVERY_ONTO_EXISTING: &str =
 pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
 }
+
+/// `mailboxRecordDoesNotHold` (invalidCertificate): Account::request_pairing
+/// (db.account.requestPairing) when the mailbox record the relay gives does not
+/// verify under the identity: its statement is of another account, or the
+/// account key did not sign its mailbox key.
+pub(crate) const MAILBOX_RECORD_DOES_NOT_HOLD: &str =
+    "the relay's mailbox record does not hold for this account, so nothing was sealed to it";
+
+/// `pairingNeedsRelay` (notAllowed): Account::request_pairing
+/// (db.account.requestPairing) and IncomingPairing::accept or decline on a
+/// database opened without a relay.
+pub(crate) const PAIRING_NEEDS_RELAY: &str =
+    "this database syncs with no relay, so it pairs nobody through one";
 
 /// `followPluginLater` (notAllowed): References::follow
 /// (space.references.follow) on an end of an edge with a set plugin field:
@@ -151,6 +177,12 @@ pub(crate) fn not_an_id(name: impl std::fmt::Display, len: impl std::fmt::Displa
 /// account key statement the invitation carries does not verify.
 pub(crate) const STATEMENT_DOES_NOT_VERIFY: &str =
     "the account key statement does not verify";
+
+/// `unknownMailbox` (unknownMailbox): Account::request_pairing
+/// (db.account.requestPairing) when the relay answers unknown_mailbox: it does
+/// not serve the account, or no device of the account followed its mailbox yet.
+pub(crate) const UNKNOWN_MAILBOX: &str =
+    "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes";
 
 /// `recoveryWordWrong` (invalidValue): RecoveryCode::confirm (code.confirm)
 /// when a word typed back is not the code's word at its position; it names the

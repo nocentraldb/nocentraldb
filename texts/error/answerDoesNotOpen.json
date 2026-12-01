@@ -1,0 +1,7 @@
+{
+  "id": "error.answerDoesNotOpen",
+  "kind": "error",
+  "code": "invalidCertificate",
+  "text": "the pairing answer through the relay does not open for this database",
+  "when": "PairingRequest::completed (request.completed) when the sealed answer does not open with this member's key for the account it asked, or holds no pairing answer."
+}

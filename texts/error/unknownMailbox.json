@@ -1,0 +1,7 @@
+{
+  "id": "error.unknownMailbox",
+  "kind": "error",
+  "code": "unknownMailbox",
+  "text": "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes",
+  "when": "Account::request_pairing (db.account.requestPairing) when the relay answers unknown_mailbox: it does not serve the account, or no device of the account followed its mailbox yet."
+}

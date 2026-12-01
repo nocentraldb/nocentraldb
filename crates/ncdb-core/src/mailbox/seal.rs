@@ -184,7 +184,13 @@ pub fn seal_request_with_ephemeral(
     ikm: [u8; 32],
 ) -> Result<[u8; SEALED_REQUEST], SealError> {
     let info = request_info(&record.statement.recovery_key, record.statement.number);
-    seal(invitation, REQUEST_PLAINTEXT, &info, &record.mailbox_key, ikm)
+    seal(
+        invitation,
+        REQUEST_PLAINTEXT,
+        &info,
+        &record.mailbox_key,
+        ikm,
+    )
 }
 
 /// Opens a request sealed to `key` for the account `identity` and its
@@ -237,7 +243,11 @@ pub fn open_answer(
     if sealed.len() != SEALED_ANSWER {
         return Err(SealError::Length);
     }
-    open(sealed, &answer_info(identity, member.id()), member.agreement())
+    open(
+        sealed,
+        &answer_info(identity, member.id()),
+        member.agreement(),
+    )
 }
 
 /// Pads `data` to `size` bytes behind its 2-byte length and seals it.
@@ -255,8 +265,8 @@ fn seal<const N: usize>(
     let length = u16::try_from(data.len()).map_err(|_| SealError::TooLong)?;
     plaintext[..2].copy_from_slice(&length.to_be_bytes());
     plaintext[2..2 + data.len()].copy_from_slice(data);
-    let (encapsulated, ciphertext) = envelope::seal_to(&plaintext, info, recipient, ikm)
-        .map_err(|_| SealError::RecipientKey)?;
+    let (encapsulated, ciphertext) =
+        envelope::seal_to(&plaintext, info, recipient, ikm).map_err(|_| SealError::RecipientKey)?;
     let mut sealed = [0u8; N];
     if encapsulated.len() + ciphertext.len() != N {
         return Err(SealError::Length);
@@ -270,8 +280,8 @@ fn seal<const N: usize>(
 /// that is not zero.
 fn open(sealed: &[u8], info: &[u8], secret: &[u8; 32]) -> Result<Vec<u8>, SealError> {
     let (encapsulated, ciphertext) = sealed.split_at(ENCAPSULATED);
-    let plaintext = envelope::open_with(encapsulated, ciphertext, info, secret)
-        .map_err(|_| SealError::Open)?;
+    let plaintext =
+        envelope::open_with(encapsulated, ciphertext, info, secret).map_err(|_| SealError::Open)?;
     let length = match plaintext.get(..2) {
         Some(&[high, low]) => usize::from(u16::from_be_bytes([high, low])),
         _ => return Err(SealError::Open),
