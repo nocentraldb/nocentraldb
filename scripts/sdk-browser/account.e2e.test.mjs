@@ -107,13 +107,18 @@ test("a device removes a lost one from its spaces with the recovery code, which 
           relay: url,
         });
         const invitation = await window.db.invitation();
-        return { asked: String(invitation), shown: invitation.fingerprint };
+        return {
+          asked: String(invitation),
+          shown: invitation.fingerprint,
+          shownWords: invitation.fingerprintWords,
+        };
       },
       { lock, url: relay.url },
     );
     // The laptop reads the digits a person compares with the ones the
-    // phone shows, then pairs it (RFC 0010, step 2; NOC-583).
-    const { paired, read } = await laptop.evaluate(
+    // phone shows, and the same fingerprint as words, then pairs it
+    // (RFC 0010, step 2; NOC-583; RFC 0019, "Where it shows"; NOC-729).
+    const { paired, read, readWords } = await laptop.evaluate(
       async ({ lock, url, asked }) => {
         const { nc, model } = window;
         window.db = await nc.open({ model, lock, name: "laptop", relay: url });
@@ -121,16 +126,21 @@ test("a device removes a lost one from its spaces with the recovery code, which 
         window.project = project.id;
         const invitation = nc.invitation(asked);
         const read = await window.db.account.pairingFingerprint(invitation);
+        const readWords = [
+          ...(await window.db.account.pairingFingerprintWords(invitation)),
+        ];
         const { answer } = await window.db.account.pair({
           kind: "device",
           invitation,
         });
-        return { paired: String(answer), read };
+        return { paired: String(answer), read, readWords };
       },
       { lock, url: relay.url, asked: asked.asked },
     );
     assert.match(asked.shown, /^\d{5}( \d{5}){11}$/);
     assert.equal(read, asked.shown, "the laptop reads the phone's digits");
+    assert.equal(asked.shownWords.length, 32);
+    assert.deepEqual(readWords, asked.shownWords, "and the phone's words");
     // The phone completes the pairing while it syncs (NOC-337). It writes
     // its records into the account space as it completes the pairing and
     // as it takes the project. Once the relay has confirmed them, it
