@@ -68,6 +68,11 @@ pub(crate) const KEYSTORE_OTHER_FAILURE: &str =
 pub(crate) const KIND_DATE: &str =
     "a day";
 
+/// `keyFileUndeletable`: Deleting a database, when the key file the app named
+/// could not be removed.
+pub(crate) const KEY_FILE_UNDELETABLE: &str =
+    "delete the key file";
+
 /// `roleWriter`: The role needed, in roleRequired: a writer or an admin.
 pub(crate) const ROLE_WRITER: &str =
     "a writer or an admin";
@@ -112,6 +117,11 @@ pub(crate) const KIND_OBJECT_ID: &str =
 /// Members::remove.
 pub(crate) const DOING_REMOVE_MEMBERS: &str =
     "removes members";
+
+/// `databaseFileUndeletable`: Deleting a database, when a file of its directory
+/// could not be removed.
+pub(crate) const DATABASE_FILE_UNDELETABLE: &str =
+    "delete the database file";
 
 /// `invitationLength`: Why, in notAnInvitation: its length is not the one its
 /// statement byte gives.

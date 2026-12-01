@@ -1,0 +1,6 @@
+{
+  "id": "part.keyFileUndeletable",
+  "kind": "part",
+  "text": "delete the key file",
+  "when": "Deleting a database, when the key file the app named could not be removed."
+}

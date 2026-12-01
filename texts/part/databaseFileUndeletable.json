@@ -1,0 +1,6 @@
+{
+  "id": "part.databaseFileUndeletable",
+  "kind": "part",
+  "text": "delete the database file",
+  "when": "Deleting a database, when a file of its directory could not be removed."
+}

@@ -77,7 +77,6 @@ mod changes;
 mod clock;
 mod date;
 mod db;
-#[cfg(not(target_arch = "wasm32"))]
 mod delete;
 mod durability;
 mod edge;
