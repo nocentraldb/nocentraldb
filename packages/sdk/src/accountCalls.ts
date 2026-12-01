@@ -108,6 +108,12 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
       (await ask("account.pairingFingerprint", {
         invitation: String(invitation),
       })) as string,
+    pairingFingerprintWords: async (
+      invitation: Invitation,
+    ): Promise<readonly string[]> =>
+      (await ask("account.pairingFingerprintWords", {
+        invitation: String(invitation),
+      })) as readonly string[],
     completePairing: async (answer: PairingAnswer) => {
       const completed = (await ask("account.completePairing", {
         answer: String(answer),
