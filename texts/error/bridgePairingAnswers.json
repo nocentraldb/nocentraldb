@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgePairingAnswers",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "accepting a pairing request takes two of its fingerprint words, at two different positions from 1 to 32",
+  "when": "The bridge, on a request from the TypeScript SDK: account.acceptPairing (request.accept) given answers that are not two words at two different positions from 1 to 32."
+}

@@ -70,7 +70,7 @@ impl Account<'_> {
 }
 
 /// The requests the database holds now, each with new positions to ask.
-fn listed(inner: &Arc<Mutex<Inner>>, received: Vec<Received>) -> Vec<IncomingPairing> {
+pub(crate) fn listed(inner: &Arc<Mutex<Inner>>, received: Vec<Received>) -> Vec<IncomingPairing> {
     received
         .into_iter()
         .map(|received| IncomingPairing {
@@ -82,7 +82,7 @@ fn listed(inner: &Arc<Mutex<Inner>>, received: Vec<Received>) -> Vec<IncomingPai
 }
 
 /// The open requests the device received, oldest first.
-fn open(inner: &Inner) -> Vec<Received> {
+pub(crate) fn open(inner: &Inner) -> Vec<Received> {
     let mut open: Vec<Received> = inner
         .sync
         .as_ref()
@@ -107,16 +107,42 @@ impl PairingRequests<'_> {
     /// dropped.
     pub fn subscribe(&self) -> impl Stream<Item = Vec<IncomingPairing>> + Unpin + use<> {
         let inner = self.db.inner.clone();
-        {
-            let mut locked = lock(&inner);
-            if let Some(sync) = locked.sync.as_mut() {
-                sync.mailbox.followers += 1;
-                sync.mailbox.wake.notify_one();
-            }
-        }
         Followed {
+            following: Following::new(&inner),
             stream: Box::new(crate::sync::follow(&inner, open)),
             inner,
+        }
+    }
+}
+
+/// Keeps the device following the mailbox while it is held: one follower
+/// of the requests.
+pub(crate) struct Following(Arc<Mutex<Inner>>);
+
+impl Following {
+    /// One more follower of the requests of the database `inner`.
+    pub(crate) fn new(inner: &Arc<Mutex<Inner>>) -> Following {
+        let mut locked = lock(inner);
+        if let Some(sync) = locked.sync.as_mut() {
+            sync.mailbox.followers += 1;
+            sync.mailbox.wake.notify_one();
+        }
+        Following(inner.clone())
+    }
+
+    /// The database it follows the requests of.
+    #[cfg(feature = "bridge")]
+    pub(crate) fn inner(&self) -> &Arc<Mutex<Inner>> {
+        &self.0
+    }
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        let mut inner = lock(&self.0);
+        if let Some(sync) = inner.sync.as_mut() {
+            sync.mailbox.followers = sync.mailbox.followers.saturating_sub(1);
+            sync.mailbox.wake.notify_one();
         }
     }
 }
@@ -125,6 +151,8 @@ impl PairingRequests<'_> {
 struct Followed {
     stream: Box<dyn Stream<Item = Vec<Received>> + Unpin + Send>,
     inner: Arc<Mutex<Inner>>,
+    #[allow(dead_code)]
+    following: Following,
 }
 
 impl Stream for Followed {
@@ -135,16 +163,6 @@ impl Stream for Followed {
             Poll::Ready(Some(received)) => Poll::Ready(Some(listed(&self.inner, received))),
             Poll::Ready(None) => Poll::Ready(None),
             Poll::Pending => Poll::Pending,
-        }
-    }
-}
-
-impl Drop for Followed {
-    fn drop(&mut self) {
-        let mut inner = lock(&self.inner);
-        if let Some(sync) = inner.sync.as_mut() {
-            sync.mailbox.followers = sync.mailbox.followers.saturating_sub(1);
-            sync.mailbox.wake.notify_one();
         }
     }
 }
@@ -171,6 +189,28 @@ fn pick() -> [usize; 2] {
 }
 
 impl IncomingPairing {
+    /// The open request `id` the device received, asked at the positions
+    /// `challenge`, as the bridge holds them; `None` once it closed.
+    #[cfg(feature = "bridge")]
+    pub(crate) fn find(
+        inner: &Arc<Mutex<Inner>>,
+        id: [u8; 16],
+        challenge: [usize; 2],
+    ) -> Option<IncomingPairing> {
+        let received = open(&lock(inner)).into_iter().find(|r| r.id == id)?;
+        Some(IncomingPairing {
+            db: inner.clone(),
+            received,
+            challenge,
+        })
+    }
+
+    /// The request id the relay gave the request.
+    #[cfg(feature = "bridge")]
+    pub(crate) fn id(&self) -> [u8; 16] {
+        self.received.id
+    }
+
     /// Whether a person's device or an agent asks.
     pub fn kind(&self) -> PairKind {
         self.received.kind
@@ -215,11 +255,25 @@ impl IncomingPairing {
     /// fails with `InvalidValue`, naming its position, never a word, and the
     /// request stays open. A request no longer open is `PairingExpired`.
     pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
+        let [first, second] = self.challenge;
+        self.accept_at([(first, answers[0]), (second, answers[1])])
+            .await
+    }
+
+    /// [`IncomingPairing::accept`] with the positions given beside the
+    /// words, as the bridge receives them; each position counts from 1.
+    pub(crate) async fn accept_at(
+        &self,
+        answers: [(usize, &str); 2],
+    ) -> Result<PairedThroughRelay, Error> {
         let words = self.fingerprint_words();
-        for (position, answer) in self.challenge.into_iter().zip(answers) {
+        for (position, answer) in answers {
             let typed = Zeroizing::new(answer.trim().to_lowercase());
-            let expected = words[position - 1].to_lowercase();
-            if *typed != expected {
+            let expected = position
+                .checked_sub(1)
+                .and_then(|i| words.get(i))
+                .map(|word| word.to_lowercase());
+            if expected.as_deref() != Some(typed.as_str()) {
                 return Err(Error::new(
                     ErrorCode::InvalidValue,
                     crate::texts::error::fingerprint_word_wrong(position),

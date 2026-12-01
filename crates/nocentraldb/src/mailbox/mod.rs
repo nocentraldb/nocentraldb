@@ -34,6 +34,8 @@ use crate::pairing::PairKind;
 use crate::sync::time::Instant;
 use crate::sync::wire::{self, Answer};
 
+#[cfg(feature = "bridge")]
+pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::PairingRequest;
 
@@ -362,6 +364,38 @@ fn refused(code: &str) -> Error {
             ErrorCode::NotAllowed,
             crate::texts::error::pairing_refused(crate::sync::mapped_code(code)),
         ),
+    }
+}
+
+/// Runs the future `make` gives on its own, beside the bridge, which
+/// answers its calls one at a time: in the browser on the page's event
+/// loop, natively on a thread of its own with a tokio runtime of its own,
+/// as syncing runs. The future is made where it runs, so it need not be
+/// `Send`. Returns whether it could start.
+#[cfg(feature = "bridge")]
+pub(crate) fn spawn<F, Fut>(make: F) -> bool
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + 'static,
+{
+    #[cfg(target_arch = "wasm32")]
+    {
+        wasm_bindgen_futures::spawn_local(make());
+        true
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::Builder::new()
+            .name("nocentraldb-pairing".into())
+            .spawn(move || {
+                if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    runtime.block_on(make());
+                }
+            })
+            .is_ok()
     }
 }
 

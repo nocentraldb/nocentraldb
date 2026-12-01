@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNoPairingRequest",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "this database posted no such pairing request",
+  "when": "The bridge, on a request from the TypeScript SDK: account.pairingCompleted or account.withdrawPairing for a request handle the bridge did not give."
+}
