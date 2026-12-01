@@ -133,6 +133,11 @@
 //! the member's own while it waits to be paired (Carsten, 2026-11-27,
 //! NOC-583).
 //!
+//! The call of NOC-729, in `account.rs`: `account.pairingFingerprintWords`
+//! `{"invitation": text}` answers the same fingerprint as its 32 words, an
+//! array of texts (RFC 0019, "Where it shows"), as `invitation` answers
+//! `"fingerprintWords"` beside `"fingerprint"`.
+//!
 //! Under the compiler cfg `ncdb_rich_text`, which every build sets
 //! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -374,6 +379,7 @@ impl Bridge {
             "account.recovered" => account::recovered(&db).await,
             "account.pair" => account::pair(&db, args).await,
             "account.pairingFingerprint" => account::pairing_fingerprint(args),
+            "account.pairingFingerprintWords" => account::pairing_fingerprint_words(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "admission.answer" => match &self.events {
@@ -591,6 +597,17 @@ fn space_id(args: &Value) -> Result<SpaceId, Failed> {
 fn object_id(args: &Value, key: &str) -> Result<ObjectId, Failed> {
     ObjectId::from_str(text(args, key)?)
         .map_err(|_| invalid(crate::texts::bridge::NOT_AN_OBJECT_ID))
+}
+
+/// A fingerprint's 32 words as an array of texts (RFC 0019, NOC-729).
+fn words(fingerprint: &crate::members::Fingerprint) -> Value {
+    Value::Array(
+        fingerprint
+            .words()
+            .iter()
+            .map(|word| Value::Text((*word).into()))
+            .collect(),
+    )
 }
 
 fn entries<'a>(pairs: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
