@@ -24,13 +24,16 @@ use tokio::sync::{mpsc, watch};
 use crate::connection::Out;
 use crate::wire;
 
+/// The outgoing queues of connections, by their id in the hub.
+type Queues = HashMap<u64, mpsc::Sender<Out>>;
+
 /// The heads the subscriptions of each space watch, and the open
 /// connections of each member.
 #[derive(Default)]
 pub(crate) struct Hub {
     heads: Mutex<HashMap<SpaceId, watch::Sender<Position>>>,
-    members: Mutex<HashMap<MemberId, HashMap<u64, mpsc::Sender<Out>>>>,
-    followers: Mutex<HashMap<[u8; 32], HashMap<u64, mpsc::Sender<Out>>>>,
+    members: Mutex<HashMap<MemberId, Queues>>,
+    followers: Mutex<HashMap<[u8; 32], Queues>>,
     next: AtomicU64,
 }
 
