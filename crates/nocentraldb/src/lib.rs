@@ -171,6 +171,8 @@ mod clear_tests;
 mod durability_tests;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod erase_again_tests;
 #[cfg(test)]
 mod erasure_waiting_tests;
 #[cfg(test)]
