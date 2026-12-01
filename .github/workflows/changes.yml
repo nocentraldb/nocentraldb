@@ -20,7 +20,9 @@
 # installed by the step before it. It may fail without failing the job, so
 # the fragment step still runs and turns its finding into a requirement; a
 # warning then says that a failure without a failed lint is the tool's own
-# and wants a re-run, not a breaking fragment. The TypeScript API report is
+# and wants a re-run, not a breaking fragment. The step before it installs
+# libwebkit2gtk-4.1-dev from apt, which tauri-plugin-nocentraldb's rustdoc
+# needs (NOC-699). The TypeScript API report is
 # diffed against the report committed at HEAD^1 (exit 3: a removed or
 # changed line). Either finding adds --require-breaking, which the
 # skip-changes label never waives.
@@ -126,6 +128,15 @@ jobs:
       - name: Crates with a baseline
         id: packages
         run: node scripts/release/semver-packages.mjs --baseline "$RUNNER_TEMP/baseline" >> "$GITHUB_OUTPUT"
+      # tauri-plugin-nocentraldb's rustdoc needs WebKitGTK's headers; without
+      # them the semver step fails and reads as a breaking change (NOC-699).
+      - name: WebKitGTK 4.1 for the Tauri plugin
+        id: webkitgtk
+        if: steps.packages.outputs.any == 'true'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libwebkit2gtk-4.1-dev
       - name: Rust API against the base
         id: semver
         if: steps.packages.outputs.any == 'true'
