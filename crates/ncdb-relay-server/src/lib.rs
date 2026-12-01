@@ -19,12 +19,19 @@
 //! frame while its token is valid (5 minutes). An entry whose frame is
 //! larger than [`MAX_INLINE`] comes as a download URL in `entries`.
 //!
+//! An account's pairing mailbox (RFC 0019) is served the same way:
+//! `connection` reads its requests and answers them through the relay
+//! core, `hub` hands a request to the connections that follow its mailbox
+//! and an answer to its poster's connections, and `pairing` sweeps the
+//! requests and waits that lapsed, every second.
+//!
 //! **What this does not do yet**, refused with one of RFC 0007's codes:
 //! a `keys` or `person-keys` answer that does not fit into one message
 //! answers `too_large`. It serves plain
 //! WebSocket, so it binds only a loopback address: TLS is left to a proxy
 //! on the same host (see the crate's README). Its subscriptions wake
-//! only on pushes to this server process.
+//! only on pushes to this server process, and its pairing messages reach
+//! only the connections of this server process.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -33,6 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ncdb_relay::store::TokenUrls;
+use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::{Config, Relay};
 use tokio::net::{TcpListener, ToSocketAddrs, lookup_host};
 use tokio::sync::Semaphore;
@@ -46,6 +54,7 @@ mod http;
 mod hub;
 pub mod local;
 mod page;
+mod pairing;
 mod prefixed;
 mod subscription;
 
@@ -81,6 +90,11 @@ pub const MAX_CONNECTIONS: usize = 512;
 /// places of authenticated members.
 pub const MAX_HANDSHAKES: usize = 64;
 
+/// How often the server deletes the pairing requests and waits that lapsed
+/// and tells the devices that follow a mailbox which of its requests
+/// lapsed (RFC 0019, "How long a request lives").
+pub const SWEEP_EVERY: Duration = Duration::from_secs(1);
+
 /// The relay core's configuration for this server: members of these
 /// accounts may create spaces.
 pub fn config(allowed_accounts: BTreeSet<[u8; 32]>) -> Config {
@@ -89,15 +103,25 @@ pub fn config(allowed_accounts: BTreeSet<[u8; 32]>) -> Config {
     config
 }
 
+/// Stops a task when the server stops running.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// A relay server, bound to its address.
 pub struct Server<S> {
     listener: TcpListener,
     shared: Arc<Shared<S>>,
     max_connections: usize,
     max_handshakes: usize,
+    sweep_every: Duration,
 }
 
-impl<S: TokenUrls + 'static> Server<S> {
+impl<S: TokenUrls + PairingStore + 'static> Server<S> {
     /// A server on `addr` over the relay core `relay`, whose deployment has
     /// the stable id `relay_id`.
     ///
@@ -135,6 +159,7 @@ impl<S: TokenUrls + 'static> Server<S> {
             shared,
             max_connections: MAX_CONNECTIONS,
             max_handshakes: MAX_HANDSHAKES,
+            sweep_every: SWEEP_EVERY,
         })
     }
 
@@ -180,6 +205,13 @@ impl<S: TokenUrls + 'static> Server<S> {
         self
     }
 
+    /// The server sweeps lapsed pairing requests and waits every `every`,
+    /// instead of [`SWEEP_EVERY`].
+    pub fn with_sweep_every(mut self, every: Duration) -> Server<S> {
+        self.sweep_every = every;
+        self
+    }
+
     /// The address the server listens on.
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
@@ -196,6 +228,8 @@ impl<S: TokenUrls + 'static> Server<S> {
     /// WebSocket upgrade: RFC 0007 lets a relay close any connection at
     /// any time ("Liveness"), and the member reconnects with back-off.
     pub async fn run(self) -> io::Result<()> {
+        let sweeper = tokio::spawn(pairing::sweep(self.shared.clone(), self.sweep_every));
+        let _stop = AbortOnDrop(sweeper);
         let connections = Arc::new(Semaphore::new(self.max_connections));
         let handshakes = Arc::new(Semaphore::new(self.max_handshakes));
         loop {

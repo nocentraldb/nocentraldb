@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{TokenUrls, UploadId};
 use ncdb_relay::{ErrorCode, PushFrame, Pushed, Relay, auth};
 use tokio::net::TcpStream;
@@ -23,6 +24,8 @@ use crate::hub::Hub;
 use crate::wire::{self, Cursor, Frame, Malformed, Request};
 use crate::{MAX_FRAME, MAX_MESSAGE, MAX_PUSH, QUEUE, VERSIONS};
 use crate::{http, page, subscription};
+
+mod pairing;
 
 /// The most entries the server reads for one page of a pull; a page holds
 /// fewer when they do not fit into one message.
@@ -72,7 +75,7 @@ enum State {
 ///
 /// `handshake` is the connection's place among the server's handshakes; it
 /// is given back when the member is sent `welcome`.
-pub(crate) async fn serve<S: TokenUrls + 'static>(
+pub(crate) async fn serve<S: TokenUrls + PairingStore + 'static>(
     stream: TcpStream,
     shared: Arc<Shared<S>>,
     handshake: OwnedSemaphorePermit,
@@ -116,6 +119,7 @@ pub(crate) async fn serve<S: TokenUrls + 'static>(
         state: State::Hello,
         handshake: Some(handshake),
         subscriptions: HashMap::new(),
+        following: None,
     };
     let mut writing = true;
     // The deadline of the current step of the opening, none once the
@@ -184,6 +188,10 @@ struct Connection<S> {
     /// The running subscription of each space: a subscription lives as
     /// long as its connection.
     subscriptions: HashMap<SpaceId, JoinHandle<()>>,
+    /// The account whose pairing mailbox the connection follows, if any
+    /// (RFC 0019, "Who reads and who posts"): it lasts as long as the
+    /// connection, as a subscription does, or until `unfollow-mailbox`.
+    following: Option<[u8; 32]>,
 }
 
 impl<S> Drop for Connection<S> {
@@ -191,11 +199,14 @@ impl<S> Drop for Connection<S> {
         self.subscriptions.values().for_each(JoinHandle::abort);
         if let State::Member(member, id) = self.state {
             self.shared.hub.unlist(member, id);
+            if let Some(identity) = self.following {
+                self.shared.hub.unfollow(identity, id);
+            }
         }
     }
 }
 
-impl<S: TokenUrls + 'static> Connection<S> {
+impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
     /// The step of the opening this connection stands at.
     fn step(&self) -> Step {
         match self.state {
@@ -406,9 +417,9 @@ impl<S: TokenUrls + 'static> Connection<S> {
                 self.send(wire::pong(req)).await;
                 true
             }
-            Request::Pairing(pairing) => {
-                self.fail(Some(pairing.req()), ErrorCode::UnknownMailbox)
-                    .await
+            Request::Pairing(request) => {
+                self.pairing(member, id, request).await;
+                true
             }
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(None, ErrorCode::Malformed).await

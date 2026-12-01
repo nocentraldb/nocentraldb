@@ -3,7 +3,10 @@
 //! member that it was added to a space (RFC 0007, "Subscribe"). Each space has a
 //! watch of its head; a subscription waits for it to change and then reads
 //! its new entries through the relay core. Each authenticated connection
-//! is listed under its member, with its outgoing queue.
+//! is listed under its member, with its outgoing queue, and under the
+//! account whose pairing mailbox it follows (RFC 0019, "Who reads and who
+//! posts"), so that a request, an answer or a close reaches the
+//! connections it is for.
 //!
 //! **What this does not do.** It only sees the pushes of this server
 //! process: another process that appends to the same SQLite database does
@@ -27,7 +30,20 @@ use crate::wire;
 pub(crate) struct Hub {
     heads: Mutex<HashMap<SpaceId, watch::Sender<Position>>>,
     members: Mutex<HashMap<MemberId, HashMap<u64, mpsc::Sender<Out>>>>,
+    followers: Mutex<HashMap<[u8; 32], HashMap<u64, mpsc::Sender<Out>>>>,
     next: AtomicU64,
+}
+
+/// Queues `message` on each of `queues` on a task of its own: best-effort,
+/// so a slow connection holds up nobody, and one that closes first loses
+/// it.
+fn deliver<'a>(queues: impl Iterator<Item = &'a mpsc::Sender<Out>>, message: &[u8]) {
+    for out in queues {
+        let (out, message) = (out.clone(), message.to_vec());
+        tokio::spawn(async move {
+            let _ = out.send(Out::Message(message)).await;
+        });
+    }
 }
 
 impl Hub {
@@ -69,6 +85,42 @@ impl Hub {
                     let _ = out.send(Out::Message(message)).await;
                 });
             }
+        }
+    }
+
+    /// The connection `id`, whose outgoing queue is `out`, follows the
+    /// mailbox of the account `identity`.
+    pub fn follow(&self, identity: [u8; 32], id: u64, out: mpsc::Sender<Out>) {
+        let mut followers = self.followers.lock().unwrap_or_else(|e| e.into_inner());
+        followers.entry(identity).or_default().insert(id, out);
+    }
+
+    /// The connection `id` no longer follows the mailbox of `identity`.
+    pub fn unfollow(&self, identity: [u8; 32], id: u64) {
+        let mut followers = self.followers.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(connections) = followers.get_mut(&identity) {
+            connections.remove(&id);
+            if connections.is_empty() {
+                followers.remove(&identity);
+            }
+        }
+    }
+
+    /// Sends `message` to every connection that follows the mailbox of
+    /// `identity`. Best-effort, as `added` is.
+    pub fn to_followers(&self, identity: [u8; 32], message: &[u8]) {
+        let followers = self.followers.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(connections) = followers.get(&identity) {
+            deliver(connections.values(), message);
+        }
+    }
+
+    /// Sends `message` to every open connection of `member`. Best-effort,
+    /// as `added` is.
+    pub fn to_member(&self, member: MemberId, message: &[u8]) {
+        let members = self.members.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(connections) = members.get(&member) {
+            deliver(connections.values(), message);
         }
     }
 

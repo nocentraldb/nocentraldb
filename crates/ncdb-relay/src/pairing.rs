@@ -32,6 +32,8 @@ pub const PAIRING_LIFETIME: u64 = 10 * 60 * 1000;
 pub struct Posted {
     /// The id the relay gave it.
     pub id: RequestId,
+    /// When the relay accepted it, in milliseconds since the Unix epoch.
+    pub posted_at: u64,
     /// When it lapses, in milliseconds since the Unix epoch.
     pub until: u64,
 }
@@ -302,6 +304,7 @@ impl<S: PairingStore> Relay<S> {
         getrandom::fill(&mut id).map_err(|_| ErrorCode::Unavailable)?;
         let posted = Posted {
             id: RequestId(id),
+            posted_at: now,
             until: now.saturating_add(PAIRING_LIFETIME),
         };
         let new = NewPairing {
