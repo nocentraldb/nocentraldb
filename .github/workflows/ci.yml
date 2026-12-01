@@ -1,9 +1,14 @@
 # CI is the one full, trustworthy run: the uncached project gate `pnpm gates`
 # for every project, never `moon ci` (affected-only) and never moon's task
-# cache. Only self-validating caches are reused: the Cargo registry and
+# cache. It runs in three parallel jobs, each with its own 4 cores and its own
+# Cargo cache (NOC-714): the ncdb-core native suites, the ncdb-core wasm
+# suites, and everything else (package.json, `gates:*`). The job `gates`, the
+# required check, needs the three and passes only when all three passed.
+# scripts/ci-gates-split.test.mjs proves the three together run every task of
+# `pnpm gates`. Only self-validating caches are reused: the Cargo registry and
 # target dir, the pnpm store, and the proto toolchain (~/.proto, keyed
 # exactly on .prototools and scripts/install-toolchain.sh).
-# The job is bounded in time, superseded pull-request runs are cancelled while
+# Each job is bounded in time, superseded pull-request runs are cancelled while
 # every push to main runs to the end, and the Cargo cache is bounded in size.
 # scripts/ci-workflow.test.mjs asserts these rules, and
 # scripts/toolchain-workflow.test.mjs the toolchain cache and its install.
@@ -30,13 +35,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  gates:
+  # Part 1 of the gate: ncdb-core's native suites: test and test-rich-text.
+  # The three parts set themselves up with the same steps and differ only in
+  # the script they run last (scripts/ci-workflow.test.mjs).
+  gates-core-native:
     runs-on: ubuntu-latest
     # A hung step stops here instead of at GitHub's 6-hour default. The gate
-    # tasks take about 29 minutes since the rich-text tasks joined them, and
+    # took about 29 minutes in one job once the rich-text tasks joined it, and
     # the cache save comes after, so 30 cancelled every run (NOC-503). A
     # change that rebuilds the whole workspace cold (a version raise, the root
     # manifests) took more than 45 since the Tauri plugin joined it (NOC-701).
+    # Split in three (NOC-714), each part takes less; the bound stays for a
+    # cold build.
     timeout-minutes: 75
     steps:
       # Default (shallow) checkout depth on purpose: CI runs every task of
@@ -69,7 +79,8 @@ jobs:
           rustup show active-toolchain
 
       # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one toolchain and lockfile. No restore-keys on purpose: a
+      # build for one job, toolchain and lockfile. Each job builds different
+      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
       # fallback would seed each new entry with the previous target/ and let
       # it grow across entries. A toolchain or Cargo.lock change builds cold.
       - name: Cache Cargo registry and target
@@ -79,7 +90,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Locate the pnpm store
         id: pnpm-store
@@ -93,4 +104,160 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm gates
+      - run: pnpm gates:core-native
+
+  # Part 2 of the gate: ncdb-core's wasm suites: test-wasm and test-wasm-rich-text.
+  gates-core-wasm:
+    runs-on: ubuntu-latest
+    # A hung step stops here instead of at GitHub's 6-hour default. The gate
+    # took about 29 minutes in one job once the rich-text tasks joined it, and
+    # the cache save comes after, so 30 cancelled every run (NOC-503). A
+    # change that rebuilds the whole workspace cold (a version raise, the root
+    # manifests) took more than 45 since the Tauri plugin joined it (NOC-701).
+    # Split in three (NOC-714), each part takes less; the bound stays for a
+    # cold build.
+    timeout-minutes: 75
+    steps:
+      # Default (shallow) checkout depth on purpose: CI runs every task of
+      # every project and uses no moon affected detection, so it needs no history.
+      # moon still queries changed files on every `moon exec`, and in a pull
+      # request it would diff against GITHUB_BASE_REF (`main`), which a shallow
+      # checkout lacks; `pnpm gates` pins --base HEAD --head HEAD for that.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # proto, then moon, Node and pnpm as .prototools pins them, restored
+      # from the Actions cache. One exact key and no restore-keys, as for
+      # Cargo: a warm cache downloads nothing, and a change to .prototools
+      # or to proto's version in the script installs cold. The script
+      # retries a cold download and names the host if it keeps failing.
+      - name: Cache the proto toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.proto/bin
+            ~/.proto/shims
+            ~/.proto/tools
+            ~/.proto/plugins
+          key: proto-${{ runner.os }}-${{ hashFiles('.prototools', 'scripts/install-toolchain.sh') }}
+      - name: Install proto and the tools in .prototools
+        run: bash scripts/install-toolchain.sh
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      # Bounded: actions/cache saves only on a key miss, so an entry holds one
+      # build for one job, toolchain and lockfile. Each job builds different
+      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
+      # fallback would seed each new entry with the previous target/ and let
+      # it grow across entries. A toolchain or Cargo.lock change builds cold.
+      - name: Cache Cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('.prototools', 'pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm gates:core-wasm
+
+  # Part 3 of the gate: every other task of `pnpm gates`.
+  gates-other:
+    runs-on: ubuntu-latest
+    # A hung step stops here instead of at GitHub's 6-hour default. The gate
+    # took about 29 minutes in one job once the rich-text tasks joined it, and
+    # the cache save comes after, so 30 cancelled every run (NOC-503). A
+    # change that rebuilds the whole workspace cold (a version raise, the root
+    # manifests) took more than 45 since the Tauri plugin joined it (NOC-701).
+    # Split in three (NOC-714), each part takes less; the bound stays for a
+    # cold build.
+    timeout-minutes: 75
+    steps:
+      # Default (shallow) checkout depth on purpose: CI runs every task of
+      # every project and uses no moon affected detection, so it needs no history.
+      # moon still queries changed files on every `moon exec`, and in a pull
+      # request it would diff against GITHUB_BASE_REF (`main`), which a shallow
+      # checkout lacks; `pnpm gates` pins --base HEAD --head HEAD for that.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # proto, then moon, Node and pnpm as .prototools pins them, restored
+      # from the Actions cache. One exact key and no restore-keys, as for
+      # Cargo: a warm cache downloads nothing, and a change to .prototools
+      # or to proto's version in the script installs cold. The script
+      # retries a cold download and names the host if it keeps failing.
+      - name: Cache the proto toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.proto/bin
+            ~/.proto/shims
+            ~/.proto/tools
+            ~/.proto/plugins
+          key: proto-${{ runner.os }}-${{ hashFiles('.prototools', 'scripts/install-toolchain.sh') }}
+      - name: Install proto and the tools in .prototools
+        run: bash scripts/install-toolchain.sh
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      # Bounded: actions/cache saves only on a key miss, so an entry holds one
+      # build for one job, toolchain and lockfile. Each job builds different
+      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
+      # fallback would seed each new entry with the previous target/ and let
+      # it grow across entries. A toolchain or Cargo.lock change builds cold.
+      - name: Cache Cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('.prototools', 'pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm gates:other
+
+  # The required check: branch protection and the merge queue require
+  # `gates`, so it stays one job. It needs the three parts and passes only
+  # when all three passed. `always()` makes it run, and fail, when a part
+  # failed, was cancelled or was skipped: GitHub counts a skipped required
+  # check as passed.
+  gates:
+    needs: [gates-core-native, gates-core-wasm, gates-other]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part of the gate passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'all(.[]; . == "success")' <<< "$RESULTS"
