@@ -8,7 +8,7 @@
 import { expect, test, vi } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import type { Core } from "../src/connect.ts";
-import { deleteWith } from "../src/deleteDatabase.ts";
+import { deleteWith } from "../src/deleteWorker.ts";
 import { NcError } from "../src/error.ts";
 import type { Markers } from "../src/storageLost.ts";
 

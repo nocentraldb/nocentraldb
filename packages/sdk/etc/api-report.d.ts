@@ -290,6 +290,14 @@ export declare const open: (options: OpenOptions) => Promise<Db>;
 export declare const add: <E>(...elements: E[]) => Elements<E>;
 export declare const remove: <E>(...elements: E[]) => Elements<E>;
 export {};
+// file: deleteDatabase.d.ts
+import type { NativeCore } from "./native.ts";
+export interface DeleteOptions {
+    name: string;
+    discardUnconfirmed?: boolean;
+    core?: NativeCore;
+}
+export declare const deleteDatabase: (options: DeleteOptions) => Promise<void>;
 // file: durability.d.ts
 export interface Durability {
     readonly storage: "persistent" | "best-effort" | "temporary";
@@ -627,6 +635,7 @@ export declare function index<const K extends readonly (string | {
 }): Index<Names<K>, N>;
 export { pairingAnswer } from "./account.ts";
 export { add, open, remove } from "./db.ts";
+export { deleteDatabase } from "./deleteDatabase.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
