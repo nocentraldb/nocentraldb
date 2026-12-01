@@ -269,6 +269,30 @@ fn debug_output_holds_no_sealed_bytes() {
     block_on(relay.answer_pairing(Some(identity()), posted.id, Some(sealed_answer(0xDD)))).unwrap();
     let status = block_on(relay.pairing_status(member(NEW), posted.id)).unwrap();
     let shown = format!("{posted:?} {open:?} {status:?}");
-    assert!(!shown.contains("238") && !shown.to_lowercase().contains("eeee"));
-    assert!(!shown.contains("221") && !shown.to_lowercase().contains("dddd"));
+    for byte in [0xEE, 0xDD] {
+        for rendering in leaked(byte) {
+            assert!(!shown.contains(&rendering), "{rendering} in {shown}");
+        }
+    }
+}
+
+/// How twelve sealed bytes would read if a Debug output leaked them: as
+/// Rust lists bytes, in hex of either case, and in base64. A run that long
+/// does not occur by chance in a random request id, as the digits "238"
+/// or a run "eeee" did (NOC-749).
+fn leaked(byte: u8) -> [String; 4] {
+    let run = [byte; 12];
+    let listed = format!("{run:?}");
+    let hex: String = run.iter().map(|b| format!("{b:02x}")).collect();
+    let base64 = match byte {
+        0xEE => "7u7u7u7u7u7u7u7u",
+        0xDD => "3d3d3d3d3d3d3d3d",
+        _ => unreachable!("only the bytes this test seals"),
+    };
+    [
+        listed[1..listed.len() - 1].to_string(),
+        hex.to_uppercase(),
+        hex,
+        base64.to_string(),
+    ]
 }
