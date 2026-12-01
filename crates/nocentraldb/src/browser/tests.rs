@@ -274,6 +274,47 @@ async fn opfs_a_database_opened_at_a_name_keeps_its_data_and_its_member_across_o
     );
 }
 
+/// A recovery code recovers onto a browser database that waits to be
+/// paired, under its name: the member key drawn for the pairing is dropped
+/// and IndexedDB keeps the recovered keys (NOC-710).
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_database_waiting_to_be_paired_recovers_the_account_under_its_name() {
+    use crate::{AccountOrigin, Db, OpenOptions};
+    let laptop = Db::open(OpenOptions::new(DB_LOCK).in_memory())
+        .await
+        .unwrap();
+    let words = laptop
+        .account()
+        .recovery_code()
+        .await
+        .unwrap()
+        .expect("a new account has its code")
+        .words()
+        .join(" ");
+    let name = fresh("waiting");
+    let waiting = Db::open(OpenOptions::new(DB_LOCK).browser(&name).pairing())
+        .await
+        .unwrap();
+    let drawn = waiting.member();
+    drop(waiting);
+
+    let phone = Db::open(OpenOptions::new(DB_LOCK).browser(&name).recover(&words))
+        .await
+        .unwrap();
+
+    assert_eq!(phone.account().origin(), Some(AccountOrigin::Recovered));
+    assert_eq!(phone.account().identity(), laptop.account().identity());
+    assert_ne!(phone.member(), drawn);
+    let member = phone.member();
+    drop(phone);
+    let phone = Db::open(OpenOptions::new(DB_LOCK).browser(&name))
+        .await
+        .unwrap();
+    assert_eq!(phone.member(), member);
+    assert_eq!(phone.account().origin(), Some(AccountOrigin::Recovered));
+}
+
 /// Syncing from the browser, under this module so the harness's filter
 /// `browser::tests::` runs it.
 #[path = "sync_tests.rs"]
