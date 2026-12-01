@@ -19,11 +19,12 @@ export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 /** A rich-text field's binding, its status and its vocabulary (RFC 0013, "An editor: the binding"; NOC-461; the status as the owner decided on NOC-538, Q2). */
 export type {
-  NotSavedCode,
   RichTextBinding,
   RichTextStatus,
   Vocabulary,
 } from "./editor.ts";
+/** Why a rich-text binding reports `notSaved` (RFC 0013, "An editor: the binding"; NOC-734, NOC-728). */
+export type { NotSavedCode } from "./editor.ts";
 /** An erasure request, its sign-offs and what `db.erase` did (RFC 0009, "Erasing a person"; NOC-406). */
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */
