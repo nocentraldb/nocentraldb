@@ -237,3 +237,30 @@ fn a_version_3_text_of_another_length_is_refused() {
     }
     assert!(text_of(&bytes).parse::<Invitation>().is_ok());
 }
+
+const WORDS: &str = include_str!("../../../../docs/rfc/vectors/0019/fingerprint-words.txt");
+const DIGITS: &str = include_str!("../../../../docs/rfc/vectors/0003/fingerprints.txt");
+
+/// A fingerprint's words (RFC 0019, "Where it shows"; NOC-729): each
+/// invitation of the shared vectors gives the 32 words of
+/// docs/rfc/vectors/0019/fingerprint-words.txt, which Python wrote from
+/// the same digest, and `Display` keeps its digits.
+#[test]
+fn each_vectors_fingerprint_gives_its_32_words_and_keeps_its_digits() {
+    let line = |file: &'static str, name: &str| {
+        file.lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+            .unwrap_or_else(|| panic!("no line for {name}"))
+    };
+    for (name, text) in [
+        ("invitation", PLAIN),
+        ("invitation-statement", STATEMENT),
+        ("invitation-pairing", PAIRING),
+        ("invitation-sub-agent", SUB_AGENT),
+    ] {
+        let fingerprint = text.trim().parse::<Invitation>().unwrap().fingerprint();
+        let words: [&'static str; 32] = fingerprint.words();
+        assert_eq!(words.join(" "), line(WORDS, name), "{name}");
+        assert_eq!(fingerprint.to_string(), line(DIGITS, name), "{name}");
+    }
+}

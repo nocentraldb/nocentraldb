@@ -6,13 +6,15 @@ import type { Invitation, Members, Notice } from "./members.ts";
 
 /** This member's invitation, as the core's `invitation` call answers it. */
 export const ownInvitation = (answer: unknown): Invitation => {
-  const { text, fingerprint, member } = answer as {
+  const { text, fingerprint, fingerprintWords, member } = answer as {
     text: string;
     fingerprint: string;
+    fingerprintWords: readonly string[];
     member: string;
   };
   return {
     fingerprint,
+    fingerprintWords,
     member,
     toString: () => text,
     toJSON: () => text,

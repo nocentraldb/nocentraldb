@@ -13,6 +13,9 @@
 //! A backend that serves the URLs of large changes itself, by token,
 //! implements [`TokenUrls`](crate::store::TokenUrls) and also calls
 //! [`token_urls_conformance_suite!`](crate::token_urls_conformance_suite).
+//! A backend that keeps the pairing mailbox of RFC 0019 implements
+//! [`PairingStore`](crate::store::pairing::PairingStore) and also calls
+//! [`pairing_conformance_suite!`](crate::pairing_conformance_suite).
 //!
 //! Each test gets a fresh, empty backend. Tests that run appends at the same
 //! time open one handle per thread with [`Backend::connect`], the way two
@@ -30,10 +33,12 @@ use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 mod admission;
 mod guest;
 mod large;
+pub mod pairing;
 mod statement;
 pub use admission::*;
 pub use guest::*;
 pub use large::*;
+pub use pairing::*;
 pub use statement::*;
 
 use crate::store::{

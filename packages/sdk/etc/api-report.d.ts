@@ -251,6 +251,7 @@ export interface Db {
             readonly askAdmins: readonly Id[];
         }>;
         pairingFingerprint(invitation: Invitation): Promise<string>;
+        pairingFingerprintWords(invitation: Invitation): Promise<readonly string[]>;
         completePairing(answer: import("./account.ts").PairingAnswer): Promise<{
             readonly notices: readonly import("./members.ts").Notice[];
         }>;
@@ -434,6 +435,7 @@ export declare const fromMarkdown: (markdown: string) => FirstDocument;
 // file: members.d.ts
 export interface Invitation {
     readonly fingerprint?: string;
+    readonly fingerprintWords?: readonly string[];
     readonly member?: string;
     toString(): string;
 }

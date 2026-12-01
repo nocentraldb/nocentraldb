@@ -19,6 +19,7 @@ mod erasures;
 mod fields;
 mod find;
 mod find_equal;
+mod fingerprint_words;
 mod later_edits;
 mod members;
 mod moves;

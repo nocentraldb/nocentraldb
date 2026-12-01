@@ -9,6 +9,7 @@ pub mod space;
 pub mod counting;
 pub mod genesis;
 pub mod interleave;
+pub mod mailbox;
 pub mod swap;
 
 use std::collections::BTreeSet;

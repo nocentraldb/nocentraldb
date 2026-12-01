@@ -13,8 +13,9 @@ use crate::db::Db;
 use crate::members::{AddMember, Invitation, MemberId, MemberKind, Notice, Role};
 
 /// `invitation` `{}`: this member's invitation, `{"text": text,
-/// "fingerprint": text, "member": id}`, its member id as 64 lowercase hex
-/// digits (NOC-665).
+/// "fingerprint": text, "fingerprintWords": [text], "member": id}`, its
+/// fingerprint as digits and as its 32 words (RFC 0019, "Where it shows";
+/// NOC-729), its member id as 64 lowercase hex digits (NOC-665).
 pub(super) async fn invitation(db: &Db) -> Result<Value, Failed> {
     let invitation = db.invitation().await;
     Ok(entries([
@@ -23,6 +24,7 @@ pub(super) async fn invitation(db: &Db) -> Result<Value, Failed> {
             "fingerprint",
             Value::Text(invitation.fingerprint().to_string()),
         ),
+        ("fingerprintWords", super::words(&invitation.fingerprint())),
         ("member", Value::Text(invitation.member().to_string())),
     ]))
 }

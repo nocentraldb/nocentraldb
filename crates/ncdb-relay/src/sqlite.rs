@@ -39,6 +39,7 @@ use crate::store::{
 };
 
 mod admission;
+mod pairing;
 mod schema;
 mod tokens;
 use schema::SCHEMA;
