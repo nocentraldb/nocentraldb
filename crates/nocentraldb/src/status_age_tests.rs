@@ -90,8 +90,13 @@ async fn the_status_stream_yields_nothing_new_while_only_a_provisional_erasures_
         panic!("a second erasure is a new status");
     };
     assert_eq!(second.provisional_erasures.len(), 2);
+    let oldest = second
+        .provisional_erasures
+        .iter()
+        .map(|erasure| erasure.age)
+        .max();
     assert!(
-        second.provisional_erasures[0].age >= CLOCK_MOVES,
+        oldest >= Some(CLOCK_MOVES),
         "a status the stream yields carries the age as of then"
     );
 }

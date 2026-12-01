@@ -91,6 +91,13 @@ impl Spaces<'_> {
     }
 }
 
+/// The space list holds no reading of the clock.
+impl crate::sync::Same for Vec<SpaceInfo> {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
 #[cfg(any(test, feature = "bridge"))]
 impl Spaces<'_> {
     /// The list now, and a [`Watch`](crate::sync::Watch) of it from now
