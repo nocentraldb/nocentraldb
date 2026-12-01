@@ -105,6 +105,30 @@ await db.close();
 
 **`db.close()`** ends the relay connection, the subscriptions and, in a browser, the tab's ownership of the database, so another tab can take it over. Every write that resolved is already committed, so closing loses nothing; unconfirmed changes stay in the log and are pushed on the next open ([RFC 0007, "Island mode"](0007-relay.md#island-mode)). Every call on a closed database fails with `closed`.
 
+### Deleting a database
+
+```ts
+await nc.deleteDatabase({ name: "import" });                             // in a browser
+await nc.deleteDatabase({ name: "import", core: tauri() });              // in a Tauri app
+await nc.deleteDatabase({ name: "notes", discardUnconfirmed: true });    // loses unconfirmed changes
+```
+
+```rust
+nocentraldb::delete_database("./data").await?;
+nocentraldb::delete_database_with("./data", DeleteDatabase {
+    discard_unconfirmed: true,
+    ..DeleteDatabase::default()
+}).await?;
+```
+
+**`nc.deleteDatabase`** deletes a closed database together with its key on this device. In a browser, that is its file on OPFS and its key records in IndexedDB. Natively, in a Tauri app or through the Rust SDK, it is its files and its entry in the platform keystore, or the key file the app names. An app throws a failed import away with it before anything syncs, and removes the database when a person signs out or deletes their account.
+
+- **What it may delete.** A database that never reached a relay is deleted with everything it holds. A database whose changes a relay has all confirmed is deleted too. A database that reached a relay and holds changes no relay confirmed fails with `invalidValue`, and nothing is deleted. A change the relay refused counts as unconfirmed. The app deletes such a database anyway with `discardUnconfirmed: true`, `discard_unconfirmed` in Rust, and the unconfirmed changes are lost.
+- **Only a closed database.** A database that is open in this process, in a window of the Tauri app or in a tab of the browser, this tab included, fails with `invalidValue`, and nothing is deleted.
+- **A database that does not exist** resolves, and what is left of it is deleted, such as a keystore entry whose files are gone.
+- **Which database.** `name` follows `nc.open`'s rule for a browser database's name, and another name fails with `invalidValue`. `core` names the native core the database lives in, as `nc.open` takes it. In Rust, `path` is the directory `OpenOptions::path` named. The SDK deletes the files it keeps there, and the directory when they were all it held. `DeleteDatabase { discard_unconfirmed, key_file }` holds the options, and `key_file` names the key file to delete instead of the keystore entry. With no platform keystore reachable and no `key_file`, the call fails with `keyStoreUnavailable`, and nothing is deleted.
+- **What it does not do.** A native database holds no lock across processes, so the SDK does not see a database another process has open; that process loses what it writes after the delete. The call deletes this device's copy only: the relay and the other members keep theirs. Deleting one space of a database is not a call of the SDK.
+
 ## Write
 
 ### One write, one change
