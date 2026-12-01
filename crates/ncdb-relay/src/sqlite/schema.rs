@@ -1,6 +1,8 @@
 //! The tables of the SQLite backend: the log and the spaces' heads, the
 //! membership table, the person-key store, the one space of each account
-//! the relay does not list, the highest statement number per identity, uploads and download tokens, and the epoch.
+//! the relay does not list, the highest statement number per identity, uploads and download tokens,
+//! the pairing mailbox's records, requests and waits (RFC 0019), and the
+//! epoch.
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS relay (
@@ -71,4 +73,23 @@ CREATE TABLE IF NOT EXISTS downloads (
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS downloads_expiry ON downloads (expires_at);
+CREATE TABLE IF NOT EXISTS mailbox_records (
+    identity BLOB PRIMARY KEY,
+    number INTEGER NOT NULL,
+    record BLOB NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS pairings (
+    id BLOB PRIMARY KEY,
+    identity BLOB NOT NULL,
+    member BLOB NOT NULL,
+    posted_at INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    wait INTEGER NOT NULL,
+    sealed BLOB,
+    state INTEGER NOT NULL,
+    answer BLOB
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS pairings_identity ON pairings (identity, posted_at);
+CREATE INDEX IF NOT EXISTS pairings_member ON pairings (member);
+CREATE INDEX IF NOT EXISTS pairings_until ON pairings (until);
 ";

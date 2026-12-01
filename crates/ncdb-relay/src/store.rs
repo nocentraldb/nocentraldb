@@ -24,6 +24,8 @@
 use std::fmt;
 use std::future::Future;
 
+pub mod pairing;
+
 use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 

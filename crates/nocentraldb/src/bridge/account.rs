@@ -117,6 +117,15 @@ pub(super) fn pairing_fingerprint(args: &Value) -> Result<Value, Failed> {
     Ok(Value::Text(invitation.fingerprint().to_string()))
 }
 
+/// `account.pairingFingerprintWords` `{"invitation": text}`, on the device
+/// that pairs: the same fingerprint as `account.pairingFingerprint`, as its
+/// 32 words, an array of texts (RFC 0019, "Where it shows"; NOC-729). A
+/// text that is no invitation is `invalidValue`.
+pub(super) fn pairing_fingerprint_words(args: &Value) -> Result<Value, Failed> {
+    let invitation = Invitation::from_str(text(args, "invitation")?)?;
+    Ok(super::words(&invitation.fingerprint()))
+}
+
 /// `account.completePairing` `{"answer": text}`, on the new database:
 /// `{"notices": [notice], "identity": text, "origin": "paired"}` (NOC-321
 /// point 5; NOC-586). A text that is no answer is `invalidValue`, naming
