@@ -89,9 +89,7 @@ test("pairingFingerprintWords sends the invitation's text and gives the core's 3
   const db = await connect(core, { model, lock });
   for (const name of NAMES) {
     const text = read(`0003/${name}.txt`).trim();
-    const words = await db.account.pairingFingerprintWords(
-      nc.invitation(text),
-    );
+    const words = await db.account.pairingFingerprintWords(nc.invitation(text));
     expect(calls.at(-1)).toEqual({
       call: "account.pairingFingerprintWords",
       args: { invitation: text },
