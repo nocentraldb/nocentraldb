@@ -1,15 +1,19 @@
-// A second erasure next to a provisional one, in the browser (NOC-742): on
-// one database of one account, without a relay, a space whose members all
-// belong to the account takes provisional erasures (RFC 0008, "A
-// provisional erasure in a space with one account"). A customer measured
-// the first `db.erase` at 120–290 ms and the second, in a space that
-// already held the first's provisional shred, at about 15.6 s.
+// Erasing one person after another in one space, in the browser
+// (NOC-742): on one database of one account, without a relay, a space
+// whose members all belong to the account takes provisional erasures (RFC
+// 0008, "A provisional erasure in a space with one account"). A customer
+// measured, on 0.2.0-beta.2, the first `db.erase` at about 40 ms, the
+// second, in a space that already held the first's provisional shred, at
+// 2 to 24 s, and the third never returned.
 //
-// The test erases one person, then a second in the same space, and bounds
-// how long the second `db.erase` takes. The bound is far above the cost of
-// an erasure and far below the 15 s the bug cost, and a slow call under
-// load is measured once more, on a third person, before the test fails,
-// as writeCost does (NOC-705).
+// The test does what the customer's script does: it writes three people
+// into one space, then erases each in turn, every step awaited (read the
+// person, `db.erasureRequest`, `db.account.signOff`, `db.erase`), with and
+// without persistent storage requested. The model is the customer's,
+// eraseAgain/model.ts, with its lock beside it. Every erasure must return
+// within a bound far above what an erasure costs and far below the
+// seconds the bug cost; a slow erasure under load is measured once more,
+// on a fourth person, before the test fails, as writeCost does (NOC-705).
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it, in each
@@ -39,64 +43,98 @@ after(async () => {
 
 const lock = JSON.parse(
   readFileSync(
-    join(ROOT, "scripts", "sdk-browser", "erase", "model.lock.json"),
+    join(ROOT, "scripts", "sdk-browser", "eraseAgain", "model.lock.json"),
     "utf8",
   ),
 );
 
-/** erase/model.ts, as an app declares it. */
+/** eraseAgain/model.ts, as the customer declares it. */
 const MODEL = `nc.model({
-  people: nc.collection({ name: nc.string().personal({ person: "self" }) }),
+  people: nc.collection(
+    {
+      name: nc.string().personal({ person: "self" }),
+      archived: nc.boolean(),
+    },
+    { indexes: { byName: nc.index(["archived", "name"]) } },
+  ),
 })`;
 
-/** The longest a second erasure may take, in milliseconds: an erasure costs well under a second, the bug cost about 15 s. */
+/** The longest one erasure may take, in milliseconds: an erasure costs well under a second, the bug cost seconds and then hung. */
 const BOUND = 3000;
 
-test("a second erasure in a space with a provisional one takes no longer than a bound", async () => {
-  const opened = await (await browser.newContext()).newPage();
-  const errors = [];
-  opened.on("pageerror", (error) => errors.push(error));
-  await opened.goto(`${server.url}/`);
-  await opened.waitForFunction(() => window.ready === true);
-  const result = await opened.evaluate(
-    async ({ lock, MODEL, BOUND }) => {
-      const { nc } = window;
-      const model = new Function("nc", `return ${MODEL}`)(nc);
-      const db = await nc.open({ model, lock, name: "alone" });
-      const space = await db.spaces.create();
-      /** Writes a person and erases them with the database's own sign-off: whether it was provisional, and how long `db.erase` took. */
-      const eraseOne = async (name) => {
-        const { ids } = await space.create(model.people, { name });
-        const read = await space.get(model.people, ids[0]);
-        const request = await db.erasureRequest(read);
-        const { signOffs } = await db.account.signOff(request);
-        const started = performance.now();
-        const erased = await db.erase(request, signOffs);
-        const took = performance.now() - started;
-        return { provisional: erased.shreds[0].provisional, took };
-      };
-      const first = await eraseOne("Anna Schmidt");
-      const second = await eraseOne("Ben Weber");
-      // A slow call under load is measured once more before it fails.
-      const again =
-        second.took > BOUND ? await eraseOne("Clara Hoffmann") : second;
-      const pending = (await space.erasures.list()).filter(
-        (erasure) => erasure.state === "provisional",
-      ).length;
-      await db.close();
-      return { first, second, again, pending };
-    },
-    { lock, MODEL, BOUND },
-  );
-  console.log(
-    `db.erase: first ${Math.round(result.first.took)} ms, second ${Math.round(result.second.took)} ms, again ${Math.round(result.again.took)} ms`,
-  );
-  assert.equal(result.first.provisional, true);
-  assert.equal(result.second.provisional, true);
-  assert.ok(
-    result.again.took <= BOUND,
-    `a second erasure took ${Math.round(result.second.took)} ms, and once more ${Math.round(result.again.took)} ms, over ${BOUND} ms`,
-  );
-  assert.ok(result.pending >= 2, "both erasures stay provisional");
-  assert.deepEqual(errors, []);
-});
+/** How long the page waits for one erasure before it gives up on it, in milliseconds, so that a hang fails the test instead of its timeout. */
+const GIVE_UP = 20000;
+
+for (const persistentStorage of [undefined, "on-request"]) {
+  test(`three people erased in turn in one space each take no longer than a bound (persistentStorage: ${persistentStorage ?? "unset"})`, async () => {
+    const opened = await (await browser.newContext()).newPage();
+    const errors = [];
+    opened.on("pageerror", (error) => errors.push(error));
+    await opened.goto(`${server.url}/`);
+    await opened.waitForFunction(() => window.ready === true);
+    const result = await opened.evaluate(
+      async ({ lock, MODEL, BOUND, GIVE_UP, persistentStorage }) => {
+        const { nc } = window;
+        const model = new Function("nc", `return ${MODEL}`)(nc);
+        const db = await nc.open({
+          model,
+          lock,
+          name: "alone",
+          ...(persistentStorage ? { persistentStorage } : {}),
+        });
+        const space = await db.spaces.create();
+        const ids = [];
+        for (const name of ["Anna", "Ben", "Clara", "David"]) {
+          const { ids: created } = await space.create(model.people, {
+            name,
+            archived: false,
+          });
+          ids.push(created[0]);
+        }
+        /** Erases the person `id` with the database's own sign-off: whether it was provisional, and how long `db.erase` took, or `null` when it did not return in time. */
+        const eraseOne = async (id) => {
+          const read = await space.get(model.people, id);
+          const request = await db.erasureRequest(read);
+          const { signOffs } = await db.account.signOff(request);
+          const started = performance.now();
+          const erased = await Promise.race([
+            db.erase(request, signOffs),
+            new Promise((resolve) => setTimeout(resolve, GIVE_UP, null)),
+          ]);
+          if (erased === null) return { provisional: null, took: null };
+          const took = performance.now() - started;
+          return { provisional: erased.shreds[0].provisional, took };
+        };
+        const erasures = [];
+        for (const id of ids.slice(0, 3)) {
+          const erasure = await eraseOne(id);
+          erasures.push(erasure);
+          if (erasure.took === null) break;
+        }
+        // A slow erasure under load is measured once more before it fails.
+        const slow = erasures.some(
+          (erasure) => erasure.took !== null && erasure.took > BOUND,
+        );
+        const again = slow ? await eraseOne(ids[3]) : undefined;
+        return { erasures, again };
+      },
+      { lock, MODEL, BOUND, GIVE_UP, persistentStorage },
+    );
+    const ms = (took) => (took === null ? "never" : `${Math.round(took)} ms`);
+    console.log(
+      `db.erase: ${result.erasures.map((erasure) => ms(erasure.took)).join(", ")}${result.again ? `, again ${ms(result.again.took)}` : ""}`,
+    );
+    assert.equal(result.erasures.length, 3, "every erasure returned");
+    for (const erasure of result.erasures) {
+      assert.notEqual(erasure.took, null, "every erasure returned");
+      assert.equal(erasure.provisional, true);
+    }
+    if (result.again !== undefined) {
+      assert.ok(
+        result.again.took !== null && result.again.took <= BOUND,
+        `erasures took ${result.erasures.map((erasure) => ms(erasure.took)).join(", ")}, and once more ${ms(result.again.took)}, over ${BOUND} ms`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  });
+}
