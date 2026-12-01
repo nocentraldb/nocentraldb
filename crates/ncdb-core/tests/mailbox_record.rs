@@ -44,7 +44,10 @@ fn the_account_key_signs_the_context_and_the_map_of_keys_1_and_2() {
     let record = record();
     let map = Value::Map(
         [
-            (Key::Unsigned(1), cbor::decode(&statement(1).encode()).unwrap()),
+            (
+                Key::Unsigned(1),
+                cbor::decode(&statement(1).encode()).unwrap(),
+            ),
             (Key::Unsigned(2), Value::Bytes(vec![0x77; 32])),
         ]
         .into_iter()

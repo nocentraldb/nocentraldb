@@ -175,7 +175,11 @@ where
     let lapse = NOW + LIFE;
     assert!(block_on(store.pairing(id(1), lapse - 1)).unwrap().is_some());
     assert_eq!(block_on(store.pairing(id(1), lapse)).unwrap(), None);
-    assert!(block_on(store.open_requests(ACCOUNT, lapse)).unwrap().is_empty());
+    assert!(
+        block_on(store.open_requests(ACCOUNT, lapse))
+            .unwrap()
+            .is_empty()
+    );
     let answer = Close::Answer(vec![0xAA; 398]);
     assert!(!block_on(store.close_request(id(1), ACCOUNT, answer, lapse)).unwrap());
     // Its member may post again, and its place is free.
@@ -320,7 +324,11 @@ where
     let answer = Close::Answer(vec![0xAA; 398]);
     block_on(store.close_request(id(3), ACCOUNT, answer, NOW + 3)).unwrap();
     open(&store, request(4, ACCOUNT, NOW + 10), NOW + 10);
-    assert!(block_on(store.sweep_pairings(NOW + LIFE - 1)).unwrap().is_empty());
+    assert!(
+        block_on(store.sweep_pairings(NOW + LIFE - 1))
+            .unwrap()
+            .is_empty()
+    );
     let mut lapsed: Vec<_> = block_on(store.sweep_pairings(NOW + LIFE + 2))
         .unwrap()
         .into_iter()
@@ -338,5 +346,9 @@ where
     // Gone, also when read at an earlier time.
     assert_eq!(block_on(store.pairing(id(3), NOW + 4)).unwrap(), None);
     assert!(block_on(store.pairing(id(4), NOW + 11)).unwrap().is_some());
-    assert!(block_on(store.sweep_pairings(NOW + LIFE + 2)).unwrap().is_empty());
+    assert!(
+        block_on(store.sweep_pairings(NOW + LIFE + 2))
+            .unwrap()
+            .is_empty()
+    );
 }
