@@ -11,6 +11,8 @@ use ncdb_core::keys::RecoveryKey;
 use ncdb_core::mailbox::{self, MailboxRecord};
 use ncdb_core::membership::AccountKeyStatement;
 use sha2::{Digest, Sha256};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test as test;
 
 fn recovery() -> RecoveryKey {
     RecoveryKey::from_code(&[0x19; 16])
