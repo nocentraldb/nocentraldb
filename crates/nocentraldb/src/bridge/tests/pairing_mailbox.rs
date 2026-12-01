@@ -142,7 +142,7 @@ fn runtime() -> tokio::runtime::Runtime {
 #[test]
 fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
     let runtime = runtime();
-    let relay = runtime.block_on(LocalRelay::start());
+    let relay = runtime.block_on(LocalRelay::server(None));
     let (mut laptop, mut phone, identity) = devices(&runtime, &relay);
     let (mut on_laptop, mut on_phone) = (Vec::new(), Vec::new());
     let request = posted(&mut phone, &identity, &mut on_phone);
@@ -210,7 +210,7 @@ fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
 #[test]
 fn a_declined_request_fails_its_completion_with_pairing_declined() {
     let runtime = runtime();
-    let relay = runtime.block_on(LocalRelay::start());
+    let relay = runtime.block_on(LocalRelay::server(None));
     let (mut laptop, mut phone, identity) = devices(&runtime, &relay);
     let (mut on_laptop, mut on_phone) = (Vec::new(), Vec::new());
     let request = posted(&mut phone, &identity, &mut on_phone);
@@ -236,7 +236,7 @@ fn a_declined_request_fails_its_completion_with_pairing_declined() {
 #[test]
 fn a_withdrawn_request_leaves_the_laptops_list() {
     let runtime = runtime();
-    let relay = runtime.block_on(LocalRelay::start());
+    let relay = runtime.block_on(LocalRelay::server(None));
     let (laptop, mut phone, identity) = devices(&runtime, &relay);
     let (mut on_laptop, mut on_phone) = (Vec::new(), Vec::new());
     let request = posted(&mut phone, &identity, &mut on_phone);

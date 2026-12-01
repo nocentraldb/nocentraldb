@@ -113,13 +113,13 @@ fn the_sdk_reads_what_the_relay_sends() {
     ))
     .unwrap()
     {
-        Answer::PairingAnswer { req, id, sealed } => {
+        Answer::PairingReply { req, id, sealed } => {
             assert_eq!((req, id, sealed), (None, ID, Some(vec![0x05; 398])));
         }
         _ => panic!("pairing-answer"),
     }
     match decode(&relay::pairing_answer(Some(6), RequestId(ID), None)).unwrap() {
-        Answer::PairingAnswer { req, id, sealed } => {
+        Answer::PairingReply { req, id, sealed } => {
             assert_eq!((req, id, sealed), (Some(6), ID, None));
         }
         _ => panic!("pairing-answer"),

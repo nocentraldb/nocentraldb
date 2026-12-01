@@ -94,7 +94,7 @@ pub(super) fn decode(
                 until: uint(field(m, 6)?)?,
                 sealed: bytes(field(m, 7)?)?.to_vec(),
             },
-            "pairing-answer" => Answer::PairingAnswer {
+            "pairing-answer" => Answer::PairingReply {
                 req,
                 id: fixed(field(m, 3)?)?,
                 sealed: match m.get(&Key::Unsigned(4)) {

@@ -233,11 +233,11 @@ pub(crate) fn outgoing(inner: &Inner) -> Option<[u8; 16]> {
 /// relay's answer to `pairing-status` or a live `pairing-answer`.
 pub(crate) fn settle(inner: &mut Inner, id: [u8; 16], answer: &Answer) {
     let outcome = match answer {
-        Answer::PairingAnswer {
+        Answer::PairingReply {
             sealed: Some(sealed),
             ..
         } => Outcome::Answered(sealed.clone()),
-        Answer::PairingAnswer { sealed: None, .. } => Outcome::Declined,
+        Answer::PairingReply { sealed: None, .. } => Outcome::Declined,
         Answer::Error { code, .. } if code == "unknown_request" => Outcome::Expired,
         _ => return,
     };
@@ -274,7 +274,7 @@ pub(crate) fn live(inner: &mut Inner, answer: Answer) {
                 inner.status.notify();
             }
         }
-        Answer::PairingAnswer { id, .. } => settle(inner, id, &answer),
+        Answer::PairingReply { id, .. } => settle(inner, id, &answer),
         _ => {}
     }
 }

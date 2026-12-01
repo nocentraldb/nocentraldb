@@ -73,7 +73,7 @@ async fn requests(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, project) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -126,7 +126,7 @@ async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -154,7 +154,7 @@ async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declined_request_fails_its_completion_and_leaves_the_list() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -170,7 +170,7 @@ async fn a_declined_request_fails_its_completion_and_leaves_the_list() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_withdrawn_request_leaves_the_list() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -183,7 +183,7 @@ async fn a_withdrawn_request_leaves_the_list() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_already_answered_is_accepted_no_more() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -202,7 +202,7 @@ async fn a_request_already_answered_is_accepted_no_more() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_identity_that_is_not_64_hex_digits_is_refused_before_the_relay() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let phone = waiting(&relay.url()).await;
     for identity in ["", "abc", &"g".repeat(64), &"a".repeat(63)] {
         let refused = phone.account().request_pairing(identity).await.unwrap_err();
@@ -212,7 +212,7 @@ async fn an_identity_that_is_not_64_hex_digits_is_refused_before_the_relay() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_account_the_relay_holds_no_mailbox_for_is_unknown_mailbox() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let phone = waiting(&relay.url()).await;
     let refused = phone
         .account()
@@ -224,7 +224,7 @@ async fn an_account_the_relay_holds_no_mailbox_for_is_unknown_mailbox() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_account_whose_devices_never_followed_has_no_mailbox_record() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let phone = waiting(&relay.url()).await;
@@ -238,7 +238,7 @@ async fn an_account_whose_devices_never_followed_has_no_mailbox_record() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_database_that_is_not_waiting_to_be_paired_requests_nothing() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let refused = laptop
@@ -251,7 +251,7 @@ async fn a_database_that_is_not_waiting_to_be_paired_requests_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_request_while_one_is_open_is_refused_on_the_device() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _) = laptop(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let _followed = laptop.account().pairing_requests().unwrap().subscribe();
@@ -269,7 +269,7 @@ async fn a_second_request_while_one_is_open_is_refused_on_the_device() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_database_without_the_account_key_follows_no_requests() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let phone = waiting(&relay.url()).await;
     let refused = phone.account().pairing_requests().unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed);

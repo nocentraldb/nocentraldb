@@ -210,7 +210,7 @@ impl PairingRequest {
     /// to be paired, its old account's when the pairing links an account.
     /// It shows as 60 digits.
     pub fn fingerprint(&self) -> Fingerprint {
-        self.fingerprint.clone()
+        self.fingerprint
     }
 
     /// The same fingerprint as its 32 words, which the app shows in eight

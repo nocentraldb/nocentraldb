@@ -409,7 +409,7 @@ pub(crate) enum Answer {
     /// The answer to a pairing request, or its decline without sealed
     /// bytes: live without a request id, or the answer to
     /// `pairing-status`.
-    PairingAnswer {
+    PairingReply {
         req: Option<u64>,
         id: [u8; 16],
         sealed: Option<Vec<u8>>,
@@ -441,7 +441,7 @@ impl Answer {
             Answer::Entries { req, .. }
             | Answer::Error { req, .. }
             | Answer::Other { req }
-            | Answer::PairingAnswer { req, .. } => *req,
+            | Answer::PairingReply { req, .. } => *req,
             Answer::Challenge { .. }
             | Answer::Welcome { .. }
             | Answer::Added { .. }

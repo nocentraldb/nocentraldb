@@ -48,15 +48,19 @@ async fn asked(
     .await
     .unwrap();
     phone.lock().set_pairing_lifetime(lifetime);
-    let request = loop {
-        match phone.account().request_pairing(&identity).await {
-            Ok(request) => break request,
-            Err(error) if error.code() == ErrorCode::UnknownMailbox => {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+    let request = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match phone.account().request_pairing(&identity).await {
+                Ok(request) => return request,
+                Err(error) if error.code() == ErrorCode::UnknownMailbox => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("{error:?}"),
             }
-            Err(error) => panic!("{error:?}"),
         }
-    };
+    })
+    .await
+    .expect("no mailbox in time");
     tokio::time::timeout(Duration::from_secs(10), async {
         while followed.next().await.unwrap().is_empty() {}
     })
@@ -75,7 +79,7 @@ impl<T> Drop for Kept<T> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_nobody_answers_in_time_fails_with_pairing_expired() {
     RELAY_AHEAD.store(0, Ordering::SeqCst);
-    let relay = LocalRelay::start_with_clock(relay_now).await;
+    let relay = LocalRelay::server(Some(relay_now)).await;
     let (laptop, _phone, request, _kept) = asked(&relay, Duration::from_millis(100)).await;
     RELAY_AHEAD.store(ELEVEN_MINUTES, Ordering::SeqCst);
     let failed = tokio::time::timeout(Duration::from_secs(10), request.completed())
@@ -96,7 +100,7 @@ async fn a_request_nobody_answers_in_time_fails_with_pairing_expired() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_still_open_by_the_relays_clock_keeps_waiting() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, _phone, request, _kept) = asked(&relay, Duration::from_millis(50)).await;
     let completed = request.completed();
     tokio::pin!(completed);
@@ -118,7 +122,7 @@ async fn a_request_still_open_by_the_relays_clock_keeps_waiting() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_sent_while_the_new_device_is_offline_reaches_it_once_it_reconnects() {
-    let relay = LocalRelay::start().await;
+    let relay = LocalRelay::server(None).await;
     let (laptop, phone, request, _kept) = asked(&relay, Duration::from_secs(600)).await;
     phone.sync().pause().await;
     let shown = laptop.account().pairing_requests().unwrap().current();
