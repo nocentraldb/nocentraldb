@@ -5,7 +5,7 @@
 use ncdb_core::cbor::Value;
 
 use super::shared::{Dir, page};
-use super::{map, ok};
+use super::{code, map, ok, text};
 use crate::ErrorCode;
 use crate::bridge::Databases;
 
@@ -70,4 +70,32 @@ fn key_files_kept_in_a_directory_of_their_own_are_deleted_there() {
 
     assert!(!dir.0.join("notes").exists());
     assert!(!keys.0.join("notes.keys").exists());
+}
+
+#[test]
+fn a_session_deletes_a_closed_database_by_its_name() {
+    let dir = Dir::new("delete-call");
+    let databases = Databases::with_key_files(&dir.0);
+    let mut first = databases.session();
+    ok(&mut first, "open", map(&page("notes")));
+    drop(first);
+
+    let mut session = databases.session();
+    let args = map(&[("name", text("notes")), ("discardUnconfirmed", Value::Bool(false))]);
+    assert_eq!(ok(&mut session, "deleteDatabase", args), Value::Null);
+
+    assert!(!dir.0.join("notes").exists());
+    assert!(!dir.0.join("notes.keys").exists());
+}
+
+#[test]
+fn a_session_cannot_delete_the_database_it_has_open() {
+    let dir = Dir::new("delete-own");
+    let databases = Databases::with_key_files(&dir.0);
+    let mut session = databases.session();
+    ok(&mut session, "open", map(&page("notes")));
+
+    let args = map(&[("name", text("notes"))]);
+    assert_eq!(code(&mut session, "deleteDatabase", args), "invalidValue");
+    assert!(dir.0.join("notes").join("nocentraldb.sqlite").exists());
 }
