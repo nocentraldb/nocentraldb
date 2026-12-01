@@ -21,14 +21,46 @@ use std::sync::{Mutex, MutexGuard};
 use crate::error::{Error, ErrorCode, storage};
 use crate::keys::{self, SecretStore};
 
-/// How a database is deleted.
+/// The options of [`delete_database_with`]: whether changes no relay
+/// confirmed may be lost, and the key file the database's keys are in.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Deleting {
-    /// Deletes it even when it holds changes no relay confirmed.
-    pub(crate) discard_unconfirmed: bool,
-    /// The key file its keys are in, which is deleted with it; without
-    /// one, its keystore entry is.
-    pub(crate) key_file: Option<PathBuf>,
+pub struct DeleteDatabase {
+    /// Deletes the database even when it reached a relay and holds changes
+    /// no relay confirmed: they exist only on this device, and are lost.
+    pub discard_unconfirmed: bool,
+    /// The key file the database's keys are in, as
+    /// [`OpenOptions::key_file`](crate::OpenOptions::key_file) named it,
+    /// which is deleted with the database. Without it, the database's
+    /// entry in the platform keystore is deleted.
+    pub key_file: Option<PathBuf>,
+}
+
+/// The options of a delete, as the SDK passes them around.
+pub(crate) type Deleting = DeleteDatabase;
+
+/// Deletes the closed database in the directory `path` with its keys
+/// (RFC 0009, "Deleting a database"): the files the SDK keeps there and
+/// its entry in the platform keystore. A database that never reached a
+/// relay, or whose changes a relay confirmed all, is deleted; one that
+/// holds changes no relay confirmed fails with `InvalidValue`, and
+/// [`delete_database_with`] discards them. A database open in this
+/// process fails with `InvalidValue`; one another process has open is not
+/// seen, and that process loses what it writes after. Without a reachable
+/// keystore it fails with `KeyStoreUnavailable`. Either way nothing is
+/// deleted when it fails. A database that does not exist resolves, and
+/// what is left of it, such as a keystore entry, is deleted.
+pub async fn delete_database(path: impl AsRef<Path>) -> Result<(), Error> {
+    delete_database_with(path, DeleteDatabase::default()).await
+}
+
+/// Deletes the closed database in the directory `path` as
+/// [`delete_database`] does, with `options`: discarding changes no relay
+/// confirmed, and deleting the key file the keys are in.
+pub async fn delete_database_with(
+    path: impl AsRef<Path>,
+    options: DeleteDatabase,
+) -> Result<(), Error> {
+    delete_at(path.as_ref(), &options, &keys::store::platform)
 }
 
 /// What gives the keystore the database's keys are in.

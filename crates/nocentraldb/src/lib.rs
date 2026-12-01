@@ -140,6 +140,7 @@ pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
+pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.
