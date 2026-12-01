@@ -240,7 +240,9 @@ export const tabCore = async (
     ) {
       // A tab that opened with another lock than this owner's, before this
       // tab owned the database: it would read and write under rules it did
-      // not open with (RFC 0006, "The browser"). Not run.
+      // not open with (RFC 0006, "The browser"). Not run. A request without
+      // a lock comes from a tab of an SDK before NOC-716 and is served as
+      // before, so an older tab keeps the service it has.
       answer = failure(request.id, "modelRefused", texts.ANOTHER_LOCK);
     } else if (request.call === "open") {
       answer =
