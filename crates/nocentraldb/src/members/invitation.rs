@@ -73,8 +73,9 @@ pub(crate) enum Form {
 /// with a new member").
 ///
 /// It shows as 60 digits in twelve blocks of five, as RFC 0010 gives it
-/// ("The fingerprint"), for a person to compare; two fingerprints also
-/// compare with `==`. An account's is over its recovery key, or over its
+/// ("The fingerprint"), and as 32 words of its full digest
+/// ([`Fingerprint::words`], RFC 0019), for a person to compare one form on
+/// both screens; two fingerprints also compare with `==`. An account's is over its recovery key, or over its
 /// account key while its certificates carry no statement. A member waiting
 /// to be paired has no account yet: its invitation's fingerprint is the
 /// member's own, over its member id under a context of its own, so it can
@@ -101,15 +102,32 @@ impl Fingerprint {
         Fingerprint(id, Fingerprint::MEMBER)
     }
 
-    /// The fingerprint's twelve blocks of five digits, the most significant
-    /// first: `SHA-256(context || key)` read as a big-endian integer, mod
-    /// 10^60. Each division by 10^5 gives the next block from the end.
-    fn blocks(&self) -> [u32; 12] {
-        let mut hash: [u8; 32] = Sha256::new()
+    /// The fingerprint's 32 words, one per byte of its digest, from the PGP
+    /// word list: a second way to show the same full digest that the digits
+    /// show, for a person to compare or read aloud (RFC 0019, "R2. The
+    /// fingerprint as words"). The byte at an even offset reads from the
+    /// list's two-syllable words, the one at an odd offset from its
+    /// three-syllable words, each written with the list's own capitals; an
+    /// app shows them in eight blocks of four. [`Display`](std::fmt::Display)
+    /// keeps the digits.
+    pub fn words(&self) -> [&'static str; 32] {
+        ncdb_core::fingerprint_words::words(&self.digest())
+    }
+
+    /// `SHA-256(context || key)`, the digest both forms show.
+    fn digest(&self) -> [u8; 32] {
+        Sha256::new()
             .chain_update(self.1)
             .chain_update(self.0)
             .finalize()
-            .into();
+            .into()
+    }
+
+    /// The fingerprint's twelve blocks of five digits, the most significant
+    /// first: the digest read as a big-endian integer, mod 10^60. Each
+    /// division by 10^5 gives the next block from the end.
+    fn blocks(&self) -> [u32; 12] {
+        let mut hash = self.digest();
         let mut blocks = [0; 12];
         for block in blocks.iter_mut().rev() {
             let mut remainder = 0u64;
