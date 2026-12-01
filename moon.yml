@@ -431,6 +431,25 @@ tasks:
       - "/pnpm-lock.yaml"
     options:
       cache: false
+  # CI runs the gate in three parallel jobs (NOC-714). ncdb-core's suites
+  # take most of its time, so its native suites run in one job
+  # (gates-core-native), its wasm suites in another (gates-core-wasm), and the
+  # rest of its gate (gates-core-other) with every other project's gate in a
+  # third (package.json, `gates:*`). They live here, not in
+  # crates/ncdb-core/moon.yml, so that changing them starts no relay deploy.
+  # ncdb-core's `gates` stays whole, so `pnpm gates` runs all of it;
+  # scripts/ci-gates-split.test.mjs fails when the three parts together run
+  # anything other than what `pnpm gates` runs.
+  gates-core-native:
+    deps: ["ncdb-core:test", "ncdb-core:test-rich-text"]
+  gates-core-wasm:
+    deps: ["ncdb-core:test-wasm", "ncdb-core:test-wasm-rich-text"]
+  gates-core-other:
+    deps:
+      - "ncdb-core:format-check"
+      - "ncdb-core:lint"
+      - "ncdb-core:build-wasm"
+      - "ncdb-core:lint-rich-text"
   gates:
     deps:
       - "~:format-check"

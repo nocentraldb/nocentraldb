@@ -72,6 +72,18 @@ export const spaceStatusOf = (raw: unknown): SpaceStatus => {
   };
 };
 
+/** `status` as of `elapsed` milliseconds after it came: each provisional erasure older by that much, the rest as it is. The same status when no erasure is provisional. */
+export const agedBy = (status: SpaceStatus, elapsed: number): SpaceStatus =>
+  status.provisionalErasures.length === 0 || elapsed <= 0
+    ? status
+    : {
+        ...status,
+        provisionalErasures: status.provisionalErasures.map((erasure) => ({
+          ...erasure,
+          age: erasure.age + elapsed,
+        })),
+      };
+
 /** Gives `value` to each listener; one that throws loses it, and the others still get it. */
 export const notify = <T>(listeners: Set<(value: T) => void>, value: T) => {
   for (const listener of [...listeners]) {

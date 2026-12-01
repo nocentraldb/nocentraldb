@@ -3,7 +3,7 @@
 // status, from the core's `space.status`, and the core's `spaceStatus`
 // events keep it current (crates/nocentraldb/src/bridge/mod.rs). Against a
 // fake core.
-import { expect, expectTypeOf, test } from "vitest";
+import { afterEach, expect, expectTypeOf, test, vi } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
 import { nc } from "../src/index.ts";
@@ -69,6 +69,10 @@ const fake = (status: Record<string, unknown> = NEW) => {
   return { core, calls, send };
 };
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 test("a space comes with its status, read with space.status.current()", async () => {
   const { core, calls } = fake();
   const db = await connect(core, { model, lock });
@@ -100,6 +104,8 @@ test("a space comes with its status, read with space.status.current()", async ()
 });
 
 test("its values keep their details: reasons, refusals, a newer model, provisional erasures", async () => {
+  // The clock stands still, so the erasure's age reads as the core sent it.
+  vi.useFakeTimers();
   const erasure = {
     change: CHANGE,
     age: 1500,
@@ -135,6 +141,37 @@ test("missingPersonKeys counts the person keys the device does not hold", async 
   const status = (await db.spaces.get(SPACE)).status.current();
   expect(status.missingPersonKeys).toBe(2);
   expectTypeOf(status.missingPersonKeys).toEqualTypeOf<number>();
+});
+
+// NOC-742: the core sends a new status when something in it changes, not
+// as an erasure's age grows, so current() counts the time since.
+test("a provisional erasure's age in current() grows with the time since the status came, without an event", async () => {
+  vi.useFakeTimers();
+  const erasure = {
+    change: CHANGE,
+    age: 1500,
+    canUndo: true,
+    performer: "ab".repeat(32),
+    notice: { code: "erasurePending", text: "Personal data was erased." },
+  };
+  const { core, send } = fake({ ...NEW, provisionalErasures: [erasure] });
+  const db = await connect(core, { model, lock });
+  const project = await db.spaces.get(SPACE);
+  const ages: number[] = [];
+  project.status.subscribe((status) =>
+    ages.push(status.provisionalErasures[0]?.age ?? -1),
+  );
+  expect(ages).toEqual([1500]);
+
+  vi.advanceTimersByTime(2000);
+
+  expect(project.status.current().provisionalErasures[0]?.age).toBe(3500);
+  expect(ages).toEqual([1500]);
+  send(SPACE, { provisionalErasures: [{ ...erasure, age: 4000 }] });
+  expect(ages).toEqual([1500, 4000]);
+  vi.advanceTimersByTime(500);
+  expect(project.status.current().provisionalErasures[0]?.age).toBe(4500);
+  await db.close();
 });
 
 test("a spaceStatus event changes current() and calls subscribers of that space only", async () => {

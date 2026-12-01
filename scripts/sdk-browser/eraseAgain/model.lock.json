@@ -1,0 +1,33 @@
+{
+  "collections": {
+    "people": {
+      "fields": {
+        "archived": { "rule": 1, "since": 1, "type": "ncdb/boolean" },
+        "name": {
+          "personal": { "person": "self" },
+          "rule": 1,
+          "since": 1,
+          "type": "ncdb/string"
+        }
+      },
+      "indexes": {
+        "byName": {
+          "equal": 0,
+          "fields": [
+            { "direction": "asc", "field": "archived" },
+            { "direction": "asc", "field": "name" }
+          ],
+          "since": 1
+        }
+      },
+      "since": 1
+    }
+  },
+  "format": 1,
+  "model": {
+    "hash": "sha256:eaadfea685609b5d5a6a4073290bf2071da615fed4ab16f10f3cd73a727d337a",
+    "id": "879f9020781490cdc8a36583eb04d1aa",
+    "version": 1
+  },
+  "plugins": {}
+}

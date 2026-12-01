@@ -42,6 +42,13 @@ pub(crate) struct Durability {
     pub(crate) at_risk: bool,
 }
 
+/// The durability holds a time, never a reading of the clock.
+impl crate::sync::Same for Durability {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
 /// The durability of the copy `inner` holds, stored as `storage`.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn durability(inner: &Inner, storage: Storage) -> Durability {
