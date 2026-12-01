@@ -405,6 +405,7 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 - **2026-11-28 · One scan of the invitation, with the answer through the mailbox, is a third way to pair.** ([decision](../../factory/decisions/2026-11-28-NOC-607-one-scan-with-the-answer-through-the-mailbox-is-a-third-way-to-pair.md))
 - **2026-11-28 · A request without a scan is accepted only with two of the new device's fingerprint words typed back.** ([decision](../../factory/decisions/2026-11-28-NOC-607-a-request-without-a-scan-is-accepted-only-with-two-fingerprint-words-typed-back.md))
 - **2026-11-28 · The one-scan way pairs with waitForPairing on the new device and pairThroughRelay on the account's device.** ([decision](../../factory/decisions/2026-11-28-NOC-610-the-one-scan-way-pairs-with-waitforpairing-and-pairthroughrelay.md))
+- **2026-12-01 · The statements no earlier decision named, or named without their detail, are decided as this text states them.** ([decision](../../factory/decisions/2026-12-01-NOC-720-rfc-0019s-remaining-statements-are-decided-as-drafted.md))
 
 ## History
 
