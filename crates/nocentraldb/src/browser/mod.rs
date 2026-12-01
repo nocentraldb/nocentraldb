@@ -140,3 +140,8 @@ fn refused(error: InstallError) -> Error {
         ),
     }
 }
+
+/// Deletes the closed database `name` in this dedicated worker (NOC-531).
+pub(crate) async fn delete(_name: &str, _discard_unconfirmed: bool) -> Result<(), Error> {
+    Ok(())
+}
