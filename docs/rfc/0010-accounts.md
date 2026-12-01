@@ -108,6 +108,8 @@ The recovery code is made when the account is created, on its first device. The 
 
 **Recovering.** On a new device, the person enters the code. The SDK derives the recovery key, draws a new account key, signs its statement with the next number, certifies the new device's member key and forgets the recovery key again. The account comes back with its fingerprint unchanged.
 
+**Where it recovers.** A recovery code recovers onto a new database, or onto one that waits to be paired, as when the person opened a new device for pairing and has no device of the account at hand (2026-11-30, NOC-710). A database waiting to be paired holds no account, no account key and no space, so the SDK drops the member key it drew for the pairing, recovers the account onto that database under a new member key, and the database's origin reads `recovered`. A pairing answer that arrives later for the dropped member key fails with `invalidCertificate` and changes nothing, and a pairing request that database left at the relay ([RFC 0019](0019-pairing-through-the-relay.md)) expires unused. A waiting database that a device of the account has already added to spaces refuses the code with `invalidValue` and stays as it was, because the dropped member key would stay a member of those spaces that nobody runs; the person completes its pairing instead (open with the owner, NOC-715). A database that holds an account refuses the code with `invalidValue` and stays untouched, so a recovery code never replaces an account's keys without a word. Not taken: deleting the waiting database first and recovering onto a new one under the same name, which needs a call that deletes a database and makes two calls of the person's one step, and recovering under a second name, which leaves the waiting database in storage for good.
+
 **The number of a recovered account key** is the larger of two values: one more than the highest number the device has learned, and the current time in Unix seconds (2026-11-12, NOC-285). A device that recovers from the code alone is a member of nothing, so it cannot learn the account's current number, and a number that is too low would lose to the statement before it and leave a lost device's account key valid. The time is above every number an honest flow signed before, needs no network, and later renewals count on from it; only the recovery key signs a statement, so a thief cannot raise the number. The cost is that numbers jump, from 1 or 2 to about 1.8 billion, which the statement's 8-byte number holds. Reading the account's statements before recovering was not taken: the recovering device is not yet a member of the account space, and possibly of no space at all.
 
 **Databases that exist today.** A database whose key record is still format 1 ([RFC 0003, "The member key"](0003-keys-and-cryptography.md#the-member-key)) holds an account key and no recovery key. On its next ordinary open, the SDK creates a recovery code and statement number 1 for the account key it holds, hands the code to the app as on a new account, and keeps the record as format 2 (2026-11-12, NOC-285). From then on, its certificates carry the statement in the spaces it joins; entries already written stay as written.
@@ -134,7 +136,7 @@ const answer = await db.account.pair({ kind: "device", invitation });
 await db.account.completePairing(answer);       // certificate, and for a device the account key
 ```
 
-RFC 0009 named `db.account.pair` and `nc.open({ pairing })` and left the rest to this RFC, which names the others. Linking uses the same calls, because linking is pairing a database that already has data, so one flow and one set of names covers both, without a separate `db.account.link`. `nc.open({ model, lock, recover: words })` recovers an account on a new device.
+RFC 0009 named `db.account.pair` and `nc.open({ pairing })` and left the rest to this RFC, which names the others. Linking uses the same calls, because linking is pairing a database that already has data, so one flow and one set of names covers both, without a separate `db.account.link`. `nc.open({ model, lock, recover: words })` recovers an account on a new device, or on one opened for pairing.
 
 What happens underneath:
 
@@ -296,6 +298,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-11-29 · A database from before the table `origin` works its origin out once, at its next open.** ([decision](../../factory/decisions/2026-11-29-NOC-682-a-database-from-before-the-origin-note-works-it-out-once-at-its-next-open.md))
 - **2026-11-29 · A linked database reads `paired`.** ([decision](../../factory/decisions/2026-11-29-NOC-682-a-linked-database-reads-paired.md))
 - **2026-11-29 · A database waiting to be paired reads `origin` as `null`.** ([decision](../../factory/decisions/2026-11-29-NOC-682-a-database-waiting-to-be-paired-reads-origin-as-null.md))
+- **2026-11-30 · A recovery code recovers onto a database that waits to be paired, and a database that holds an account refuses it.** ([decision](../../factory/decisions/2026-11-30-NOC-710-a-recovery-code-recovers-onto-a-database-waiting-to-be-paired.md))
 
 ## History
 

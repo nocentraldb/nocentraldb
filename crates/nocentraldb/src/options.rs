@@ -105,12 +105,17 @@ impl OpenOptions {
     /// Recovers an account on a new device from its recovery code (RFC
     /// 0009, "Accounts and devices"; RFC 0010, "The recovery code"): the
     /// words as the person typed them, separated by white space, in any
-    /// letter case. The new database draws a new account key, with the
-    /// next statement number, and certifies its member with it; the
-    /// account's fingerprint stays the same, and the database is a member
-    /// of nothing until other members add it. [`Db::open`](crate::Db::open) fails with
-    /// `InvalidValue`, and creates nothing, when they are not twelve words
-    /// of the list or their checksum fails, or when the database exists.
+    /// letter case. The database draws a new account key, with the next
+    /// statement number, and certifies its member with it; the account's
+    /// fingerprint stays the same, and the database is a member of nothing
+    /// until other members add it. It recovers onto a new database, or onto
+    /// one that waits to be paired, whose member key drawn for the pairing
+    /// it drops: a pairing answer for that key then fails with
+    /// `InvalidCertificate`. [`Db::open`](crate::Db::open) fails with
+    /// `InvalidValue`, and changes nothing, when they are not twelve words
+    /// of the list or their checksum fails, when the database holds an
+    /// account, or when it waits to be paired and a device of the account
+    /// already added it to spaces.
     pub fn recover(mut self, words: &str) -> OpenOptions {
         self.recover = Some(zeroize::Zeroizing::new(words.to_owned()));
         self

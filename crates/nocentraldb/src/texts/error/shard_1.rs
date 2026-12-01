@@ -83,6 +83,12 @@ pub(crate) fn space_of_another_model(id: impl std::fmt::Display, space_model: im
     format!("the space {id} is of the model {space_model}, the lock is of the model {lock_model}")
 }
 
+/// `recoveryOntoWaitingWithSpaces` (invalidValue): Opening with a recovery code
+/// a database that waits to be paired and that a device of the account already
+/// added to spaces, which hold its member key.
+pub(crate) const RECOVERY_ONTO_WAITING_WITH_SPACES: &str =
+    "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database";
+
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
 /// (space.moves.carryOver) when an edit given is one the SDK reads as
 /// Edit::Other.
@@ -96,11 +102,11 @@ pub(crate) fn carry_over_unreadable(position: impl std::fmt::Display, change: im
 pub(crate) const PERSON_KEY_NOT_HELD: &str =
     "this member does not hold the person's key yet; try again once sync has fetched it";
 
-/// `recoveryOntoExisting` (invalidValue): Opening with a recovery code when the
-/// database exists: a recovery code recovers the account onto a new database
-/// only.
+/// `recoveryOntoExisting` (invalidValue): Opening with a recovery code a
+/// database that holds an account: a recovery code recovers the account onto a
+/// new database, or onto one that waits to be paired.
 pub(crate) const RECOVERY_ONTO_EXISTING: &str =
-    "the database exists: a recovery code recovers the account onto a new one";
+    "the database holds an account: a recovery code recovers the account onto a new database or one waiting to be paired";
 
 /// `viewFailed` (storageFull | storageFailed): Any call, when the local view's
 /// SQLite fails: storageFull when the disk or the quota is full, storageFailed
