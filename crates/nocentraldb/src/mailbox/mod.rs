@@ -34,7 +34,7 @@ use crate::pairing::PairKind;
 use crate::sync::time::Instant;
 use crate::sync::wire::{self, Answer};
 
-#[cfg(feature = "bridge")]
+#[cfg(any(test, feature = "bridge"))]
 pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::PairingRequest;
@@ -372,7 +372,7 @@ fn refused(code: &str) -> Error {
 /// loop, natively on a thread of its own with a tokio runtime of its own,
 /// as syncing runs. The future is made where it runs, so it need not be
 /// `Send`. Returns whether it could start.
-#[cfg(feature = "bridge")]
+#[cfg(any(test, feature = "bridge"))]
 pub(crate) fn spawn<F, Fut>(make: F) -> bool
 where
     F: FnOnce() -> Fut + Send + 'static,

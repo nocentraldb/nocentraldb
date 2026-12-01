@@ -84,17 +84,32 @@ impl Account<'_> {
     /// An identity that is not 64 hexadecimal digits is `InvalidValue`,
     /// before anything reaches the relay. A relay that holds no mailbox for
     /// the account is `UnknownMailbox`; a record that does not hold for the
-    /// identity is `InvalidCertificate`, and nothing is sealed. A database
-    /// opened without a relay, one that is already of the account, and an
-    /// agent or a sub-agent that holds a certificate are `NotAllowed`, and
-    /// so is a second request while this database's first one is open.
-    /// While the relay cannot be reached, the call waits for it.
+    /// identity is `InvalidCertificate`, and nothing is sealed (NOC-744). A
+    /// database opened without a relay, one that is already of the account,
+    /// and an agent or a sub-agent that holds a certificate are
+    /// `NotAllowed`, and so is a second request while this database's first
+    /// one is open, before anything reaches the relay (NOC-744). While the
+    /// relay cannot be reached, the call waits for it, with no time limit of
+    /// its own; `withdraw` ends a posted request (NOC-744).
     pub async fn request_pairing(&self, identity: &str) -> Result<PairingRequest, Error> {
         let identity = identity_of(identity)?;
         let (invitation, lifetime) = {
             let mut inner = self.db.lock();
             may_request(&inner, &identity)?;
-            let lifetime = state(&mut inner)?.lifetime;
+            let state = state(&mut inner)?;
+            // One open request at a time, refused here before the relay
+            // (Carsten, 2026-12-01, NOC-744).
+            let open = state
+                .outgoing
+                .as_ref()
+                .is_some_and(|outgoing| outgoing.outcome.borrow().is_none());
+            if open {
+                return Err(Error::new(
+                    ErrorCode::NotAllowed,
+                    crate::texts::error::PAIRING_REQUEST_OPEN,
+                ));
+            }
+            let lifetime = state.lifetime;
             (Invitation::of(&inner), lifetime)
         };
         let db = &self.db.inner;

@@ -8,8 +8,10 @@ import {
   type RecoveryCode,
 } from "./account.ts";
 import type { Cbor } from "./cbor.ts";
+import { NcError } from "./error.ts";
 import type { Invitation, Notice } from "./members.ts";
 import { pairingOf } from "./pairingCalls.ts";
+import * as texts from "./texts.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
@@ -74,7 +76,17 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
     origin = originOf(completed);
   });
   const account = {
-    ...pairing.calls,
+    requestPairing: pairing.calls.requestPairing,
+    // A database waiting to be paired holds no account key (NOC-744).
+    pairingRequests: () => {
+      if (identity === null) {
+        throw new NcError(
+          "notAllowed",
+          texts.PAIRING_REQUESTS_NEED_ACCOUNT_KEY,
+        );
+      }
+      return pairing.calls.pairingRequests();
+    },
     get identity(): string | null {
       return identity;
     },

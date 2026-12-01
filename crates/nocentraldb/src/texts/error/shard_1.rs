@@ -92,9 +92,11 @@ pub(crate) fn space_of_another_model(id: impl std::fmt::Display, space_model: im
 
 /// `pairingRequestOpen` (notAllowed): Account::request_pairing
 /// (db.account.requestPairing) while an earlier request of this database is
-/// open, which the relay answers with rate_limited.
+/// open, refused on the device before anything reaches the relay (Carsten,
+/// 2026-12-01, NOC-744); also when the relay answers rate_limited for a request
+/// this database does not know of.
 pub(crate) const PAIRING_REQUEST_OPEN: &str =
-    "this database has a pairing request open; withdraw it before it asks again";
+    "a pairing request of this database is already open; withdraw it first";
 
 /// `recoveryOntoWaitingWithSpaces` (invalidValue): Opening with a recovery code
 /// a database that waits to be paired and that a device of the account already
@@ -203,6 +205,12 @@ pub(crate) const INDEXED_DB_HALF_KEYS: &str =
 pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std::fmt::Display) -> String {
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
+
+/// `pairingRequestsNeedAccountKey` (notAllowed): Account::pairing_requests
+/// (db.account.pairingRequests) on a database that holds no account key: one
+/// waiting to be paired, or an agent (Carsten, 2026-12-01, NOC-744).
+pub(crate) const PAIRING_REQUESTS_NEED_ACCOUNT_KEY: &str =
+    "this database holds no account key, so it follows no pairing requests";
 
 /// `movePersonalLater` (notAllowed): Space::move_objects (space.move) when an
 /// object to move holds a personal value: sealing it again in the new space

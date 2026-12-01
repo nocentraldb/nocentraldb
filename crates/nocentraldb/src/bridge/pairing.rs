@@ -287,6 +287,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             }))
         }
         "account.followPairingRequests" => {
+            db.account().pairing_requests()?;
             let following = Following::new(&db.inner);
             let (open, watch) = crate::sync::watch(&db.inner, mailbox::open);
             let value = listed(&following, open);

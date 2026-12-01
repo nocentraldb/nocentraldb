@@ -24,6 +24,7 @@ use crate::sync::wire::Answer;
 
 /// The pairing requests that wait in the account's mailbox, from
 /// [`Account::pairing_requests`]: a handle, as [`crate::SyncReport`] is.
+#[derive(Debug)]
 pub struct PairingRequests<'a> {
     db: &'a Db,
 }
@@ -62,10 +63,21 @@ impl std::fmt::Debug for IncomingPairing {
 impl Account<'_> {
     /// The pairing requests in the account's mailbox (RFC 0019, "In the
     /// SDK"), on a device of the account. The device follows the mailbox
-    /// while the app follows [`PairingRequests::subscribe`]; a database
-    /// that holds no account key, or syncs with no relay, lists none.
-    pub fn pairing_requests(&self) -> PairingRequests<'_> {
-        PairingRequests { db: self.db }
+    /// while the app follows [`PairingRequests::subscribe`]. A database that
+    /// holds no account key, one waiting to be paired or an agent, is
+    /// refused at once with `NotAllowed` (Carsten, 2026-12-01, NOC-744), and
+    /// so is one that syncs with no relay.
+    pub fn pairing_requests(&self) -> Result<PairingRequests<'_>, Error> {
+        let mut inner = self.db.lock();
+        state(&mut inner)?;
+        let holds = matches!(inner.account, keys::Account::Holds { .. });
+        if !holds || inner.kind != ncdb_core::membership::MemberKind::Device {
+            return Err(Error::new(
+                ErrorCode::NotAllowed,
+                crate::texts::error::PAIRING_REQUESTS_NEED_ACCOUNT_KEY,
+            ));
+        }
+        Ok(PairingRequests { db: self.db })
     }
 }
 
@@ -131,7 +143,7 @@ impl Following {
     }
 
     /// The database it follows the requests of.
-    #[cfg(feature = "bridge")]
+    #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn inner(&self) -> &Arc<Mutex<Inner>> {
         &self.0
     }
@@ -191,7 +203,7 @@ fn pick() -> [usize; 2] {
 impl IncomingPairing {
     /// The open request `id` the device received, asked at the positions
     /// `challenge`, as the bridge holds them; `None` once it closed.
-    #[cfg(feature = "bridge")]
+    #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn find(
         inner: &Arc<Mutex<Inner>>,
         id: [u8; 16],
@@ -206,7 +218,7 @@ impl IncomingPairing {
     }
 
     /// The request id the relay gave the request.
-    #[cfg(feature = "bridge")]
+    #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn id(&self) -> [u8; 16] {
         self.received.id
     }
