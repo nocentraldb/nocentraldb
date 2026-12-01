@@ -445,6 +445,7 @@ test("agents read at start only the decisions that touch their ticket, and the f
     );
     assert.match(text, /--ticket/, `${file} names --ticket`);
     assert.match(text, /--topic/, `${file} names --topic`);
+    assert.match(text, /--rfc/, `${file} names --rfc`);
   }
 });
 
