@@ -1,6 +1,6 @@
 # 2026-12-01 · NOC-727 · Forty statements of RFC 0005 and RFC 0009 that no decision stated are decided as written, and `confirm` borrows the recovery code
 
-- Decided by: Carsten, 2026-12-01, on NOC-727 (option 1, "Ich stimme allen Statements zu (Option 1)", https://linear.app/nocentraldb/issue/NOC-727#comment-6eae04a8)
+- Decided by: Carsten, 2026-12-01, on NOC-727 (option 1, confirmed in "Bitte Option 1 weiter verfolgen", https://linear.app/nocentraldb/issue/NOC-727#comment-9f9a35d2, after the ticket held all 40 statements and the NOC-502 recommendation; first answered in "Ich stimme allen Statements zu (Option 1)", https://linear.app/nocentraldb/issue/NOC-727#comment-6eae04a8)
 - Why: the design reviews of the partial sidecars (NOC-712) found statements in older RFC text that rest on no decision. Each describes what the shipped SDK and CLI already do, and none had a decision of its own. They are decided as the RFCs state them:
   1. RFC 0005: "The lock is committed to the app's repository next to the schema, and ships with the app." ("The structure of model.lock.json", and under "The keys");
   2. RFC 0009, "Spaces", deleting a synced space: "so the SDK offers no call for it";
