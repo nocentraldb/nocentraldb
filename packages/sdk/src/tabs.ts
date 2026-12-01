@@ -8,7 +8,11 @@
 // worker, in order with its own, and passes every event of the core to
 // every tab. When the owner closes or its tab goes away, the lock passes to
 // the next tab in the queue, which starts its own worker and opens the
-// database with its own options.
+// database with its own options. A tab with calls that knows no owner,
+// such as one that gave the database up before another tab opened it
+// fresh, asks which tab owns it. Every call names the lock its tab opened
+// with, and the owner refuses one whose lock differs from its own with
+// `modelRefused` (NOC-716).
 //
 // A phone freezes a hidden tab but leaves it its lock (NOC-332), so the
 // owner gives the database up when its page is hidden: it answers the calls
@@ -72,7 +76,15 @@ export const browserPage = (): Platform["page"] => {
 
 /** What the tabs of one database send each other. */
 type Message =
-  | { kind: "request"; from: string; to: string; id: number; bytes: Uint8Array }
+  | {
+      kind: "request";
+      from: string;
+      to: string;
+      id: number;
+      bytes: Uint8Array;
+      /** The lock the sending tab opened with (NOC-716); absent from a tab of an SDK before it. */
+      lock?: Cbor;
+    }
   | { kind: "declined"; to: string; id: number }
   | { kind: "answer"; to: string; id: number; bytes: Uint8Array }
   | { kind: "event"; bytes: Uint8Array }
@@ -166,6 +178,9 @@ export const tabCore = async (
   // The open request of this tab, kept to open the database when it takes
   // over, which may come before `connect` sends it.
   let openRequest: Uint8Array | undefined;
+  // The lock this tab opened with, which every call it sends names, so the
+  // owner refuses a tab whose lock differs from its own (NOC-716).
+  let ownLock: Cbor | undefined;
   let openGiven: () => void = () => {};
   const openSent = new Promise<void>((resolve) => {
     openGiven = resolve;
@@ -208,12 +223,28 @@ export const tabCore = async (
     return call;
   };
 
-  /** The owner's answer to another tab's call. */
-  const serve = async (from: string, id: number, bytes: Uint8Array) => {
+  /** The owner's answer to another tab's call; `lock` is the one the tab opened with. */
+  const serve = async (
+    from: string,
+    id: number,
+    bytes: Uint8Array,
+    lock: Cbor | undefined,
+  ) => {
     await ready;
     const request = decode(bytes) as Request;
     let answer: Uint8Array;
-    if (request.call === "open") {
+    if (
+      request.call !== "open" &&
+      lock !== undefined &&
+      lock !== ownOpen?.args.lock
+    ) {
+      // A tab that opened with another lock than this owner's, before this
+      // tab owned the database: it would read and write under rules it did
+      // not open with (RFC 0006, "The browser"). Not run. A request without
+      // a lock comes from a tab of an SDK before NOC-716 and is served as
+      // before, so an older tab keeps the service it has.
+      answer = failure(request.id, "modelRefused", texts.ANOTHER_LOCK);
+    } else if (request.call === "open") {
       answer =
         ownOpen?.args.lock === request.args.lock
           ? encode({
@@ -233,6 +264,16 @@ export const tabCore = async (
     post({ kind: "answer", to: from, id, bytes: answer });
   };
 
+  /** Sends the call `id` to the owner `to`, with the lock this tab opened with. */
+  const sendTo = (to: string, id: number, bytes: Uint8Array) =>
+    post({ kind: "request", from: me, to, id, bytes, lock: ownLock });
+
+  /** With calls and no owner known: asks which tab owns the database, as a tab that opened it fresh never says so unasked (NOC-716), and waits for the lock meanwhile. */
+  const findOwner = () => {
+    post({ kind: "who" });
+    queue();
+  };
+
   /** Sends this tab's call to the owner, or holds it while none is known. */
   const send = (bytes: Uint8Array, call: string): Promise<Uint8Array> =>
     new Promise((resolve, reject) => {
@@ -240,9 +281,9 @@ export const tabCore = async (
       const entry: Sent = { bytes, call, resolve, reject, to: owner };
       sent.set(next, entry);
       if (owner !== undefined) {
-        post({ kind: "request", from: me, to: owner, id: next, bytes });
+        sendTo(owner, next, bytes);
       } else {
-        queue();
+        findOwner();
       }
     });
 
@@ -270,7 +311,7 @@ export const tabCore = async (
           (worker as Core).call(entry.bytes).then(entry.resolve, entry.reject);
         }
       } else {
-        post({ kind: "request", from: me, to: tab, id, bytes: entry.bytes });
+        sendTo(tab, id, entry.bytes);
       }
     }
   };
@@ -281,7 +322,7 @@ export const tabCore = async (
     switch (message.kind) {
       case "request":
         if (worker !== undefined && !yielding)
-          void serve(message.from, message.id, message.bytes);
+          void serve(message.from, message.id, message.bytes, message.lock);
         else if (message.to === me)
           // Not run: the sender gives it to the next owner.
           post({ kind: "declined", to: message.from, id: message.id });
@@ -293,14 +334,8 @@ export const tabCore = async (
         entry.to = undefined;
         if (owner !== undefined && worker === undefined) {
           entry.to = owner;
-          post({
-            kind: "request",
-            from: me,
-            to: owner,
-            id: message.id,
-            bytes: entry.bytes,
-          });
-        } else queue();
+          sendTo(owner, message.id, entry.bytes);
+        } else findOwner();
         return;
       }
       case "answer": {
@@ -316,7 +351,8 @@ export const tabCore = async (
         if (worker === undefined) emit(message.bytes);
         return;
       case "who":
-        if (worker !== undefined) post({ kind: "owner", tab: me });
+        // A tab giving the database up would only decline the calls.
+        if (worker !== undefined && !yielding) post({ kind: "owner", tab: me });
         return;
       case "owner":
         if (worker === undefined && message.tab !== owner) ownerIs(message.tab);
@@ -520,6 +556,7 @@ export const tabCore = async (
       const request = decode(bytes) as Request;
       if (request.call === "open") {
         openRequest = bytes.slice();
+        ownLock = request.args.lock;
         openGiven();
       }
       if (worker !== undefined && !yielding) {

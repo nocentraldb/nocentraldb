@@ -513,3 +513,48 @@ test("a hook removed is not called on hide", async () => {
   expect(called).toBe(0);
   expect(first.worker()?.stopped()).toBe(true);
 });
+
+// NOC-716: a tab that gave the database up reaches an owner that opened
+// it fresh, and that owner refuses its calls when its lock differs (RFC
+// 0006, "The browser": "the other tabs send their reads and writes to
+// it"; "A tab whose lock differs from the owner's is refused with
+// `modelRefused`").
+
+/** A tab that owned the database and gave it up, and a tab that then opened it fresh with `lock`. */
+const afterFreshOwner = async (lock: string) => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  first.hide();
+  await until(() => first.worker()?.stopped() === true);
+  const second = await tab();
+  await ask(second.core, "open", { lock });
+  return { first, second };
+};
+
+test("a tab that gave the database up sends its calls to an owner that opened it fresh", async () => {
+  const { first, second } = await afterFreshOwner(LOCK);
+  expect((await ask(first.core, "spaces.list")).ok).toEqual([]);
+  expect((await ask(first.core, "write", { space: "s", ops: [] })).ok).toEqual({
+    change: "c",
+    ids: [],
+  });
+  expect(second.log).toEqual(["open", "spaces.list", "write"]);
+});
+
+test("a tab whose lock differs from an owner that opened fresh is refused with modelRefused, and its calls do not run", async () => {
+  const { first, second } = await afterFreshOwner(
+    '{"model":{"id":"aa","version":2}}',
+  );
+  for (const [call, args] of [
+    ["spaces.list", {}],
+    ["write", { space: "s", ops: [] }],
+  ] as const) {
+    const answer = await ask(first.core, call, args);
+    expect(answer.error?.code).toBe("modelRefused");
+    expect(answer.error?.message).toBe(
+      "another tab has this database open with another lock",
+    );
+  }
+  expect(second.log).toEqual(["open"]);
+});
