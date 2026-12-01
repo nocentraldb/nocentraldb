@@ -294,16 +294,23 @@ impl Db {
             .await?;
             ncdb_core::open_marks::mark("db.place");
             placed.drawn = drawn.get();
-            return Db::open_placed(options, None, &keys::store::platform, Some(placed));
+            return Db::open_placed(options, None, &keys::store::platform, Some(placed))?
+                .finish()
+                .await;
         }
-        Db::open_with(options, None, &keys::store::platform)
+        Db::open_with(options, None, &keys::store::platform).await
     }
 
     /// Opens the database with keys from `store` in place of the
     /// platform's keystore, as the keystore's tests need it.
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn open_with_store(options: OpenOptions, store: &Store<'_>) -> Result<Db, Error> {
-        Db::open_with(options, None, store)
+        // A native key record is kept without waiting.
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match std::pin::pin!(Db::open_with(options, None, store)).poll(&mut cx) {
+            std::task::Poll::Ready(opened) => opened,
+            std::task::Poll::Pending => unreachable!("a native open never waits"),
+        }
     }
 
     /// Opens the database of the member with these secrets, of this
@@ -318,15 +325,15 @@ impl Db {
         account: ed25519_dalek::SigningKey,
     ) -> Result<Db, Error> {
         let keys = Keys::of_account(Secrets::new(signing, agreement), account);
-        Db::open_with(options, Some(keys), &keys::store::platform)
+        Db::open_with(options, Some(keys), &keys::store::platform).await
     }
 
-    fn open_with(
+    async fn open_with(
         options: OpenOptions,
         given: Option<Keys>,
         store: &Store<'_>,
     ) -> Result<Db, Error> {
-        Db::open_placed(options, given, store, None)
+        Db::open_placed(options, given, store, None)?.finish().await
     }
 
     /// Opens the database at the place the options name; a browser
@@ -336,7 +343,7 @@ impl Db {
         given: Option<Keys>,
         store: &Store<'_>,
         placed: Option<Placed>,
-    ) -> Result<Db, Error> {
+    ) -> Result<Opened, Error> {
         let place = options.place()?;
         if let Some(crate::relay::Relay::Fixed(url)) = &options.relay
             && !crate::relay::is_relay_url(url)
@@ -372,37 +379,70 @@ impl Db {
             drawn.set(true);
             options.new_keys(code.as_ref())
         };
-        let (mut view, keys, storage, home) = match place {
+        // The view opens with the checks of the member whose keys it is
+        // given, and at `file` again when the member changes.
+        let open_view = |file: &Path, member: &Secrets| {
+            let member = member.clone();
+            let checks = move |space| SealChecks::new(space, member.key());
+            View::open_with_plugins(file, &lock, &registry, checks).map_err(view_error)
+        };
+        let (view, keys, storage, home, file) = match place {
             Place::Memory => {
                 let view =
                     View::open_in_memory_with_plugins(&lock, &registry).map_err(view_error)?;
                 let keys = given.unwrap_or_else(new);
-                (view, keys, Storage::Temporary, keys::Home::Memory)
+                (view, keys, Storage::Temporary, keys::Home::Memory, None)
             }
             Place::Path { dir, key_file } => {
+                let file = dir.join(DATABASE_FILE);
                 let (view, keys, home) = open_at(dir, key_file, store, &lock, &registry, new)?;
-                (view, keys, Storage::Persistent, home)
+                (view, keys, Storage::Persistent, home, Some(file))
             }
             #[cfg(target_arch = "wasm32")]
             Place::Browser { .. } => {
                 let placed = placed.expect("Db::open prepares a browser database first");
-                let member = placed.keys.member.clone();
-                let checks = move |space| SealChecks::new(space, member.key());
-                let view =
-                    View::open_with_plugins(Path::new(&placed.path), &lock, &registry, checks)
-                        .map_err(view_error)?;
+                let file = PathBuf::from(&placed.path);
+                let view = open_view(&file, &placed.keys.member)?;
                 (
                     view,
                     placed.keys,
                     placed.storage,
                     keys::Home::Browser(placed.name),
+                    Some(file),
                 )
             }
         };
-        // An open with a recovery code recovers onto a new database only;
-        // the keys it drew are dropped with the database that exists.
         #[cfg(target_arch = "wasm32")]
         let drawn = std::cell::Cell::new(drawn.get() || placed_drawn);
+        // An open with a recovery code recovers onto a new database, or onto
+        // one that waits to be paired (Carsten, 2026-11-30, NOC-710): the
+        // member key drawn for the pairing is dropped, and the key record of
+        // the recovered account replaces its record once the open finished.
+        // A database that holds an account refuses the code (NOC-267).
+        let (mut view, keys, save) = match (&code, &keys.account, file) {
+            (Some(_), keys::Account::None, Some(file)) if !drawn.get() => {
+                // A device of the account added it to spaces already: the
+                // dropped member key would stay in them, run by nobody.
+                if view.spaces().next().is_some() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidValue,
+                        crate::texts::error::RECOVERY_ONTO_WAITING_WITH_SPACES,
+                    ));
+                }
+                drop(view);
+                let recovered = options.new_keys(code.as_ref());
+                drawn.set(true);
+                let view = open_view(&file, &recovered.member)?;
+                let save = Keys {
+                    member: recovered.member.clone(),
+                    account: recovered.account.clone(),
+                    code: None,
+                    upgraded: false,
+                };
+                (view, recovered, Some(save))
+            }
+            _ => (view, keys, None),
+        };
         let recovered = match (&code, drawn.get()) {
             (Some(_), false) => {
                 return Err(Error::new(
@@ -476,16 +516,13 @@ impl Db {
         ncdb_core::open_marks::mark("db.reconcile");
         crate::moving::resume(&mut inner)?;
         ncdb_core::open_marks::mark("db.moving");
-        let inner = Arc::new(Mutex::new(inner));
-        // A rebuild of the view runs in the background (RFC 0009, step 4),
-        // in a thread, which wasm32 does not start yet.
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::view_report::start(&inner);
-        if let Some(relay) = options.relay {
-            sync::start(&inner, relay);
-        }
-        ncdb_core::open_marks::mark("db.sync_start");
-        Ok(Db { inner })
+        Ok(Opened {
+            db: Db {
+                inner: Arc::new(Mutex::new(inner)),
+            },
+            relay: options.relay,
+            save,
+        })
     }
 
     /// What this copy would lose if it were deleted now (RFC 0006, "What
@@ -525,6 +562,40 @@ impl Db {
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
         lock(&self.inner)
+    }
+}
+
+/// A database `Db::open_placed` opened, which [`Opened::finish`] hands
+/// the app.
+struct Opened {
+    db: Db,
+    relay: Option<crate::relay::Relay>,
+    /// The key record that replaces the one of a database waiting to be
+    /// paired, which this open recovered the account onto (NOC-710).
+    save: Option<Keys>,
+}
+
+impl Opened {
+    /// Keeps the key record of a recovered waiting database, and puts its
+    /// origin back when that fails (NOC-586), then starts the background
+    /// work: a rebuild of the view (RFC 0009, step 4), in a thread, which
+    /// wasm32 does not start yet, and the sync with a relay.
+    async fn finish(self) -> Result<Db, Error> {
+        let Opened { db, relay, save } = self;
+        if let Some(keys) = save {
+            let home = db.lock().home.clone();
+            if let Err(error) = home.save(&keys).await {
+                let _ = db.lock().view.clear_origin();
+                return Err(error);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::view_report::start(&db.inner);
+        if let Some(relay) = relay {
+            sync::start(&db.inner, relay);
+        }
+        ncdb_core::open_marks::mark("db.sync_start");
+        Ok(db)
     }
 }
 

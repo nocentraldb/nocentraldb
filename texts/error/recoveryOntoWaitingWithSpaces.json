@@ -1,0 +1,7 @@
+{
+  "id": "error.recoveryOntoWaitingWithSpaces",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database",
+  "when": "Opening with a recovery code a database that waits to be paired and that a device of the account already added to spaces, which hold its member key."
+}

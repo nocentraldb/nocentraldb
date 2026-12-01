@@ -397,7 +397,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Letter case and spacing do not matter. A word that does not match fails with `InvalidValue`, which names its position but never a word. The SDK keeps the code, so the person can look again and retry.
 
-The code prints as `RecoveryCode(redacted)`, so it never reaches a log by accident. On a new device, open a new database with `.recover("twelve words …")`. It keeps the account's fingerprint, and the other members add the device to their spaces again.
+The code prints as `RecoveryCode(redacted)`, so it never reaches a log by accident. On a new device, open a new database with `.recover("twelve words …")`, or open with it a database that waits to be paired, when the person has no device of the account at hand: it drops the member key drawn for the pairing and recovers onto that database. It keeps the account's fingerprint, and the other members add the device to their spaces again.
 
 Recovery restores the account, not its spaces. The relay holds only ciphertext, so a space comes back only when another of its members adds the new device. A space whose only member was the lost device is lost for good. The space's status says when this device is that only member, so your app can warn the person:
 

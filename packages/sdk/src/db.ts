@@ -443,7 +443,7 @@ interface OpenOptions {
   ifStorageLost?: "refuse" | "open-empty";
   /** `"request"`: open a new database to be paired to an account; its invitation carries no certificate yet (RFC 0010). */
   pairing?: "request";
-  /** The twelve words of a recovery code, as the person typed them: recovers the account on a new database (RFC 0010). Never logged. */
+  /** The twelve words of a recovery code, as the person typed them: recovers the account onto a new database, or onto one opened with `pairing: "request"` that waits to be paired, whose member key drawn for the pairing it drops, so a pairing answer for it fails with `invalidCertificate` (RFC 0010; NOC-710). Fails with `invalidValue`, and changes nothing, on a database that holds an account, or that waits and was already added to spaces. Never logged. */
   recover?: string;
   /** Fetches an admission from the app's backend for the account's identity, `db.account.identity`, and answers its text, `ncdb-admit-1:...` (RFC 0015, "In the SDK"). The SDK calls it when the relay refuses a new space, presents the answer and pushes the space again, once; a function that throws leaves the space refused. The app handles a string, never a key. */
   admission?: (identity: string) => Promise<string>;

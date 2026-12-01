@@ -2,6 +2,6 @@
   "id": "error.recoveryOntoExisting",
   "kind": "error",
   "code": "invalidValue",
-  "text": "the database exists: a recovery code recovers the account onto a new one",
-  "when": "Opening with a recovery code when the database exists: a recovery code recovers the account onto a new database only."
+  "text": "the database holds an account: a recovery code recovers the account onto a new database or one waiting to be paired",
+  "when": "Opening with a recovery code a database that holds an account: a recovery code recovers the account onto a new database, or onto one that waits to be paired."
 }
