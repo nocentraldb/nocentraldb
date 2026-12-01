@@ -42,7 +42,10 @@ fn the_member_requests_decode() {
         })
     );
     assert_eq!(
-        decoded("follow-mailbox", vec![(3, bytes(2, 150)), (4, bytes(3, 220))]),
+        decoded(
+            "follow-mailbox",
+            vec![(3, bytes(2, 150)), (4, bytes(3, 220))]
+        ),
         pairing(PairingRequest::FollowMailbox {
             req: 7,
             certificate: vec![2; 150],
@@ -54,7 +57,10 @@ fn the_member_requests_decode() {
         pairing(PairingRequest::UnfollowMailbox { req: 7 })
     );
     assert_eq!(
-        decoded("request-pairing", vec![(3, bytes(1, 32)), (4, bytes(4, 317))]),
+        decoded(
+            "request-pairing",
+            vec![(3, bytes(1, 32)), (4, bytes(4, 317))]
+        ),
         pairing(PairingRequest::RequestPairing {
             req: 7,
             identity: [1; 32],
@@ -69,7 +75,10 @@ fn the_member_requests_decode() {
         })
     );
     assert_eq!(
-        decoded("answer-pairing", vec![(3, bytes(5, 16)), (4, bytes(6, 398))]),
+        decoded(
+            "answer-pairing",
+            vec![(3, bytes(5, 16)), (4, bytes(6, 398))]
+        ),
         pairing(PairingRequest::AnswerPairing {
             req: 7,
             id: RequestId([5; 16]),
@@ -119,10 +128,16 @@ fn a_missing_field_a_wrong_length_or_an_extra_key_is_malformed() {
         decoded("wait-pairing", vec![(3, bytes(1, 32)), (4, bytes(1, 1))]),
         malformed
     );
-    assert_eq!(decoded("pairing-status", vec![(3, bytes(5, 15))]), malformed);
+    assert_eq!(
+        decoded("pairing-status", vec![(3, bytes(5, 15))]),
+        malformed
+    );
     assert_eq!(decoded("send-pairing", vec![(3, bytes(8, 32))]), malformed);
     assert_eq!(
-        decoded("follow-mailbox", vec![(3, Value::Unsigned(1)), (4, bytes(3, 2))]),
+        decoded(
+            "follow-mailbox",
+            vec![(3, Value::Unsigned(1)), (4, bytes(3, 2))]
+        ),
         malformed
     );
     // Without a request id.
@@ -134,7 +149,11 @@ fn a_missing_field_a_wrong_length_or_an_extra_key_is_malformed() {
 fn the_relay_messages_encode() {
     assert_eq!(
         wire::mailbox(7, &[1; 32], &[3; 220]),
-        message("mailbox", Some(7), vec![(3, bytes(1, 32)), (4, bytes(3, 220))])
+        message(
+            "mailbox",
+            Some(7),
+            vec![(3, bytes(1, 32)), (4, bytes(3, 220))]
+        )
     );
     assert_eq!(
         wire::pairing_posted(7, RequestId([5; 16]), 1_700_000_600_000),

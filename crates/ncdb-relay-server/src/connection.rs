@@ -406,6 +406,10 @@ impl<S: TokenUrls + 'static> Connection<S> {
                 self.send(wire::pong(req)).await;
                 true
             }
+            Request::Pairing(pairing) => {
+                self.fail(Some(pairing.req()), ErrorCode::UnknownMailbox)
+                    .await
+            }
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(None, ErrorCode::Malformed).await
             }
