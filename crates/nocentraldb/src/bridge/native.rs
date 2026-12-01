@@ -66,7 +66,7 @@ enum RelayKind {
 
 /// Where a session opened: its databases and the name it holds.
 pub(super) struct Home {
-    databases: Databases,
+    pub(super) databases: Databases,
     name: Option<String>,
 }
 

@@ -18,7 +18,7 @@
 mod tests;
 
 use js_sys::{Promise, Reflect};
-use ncdb_core::view::browser::{InstallError, Storage as Vfs, exists, install, reserve};
+use ncdb_core::view::browser::{InstallError, Storage as Vfs, exists, install, remove, reserve};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 
@@ -141,7 +141,32 @@ fn refused(error: InstallError) -> Error {
     }
 }
 
-/// Deletes the closed database `name` in this dedicated worker (NOC-531).
-pub(crate) async fn delete(_name: &str, _discard_unconfirmed: bool) -> Result<(), Error> {
-    Ok(())
+/// Deletes the closed database `name` in this dedicated worker (RFC 0009,
+/// "Deleting a database"; NOC-531): its file and journal on OPFS, then its
+/// keys in IndexedDB. One this worker has open is `InvalidValue`; the page
+/// sees to it that no other tab owns it. One that reached a relay and holds
+/// changes no relay confirmed is `InvalidValue` too, unless
+/// `discard_unconfirmed`; either way nothing is deleted. A database that
+/// does not exist resolves, and what is left of it, such as its keys after
+/// the browser dropped its files, is deleted.
+pub(crate) async fn delete(name: &str, discard_unconfirmed: bool) -> Result<(), Error> {
+    valid_name(name)?;
+    let path = format!("/{name}/{FILE}");
+    crate::delete::ensure_closed(std::path::Path::new(&path))?;
+    let on_opfs = install().await.map_err(refused)? == Vfs::Opfs;
+    if on_opfs && exists(&path).await.map_err(refused)? {
+        if !discard_unconfirmed {
+            let state = ncdb_core::view::relay_state_at(std::path::Path::new(&path))
+                .map_err(crate::error::storage)?;
+            if state.reached && state.unconfirmed > 0 {
+                return Err(Error::new(
+                    ErrorCode::InvalidValue,
+                    crate::texts::error::delete_database_unconfirmed(state.unconfirmed),
+                ));
+            }
+        }
+        remove(&path).await.map_err(refused)?;
+        remove(&format!("{path}-journal")).await.map_err(refused)?;
+    }
+    crate::keys::browser::indexeddb::delete_database(name).await
 }

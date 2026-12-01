@@ -57,6 +57,28 @@ impl Drop for Held {
     }
 }
 
+/// Holds the database at `key` open, as a browser database's path is.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn hold(key: PathBuf) -> Held {
+    *open().entry(key.clone()).or_default() += 1;
+    Held(key)
+}
+
+/// `InvalidValue` when the database at `key` is open in this process.
+pub(crate) fn ensure_closed(key: &Path) -> Result<(), Error> {
+    closed(&open(), key)
+}
+
+fn closed(open: &BTreeMap<PathBuf, usize>, key: &Path) -> Result<(), Error> {
+    match open.contains_key(key) {
+        true => Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::DELETE_DATABASE_OPEN,
+        )),
+        false => Ok(()),
+    }
+}
+
 /// Creates the directory `dir` and holds it open, after any delete that
 /// runs now.
 pub(crate) fn create_and_hold(dir: &Path) -> Result<Held, Error> {
@@ -80,12 +102,7 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
     };
     let open = open();
     let user = user(dir)?;
-    if open.contains_key(Path::new(&user)) {
-        return Err(Error::new(
-            ErrorCode::InvalidValue,
-            crate::texts::error::DELETE_DATABASE_OPEN,
-        ));
-    }
+    closed(&open, Path::new(&user))?;
     let file = dir.join(crate::db::DATABASE_FILE);
     let exists = file
         .try_exists()

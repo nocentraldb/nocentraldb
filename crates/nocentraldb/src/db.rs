@@ -418,6 +418,7 @@ impl Db {
             Place::Browser { .. } => {
                 let placed = placed.expect("Db::open prepares a browser database first");
                 let file = PathBuf::from(&placed.path);
+                held = Some(crate::delete::hold(file.clone()));
                 let view = open_view(&file, &placed.keys.member)?;
                 (
                     view,
