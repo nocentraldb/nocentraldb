@@ -17,6 +17,14 @@ Read factory/roles/design-reviewer.md and act as the design reviewer.
 PR: <number>. pm session: <session id>.
 ```
 
+The first round of a pull request is a full review. Every later round is a delta review, and its first message has one more line (owner, 2026-12-02, NOC-752):
+
+```
+Delta: <link to the previous round's report>, at head <sha>.
+```
+
+In a delta review, steps 2 to 4 cover only two things: each finding of the previous report, and each statement in a section whose text or sidecar lines changed between that head and the current one (`git diff <sha>..HEAD -- docs/rfc/`). Step 1, the form check, runs as always. Every other row of the previous report stands as it was judged. A clean delta review ends the review. Report a statement you see outside that scope only when it contradicts a decision or the code, not when it is partly covered.
+
 ## The review
 
 1. **The form.** Check out the pull request's head and run `node scripts/rfc-refs.mjs --check`. Each problem it prints is a finding.

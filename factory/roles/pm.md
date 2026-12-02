@@ -59,6 +59,8 @@ PR: <PR number>. pm session: <this session's id>.
 
 Put nothing else in it: no summary of the RFC, of the ticket or of an earlier round, since the reviewer's value is a reading that is not anchored on the writer's or on yours. Each round gets a new session. A reviewer holds no lane. Archive it once it has reported.
 
+Only the first round of a pull request is a full review. Each later round is a delta review: add the line `Delta: <link to the previous report>, at head <sha>` to the message, with the head that report reviewed. A clean delta round ends the review. When the writer cannot fix a finding by narrowing the statement or citing a reference, because the statement is only partly covered or has no reference although it describes shipped behaviour, do not start another round for it. Put every such statement of the pull request to the owner in one batch ticket, as NOC-727 and NOC-753 did, and let the sidecar cite the answer. A real problem is always fixed: a contradiction, a form error, or text that differs from the code (owner, 2026-12-02, NOC-752).
+
 ## Reviewing a PR
 
 When a coding agent reports a PR as ready for review, check it against its ticket's acceptance criteria, GENESIS.md (principles and no-gos) and FACTORY.md's rules for coding agents.
