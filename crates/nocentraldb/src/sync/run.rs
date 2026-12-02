@@ -3,7 +3,10 @@
 //! trouble (RFC 0007, "Liveness" and "Island mode"). The backoff starts
 //! over only after a session synced every space once, it waits at least
 //! the retry-after of `rate_limited`, and a local write does not cut it
-//! short. A pause drops the connection, or the wait, and holds the thread
+//! short. It waits at most 5 s in a browser and for a page of a Tauri app,
+//! and up to a few minutes elsewhere; when the network returns, the wait
+//! ends after 0–1 s of jitter and the backoff starts over (Carsten,
+//! 2026-12-02, NOC-757). A pause drops the connection, or the wait, and holds the thread
 //! until the app resumes; resuming connects at once. The loop ends when
 //! the database is dropped. Each attempt first takes the relay's URL,
 //! which the app's function gives anew when it gave one (NOC-496).
@@ -25,17 +28,45 @@ use crate::texts::part::RELAY_URL_FAILED;
 /// The first wait before a reconnect.
 pub(super) const FIRST: Duration = Duration::from_millis(100);
 
-/// The longest wait between two attempts: a few minutes (RFC 0007,
-/// "Island mode").
+/// The longest wait between two attempts of a native agent or the MCP
+/// host: a few minutes (RFC 0007, "Island mode").
 pub(super) const LONGEST: Duration = Duration::from_secs(120);
 
-/// Starts syncing the database `inner` with `relay`.
-pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay) {
+/// The longest wait between two attempts in a browser and for a page of a
+/// Tauri app (Carsten, 2026-12-02, NOC-757).
+const LONGEST_FOR_A_PAGE: Duration = Duration::from_secs(5);
+
+/// The longest wait after the network returned: the wait is drawn from 0
+/// to this, so that many members do not reconnect in the same second.
+const BACK: Duration = Duration::from_secs(1);
+
+/// The longest wait between two attempts of a database a page opened, when
+/// `page` holds, or of one in a browser, and of any other.
+fn longest(page: bool) -> Duration {
+    if page || cfg!(target_arch = "wasm32") {
+        LONGEST_FOR_A_PAGE
+    } else {
+        LONGEST
+    }
+}
+
+/// Starts syncing the database `inner` with `relay`; `page` says whether
+/// a page opened it (`OpenOptions::page`).
+pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay, page: bool) {
     let (wake, receiver) = watch::channel(());
+    let (back, returned) = watch::channel(());
     let (pause, paused) = watch::channel(false);
+    let signals = Signals {
+        wake: receiver,
+        back: returned,
+        pause: paused,
+    };
+    let longest = longest(page);
     {
         let mut inner = lock(inner);
-        inner.sync = Some(SyncState::new(wake, pause));
+        let mut sync = SyncState::new(wake, back, pause);
+        sync.longest = longest;
+        inner.sync = Some(sync);
         // The person-key records no relay took yet, also those of before
         // a reopen, wait to be put (NOC-547). Records that cannot be read
         // are left out; the status names their keys as missing elsewhere.
@@ -54,7 +85,7 @@ pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay) {
     }
     let db = Arc::downgrade(inner);
     #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(run(db, relay, receiver, paused));
+    wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest));
     #[cfg(not(target_arch = "wasm32"))]
     {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -63,7 +94,7 @@ pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay) {
         let started = runtime.map(|runtime| {
             std::thread::Builder::new()
                 .name("nocentraldb-sync".into())
-                .spawn(move || runtime.block_on(run(db, relay, receiver, paused)))
+                .spawn(move || runtime.block_on(run(db, relay, signals, longest)))
         });
         if !matches!(started, Ok(Ok(_))) {
             set(inner, Connection::Offline, Some("unavailable".into()));
@@ -88,12 +119,20 @@ fn set(inner: &Mutex<Inner>, connection: Connection, error: Option<String>) {
     inner.status.notify();
 }
 
-async fn run(
-    db: Weak<Mutex<Inner>>,
-    relay: Relay,
-    mut wake: watch::Receiver<()>,
-    mut pause: watch::Receiver<bool>,
-) {
+/// What the sync thread watches: a local write, the network returning,
+/// and a pause.
+struct Signals {
+    wake: watch::Receiver<()>,
+    back: watch::Receiver<()>,
+    pause: watch::Receiver<bool>,
+}
+
+async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Duration) {
+    let Signals {
+        mut wake,
+        mut back,
+        mut pause,
+    } = signals;
     let mut delay = FIRST;
     loop {
         if !resumed(&db, &mut pause).await {
@@ -122,17 +161,29 @@ async fn run(
         drop(inner);
         if progress {
             delay = FIRST;
+            // The network that returned while the session was up made
+            // no difference to it.
+            back.mark_unchanged();
         }
         let wait = jitter(delay).max(retry_after.unwrap_or_default());
-        match sleep(wait, &db, &mut wake, &mut pause).await {
+        let mut slept = sleep(wait, &db, &mut wake, &mut back, &mut pause).await;
+        if let Slept::Back = slept {
+            delay = FIRST;
+            let wait = BACK.mul_f64(fraction());
+            slept = sleep(wait, &db, &mut wake, &mut back, &mut pause).await;
+            if let Slept::Back | Slept::Elapsed = slept {
+                continue;
+            }
+        }
+        match slept {
             Slept::Dropped => return,
             Slept::Paused => {
                 delay = FIRST;
                 continue;
             }
-            Slept::Elapsed => {}
+            Slept::Back | Slept::Elapsed => {}
         }
-        delay = (delay * 2).min(LONGEST);
+        delay = (delay * 2).min(longest);
     }
 }
 
@@ -201,15 +252,19 @@ async fn halted(db: &Weak<Mutex<Inner>>, pause: &mut watch::Receiver<bool>) {
 /// How a wait between two attempts ended.
 enum Slept {
     Elapsed,
+    /// The network returned.
+    Back,
     Paused,
     Dropped,
 }
 
-/// Sleeps for `wait`; a local write does not cut it short, a pause does.
+/// Sleeps for `wait`; a local write does not cut it short, the network
+/// returning and a pause do.
 async fn sleep(
     wait: Duration,
     db: &Weak<Mutex<Inner>>,
     wake: &mut watch::Receiver<()>,
+    back: &mut watch::Receiver<()>,
     pause: &mut watch::Receiver<bool>,
 ) -> Slept {
     let sleep = super::time::sleep(wait);
@@ -218,6 +273,10 @@ async fn sleep(
         tokio::select! {
             () = &mut sleep => return Slept::Elapsed,
             changed = wake.changed() => if changed.is_err() { return Slept::Dropped },
+            changed = back.changed() => match changed {
+                Ok(()) => return Slept::Back,
+                Err(_) => return Slept::Dropped,
+            },
             () = halted(db, pause) => return Slept::Paused,
         }
     }
@@ -226,10 +285,15 @@ async fn sleep(
 /// Half to all of `delay`, drawn at random, so that many members do not
 /// reconnect in the same second.
 fn jitter(delay: Duration) -> Duration {
+    delay.mul_f64(0.5 + fraction() / 2.0)
+}
+
+/// A fraction from 0 to 1, drawn at random; 1 when no random byte can be
+/// drawn.
+fn fraction() -> f64 {
     let mut byte = [0u8; 1];
-    let fraction = match getrandom::fill(&mut byte) {
-        Ok(()) => 0.5 + f64::from(byte[0]) / 510.0,
+    match getrandom::fill(&mut byte) {
+        Ok(()) => f64::from(byte[0]) / 255.0,
         Err(_) => 1.0,
-    };
-    delay.mul_f64(fraction)
+    }
 }

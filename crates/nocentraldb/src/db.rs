@@ -528,6 +528,7 @@ impl Db {
                 inner: Arc::new(Mutex::new(inner)),
             },
             relay: options.relay,
+            page: options.page,
             save,
         })
     }
@@ -577,6 +578,8 @@ impl Db {
 struct Opened {
     db: Db,
     relay: Option<crate::relay::Relay>,
+    /// Whether a page opened the database (`OpenOptions::page`).
+    page: bool,
     /// The key record that replaces the one of a database waiting to be
     /// paired, which this open recovered the account onto (NOC-710).
     save: Option<Keys>,
@@ -588,7 +591,12 @@ impl Opened {
     /// work: a rebuild of the view (RFC 0009, step 4), in a thread, which
     /// wasm32 does not start yet, and the sync with a relay.
     async fn finish(self) -> Result<Db, Error> {
-        let Opened { db, relay, save } = self;
+        let Opened {
+            db,
+            relay,
+            page,
+            save,
+        } = self;
         if let Some(keys) = save {
             let home = db.lock().home.clone();
             if let Err(error) = home.save(&keys).await {
@@ -599,7 +607,7 @@ impl Opened {
         #[cfg(not(target_arch = "wasm32"))]
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
-            sync::start(&db.inner, relay);
+            sync::start(&db.inner, relay, page);
         }
         ncdb_core::open_marks::mark("db.sync_start");
         Ok(db)
