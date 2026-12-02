@@ -8,7 +8,8 @@
 // position in another, and with `synchronous = FULL` each commit waits for
 // OPFS. In Chromium on four cores, 5,000 changes took 38 s that way, and
 // take about 6 s since a pull page commits once. The guard allows a third
-// of the ticket's minute, so a return to a commit per change fails it.
+// of the ticket's minute, so a return to a commit per change fails it;
+// Firefox gets more (LONGEST).
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser-long` and the long job of browser-view.yml run it
@@ -17,7 +18,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { build, prebuilt } from "../build.mjs";
 import { catchUp } from "../catchUp.mjs";
-import { launch } from "../engine.mjs";
+import { engine, launch } from "../engine.mjs";
 import { startServer } from "../server.mjs";
 
 let server;
@@ -37,10 +38,16 @@ after(async () => {
 
 /** The changes the first device writes. */
 const COUNT = 5_000;
-/** The longest the second device may take to read them all, in ms. */
-const LONGEST = 20_000;
+/**
+ * The longest the second device may take to read them all, in ms. Firefox
+ * varies between runs (8.6 s and 16.5 s on the same runner), so it gets
+ * 40 s. That still fails a return to a commit per change: Chromium took
+ * 38 s that way, and Firefox read slower than Chromium in every run on
+ * CI's runner.
+ */
+const LONGEST = engine === "firefox" ? 40_000 : 20_000;
 
-test("a second device reads 5,000 small changes within 20 s of syncing again", async () => {
+test(`a second device reads 5,000 small changes within ${LONGEST / 1000} s of syncing again`, async () => {
   const { firstMs, lastMs, perSecond, errors } = await catchUp({
     browser,
     server,
