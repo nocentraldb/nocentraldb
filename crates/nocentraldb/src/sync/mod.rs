@@ -77,7 +77,7 @@ pub(crate) use merge::set_merge_delay;
 pub(crate) use person_keys::put as put_person_keys;
 pub(crate) use person_keys::restore as restore_person_keys;
 pub(crate) use run::start;
-pub(crate) use status::{Notify, follow};
+pub(crate) use status::{Notify, Same, follow};
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) use status::{Watch, watch};
 pub(crate) use wire::Record;

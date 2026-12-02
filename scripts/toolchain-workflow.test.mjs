@@ -35,7 +35,9 @@ const SCRIPT = "scripts/install-toolchain.sh";
 
 /** The jobs that run pnpm, per workflow: each installs the toolchain. */
 const JOBS = {
-  ci: ["gates"],
+  // The gate runs in three parallel jobs; the job `gates` only collects
+  // their results and runs no pnpm (NOC-714).
+  ci: ["gates-core-native", "gates-core-wasm", "gates-other"],
   changes: ["changes"],
   release: [
     "alpha",
@@ -340,8 +342,8 @@ const checks = [
         setStep(
           ctx,
           "ci",
-          "gates",
-          cacheAt(ctx, "ci", "gates"),
+          "gates-other",
+          cacheAt(ctx, "ci", "gates-other"),
           ["with", "restore-keys"],
           "proto-",
         ),
@@ -393,8 +395,8 @@ const checks = [
         setStep(
           ctx,
           "ci",
-          "gates",
-          cacheAt(ctx, "ci", "gates") + 1,
+          "gates-core-wasm",
+          cacheAt(ctx, "ci", "gates-core-wasm") + 1,
           ["run"],
           "proto install",
         ),
