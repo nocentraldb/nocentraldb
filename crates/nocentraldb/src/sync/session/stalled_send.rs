@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::tests::support::{open, Who};
+use super::super::tests::support::{Who, open};
 use super::super::time::{self, Instant};
 use super::super::transport::{Closed, Transport};
 use super::upload::Retries;
@@ -54,6 +54,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
         progress: false,
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
+        due: Instant::now(),
     };
     let start = Instant::now();
     let req = session.req();
@@ -70,13 +71,28 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_send_that_never_completes_is_a_lost_connection_within_the_answer_bound() {
     let (ended, took) = request(Stalled { send: None }).await;
-    assert!(matches!(ended, Err(End::Lost { .. })), "the session went on");
-    assert!(took < ANSWER + Duration::from_secs(1), "lost only after {took:?}");
+    assert!(
+        matches!(ended, Err(End::Lost { .. })),
+        "the session went on"
+    );
+    assert!(
+        took < ANSWER + Duration::from_secs(1),
+        "lost only after {took:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_send_and_its_answer_share_one_answer_bound() {
-    let (ended, took) = request(Stalled { send: Some(ANSWER * 3 / 5) }).await;
-    assert!(matches!(ended, Err(End::Lost { .. })), "the session went on");
-    assert!(took < ANSWER + Duration::from_secs(1), "lost only after {took:?}");
+    let (ended, took) = request(Stalled {
+        send: Some(ANSWER * 3 / 5),
+    })
+    .await;
+    assert!(
+        matches!(ended, Err(End::Lost { .. })),
+        "the session went on"
+    );
+    assert!(
+        took < ANSWER + Duration::from_secs(1),
+        "lost only after {took:?}"
+    );
 }

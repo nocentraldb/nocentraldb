@@ -45,7 +45,12 @@ async fn a_stalled_connection_with_writes_in_flight_goes_offline_within_the_answ
         .await
         .unwrap();
     }
-    reaches(&db, Connection::Offline, session::ANSWER + Duration::from_secs(2)).await;
+    reaches(
+        &db,
+        Connection::Offline,
+        session::ANSWER + Duration::from_secs(2),
+    )
+    .await;
 
     relay.proxy.unstall();
     synced(&db).await;

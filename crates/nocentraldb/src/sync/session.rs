@@ -98,6 +98,10 @@ struct Session<'a, T: Transport> {
     /// The spaces whose upload S3 refused, and when each pushes again
     /// (`upload`).
     uploads: Retries,
+    /// When the answer to the last message sent is due: [`ANSWER`] after
+    /// its send began, so a send that cannot complete and an answer that
+    /// does not come count against one bound (NOC-737).
+    due: Instant,
 }
 
 /// How long after a fetch that left a named person key missing the
@@ -166,6 +170,7 @@ pub(super) async fn session(
         progress: false,
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
+        due: Instant::now(),
     };
     if let Err(end) = session.authenticate().await {
         return end;
@@ -553,18 +558,31 @@ impl<T: Transport> Session<'_, T> {
         self.next_req
     }
 
-    /// Sends `message`, unless the app paused syncing meanwhile.
+    /// Sends `message`, unless the app paused syncing meanwhile, and sets
+    /// its answer due [`ANSWER`] from now. A send that does not complete by
+    /// then, as on a connection whose packets are dropped once its send
+    /// buffer is full, is a lost connection.
     async fn send(&mut self, message: Vec<u8>) -> Result<(), End> {
         let inner = self.db.upgrade().ok_or(End::Dropped)?;
         running(&lock(&inner))?;
         drop(inner);
-        self.ws.send(message).await.map_err(|_| lost())
+        self.due = Instant::now() + ANSWER;
+        match time::timeout(ANSWER, self.ws.send(message)).await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(lost()),
+        }
+    }
+
+    /// What is left of the bound of the last message sent.
+    fn left(&self) -> Duration {
+        self.due.saturating_duration_since(Instant::now())
     }
 
     /// The answer to the request `req`; what arrives before it is handled
     /// as a message the relay sent on its own. A relay that does not
-    /// answer within [`ANSWER`] is a lost connection.
+    /// answer within [`ANSWER`] of the request's send is a lost connection.
     async fn ask(&mut self, req: u64) -> Result<Answer, End> {
+        let left = self.left();
         let answer = async {
             loop {
                 let answer = self.recv().await?;
@@ -574,14 +592,15 @@ impl<T: Transport> Session<'_, T> {
                 self.live(answer)?;
             }
         };
-        time::timeout(ANSWER, answer)
+        time::timeout(left, answer)
             .await
             .unwrap_or_else(|_| Err(lost()))
     }
 
-    /// The next message, within [`ANSWER`].
+    /// The next message, within [`ANSWER`] of the last send.
     async fn answer_in_time(&mut self) -> Result<Answer, End> {
-        time::timeout(ANSWER, self.recv())
+        let left = self.left();
+        time::timeout(left, self.recv())
             .await
             .unwrap_or_else(|_| Err(lost()))
     }
