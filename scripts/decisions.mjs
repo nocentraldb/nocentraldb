@@ -5,7 +5,9 @@
 // prints it (`pnpm decisions`), and checks it for the gate
 // (`node scripts/decisions.mjs --check`, the task repo:decisions). An RFC's
 // History is generated from it (NOC-517): `pnpm decisions --rfc 0009` prints
-// one line per decision whose topics name `rfc-0009`.
+// one line per decision whose topics name `rfc-0009`. The log takes decisions
+// that change a contract (NOC-717); the implementation-level entries written
+// before carry the topic `impl`, which the default reading leaves out.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,9 +26,10 @@ const USAGE = `usage: pnpm decisions [--index] [--all] [--ticket <id>] [--topic 
        node scripts/decisions.mjs --check
 
 Prints the decision log in factory/decisions/, every current decision in full, in date order.
-A decision that a later one names in Supersedes: is left out unless --all, --ticket or --topic asks for it.
+A decision that a later one names in Supersedes:, or that carries the topic impl, is left out
+unless --all, --ticket or --topic asks for it.
   --index           one line per decision: date, ticket and title
-  --all             superseded decisions too, each marked with what superseded it
+  --all             superseded decisions too, each marked with what superseded it, and impl entries
   --ticket <id>     only decisions about this ticket, e.g. NOC-22, superseded ones marked
   --topic <tag>     only decisions with this topic, e.g. crypto, superseded ones marked
   --since <date>    only decisions made on or after this date
@@ -46,6 +49,12 @@ const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
 const FIELD = /^- ([A-Z][a-z]*(?: [a-z]+)*): ?(.*)$/;
 
 const REQUIRED = ["Decided by", "Why", "Instead of", "Topics"];
+
+/**
+ * The topic of an implementation-level entry, written before the log took
+ * only contract changes (NOC-717): kept, but left out of the default reading.
+ */
+const IMPL = "impl";
 
 /**
  * Titles that name a review's outcome, who decided or an answer to questions
@@ -221,9 +230,9 @@ function supersededBy(entries) {
 
 /**
  * The decisions printed in full, or with `index` one line per decision.
- * Superseded decisions are left out unless `all` asks for them or `ticket`
- * or `topic` searches for them; then each is marked with what superseded
- * it. `ticket`, `topic` and `since` (YYYY-MM-DD, inclusive) keep only
+ * Superseded decisions and impl entries are left out unless `all` asks for
+ * them or `ticket` or `topic` searches for them; then each superseded one is
+ * marked with what superseded it. `ticket`, `topic` and `since` (YYYY-MM-DD, inclusive) keep only
  * matching decisions.
  */
 export function render(entries, options = {}) {
@@ -233,7 +242,8 @@ export function render(entries, options = {}) {
     options.all || ticket !== undefined || options.topic !== undefined;
   const shown = entries.filter(
     (entry) =>
-      (withSuperseded || !by.has(entry.file)) &&
+      (withSuperseded ||
+        (!by.has(entry.file) && !entry.topics.includes(IMPL))) &&
       (ticket === undefined || entry.tickets.includes(ticket)) &&
       (options.topic === undefined || entry.topics.includes(options.topic)) &&
       (options.since === undefined || entry.date >= options.since),
