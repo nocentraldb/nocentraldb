@@ -258,7 +258,7 @@ The upload and download URLs answer CORS for any origin, the browser's preflight
 
 ### Liveness
 
-The member sends `ping {req}` when its connection has been idle for 5 minutes, and the relay answers `pong {req}`. A relay may close any connection at any time (API Gateway closes every connection after 2 hours); the member reconnects, authenticates again and resubscribes from its cursors. Reconnects back off with jitter, so 1,000 agents do not reconnect in the same second after an outage.
+The member sends `ping {req}` when its connection has been idle for 5 minutes, and the relay answers `pong {req}`. Every request has a bound: when its answer has not arrived 30 s after the member began to send it, the connection counts as lost. This holds for `push`, `pull`, `subscribe`, `keys` and `ping` alike, and also when the send itself has not completed by then, as on a connection whose packets are dropped and which nobody closes. The member then closes the socket, reports the connection as offline, and reconnects. There is no state between connected and offline. A relay may close any connection at any time (API Gateway closes every connection after 2 hours); the member reconnects, authenticates again and resubscribes from its cursors. Reconnects back off with jitter, so 1,000 agents do not reconnect in the same second after an outage ([Island mode](#island-mode)).
 
 ### The errors
 
@@ -684,7 +684,8 @@ At this scale, a long-running WebSocket server on ECS Fargate behind a load bala
 
 - Reads never touched the relay; they come from the local view.
 - A write enters the member's local log at once, folded, with no relay position (RFC 0002). The SDK reports how many of the member's changes the relay has not confirmed yet.
-- The member retries the connection with exponential backoff and jitter, up to a few minutes between attempts.
+- The member retries the connection with exponential backoff and jitter. Between two attempts it waits at most 5 s in a browser and in a Tauri app, and up to a few minutes as a native agent or the MCP host.
+- When the network returns, the member does not wait out its backoff: it reconnects after a wait of 0 to 1 s, drawn at random, and the backoff starts over. In a browser and in a Tauri app, the network returns when the page's `online` event fires and when a hidden page becomes visible again. Natively, it returns on a network change where the platform reports one; the Rust SDK does not listen for such a change yet, so a native member waits out its backoff. A connection that is up stays. An app has no option for the wait or the reconnect.
 - Members that can reach each other directly, on one network, exchange changes with the same messages as with the relay: `push`, and `pull` or `subscribe` with the other member's own local positions as the cursor. A member that answers runs the same checks as the relay, plus decryption. How members find each other on one network is a later RFC.
 - Membership changes and key rotations made on an island are control changes like any other. RFC 0003 says what happens when two islands rotate at the same time.
 
@@ -762,6 +763,8 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-11-23 · The SDK splits a write above the largest frame between objects, and refuses one object above it.** ([decision](../../factory/decisions/2026-11-23-NOC-421-a-write-above-the-relay-change-limit-is-split-between-objects.md))
 - **2026-11-27 · A self-hosted `ncdb-relay` takes its admission keys with `--admission-key`, once per key.** ([decision](../../factory/decisions/2026-11-27-NOC-500-a-self-hosted-ncdb-relay-takes-admission-keys-with-admission-key.md))
 - **2026-11-29 · A member that joins a space reads its control changes first, through a `keys` request that returns every control change of the space, in pages.** ([decision](../../factory/decisions/2026-11-29-NOC-637-a-new-member-reads-a-space-s-control-changes-first-and-db-spaces-reports-a-space-being-joined.md); [decision](../../factory/decisions/2026-11-29-NOC-641-keys-returns-every-genesis-and-membership-entry-in-pages-after-a-position-of-one-epoch.md); [decision](../../factory/decisions/2026-11-29-NOC-666-keys-returns-every-control-change-of-the-space-sorted-into-own-envelopes-the-chain-and-every-other-control-change.md))
+- **2026-12-01 · A request without an answer 30 s after it was sent is a lost connection, and there is no state between connected and offline.** ([decision](../../factory/decisions/2026-12-01-NOC-737-a-request-the-relay-does-not-answer-within-30-s-is-a-lost-connection-and-there-is-no-degraded-status.md))
+- **2026-12-02 · Reconnects wait at most 5 s in a browser and a Tauri app, and the network returning reconnects after 0 to 1 s.** ([decision](../../factory/decisions/2026-12-02-NOC-757-reconnects-wait-at-most-5-s-in-a-browser-and-a-tauri-app-and-up-to-a-few-minutes-elsewhere.md); [decision](../../factory/decisions/2026-12-02-NOC-757-when-the-network-returns-the-sdk-reconnects-after-0-to-1-s-and-the-backoff-starts-over.md))
 
 ## History
 
