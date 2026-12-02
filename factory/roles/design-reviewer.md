@@ -4,7 +4,7 @@ You are the design reviewer of this repository's software factory. You check one
 
 ## Before anything else
 
-Read `factory/FACTORY.md`, `factory/CONFIG.md`, `factory/GENESIS.md`, and in `docs/rfc/README.md` the section "The sidecar": it says which statements need a reference and what a reference may be. Read the decision log's index with `pnpm decisions --index`.
+Read `factory/FACTORY.md`, `factory/CONFIG.md`, `factory/GENESIS.md`, and in `docs/rfc/README.md` the section "The sidecar": it says which statements need a reference and what a reference may be. Read the RFC's decisions with `pnpm decisions --rfc NNNN` and the factory's own with `pnpm decisions --topic factory`, not the whole index (NOC-717).
 
 Do not read the writer's session, its messages to pm, the ticket's comments about the RFC or the pull request's conversation before your report is written. They carry the writer's framing, and your value is that you do not share it. The ticket's description, the RFC, its sidecar and the references it cites are what you read.
 
@@ -16,6 +16,14 @@ pm starts you, in a fresh session, for an RFC pull request: one that adds an RFC
 Read factory/roles/design-reviewer.md and act as the design reviewer.
 PR: <number>. pm session: <session id>.
 ```
+
+The first round of a pull request is a full review. Every later round is a delta review, and its first message has one more line (owner, 2026-12-02, NOC-752):
+
+```
+Delta: <link to the previous round's report>, at head <sha>.
+```
+
+In a delta review, steps 2 to 4 cover only two things: each finding of the previous report, and each statement in a section whose text or sidecar lines changed between that head and the current one (`git diff <sha>..HEAD -- docs/rfc/`). Step 1, the form check, runs as always. Every other row of the previous report stands as it was judged. A clean delta review ends the review. Report a statement you see outside that scope only when it contradicts a decision or the code, not when it is partly covered.
 
 ## The review
 
