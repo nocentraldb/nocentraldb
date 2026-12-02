@@ -430,7 +430,7 @@ test("the uncached gate commands in docs/repository.md cover every gate task of 
   }
 });
 
-test("agents read the decision index at start, and in full only what touches their ticket (NOC-83)", () => {
+test("agents read at start only the decisions that touch their ticket, and the factory's (NOC-83, NOC-717)", () => {
   for (const file of [
     "factory/roles/coder.md",
     "factory/roles/pm.md",
@@ -438,9 +438,14 @@ test("agents read the decision index at start, and in full only what touches the
     "factory/FACTORY.md",
   ]) {
     const text = read(file);
-    assert.match(text, /pnpm decisions --index/, `${file} names the index`);
+    assert.match(
+      text,
+      /pnpm decisions --topic factory/,
+      `${file} names the factory's decisions`,
+    );
     assert.match(text, /--ticket/, `${file} names --ticket`);
     assert.match(text, /--topic/, `${file} names --topic`);
+    assert.match(text, /--rfc/, `${file} names --rfc`);
   }
 });
 

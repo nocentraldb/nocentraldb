@@ -14,4 +14,4 @@ Before any work, read these three files in `factory/`:
 - `FACTORY.md`: how work moves from ticket to merged code, and what pm and coding agents do.
 - `CONFIG.md`: this repository's values: the tracker, the owner, the gate command, the merge rule.
 
-Read the decision log's index with `pnpm decisions --index`, and in full only what touches your ticket (`pnpm decisions --ticket <id>`, `pnpm decisions --topic <tag>`). Record your decisions as new files in `factory/decisions/`, one file per decision, in the format `FACTORY.md` gives.
+Read the decisions your ticket touches, not the whole index: `pnpm decisions --topic <tag>` and `pnpm decisions --rfc NNNN` for its topics and RFCs, `pnpm decisions --ticket <id>` for your ticket, and `pnpm decisions --topic factory` for the factory's own. Record a decision that changes a contract (an RFC, a public API, a format, the factory) as a new file in `factory/decisions/`, one file per decision, in the format `FACTORY.md` gives. A choice inside the core goes into the PR and the commit.
