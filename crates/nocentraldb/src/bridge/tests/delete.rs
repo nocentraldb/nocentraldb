@@ -64,7 +64,10 @@ fn key_files_kept_in_a_directory_of_their_own_are_deleted_there() {
     let mut session = databases.session();
     ok(&mut session, "open", map(&page("notes")));
     drop(session);
-    assert!(keys.0.join("notes.keys").exists(), "the keys are in their directory");
+    assert!(
+        keys.0.join("notes.keys").exists(),
+        "the keys are in their directory"
+    );
 
     run(databases.delete("notes", false)).unwrap();
 
@@ -81,7 +84,10 @@ fn a_session_deletes_a_closed_database_by_its_name() {
     drop(first);
 
     let mut session = databases.session();
-    let args = map(&[("name", text("notes")), ("discardUnconfirmed", Value::Bool(false))]);
+    let args = map(&[
+        ("name", text("notes")),
+        ("discardUnconfirmed", Value::Bool(false)),
+    ]);
     assert_eq!(ok(&mut session, "deleteDatabase", args), Value::Null);
 
     assert!(!dir.0.join("notes").exists());

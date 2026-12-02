@@ -152,7 +152,10 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut name = file.clone().into_os_string();
         name.push(suffix);
-        remove(Path::new(&name), crate::texts::part::DATABASE_FILE_UNDELETABLE)?;
+        remove(
+            Path::new(&name),
+            crate::texts::part::DATABASE_FILE_UNDELETABLE,
+        )?;
     }
     // The directory goes when the SDK's files were all it held.
     let _ = std::fs::remove_dir(dir);

@@ -19,7 +19,9 @@ const LOCK: &str = include_str!("../../tests/model/model.lock.json");
 /// A database `name` with a space and a task: changes no relay confirmed.
 /// It reached a relay when `reached` is true. Closed when it returns.
 async fn written(name: &str, reached: bool) {
-    let db = Db::open(OpenOptions::new(LOCK).browser(name)).await.unwrap();
+    let db = Db::open(OpenOptions::new(LOCK).browser(name))
+        .await
+        .unwrap();
     let space = db.spaces().create().await.unwrap();
     space
         .write(|tx| {
@@ -80,7 +82,9 @@ async fn opfs_unconfirmed_changes_after_a_relay_are_refused_unless_discarded() {
 #[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
 async fn opfs_an_open_database_is_refused_and_kept() {
     let name = fresh("delete-open");
-    let db = Db::open(OpenOptions::new(LOCK).browser(&name)).await.unwrap();
+    let db = Db::open(OpenOptions::new(LOCK).browser(&name))
+        .await
+        .unwrap();
 
     let refused = delete(&name, true).await.unwrap_err();
 

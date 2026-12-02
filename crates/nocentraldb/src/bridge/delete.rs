@@ -11,8 +11,7 @@ use super::{Bridge, Failed, get, invalid, text};
 /// Deletes the database `name`, discarding changes no relay confirmed
 /// only when `discardUnconfirmed` is true.
 pub(super) async fn delete(bridge: &Bridge, args: &Value) -> Result<Value, Failed> {
-    let name = text(args, "name")
-        .map_err(|_| invalid(crate::texts::bridge::DELETE_TAKES_ANAME))?;
+    let name = text(args, "name").map_err(|_| invalid(crate::texts::bridge::DELETE_TAKES_ANAME))?;
     let discard = matches!(get(args, "discardUnconfirmed"), Some(Value::Bool(true)));
     #[cfg(target_arch = "wasm32")]
     {

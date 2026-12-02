@@ -31,7 +31,13 @@ impl Fake {
 
 impl SecretStore for Fake {
     fn get(&self, user: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
-        Ok(self.0.lock().unwrap().get(user).cloned().map(Zeroizing::new))
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(user)
+            .cloned()
+            .map(Zeroizing::new))
     }
 
     fn set(&self, user: &str, record: &[u8]) -> Result<(), Error> {
@@ -58,9 +64,7 @@ struct Dir(std::path::PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let unique: String = (0..8)
-            .map(|_| format!("{:02x}", rand_byte()))
-            .collect();
+        let unique: String = (0..8).map(|_| format!("{:02x}", rand_byte())).collect();
         let dir = std::env::temp_dir().join(format!("nocentraldb-delete-{name}-{unique}"));
         std::fs::create_dir_all(&dir).unwrap();
         Dir(dir)
@@ -165,7 +169,10 @@ fn a_database_with_unconfirmed_changes_after_reaching_a_relay_is_refused_and_kep
 
     assert_eq!(error.code(), ErrorCode::InvalidValue);
     assert!(error.to_string().contains("discard"), "{error}");
-    assert!(data.join("nocentraldb.sqlite").exists(), "nothing is deleted");
+    assert!(
+        data.join("nocentraldb.sqlite").exists(),
+        "nothing is deleted"
+    );
     assert_eq!(store.users().len(), 1, "the keys stay");
     // It still opens with its keys.
     Db::open_with_store(OpenOptions::new(LOCK).path(&data), &store.store()).unwrap();

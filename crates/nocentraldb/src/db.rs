@@ -409,8 +409,7 @@ impl Db {
             }
             Place::Path { dir, key_file } => {
                 let file = dir.join(DATABASE_FILE);
-                let (view, keys, home, at) =
-                    open_at(dir, key_file, store, &lock, &registry, new)?;
+                let (view, keys, home, at) = open_at(dir, key_file, store, &lock, &registry, new)?;
                 held = Some(at);
                 (view, keys, Storage::Persistent, home, Some(file))
             }
