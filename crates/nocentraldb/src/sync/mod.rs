@@ -158,6 +158,11 @@ impl SyncReport<'_> {
     pub fn current(&self) -> SyncStatus {
         status(&self.db.lock())
     }
+
+    /// Tells the sync that the network came back, as a page's `online`
+    /// or its becoming visible again says (NOC-757).
+    #[cfg_attr(not(any(test, feature = "bridge")), allow(dead_code))]
+    pub(crate) fn network_returned(&self) {}
 }
 
 /// The sync status of the database `inner`.
