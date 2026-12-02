@@ -1,7 +1,7 @@
 // End to end (NOC-755): a second device catches up on 5,000 small changes
 // of another device within 20 s of syncing again, in a normal window
-// (../catchUp.mjs). A consumer measured 25 to 30 changes a second; the
-// ticket asks for 5,000 within a minute, at least 83 a second.
+// (../catchUp.mjs). The ticket asks for 5,000 within a minute, at least 83
+// a second.
 //
 // The cause was a commit per change, two in fact: the sync folded each
 // pulled change in a transaction of its own and then recorded its relay
