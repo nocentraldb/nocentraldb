@@ -21,6 +21,8 @@ use crate::db::{Inner, lock};
 mod admission;
 mod join;
 mod person_keys;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod stalled_send;
 mod upload;
 
 use upload::{Retries, Uploaded};

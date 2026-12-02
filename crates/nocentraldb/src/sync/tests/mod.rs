@@ -73,6 +73,7 @@ mod rich_text_move_lost;
 mod rich_text_roles;
 mod rotation;
 mod slow_relay;
+mod stall;
 mod space_status;
 mod space_status_sync;
 mod spaces;
