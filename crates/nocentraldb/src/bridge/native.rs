@@ -161,6 +161,8 @@ pub(super) async fn open(bridge: &mut Bridge, args: &Value) -> Result<(Db, Asks)
         None => {
             let asks = Asks::default();
             let mut options = OpenOptions::new(&lock).path(databases.0.dir.join(&name));
+            // A page of a Tauri app opens it (NOC-757).
+            options.page = true;
             if databases.0.key_files {
                 options = options.key_file(databases.0.dir.join(format!("{name}.keys")));
             }

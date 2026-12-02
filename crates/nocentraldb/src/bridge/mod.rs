@@ -419,6 +419,12 @@ impl Bridge {
                 db.sync().resume().await;
                 Ok(Value::Null)
             }
+            // The page's `online`, or the page becoming visible again
+            // (NOC-757).
+            "sync.networkReturned" => {
+                db.sync().network_returned();
+                Ok(Value::Null)
+            }
             "space.status" => {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let (status, watch) = space.status().watch();
@@ -545,6 +551,8 @@ impl Bridge {
             }
         }
         let asks = asks::Asks::default();
+        // A page opens every database the bridge opens (NOC-757).
+        options.page = true;
         match get(args, "relay") {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {
