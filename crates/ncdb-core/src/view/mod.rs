@@ -15,8 +15,8 @@
 //! code on every target"): only the SQLite under `rusqlite` differs.
 
 mod accounts;
-mod batch;
 mod ad_hoc;
+mod batch;
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
 mod clear;

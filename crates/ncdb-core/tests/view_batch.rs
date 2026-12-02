@@ -52,7 +52,8 @@ fn receive(view: &mut View, space: &Space, changes: &[Change]) {
     for (at, change) in changes.iter().enumerate() {
         let appended = view.receive(change.bytes(), &mut checks).unwrap();
         assert!(matches!(appended, Appended::New(_)));
-        view.confirm(space.space, change.id(), at as u64 + 1).unwrap();
+        view.confirm(space.space, change.id(), at as u64 + 1)
+            .unwrap();
     }
 }
 
