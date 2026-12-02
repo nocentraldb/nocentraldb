@@ -29,6 +29,7 @@ import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
+import { onNetworkReturned } from "./networkReturned.ts";
 import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
@@ -192,6 +193,11 @@ export const connect = async (
   richText = (opened as { richText?: boolean } | null)?.richText === true;
   let rawSync = (opened as { sync?: unknown } | null)?.sync;
   let sync = syncStatusOf(rawSync, relay);
+  // The page's `online`, or the page becoming visible again, reconnects
+  // at once (NOC-757).
+  const stopNetwork = options.relay
+    ? onNetworkReturned(() => ask("sync.networkReturned", {}))
+    : () => {};
   const reports = reportsOf(
     ask,
     (opened ?? {}) as { durability?: unknown; view?: unknown },
@@ -651,6 +657,7 @@ export const connect = async (
         await ask("close", {});
       } finally {
         closed = true;
+        stopNetwork();
         stopWatch();
         subscriptions.clear();
         changeListeners.clear();
