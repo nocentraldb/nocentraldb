@@ -15,6 +15,7 @@
 //! code on every target"): only the SQLite under `rusqlite` differs.
 
 mod accounts;
+mod batch;
 mod ad_hoc;
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
@@ -363,7 +364,7 @@ impl View {
         };
         // The swap replaces the tables the kept fields were read from.
         self.kept.clear();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let step = rebuild.fold(&tx, &self.logs, frames).and_then(|()| {
             let progress = rebuild.progress(&self.logs);
             if progress.folded < progress.total {
@@ -385,7 +386,7 @@ impl View {
             self.model = rebuild.into_model();
             self.logs = log_table::load(&self.conn)?;
             // The new tables were folded without keys.
-            let tx = self.conn.transaction()?;
+            let tx = self.conn.savepoint()?;
             for (space, keys) in &self.person_keys {
                 fold::open_personal(&tx, &self.model, *space, keys)?;
                 derive::fill_resolved_in(&tx, &self.model, *space)?;
@@ -410,7 +411,7 @@ impl View {
     ) -> Result<(), Error> {
         // A field's keys change: what the view keeps of fields goes.
         self.kept.clear();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         fold::open_personal(&tx, &self.model, space, &keys)?;
         derive::fill_resolved_in(&tx, &self.model, space)?;
         tx.commit()?;
