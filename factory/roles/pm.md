@@ -107,7 +107,18 @@ A PR that changes only tooling may be merged without the owner (owner, 2026-11-1
 
 ## The daily note
 
-At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. It has these sections, in this order (owner, 2026-11-11):
+At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. Its point is to help improve the system (owner, 2026-12-02). It starts with two sections:
+
+1. **Goals.** A table over every goal in `factory/GOALS.md`, one row each: the goal, where it stands now, what is missing or blocks it (with links to tickets and PRs), and a light: 🟢 on course, 🟡 at risk, 🔴 off course or not moving. Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear or has no date, ask the owner in a needs-owner ticket; GOALS.md itself holds no status and no assessment.
+2. **How automatic the chain runs**, since the last note:
+   - Who merged the PRs: the owner, pm, or through a stack's top.
+   - How many approvals the owner gave, by kind.
+   - How many questions the owner answered, by kind: a product decision, a spec, a release, privacy or legal, a correction of pm, or one pm could have answered alone. Count chat as well as needs-owner tickets.
+   - What the owner had to do by hand.
+   - Incidents.
+   - The factory's one blocker right now.
+
+Then the sections of 2026-11-11, in this order:
 
 1. **What changed on main.** The diff on `main` between the last note and this one: the two commits, the compare link, and the files and lines changed per area (crates, SDK packages, docs and RFCs, factory, CI). Then one line per area on what the diff did.
 2. **What works for a developer now.** What a developer can build with the SDK today, each point proven by an example application that runs it, named and linked (a, b, c …). A capability with no example application is listed as "not proven by an example yet", with the test that covers it.
