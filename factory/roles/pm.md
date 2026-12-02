@@ -111,7 +111,7 @@ A PR that changes only tooling may be merged without the owner (owner, 2026-11-1
 
 At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. Its point is to help improve the system (owner, 2026-12-02). It starts with two sections:
 
-1. **Goals.** A table over every goal in `factory/GOALS.md`, one row each: the goal, where it stands now, what is missing or blocks it (with links to tickets and PRs), and a light: 🟢 on course, 🟡 at risk, 🔴 off course or not moving. Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear or has no date, ask the owner in a needs-owner ticket; GOALS.md itself holds no status and no assessment.
+1. **Goals.** A table over every goal in `factory/GOALS.md`, one row each: the goal, where it stands now, what is missing or blocks it (with links to tickets and PRs), and a light: 🟢 on course, 🟡 at risk, 🔴 off course or not moving. Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear, ask the owner in a needs-owner ticket. Goals carry no dates: the consumers set them (owner, 2026-12-02, NOC-756); GOALS.md itself holds no status and no assessment.
 2. **How automatic the chain runs**, since the last note:
    - Who merged the PRs: the owner, pm, or through a stack's top.
    - How many approvals the owner gave, by kind.
