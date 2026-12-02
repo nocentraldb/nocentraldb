@@ -21,7 +21,7 @@ flowchart TD
     pr --> approve{Owner approves?}
     approve -->|changes asked| pr
     approve -->|yes| main["main<br/>pm merges"]
-    main -.->|"daily note: diff, what works, communication, decisions, approvals"| source
+    main -.->|"daily note: goals, how automatic, diff, what works, communication, decisions, approvals"| source
 ```
 
 - **Source: the owner.** Says what to build, in GENESIS.md and in conversation with pm. Approves every merge that the merge rule in CONFIG.md reserves for the owner.
@@ -130,11 +130,12 @@ A decision the owner made carries the owner's name and the date. At start, a ses
 
 pm posts one note a day as a status update on the initiative in CONFIG.md, which sits above all projects. The update sets the initiative's health (on track, at risk, off track) and says, in plain words:
 
-1. What shipped, with PR and ticket.
-2. Which PRs wait for the owner, the one that blocks most first.
-3. What broke or is blocked.
-4. What pm decided without the owner.
-5. The open questions to the owner, each linked to its ticket.
+1. Where each goal in `factory/GOALS.md` stands, and how automatic the chain runs.
+2. What shipped, with PR and ticket.
+3. Which PRs wait for the owner, the one that blocks most first.
+4. What broke or is blocked.
+5. What pm decided without the owner.
+6. The open questions to the owner, each linked to its ticket.
 
 ## Running it
 
