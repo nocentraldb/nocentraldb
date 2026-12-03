@@ -74,6 +74,11 @@ impl Rebuild {
         })
     }
 
+    /// The model the rebuild folds by: the one the view was opened with.
+    pub(super) fn model(&self) -> &Model {
+        &self.model
+    }
+
     /// How far the rebuild is against the view's logs `logs`.
     pub(super) fn progress(&self, logs: &BTreeMap<SpaceId, Log>) -> RebuildProgress {
         let total = logs.values().map(Log::len).sum::<usize>();

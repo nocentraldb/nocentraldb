@@ -202,7 +202,7 @@ Its log shows the guard's verdict and the answer of next-version, which is the c
    ```
 
    It finds the last release tag by itself, the newest `vX.Y.Z-beta.N` or `vX.Y.Z`, compares the texts in `texts/` at that tag with the ones checked out, and prints, for each new, changed and removed entry, its id, kind, code and when it shows, and the old and the new text. Before the first beta every text counts as new. `pnpm texts --since <tag>` compares against another tag. The polished texts go into a pull request to `main` before the cut, and, for a later beta, also to `release/X.Y`.
-4. **Pull request to `main`.** The draft goes into a pull request against `main` that changes nothing else. An agent curates it, and pm merges it without the owner: pm checks that every entry comes from a fragment and ticks "Agent, beta release notes" (`.github/AI_POLICY.md`). The owner reads it in the daily note and may ask for a follow-up. The notes of a stable release stay with the owner, who curates them before the release (owner, 2026-11-09, NOC-45).
+4. **Pull request to `main`.** The draft goes into a pull request against `main` that changes nothing else. An agent curates it, and pm merges it without the owner: pm checks that every entry comes from a fragment and names the exception in a comment on the pull request (`.github/AI_POLICY.md`). The owner reads it in the daily note and may ask for a follow-up. The notes of a stable release stay with the owner, who curates them before the release (owner, 2026-11-09, NOC-45).
 5. **Cut (`cut`).** After the merge, cut `release/X.Y` from the merge commit (see [Branches](#branches)):
 
    ```sh

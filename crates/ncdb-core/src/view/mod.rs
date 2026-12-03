@@ -349,6 +349,17 @@ impl View {
         &self.model
     }
 
+    /// The model an app reads and queries the view by: the model the view
+    /// folds by, and during a rebuild that of the tables that serve until
+    /// the swap, as far as the model the view was opened with names it
+    /// (`Model::named_by`; NOC-719).
+    pub fn read_model(&self) -> Model {
+        match &self.rebuild {
+            Some(rebuild) => self.model.named_by(rebuild.model()),
+            None => self.model.clone(),
+        }
+    }
+
     /// How far a rebuild is, or `None` when none runs.
     pub fn rebuild_progress(&self) -> Option<RebuildProgress> {
         Some(self.rebuild.as_ref()?.progress(&self.logs))

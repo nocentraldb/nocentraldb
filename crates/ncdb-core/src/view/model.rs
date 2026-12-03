@@ -268,6 +268,48 @@ impl Field {
 }
 
 impl Model {
+    /// This model as far as `app` names it: the collections, fields,
+    /// indexes and edges of this model that the model `app` declares under
+    /// the same names. While a rebuild runs, the tables that serve were
+    /// folded by this model, the stored lock's, and an app that opened the
+    /// view with an older lock reads and queries only what its own lock
+    /// knows (NOC-719): an old client "cannot read, query or index data in
+    /// fields it does not know" (RFC 0005, "Data from a newer model").
+    /// Everything kept stays as this model declares it, since its tables
+    /// answer.
+    pub fn named_by(&self, app: &Model) -> Model {
+        let named = |collection: &str, name: &str| {
+            app.collections
+                .get(collection)
+                .is_some_and(|fields| fields.contains_key(name))
+                || app.unregistered(collection, name)
+        };
+        let mut model = self.clone();
+        model
+            .collections
+            .retain(|collection, _| app.collections.contains_key(collection));
+        for (collection, fields) in &mut model.collections {
+            fields.retain(|name, _| named(collection, name));
+        }
+        for (collection, fields) in &mut model.unregistered {
+            fields.retain(|name, _| named(collection, name));
+        }
+        model.unregistered.retain(|_, fields| !fields.is_empty());
+        for (collection, fields) in &mut model.personal {
+            fields.retain(|name, _| named(collection, name));
+        }
+        model.personal.retain(|_, fields| !fields.is_empty());
+        model.indexes.retain(|index| {
+            app.indexes
+                .iter()
+                .any(|named| (&named.collection, &named.name) == (&index.collection, &index.name))
+        });
+        model
+            .edges
+            .retain(|collection, _| app.edges.contains_key(collection));
+        model
+    }
+
     /// Whom the field `name` of `collection` is about, if it is personal.
     pub fn person(&self, collection: &str, name: &str) -> Option<&Person> {
         self.personal.get(collection)?.get(name)

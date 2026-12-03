@@ -204,7 +204,9 @@ runWorkflowChecks({
       check: (ctx) => {
         assert.deepEqual(workflow(ctx).permissions, { contents: "read" });
         const check = job(ctx, "check");
-        assert.equal(check.if, "github.event_name == 'pull_request'");
+        // Only on a pull request; scripts/pr-workflow-trigger.test.mjs holds
+        // which pull requests run (NOC-782).
+        assert.match(check.if, /^github\.event_name == 'pull_request' && \(/);
         assert.equal(
           check.permissions,
           undefined,

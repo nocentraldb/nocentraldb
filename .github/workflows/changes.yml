@@ -48,8 +48,9 @@
 # log, so the step before it holds a pull request that changes an RFC and adds
 # no decision file whose topics name it, unless its body gives
 # `RFC-change: <reason>` (scripts/check-rfc-history.mjs). The body is part
-# of the input, so the job also runs on `edited`. On a pull request the
-# step writes the event's body to a file, passed through env, never into
+# of the input, so the job also runs on `edited`: the whole job, so its
+# result never replaces a failed step with a partial pass (NOC-782). On a
+# pull request the step writes the event's body to a file, passed through env, never into
 # the script; in the merge queue the step `pr` fetches it through the API.
 #
 # scripts/changes-workflow.test.mjs asserts these rules by structure;
@@ -60,7 +61,7 @@ name: changes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, edited, unlabeled]
   merge_group:
     types: [checks_requested]
 
@@ -68,12 +69,26 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: changes-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   changes:
+    # NOC-782: a pull request runs when it carries the label `ci`, or is not
+    # a draft and is outside any stack or the top of its stack. One that can
+    # be merged runs the whole check on every event, an edited body and any
+    # label included: without a merge queue, a skipped or partial run would
+    # turn a failed required check green. Skipped here, not by a paths
+    # filter, so the required check shows "skipped" (passed) on a draft
+    # instead of pending forever. scripts/pr-workflow-trigger.test.mjs runs
+    # it against each event.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (!github.event.pull_request.draft &&
+      (!github.event.pull_request.stack ||
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
+    # On the job, so a skipped run on a draft cancels no run in progress.
+    concurrency:
+      group: changes-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

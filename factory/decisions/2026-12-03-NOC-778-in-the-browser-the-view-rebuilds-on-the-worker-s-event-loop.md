@@ -1,0 +1,6 @@
+# 2026-12-03 · NOC-778 · In the browser the view rebuilds on the worker's event loop, yielding between pages
+
+- Decided by: coding agent (NOC-778), on RFC 0009, "What `nc.open` does", step 4, and GENESIS principle 7 ("Behaviour never forks by platform")
+- Why: this amends only the wasm32 part of 2026-11-11-NOC-156-the-view-rebuilds-in-the-background-when-its-old-model-is-known.md, whose "A rebuild does not yet run on wasm32" no longer holds; the rest of that entry stands, so it is not superseded. wasm32 starts no thread, so the SDK runs the same page loop as a task on the event loop of the worker that opened the database: under the database's lock it folds 128 frames, then waits for a timer of no delay, as the NOC-776 fix does, so the worker's reads, writes and `close` get a turn between pages. When `open` reports a rebuild, the page reads `db.view` again once it listens to the core's events, since a small rebuild can end before that.
+- Instead of: leaving the browser's view on the newer lock until a native open swaps it; folding the whole rebuild in one task, which would block the worker's messages for its length.
+- Topics: sdk-rust, sdk-ts, browser, wasm, local-view, rfc-0006, rfc-0009

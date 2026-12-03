@@ -33,8 +33,14 @@ export const workflow = (ctx) => {
 export const steps = (ctx) =>
   Object.values(workflow(ctx).jobs ?? {}).flatMap((job) => job.steps ?? []);
 
-/** The steps of the workflow's only job, to change in a mutant. */
-export const jobSteps = (ctx) => Object.values(workflow(ctx).jobs)[0].steps;
+/**
+ * The steps of the workflow's first job that does the work, to change in a
+ * mutant. A workflow whose first job is `should-run`, the job that decides
+ * whether a pull request runs (NOC-782), has the work after it.
+ */
+export const jobSteps = (ctx) =>
+  Object.entries(workflow(ctx).jobs).find(([id]) => id !== "should-run")[1]
+    .steps;
 
 const runs = (ctx) => steps(ctx).flatMap((s) => (s.run ? [s.run] : []));
 

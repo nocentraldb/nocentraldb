@@ -197,29 +197,19 @@ test("the pull request template has its sections, in order", () => {
     "## How it was tested",
     "## Change fragment",
     "## Security considerations",
-    "## Authorship",
   ]);
   const text = read(PR_TEMPLATE);
-  for (const choice of [
-    "Human",
-    "Agent under close human direction",
-    "Agent with human review",
-    "Agent, checked against a decided design",
-    "Agent, beta release notes",
-  ]) {
-    assert.ok(text.includes(choice), `authorship choice ${choice}`);
-  }
   assert.ok(!/\bnobody\b/i.test(text), "no 'nobody answers review' option");
   assert.match(text, /Follow-up:/);
 });
 
 /** The text under one `## ` heading of the pull request template. */
-test("the AI policy says when pm may merge without a person's review", () => {
+test("the AI policy says when pm may merge without a person's review, by its exceptions' names (NOC-780)", () => {
   const policy = read(".github/AI_POLICY.md");
-  assert.match(policy, /Agent, checked against a decided design/);
+  assert.match(policy, /first exception: a decided design/i);
   assert.match(policy, /decided RFC/);
   assert.match(policy, /daily note/);
-  assert.match(policy, /Agent, beta release notes/);
+  assert.match(policy, /second exception: a beta's release notes/i);
   assert.match(policy, /notes of a stable release/);
 });
 
@@ -247,7 +237,7 @@ test("CONFIG.md and the release runbook let pm merge a beta's notes without the 
   assert.match(read("factory/CONFIG.md"), /beta's release notes/);
   const runbook = read("docs/release-management.md");
   assert.match(runbook, /pm merges it without the owner/);
-  assert.match(runbook, /Agent, beta release notes/);
+  assert.match(runbook, /names the exception in a comment/);
 });
 
 const prSection = (heading) => {
@@ -449,21 +439,22 @@ test("agents read at start only the decisions that touch their ticket, and the f
   }
 });
 
-test("pm may also merge a PR that carries out a decision, and dev tooling (NOC-83)", () => {
-  const boxes = ["Agent, carries out a decision", "Agent, tooling"];
+test("pm may also merge a PR that carries out a decision, and dev tooling (NOC-83), naming the exception in a comment, not a box (NOC-780)", () => {
   const template = read(PR_TEMPLATE);
   const policy = read(".github/AI_POLICY.md");
   const config = read("factory/CONFIG.md");
   const pm = read("factory/roles/pm.md");
-  for (const box of boxes) {
-    assert.ok(template.includes(box), `template box ${box}`);
-    assert.ok(policy.includes(box), `policy names ${box}`);
-    assert.ok(pm.includes(box), `pm.md names ${box}`);
-  }
-  assert.match(policy, /third exception/i);
-  assert.match(policy, /fourth exception/i);
+  assert.ok(!/- \[ \]/.test(template), "the template has no boxes to tick");
+  assert.ok(!/^## Authorship/m.test(template), "no Authorship section");
+  assert.match(policy, /third exception: carrying out a decision/i);
+  assert.match(policy, /fourth exception: tooling/i);
+  assert.match(policy, /names this exception/);
+  assert.match(pm, /carries out a decision/);
+  assert.match(pm, /changes only tooling/);
+  assert.match(pm, /name the exception/i);
   assert.match(config, /carries out a decision/);
   assert.match(config, /tooling/);
+  assert.match(config, /NOC-780/);
 });
 
 test("a decided-design PR may build a safe subset, and a departure goes to the owner as its own ticket (NOC-83)", () => {

@@ -259,10 +259,24 @@ tasks:
       - "/scripts/release/lib/*.mjs"
   rust-toolchain:
     # Installs the toolchain rust-toolchain.toml pins, once, before any Rust
-    # task runs; a no-op (and offline) when it is already installed.
+    # task runs; a no-op (and offline) when it is already installed. Every
+    # task that runs cargo waits for it, so it waits for target-dir: target/
+    # then exists before any cargo starts.
     command: "rustup toolchain install --no-self-update"
+    deps: ["~:target-dir"]
     inputs:
       - "/rust-toolchain.toml"
+  target-dir:
+    # NOC-781: creates target/ before any cargo runs. Cargo creates a missing
+    # target directory by renaming a temporary one onto it; on a fresh
+    # checkout that rename could replace the empty target/ a parallel task
+    # had just made as the parent of its own CARGO_TARGET_DIR
+    # (target/rich-text), and that task failed. Once target/ exists, cargo
+    # leaves it. Never cached: a cache hit would skip it after target/ was
+    # deleted. scripts/target-dir.test.mjs holds every cargo task to it.
+    command: "node scripts/target-dir.mjs"
+    options:
+      cache: false
   wasm-runner:
     # Installs wasm-bindgen-test-runner, which runs the wasm32 tests of the
     # crates (crates/ncdb-core/moon.yml, test-wasm), into target/tools: CI

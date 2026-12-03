@@ -80,8 +80,9 @@ const TYPES = [
   "opened",
   "synchronize",
   "reopened",
-  "edited",
+  "ready_for_review",
   "labeled",
+  "edited",
   "unlabeled",
 ];
 const ON = {
@@ -152,20 +153,29 @@ set -e
 echo "breaking=$([ "$code" = 3 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 [ "$code" = 0 ] || [ "$code" = 3 ]
 `;
+// On the job, not the workflow (NOC-782), so a skipped run on a draft
+// cancels no run in progress. An edited run runs the whole check, so it may
+// share the group: it supersedes the push run on the same head.
 const CONCURRENCY = {
   group: `changes-${gh("github.ref")}`,
   "cancel-in-progress": true,
 };
+const JOB_CONCURRENCY = ["jobs", "changes", "concurrency"];
 const TIMEOUT_MINUTES = 15;
 
 const checks = [
   {
-    name: "runs on pull_request with the six types incl. edited, labeled and unlabeled, and in the merge queue",
+    name: "runs on pull_request with the seven types incl. ready_for_review, edited, labeled and unlabeled, and in the merge queue",
     check: (ctx) => assert.deepEqual(workflow(ctx).on, ON),
     mutants: {
       "drops merge_group": (ctx) => ctx.doc.deleteIn(["on", "merge_group"]),
       "drops the merge_group types": (ctx) =>
         ctx.doc.setIn(["on", "merge_group"], null),
+      "drops ready_for_review": (ctx) =>
+        ctx.doc.setIn(
+          ["on", "pull_request", "types"],
+          TYPES.filter((type) => type !== "ready_for_review"),
+        ),
       "drops labeled": (ctx) =>
         ctx.doc.setIn(
           ["on", "pull_request", "types"],
@@ -640,12 +650,16 @@ const checks = [
     },
   },
   {
-    name: "cancels superseded runs per ref",
-    check: (ctx) => assert.deepEqual(workflow(ctx).concurrency, CONCURRENCY),
+    name: "cancels superseded runs per ref, on the job",
+    check: (ctx) => {
+      assert.equal(workflow(ctx).concurrency, undefined, "on the workflow");
+      assert.deepEqual(workflow(ctx).jobs.changes.concurrency, CONCURRENCY);
+    },
     mutants: {
       "does not cancel": (ctx) =>
-        ctx.doc.setIn(["concurrency", "cancel-in-progress"], false),
-      "drops the concurrency block": (ctx) => ctx.doc.deleteIn(["concurrency"]),
+        ctx.doc.setIn([...JOB_CONCURRENCY, "cancel-in-progress"], false),
+      "drops the concurrency block": (ctx) => ctx.doc.deleteIn(JOB_CONCURRENCY),
+      "on the workflow": (ctx) => ctx.doc.set("concurrency", CONCURRENCY),
     },
   },
   {
