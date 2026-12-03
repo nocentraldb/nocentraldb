@@ -13,6 +13,11 @@
 // model, N+1, not by the app's lock. In the browser that rebuild does not
 // run yet, so the tab kept reading `note`.
 //
+// NOC-778: in the browser the view also rebuilds by lock N. Before
+// NOC-778 wasm32 ran no rebuild, so `db.view` reported it as running for
+// as long as the tab lived, and the view kept lock N+1's computed fields
+// and views.
+//
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
 import assert from "node:assert/strict";
@@ -110,8 +115,8 @@ const released = async (page) => {
   }
 };
 
-test("a tab that takes the database over with an older lock reads no field its lock does not know", async () => {
-  const context = await browser.newContext();
+/** Tab B writes a task with a `note` under lock N+1 and gives the database up; tab A then opens it with lock N. */
+const takeOver = async (context) => {
   const b = await tab(context, lockN1, model(true));
   const { space, id } = await b.page.evaluate(async () => {
     const project = await window.db.spaces.create();
@@ -125,16 +130,19 @@ test("a tab that takes the database over with an older lock reads no field its l
   });
   await hide(b.page);
   await released(b.page);
-
   const a = await tab(context, lockN, model(false));
-  const read = await a.page.evaluate(
+  return { a, b, space, id };
+};
+
+/** What `page`'s database finds through the index and gets by id, without the `$` names the SDK adds. */
+const readTask = (page, space, id) =>
+  page.evaluate(
     async ({ space, id }) => {
       const found = await window.db.find(
         window.model.tasks.indexes.byStatusPriority.equal("open"),
       );
       const project = await window.db.spaces.get(space);
       const got = await project.get(window.model.tasks, id);
-      // The fields of a task, without the `$` names the SDK adds.
       const fields = (task) =>
         Object.fromEntries(
           Object.entries(task).filter(([name]) => !name.startsWith("$")),
@@ -144,19 +152,50 @@ test("a tab that takes the database over with an older lock reads no field its l
     { space, id },
   );
 
-  // Every field of lock N, unset ones as null, and no `note`.
-  const task = {
-    customer: null,
-    doneOn: null,
-    dueAt: null,
-    estimate: null,
-    priority: 2,
-    project: null,
-    status: "open",
-    tags: null,
-    title: "from B",
-    urgent: null,
-  };
+/** Every field of lock N, unset ones as null, and no `note`. */
+const task = {
+  customer: null,
+  doneOn: null,
+  dueAt: null,
+  estimate: null,
+  priority: 2,
+  project: null,
+  status: "open",
+  tags: null,
+  title: "from B",
+  urgent: null,
+};
+
+test("a tab that takes the database over with an older lock reads no field its lock does not know", async () => {
+  const context = await browser.newContext();
+  const { a, b, space, id } = await takeOver(context);
+  const read = await readTask(a.page, space, id);
+
+  assert.deepEqual(read.found, [task]);
+  assert.deepEqual(read.got, task);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await context.close();
+});
+
+test("the view of a tab that takes the database over with an older lock rebuilds by that lock", async () => {
+  const context = await browser.newContext();
+  const { a, b, space, id } = await takeOver(context);
+  // A's reports of the view until one names no rebuild, or 15 s passed.
+  const reports = await a.page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const seen = [];
+        window.db.view.subscribe((view) => {
+          seen.push(view.rebuild === null ? "none" : "running");
+          if (view.rebuild === null) resolve(seen);
+        });
+        setTimeout(() => resolve(seen), 15000);
+      }),
+  );
+  const read = await readTask(a.page, space, id);
+
+  assert.deepEqual(reports.slice(-1), ["none"], `reports: ${reports}`);
   assert.deepEqual(read.found, [task]);
   assert.deepEqual(read.got, task);
   assert.deepEqual(a.errors, []);
