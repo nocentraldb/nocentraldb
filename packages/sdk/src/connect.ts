@@ -165,7 +165,9 @@ export const connect = async (
   let member: string;
   // The core's events between `open`'s answer and the handler below.
   const early: Uint8Array[] = [];
-  let handle = (bytes: Uint8Array) => void early.push(bytes);
+  let handle: (bytes: Uint8Array) => void = (bytes) => {
+    early.push(bytes);
+  };
   try {
     opened = await ask("open", {
       lock: JSON.stringify(options.lock),
