@@ -7,6 +7,8 @@
 //! never published; the package ships the module built from it (Carsten,
 //! 2026-11-12, NOC-274, point 1).
 
+#[cfg(target_arch = "wasm32")]
+mod forward;
 #[cfg(test)]
 mod tests;
 
@@ -202,17 +204,12 @@ impl Core {
 /// Gives the events of one database to the listener until it closes.
 #[cfg(target_arch = "wasm32")]
 async fn forward(events: Events, listener: Rc<RefCell<Option<js_sys::Function>>>) {
-    loop {
-        events.wait().await;
-        if events.is_closed() {
-            return;
+    forward::forward(events, |bytes| {
+        if let Some(listener) = listener.borrow().as_ref() {
+            let bytes = js_sys::Uint8Array::from(bytes);
+            // A listener that throws loses this event, not the next ones.
+            let _ = listener.call1(&wasm_bindgen::JsValue::NULL, &bytes);
         }
-        for bytes in events.take() {
-            if let Some(listener) = listener.borrow().as_ref() {
-                let bytes = js_sys::Uint8Array::from(bytes.as_slice());
-                // A listener that throws loses this event, not the next ones.
-                let _ = listener.call1(&wasm_bindgen::JsValue::NULL, &bytes);
-            }
-        }
-    }
+    })
+    .await;
 }
