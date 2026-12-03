@@ -177,6 +177,8 @@ mod erasure_waiting_tests;
 mod fold_feed_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod moving_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod older_lock_tests;
 #[cfg(test)]
 mod page_limit_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

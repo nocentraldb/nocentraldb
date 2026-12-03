@@ -1,0 +1,137 @@
+//! An app that opens the database with an older lock (NOC-719). RFC 0005
+//! accepts it "as an old client": what it does not know stays in the
+//! database as parked data, and "an old client cannot read, query or index
+//! data in fields it does not know". The view, folded by the newer lock,
+//! rebuilds by the older one in the background (NOC-156), and the app
+//! reads the old view meanwhile, but only the fields of its own lock.
+//!
+//! These tests open the database without starting the rebuild, as the
+//! browser opens it, where wasm32 starts no thread for it: the read then
+//! meets the view folded by the newer lock every time, not only in a race
+//! with the rebuild's thread.
+
+use crate::db::Db;
+use crate::{ErrorCode, ObjectId, OpenOptions, SpaceId, Value};
+
+const LOCK: &str = include_str!("../tests/model/model.lock.json");
+
+fn now<F: std::future::Future>(future: F) -> F::Output {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match std::pin::pin!(future).poll(&mut cx) {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => panic!("the SDK never waits on the device"),
+    }
+}
+
+/// [`LOCK`] one version on, with a text `note` on tasks.
+fn with_note() -> String {
+    let title = r#""title": { "rule": 1, "since": 1, "type": "ncdb/string" }"#;
+    assert!(LOCK.contains(title), "the test lock has tasks.title");
+    LOCK.replacen(
+        title,
+        &format!(r#"{title}, "note": {{ "rule": 1, "since": 2, "type": "ncdb/string" }}"#),
+        1,
+    )
+    .replacen(r#""version": 1"#, r#""version": 2"#, 1)
+}
+
+/// A directory of its own under the system's temporary directory, removed
+/// with everything in it when dropped.
+struct Dir(std::path::PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        let id: String = ncdb_core::ids::ObjectId::random()
+            .0
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Dir(std::env::temp_dir().join(format!("ncdb-older-lock-{id}")))
+    }
+
+    fn options(&self, lock: &str) -> OpenOptions {
+        OpenOptions::new(lock)
+            .path(self.0.join("data"))
+            .key_file(self.0.join("member.key"))
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A task with a note, written under the newer lock, in a database the
+/// older lock then opens without starting the rebuild.
+fn older_lock_over_a_note() -> (Dir, Db, SpaceId, ObjectId) {
+    let dir = Dir::new();
+    let (space, id) = {
+        let db = now(Db::open(dir.options(&with_note()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let written = now(space.write(|tx| {
+            tx.create(
+                "tasks",
+                [
+                    ("title", Value::from("from the newer lock")),
+                    ("priority", Value::from(2)),
+                    ("note", Value::from("a field the older lock does not know")),
+                ],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+        (space.id(), written.ids[0])
+    };
+    let db = Db::open_without_rebuild(dir.options(LOCK)).unwrap();
+    assert!(
+        db.view().current().rebuild.is_some(),
+        "the view folded by the newer lock waits for its rebuild"
+    );
+    (dir, db, space, id)
+}
+
+#[test]
+fn a_get_under_an_older_lock_gives_no_field_the_lock_does_not_know() {
+    let (_dir, db, space, id) = older_lock_over_a_note();
+
+    let space = now(db.spaces().get(space)).unwrap();
+    let read = now(space.get("tasks", id)).unwrap().unwrap();
+
+    assert_eq!(
+        read.get::<&str>("title").unwrap(),
+        Some("from the newer lock")
+    );
+    let unknown = read.get::<&str>("note").unwrap_err();
+    assert_eq!(unknown.code(), ErrorCode::NotFound);
+}
+
+#[test]
+fn a_find_under_an_older_lock_gives_no_field_the_lock_does_not_know() {
+    let (_dir, db, _space, id) = older_lock_over_a_note();
+
+    let page = now(db.find(db.index("tasks", "byPriority").unwrap())).unwrap();
+
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].id(), id);
+    let unknown = page.items[0].get::<&str>("note").unwrap_err();
+    assert_eq!(unknown.code(), ErrorCode::NotFound);
+}
+
+#[test]
+fn an_index_only_a_newer_lock_declares_is_not_found_under_an_older_lock() {
+    let (dir, db, _space, _id) = older_lock_over_a_note();
+    drop(db);
+    let indexed = with_note().replacen(
+        r#""byPriority":"#,
+        r#""byNote": { "equal": 0, "fields": [{ "direction": "asc", "field": "note" }], "since": 3 }, "byPriority":"#,
+        1,
+    )
+    .replacen(r#""version": 2"#, r#""version": 3"#, 1);
+    drop(now(Db::open(dir.options(&indexed))).unwrap());
+    let db = Db::open_without_rebuild(dir.options(LOCK)).unwrap();
+
+    let unknown = db.index("tasks", "byNote").unwrap_err();
+
+    assert_eq!(unknown.code(), ErrorCode::NotFound);
+}

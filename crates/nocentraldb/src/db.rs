@@ -331,6 +331,14 @@ impl Db {
         opened.finish().await
     }
 
+    /// Opens the database with its keys in the key file the options name,
+    /// without the background work [`Opened::finish`] starts: a test reads
+    /// it as the browser does, where no thread runs a rebuild (NOC-719).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn open_without_rebuild(options: OpenOptions) -> Result<Db, Error> {
+        Ok(Db::open_with(options, None, &keys::store::platform)?.db)
+    }
+
     /// Opens the database without waiting; the caller awaits
     /// [`Opened::finish`] in a statement of its own, so that the keystore,
     /// which is not `Sync`, is not held across it and `Db::open` stays
@@ -475,7 +483,9 @@ impl Db {
         }
         ncdb_core::open_marks::mark("db.view");
         let origin = view.origin().map_err(view_error)?;
-        let model = Arc::new(crate::account::app_model(view.model()));
+        // The app reads by its own lock, and while a rebuild runs only
+        // what the tables that serve meanwhile hold alike (NOC-719).
+        let model = Arc::new(crate::account::app_model(&view.read_model()));
         let mut spaces: BTreeMap<_, _> = view
             .spaces()
             .map(|space| (space, SpaceState::from_log(&view, space, keys.member.key())))
