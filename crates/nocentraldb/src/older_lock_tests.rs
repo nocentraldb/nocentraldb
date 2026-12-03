@@ -5,10 +5,9 @@
 //! rebuilds by the older one in the background (NOC-156), and the app
 //! reads the old view meanwhile, but only the fields of its own lock.
 //!
-//! These tests open the database without starting the rebuild, as the
-//! browser opens it, where wasm32 starts no thread for it: the read then
-//! meets the view folded by the newer lock every time, not only in a race
-//! with the rebuild's thread.
+//! These tests open the database without starting the rebuild: the read
+//! then meets the view folded by the newer lock every time, not only in a
+//! race with the rebuild.
 
 use crate::db::Db;
 use crate::{ErrorCode, ObjectId, OpenOptions, SpaceId, Value};

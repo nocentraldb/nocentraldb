@@ -338,6 +338,7 @@ export const connect = async (
     if (pending.length === 0) queueMicrotask(flush);
     pending.push(...message.folds);
   });
+  reports.listening();
   // Re-runs, once, every subscription a batch of folds may have changed.
   const flush = () => {
     const folds = pending;

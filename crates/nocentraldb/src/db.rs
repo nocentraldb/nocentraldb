@@ -333,7 +333,7 @@ impl Db {
 
     /// Opens the database with its keys in the key file the options name,
     /// without the background work [`Opened::finish`] starts: a test reads
-    /// it as the browser does, where no thread runs a rebuild (NOC-719).
+    /// the view before a rebuild swaps it (NOC-719).
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn open_without_rebuild(options: OpenOptions) -> Result<Db, Error> {
         Ok(Db::open_with(options, None, &keys::store::platform)?.db)
@@ -595,8 +595,8 @@ struct Opened {
 impl Opened {
     /// Keeps the key record of a recovered waiting database, and puts its
     /// origin back when that fails (NOC-586), then starts the background
-    /// work: a rebuild of the view (RFC 0009, step 4), in a thread, which
-    /// wasm32 does not start yet, and the sync with a relay.
+    /// work: a rebuild of the view (RFC 0009, step 4), and the sync with a
+    /// relay.
     async fn finish(self) -> Result<Db, Error> {
         let Opened { db, relay, save } = self;
         if let Some(keys) = save {
@@ -606,7 +606,6 @@ impl Opened {
                 return Err(error);
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
             sync::start(&db.inner, relay);
