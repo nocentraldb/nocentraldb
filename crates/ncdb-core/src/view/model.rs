@@ -267,7 +267,90 @@ impl Field {
     }
 }
 
+/// The entries of `map`, by collection and field, that `other` holds alike
+/// and that `kept` keeps (`Model::shared_with`).
+fn within<T: Clone + PartialEq>(
+    map: &BTreeMap<String, BTreeMap<String, T>>,
+    other: &BTreeMap<String, BTreeMap<String, T>>,
+    kept: impl Fn(&str, &str) -> bool,
+) -> BTreeMap<String, BTreeMap<String, T>> {
+    map.iter()
+        .map(|(collection, fields)| {
+            let fields: BTreeMap<_, _> = fields
+                .iter()
+                .filter(|(name, value)| {
+                    kept(collection, name)
+                        && other.get(collection).and_then(|o| o.get(*name)) == Some(*value)
+                })
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            (collection.clone(), fields)
+        })
+        .filter(|(_, fields)| !fields.is_empty())
+        .collect()
+}
+
 impl Model {
+    /// The part of this model that `serving` declares alike: each
+    /// collection, field and index both hold the same way. While a rebuild
+    /// runs, the tables that serve were folded by `serving`, the model of
+    /// the stored lock, and an app that opened the view with this model
+    /// reads and queries only what both know (NOC-719): an old client
+    /// "cannot read, query or index data in fields it does not know"
+    /// (RFC 0005, "Data from a newer model"). The id, the version and the
+    /// shipped model stay `serving`'s, whose tables answer.
+    pub fn shared_with(&self, serving: &Model) -> Model {
+        let alike = |collection: &String, name: &String, field: &Field| {
+            serving
+                .collections
+                .get(collection)
+                .and_then(|fields| fields.get(name))
+                == Some(field)
+        };
+        let collections: BTreeMap<String, BTreeMap<String, Field>> = self
+            .collections
+            .iter()
+            .filter(|(collection, _)| serving.collections.contains_key(*collection))
+            .map(|(collection, fields)| {
+                let fields = fields
+                    .iter()
+                    .filter(|(name, field)| alike(collection, name, field))
+                    .map(|(name, field)| (name.clone(), field.clone()))
+                    .collect();
+                (collection.clone(), fields)
+            })
+            .collect();
+        Model {
+            id: serving.id,
+            version: serving.version,
+            // An unregistered field is no field of its collection.
+            unregistered: within(
+                &self.unregistered,
+                &serving.unregistered,
+                |collection, _| collections.contains_key(collection),
+            ),
+            personal: within(&self.personal, &serving.personal, |collection, name| {
+                collections
+                    .get(collection)
+                    .is_some_and(|fields| fields.contains_key(name))
+            }),
+            indexes: self
+                .indexes
+                .iter()
+                .filter(|index| serving.indexes.contains(index))
+                .cloned()
+                .collect(),
+            reserved: serving.reserved,
+            edges: self
+                .edges
+                .iter()
+                .filter(|(collection, ends)| serving.edges.get(*collection) == Some(*ends))
+                .map(|(collection, ends)| (collection.clone(), ends.clone()))
+                .collect(),
+            collections,
+        }
+    }
+
     /// Whom the field `name` of `collection` is about, if it is personal.
     pub fn person(&self, collection: &str, name: &str) -> Option<&Person> {
         self.personal.get(collection)?.get(name)

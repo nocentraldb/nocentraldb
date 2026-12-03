@@ -483,7 +483,9 @@ impl Db {
         }
         ncdb_core::open_marks::mark("db.view");
         let origin = view.origin().map_err(view_error)?;
-        let model = Arc::new(crate::account::app_model(view.model()));
+        // The app reads by its own lock, and while a rebuild runs only
+        // what the tables that serve meanwhile hold alike (NOC-719).
+        let model = Arc::new(crate::account::app_model(&view.read_model()));
         let mut spaces: BTreeMap<_, _> = view
             .spaces()
             .map(|space| (space, SpaceState::from_log(&view, space, keys.member.key())))
