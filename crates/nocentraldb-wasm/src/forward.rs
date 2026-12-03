@@ -42,3 +42,6 @@ pub(crate) async fn forward<S: Source>(source: S, mut deliver: impl FnMut(&[u8])
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
