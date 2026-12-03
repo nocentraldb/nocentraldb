@@ -10,13 +10,12 @@
 // Before NOC-719, A's first read returned B's `note` in Chromium, Firefox
 // and WebKit: the view folded by lock N+1 rebuilds by lock N in the
 // background (NOC-156), and until then the SDK read it by the view's
-// model, N+1, not by the app's lock. In the browser that rebuild does not
-// run yet, so the tab kept reading `note`.
+// model, N+1, not by the app's lock. In the browser that rebuild did not
+// run, so the tab kept reading `note`.
 //
-// NOC-778: in the browser the view also rebuilds by lock N. Before
-// NOC-778 wasm32 ran no rebuild, so `db.view` reported it as running for
-// as long as the tab lived, and the view kept lock N+1's computed fields
-// and views.
+// Before NOC-778 the view never rebuilt by lock N in the browser: wasm32
+// ran no rebuild, so `db.view` reported it running for as long as the tab
+// lived, and the view kept lock N+1's computed fields and views.
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.

@@ -5,8 +5,8 @@
 //! rebuild of the view runs, and how far it is, in frames of the log.
 //!
 //! `Db::open` resolves before a rebuild ends (RFC 0009, "What `nc.open`
-//! does", step 4). The app reads the old view meanwhile, and a thread of
-//! the SDK runs the rebuild a page at a time. It holds the database's lock
+//! does", step 4). The app reads the old view meanwhile, and the SDK runs
+//! the rebuild a page at a time, in the background. It holds the database's lock
 //! for one page only, so reads and writes go on between pages. Once the
 //! core swaps the new view in, the SDK reads and writes by the new model,
 //! and every subscription is told its data may have changed.
@@ -15,7 +15,6 @@ use futures_core::Stream;
 
 use crate::db::{Db, Inner};
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use rebuild::start;
 
 /// The report of the view, from [`Db::view`].
@@ -92,9 +91,10 @@ fn status(inner: &Inner) -> ViewStatus {
     }
 }
 
-/// The thread that runs a rebuild, natively: wasm32 starts no thread yet
-/// (`Db::open`), so a browser's view rebuilds when a later slice runs it.
-#[cfg(not(target_arch = "wasm32"))]
+/// The rebuild of the view, a page at a time: natively in a thread of its
+/// own; in the browser, where wasm32 starts no thread, as a task on the
+/// event loop of the worker that opened the database, which gives the
+/// worker's messages a turn between pages (NOC-778).
 mod rebuild {
     use std::collections::BTreeSet;
     use std::sync::{Arc, Mutex, Weak};
@@ -105,36 +105,44 @@ mod rebuild {
     /// How many frames of the log the rebuild folds while it holds the lock.
     const PAGE: usize = 128;
 
-    /// Runs the rebuild of the database `inner`'s view in a thread of its own,
-    /// when one runs. The thread stops once the rebuild ends, fails or the
-    /// database is dropped. A rebuild that fails stays reported and starts
-    /// again at the next open.
+    /// Runs the rebuild of the database `inner`'s view, when one runs. It
+    /// stops once the rebuild ends, fails or the database is dropped. A
+    /// rebuild that fails stays reported and starts again at the next open.
     pub(crate) fn start(inner: &Arc<Mutex<Inner>>) {
         if lock(inner).view.rebuild_progress().is_none() {
             return;
         }
         let db = Arc::downgrade(inner);
+        #[cfg(not(target_arch = "wasm32"))]
         let _ = std::thread::Builder::new()
             .name("nocentraldb-rebuild".into())
-            .spawn(move || run(&db));
+            .spawn(move || {
+                while page(&db) {
+                    std::thread::yield_now();
+                }
+            });
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            while page(&db) {
+                crate::sync::time::yield_now().await;
+            }
+        });
     }
 
-    fn run(db: &Weak<Mutex<Inner>>) {
-        while let Some(inner) = db.upgrade() {
-            let mut inner = lock(&inner);
-            let step = inner.view.rebuild_step(PAGE);
-            if matches!(step, Ok(None)) {
-                swapped(&mut inner);
-            }
-            inner.status.notify();
-            if !matches!(step, Ok(Some(_))) {
-                return;
-            }
-            drop(inner);
-            std::thread::yield_now();
+    /// Folds the next page under the database's lock, and answers whether
+    /// another page follows.
+    fn page(db: &Weak<Mutex<Inner>>) -> bool {
+        let Some(inner) = db.upgrade() else {
+            return false;
+        };
+        let mut inner = lock(&inner);
+        let step = inner.view.rebuild_step(PAGE);
+        if matches!(step, Ok(None)) {
+            swapped(&mut inner);
         }
+        inner.status.notify();
+        matches!(step, Ok(Some(_)))
     }
-
     /// After the swap: the SDK reads and writes by the view's new model, and
     /// every subscription reads its data again.
     fn swapped(inner: &mut Inner) {
