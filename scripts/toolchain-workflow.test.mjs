@@ -50,6 +50,11 @@ const JOBS = {
     "commit-back",
   ],
   "site-pages": ["build"],
+  // The browser jobs (NOC-711): proto's download failed in their setup
+  // step four times on 2026-11-30.
+  "browser-view": ["view", "long"],
+  "browser-storage": ["probe"],
+  "browser-storage-pages": ["build"],
 };
 
 const load = () => {
