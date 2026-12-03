@@ -34,8 +34,8 @@ test("literals", () => {
   assert.equal(evaluate("null", {}), null);
 });
 
-test("the ${{ }} wrapper is optional", () => {
-  assert.equal(evaluate("${{ github.event_name }}", pr), "pull_request");
+test("the expression wrapper is optional", () => {
+  assert.equal(evaluate(`\${{ github.event_name }}`, pr), "pull_request");
   assert.equal(evaluate("github.event_name", pr), "pull_request");
 });
 
