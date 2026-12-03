@@ -17,6 +17,7 @@ name: browser-storage
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "scripts/browser-storage/**"
       - ".github/workflows/browser-storage.yml"
@@ -31,12 +32,23 @@ env:
   # Playwright's image at the pinned playwright version, by digest.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
 
-concurrency:
-  group: browser-storage-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   probe:
+    # NOC-782: a pull request runs when it carries the label `ci`, or is not
+    # a draft and is outside any stack or the top of its stack. One that can
+    # be merged runs on every event, a label included. Skipped here, not by a
+    # paths filter, so a required check shows "skipped" (passed) on a draft
+    # instead of pending forever.
+    # scripts/pr-workflow-trigger.test.mjs runs it against each event.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (!github.event.pull_request.draft &&
+      (!github.event.pull_request.stack ||
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
+    concurrency:
+      group: browser-storage-probe-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
