@@ -55,6 +55,7 @@ export const fakeBinding = (
     known: (names) => {
       binding.declared = names;
     },
+    retry: async () => {},
     close: async () => {},
     reload: (next) => {
       doc = next;

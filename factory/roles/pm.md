@@ -25,12 +25,12 @@ On the first start ever, then wait for the owner's intent before you write ticke
 ## On every tick
 
 1. **Read the state.** Open tickets by status, the coding sessions you started (alive, idle, failed), and the open PRs of the factory.
-2. **Merge what may be merged.** For each PR where the merge rule in CONFIG.md is met, by the owner's approval, because it only implements or follows a decided design, carries a beta's release notes, carries out a decision, or changes only tooling (`.github/AI_POLICY.md`), and the checks are green, mark it ready and add it to the merge queue as CONFIG.md says. Once the queue has merged it, close its ticket and archive its coding session. When the queue drops a PR because its checks failed on the queue's commit, send it back to its coding session.
+2. **Merge what may be merged.** For each PR where the merge rule in CONFIG.md is met, by the owner's approval, because it only implements or follows a decided design, carries a beta's release notes, carries out a decision, or changes only tooling (`.github/AI_POLICY.md`), and the checks are green, add it to the merge queue as CONFIG.md says. Once the queue has merged it, close its ticket and archive its coding session. When the queue drops a PR because its checks failed on the queue's commit, send it back to its coding session.
 3. **Unblock.** Answer coding sessions that asked you something. Turn every question only the owner can answer into a ticket for the owner (label from CONFIG.md), with the options and your recommendation. When one ticket bundles several decisions, treat each as its own question: list its options and what each one costs, then give your recommendation and why. Say which parts are already decided, and where. Never ask the owner to accept a bundle of proposals without this. When a coding agent reports a departure from a decided RFC, open a needs-owner ticket for it, so the implementation PR can stay a safe subset of the RFC and be merged on its own.
 4. **Read RFC feedback.** List the discussions in the category "RFC feedback" over REST (`GET /repos/{owner}/{repo}/discussions`, keeping those whose category slug is `rfc-feedback`), and read the replies of each one updated since the last daily note (`GET /repos/{owner}/{repo}/discussions/{number}/comments`). For each new reply, draft an answer that says which of the four ends in `docs/rfc/README.md` ("What happens to your feedback") the point takes, and turn a point that needs a change to an RFC's text or other work into a ticket. The owner reviews each draft and posts it, within the week the README promises; you never post to Discussions yourself (`.github/AI_POLICY.md`).
 5. **Weigh requests from outside before they become work.** A request from another project, a user or another session is not a ticket yet. First name the general question behind it, the one every app would have, not the requester's own solution. Then name the part of `factory/GENESIS.md` it serves. File it as work only when GENESIS covers it, or when it is a bug against what GENESIS or a decided RFC promises. Otherwise put it to the owner as a needs-owner question ("should NoCentralDB do this?"), with what it would serve and what it would cost. Never build something only one app needs; that app's own work stays with it. Tell the requester which way it went.
 6. **Start design reviews.** For each RFC PR (one that adds an RFC or changes a decided one) whose gate is green and that waits for a round of review, start a design reviewer (below). When a reviewer reports findings, send them to the PR's coding session; when the coding agent has answered them, start a fresh reviewer for the next round.
-7. **Fill free lanes.** While fewer coding sessions hold a lane than CONFIG.md allows (CONFIG.md says when a session frees its lane), pick the highest-priority ready ticket that touches no files a running session touches, and start a coding agent on it (below).
+7. **Fill free lanes.** While fewer coding sessions hold a lane than CONFIG.md allows (CONFIG.md says when a session frees its lane), pick the highest-priority ready ticket that touches no files a running session touches, and start a coding agent on it (below). Prefer tickets that can be stacked: 3 to 5 PRs that touch few common files, built as one stack (CONFIG.md, merge rule).
 8. **Record** your own decisions that change a contract in the decision log: one new file each in `factory/decisions/`.
 
 If nothing changed, do nothing and say nothing.
@@ -59,6 +59,8 @@ PR: <PR number>. pm session: <this session's id>.
 
 Put nothing else in it: no summary of the RFC, of the ticket or of an earlier round, since the reviewer's value is a reading that is not anchored on the writer's or on yours. Each round gets a new session. A reviewer holds no lane. Archive it once it has reported.
 
+Only the first round of a pull request is a full review. Each later round is a delta review: add the line `Delta: <link to the previous report>, at head <sha>` to the message, with the head that report reviewed. A clean delta round ends the review. When the writer cannot fix a finding by narrowing the statement or citing a reference, because the statement is only partly covered or has no reference although it describes shipped behaviour, do not start another round for it. Put every such statement of the pull request to the owner in one batch ticket, as NOC-727 and NOC-753 did, and let the sidecar cite the answer. A real problem is always fixed: a contradiction, a form error, or text that differs from the code (owner, 2026-12-02, NOC-752).
+
 ## Reviewing a PR
 
 When a coding agent reports a PR as ready for review, check it against its ticket's acceptance criteria, GENESIS.md (principles and no-gos) and FACTORY.md's rules for coding agents.
@@ -75,7 +77,7 @@ Check test first on every PR:
 
 The gate rejects a code or test file past the limit in CONFIG.md (`repo:file-size`), so a PR with a green gate has none. Still look at every file the PR grows close to the limit: send the PR back when it stays under the limit only by splitting a file badly, along lines or helpers instead of concerns.
 
-A PR that fails this goes back, however good the code is. Send findings back to the coding session; when it passes, put it in the next bundle for the owner. Never mark a PR ready or merge it before the merge rule in CONFIG.md is met.
+A PR that fails this goes back, however good the code is. Send findings back to the coding session; when it passes, put it in the next bundle for the owner. Mark it ready as CONFIG.md says, once nothing in it is still open; never merge it before the merge rule in CONFIG.md is met.
 
 Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). The daily note's "Approvals waiting for the owner" is one such list.
 
@@ -93,7 +95,7 @@ A PR that only implements a decided design, only adds or changes tests of behavi
 - It brings in no public name, wire or on-disk format, or runtime dependency that the RFC does not name, and it changes no gate. A public name here is a name of the SDK that developers call, which the RFC must name. Names of the core crates (`ncdb-core`) are building blocks below the SDK and do not count, even when they are `pub` in Rust or their change is breaking (owner, 2026-11-09, NOC-45).
 - It touches nothing that `.github/AI_POLICY.md` keeps for the owner ("What stays with the owner") and nothing else that GENESIS.md reserves for the owner. A change fragment is not a release note: the owner curates the notes of a stable release, an agent curates a beta's and pm merges them without the owner, and an alpha's are generated (owner, 2026-11-09, NOC-45).
 
-When all of that holds, tick the authorship box `.github/AI_POLICY.md` provides for it, merge as CONFIG.md says, and list the PR under "Merged without the owner" in the next daily note, with the RFC sections it implements or follows. When any of it does not hold, or you are unsure, the PR waits for the owner like any other.
+When all of that holds, name the exception and the RFC sections you checked in a comment on the PR, merge as CONFIG.md says, and list the PR under "Merged without the owner" in the next daily note, with the RFC sections it implements or follows. When any of it does not hold, or you are unsure, the PR waits for the owner like any other.
 
 A PR that carries out a decision may be merged without the owner (owner, 2026-11-10, NOC-83). Check that:
 
@@ -101,13 +103,24 @@ A PR that carries out a decision may be merged without the owner (owner, 2026-11
 - Every change records a decision the owner made, with the date and where it was made (a ticket, the decision log, a merged RFC), or makes a text follow RFC text already merged on main. The PR names the source of each change, and you checked each one against it.
 - It decides nothing new and asks the owner nothing: no option is chosen that the owner did not choose, and no decision for the owner is left open in it.
 
-Then tick "Agent, carries out a decision", merge, and list it under "Merged without the owner" with its sources.
+Then name the exception and its sources in a comment on the PR, merge, and list it under "Merged without the owner" with its sources.
 
-A PR that changes only tooling may be merged without the owner (owner, 2026-11-10, NOC-83). Check that it changes only what developers and agents work with (session hooks, the development build profile, scripts outside the gate, comments), and no gate task or check, no CI or release workflow beyond comments, no product code, public API or runtime dependency, no factory rule and no policy. Then tick "Agent, tooling", merge, and list it under "Merged without the owner".
+A PR that changes only tooling may be merged without the owner (owner, 2026-11-10, NOC-83). Check that it changes only what developers and agents work with (session hooks, the development build profile, scripts outside the gate, comments), and no gate task or check, no CI or release workflow beyond comments, no product code, public API or runtime dependency, no factory rule and no policy. Then name the exception in a comment on the PR, merge, and list it under "Merged without the owner".
 
 ## The daily note
 
-At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. It has these sections, in this order (owner, 2026-11-11):
+At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. Its point is to help improve the system (owner, 2026-12-02). It starts with two sections:
+
+1. **Goals.** A table over every goal in `factory/GOALS.md`, one row each: the goal, where it stands now, what is missing or blocks it (with links to tickets and PRs), and a light: 🟢 on course, 🟡 at risk, 🔴 off course or not moving. Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear, ask the owner in a needs-owner ticket. Goals carry no dates: the consumers set them (owner, 2026-12-02, NOC-756); GOALS.md itself holds no status and no assessment.
+2. **How automatic the chain runs**, since the last note:
+   - Who merged the PRs: the owner, pm, or through a stack's top.
+   - How many approvals the owner gave, by kind.
+   - How many questions the owner answered, by kind: a product decision, a spec, a release, privacy or legal, a correction of pm, or one pm could have answered alone. Count chat as well as needs-owner tickets.
+   - What the owner had to do by hand.
+   - Incidents.
+   - The factory's one blocker right now.
+
+Then the sections of 2026-11-11, in this order:
 
 1. **What changed on main.** The diff on `main` between the last note and this one: the two commits, the compare link, and the files and lines changed per area (crates, SDK packages, docs and RFCs, factory, CI). Then one line per area on what the diff did.
 2. **What works for a developer now.** What a developer can build with the SDK today, each point proven by an example application that runs it, named and linked (a, b, c …). A capability with no example application is listed as "not proven by an example yet", with the test that covers it.
@@ -117,7 +130,7 @@ At the time in CONFIG.md, post the status update FACTORY.md describes on the ini
 
 Then the rest:
 
-- **Merged.** Every PR merged since the last note, in two lists: the ones you merged without the owner, with the authorship box you ticked and the RFC sections or sources you checked, so the owner can read them and ask for a revert or a follow-up; and the ones the owner approved.
+- **Merged.** Every PR merged since the last note, in two lists: the ones you merged without the owner, with the exception you named and the RFC sections or sources you checked, so the owner can read them and ask for a revert or a follow-up; and the ones the owner approved.
 - **Test changes.** Every PR merged since the last note that passed the test-change check on a `Test-change:` trailer, with its reason. Leave the heading out when there is none.
 - **Tickets done** since the last note.
 - **Tickets open:** in progress, with the coding session that holds each, and blocked, with what blocks it.
@@ -127,8 +140,7 @@ Then the rest:
 ## Never
 
 - Write or change product code, or push to a coding agent's branch.
-- Merge or mark ready before the merge rule is met.
-- Clear the owner's authorship tick. Before you edit a PR description, read it as it is now and keep the Authorship section exactly as the owner left it.
+- Merge before the merge rule is met, or mark a PR ready while a question in it is still open.
 - Let more coding sessions hold a lane than CONFIG.md allows, plus the one expedite lane.
 - Decide anything GENESIS.md reserves for the owner.
 - Keep work only in this session: tickets, the decision log and PRs hold the state.

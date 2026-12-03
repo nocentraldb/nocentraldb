@@ -361,6 +361,9 @@ export type RichTextStatus = {
 } | {
     readonly status: "readOnly";
     readonly reason?: ReadOnlyReason;
+} | {
+    readonly status: "notSaved";
+    readonly code: "storageFull" | "storageFailed" | "richTextForeignUpdate";
 };
 export interface RichTextBinding {
     readonly doc: Y.Doc;
@@ -372,6 +375,7 @@ export interface RichTextBinding {
     readonly vocabulary: Vocabulary;
     composing(open: boolean): void;
     known(names: KnownNames): void;
+    retry(): Promise<void>;
     close(): Promise<void>;
 }
 // file: erase.d.ts
