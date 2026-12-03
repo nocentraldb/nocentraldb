@@ -26,6 +26,9 @@
 //!   `signature`.
 //! - `uploads`: PK `id`; `space`, `member`, `size`, `expires_at`. Its
 //!   frame goes straight into S3 under [`upload_key`].
+//! - `pairing`: PK `identity`, SK `item`, with the TTL attribute `ttl`: an
+//!   account's pairing mailbox (RFC 0019, "In the backend"), laid out in
+//!   `src/pairing.rs`.
 //!
 //! The `connections` table belongs
 //! to delivery, not to the backend interface, and comes with it.
@@ -46,6 +49,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
+use ncdb_relay::store::pairing::{
+    Close, Lapsed, NewPairing, Opened, Pairing, PairingStore, RequestId, StoredRecord,
+};
 use ncdb_relay::store::{
     AdmissionRecord, Admitted, AppendOutcome, Effect, Entry, Epoch, MemberRecord, NewEntry,
     PersonKeyId, PersonKeyPut, PersonKeyRecord, Position, PutOutcome, RelayStore, StoreError,
@@ -59,6 +65,7 @@ mod admission;
 mod append;
 mod item;
 mod keys;
+mod pairing;
 mod read;
 pub mod schema;
 mod statement;
@@ -105,13 +112,16 @@ pub struct Names {
     pub person_keys: String,
     /// Uploads that wait to be pushed.
     pub uploads: String,
+    /// The accounts' pairing mailboxes.
+    pub pairing: String,
     /// The bucket of frames above 8 KiB and of uploads.
     pub bucket: String,
 }
 
 impl Names {
     /// The tables `<prefix>log`, `<prefix>changes`, `<prefix>spaces`,
-    /// `<prefix>members`, `<prefix>person-keys` and `<prefix>uploads`, and
+    /// `<prefix>members`, `<prefix>person-keys`, `<prefix>uploads` and
+    /// `<prefix>pairing`, and
     /// the bucket `<prefix>frames`. There is no tokens table: the backend
     /// serves no URLs of its own (NOC-295, NOC-303).
     pub fn with_prefix(prefix: &str) -> Names {
@@ -123,6 +133,7 @@ impl Names {
             members: name("members"),
             person_keys: name("person-keys"),
             uploads: name("uploads"),
+            pairing: name("pairing"),
             bucket: name("frames"),
         }
     }
@@ -386,5 +397,88 @@ impl RelayStore for AwsStore {
         id: UploadId,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         self.run(move |aws| async move { uploads::take_upload(&aws, space, member, id).await })
+    }
+}
+
+impl PairingStore for AwsStore {
+    fn mailbox_record(
+        &self,
+        identity: [u8; 32],
+    ) -> impl Future<Output = Result<Option<StoredRecord>, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::mailbox_record(&aws, identity).await })
+    }
+
+    fn put_mailbox_record(
+        &self,
+        identity: [u8; 32],
+        record: StoredRecord,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        self.run(
+            move |aws| async move { pairing::put_mailbox_record(&aws, identity, record).await },
+        )
+    }
+
+    fn open_pairing(
+        &self,
+        new: NewPairing,
+        now: u64,
+    ) -> impl Future<Output = Result<Opened, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::open_pairing(&aws, new, now).await })
+    }
+
+    fn pairing(
+        &self,
+        id: RequestId,
+        now: u64,
+    ) -> impl Future<Output = Result<Option<Pairing>, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::pairing_of(&aws, id, now).await })
+    }
+
+    fn open_requests(
+        &self,
+        identity: [u8; 32],
+        now: u64,
+    ) -> impl Future<Output = Result<Vec<Pairing>, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::open_requests(&aws, identity, now).await })
+    }
+
+    fn close_request(
+        &self,
+        id: RequestId,
+        identity: [u8; 32],
+        close: Close,
+        now: u64,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        self.run(
+            move |aws| async move { pairing::close_request(&aws, id, identity, close, now).await },
+        )
+    }
+
+    fn answer_wait(
+        &self,
+        identity: [u8; 32],
+        member: MemberId,
+        sealed: Vec<u8>,
+        now: u64,
+    ) -> impl Future<Output = Result<Option<RequestId>, StoreError>> + Send {
+        self.run(move |aws| async move {
+            pairing::answer_wait(&aws, identity, member, sealed, now).await
+        })
+    }
+
+    fn withdraw(
+        &self,
+        id: RequestId,
+        member: MemberId,
+        now: u64,
+    ) -> impl Future<Output = Result<Option<Pairing>, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::withdraw(&aws, id, member, now).await })
+    }
+
+    fn sweep_pairings(
+        &self,
+        now: u64,
+    ) -> impl Future<Output = Result<Vec<Lapsed>, StoreError>> + Send {
+        self.run(move |aws| async move { pairing::sweep(&aws, now).await })
     }
 }
