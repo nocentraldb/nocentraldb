@@ -257,6 +257,50 @@ exports[`the template matches its committed snapshot 1`] = `
       "UpdateReplacePolicy": "Retain",
       "DeletionPolicy": "Retain"
     },
+    "Tablepairing971EDF7A": {
+      "Type": "AWS::DynamoDB::GlobalTable",
+      "Properties": {
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "identity",
+            "AttributeType": "B"
+          },
+          {
+            "AttributeName": "item",
+            "AttributeType": "B"
+          }
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "identity",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "item",
+            "KeyType": "RANGE"
+          }
+        ],
+        "Replicas": [
+          {
+            "PointInTimeRecoverySpecification": {
+              "PointInTimeRecoveryEnabled": true,
+              "RecoveryPeriodInDays": 35
+            },
+            "Region": {
+              "Ref": "AWS::Region"
+            }
+          }
+        ],
+        "TableName": "ncdb-prod-pairing",
+        "TimeToLiveSpecification": {
+          "AttributeName": "ttl",
+          "Enabled": true
+        }
+      },
+      "UpdateReplacePolicy": "Retain",
+      "DeletionPolicy": "Retain"
+    },
     "TableconnectionsB7057ED1": {
       "Type": "AWS::DynamoDB::GlobalTable",
       "Properties": {
@@ -275,6 +319,10 @@ exports[`the template matches its committed snapshot 1`] = `
           },
           {
             "AttributeName": "member",
+            "AttributeType": "B"
+          },
+          {
+            "AttributeName": "mailbox",
             "AttributeType": "B"
           }
         ],
@@ -306,6 +354,21 @@ exports[`the template matches its committed snapshot 1`] = `
               ],
               "ProjectionType": "INCLUDE"
             }
+          },
+          {
+            "IndexName": "by_mailbox",
+            "KeySchema": [
+              {
+                "AttributeName": "mailbox",
+                "KeyType": "HASH"
+              }
+            ],
+            "Projection": {
+              "NonKeyAttributes": [
+                "expires_at"
+              ],
+              "ProjectionType": "INCLUDE"
+            }
           }
         ],
         "KeySchema": [
@@ -326,6 +389,9 @@ exports[`the template matches its committed snapshot 1`] = `
               },
               {
                 "IndexName": "by_member"
+              },
+              {
+                "IndexName": "by_mailbox"
               }
             ],
             "PointInTimeRecoverySpecification": {
@@ -747,6 +813,12 @@ exports[`the template matches its committed snapshot 1`] = `
                 {
                   "Fn::GetAtt": [
                     "TablemembersA67B020E",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::GetAtt": [
+                    "Tablepairing971EDF7A",
                     "Arn"
                   ]
                 },
