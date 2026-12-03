@@ -8,7 +8,7 @@ It builds on the relay of [RFC 0007](0007-relay.md), the admission of [RFC 0015]
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0021 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft, for the owner to decide. It adds two requests and an export format to the relay protocol, an index and a list of forgotten identities to the relay's storage, and calls to both SDKs, which GENESIS.md reserves for the owner. Every choice names its options and a recommendation; [Questions for the owner](#questions-for-the-owner) lists them, Q1 to Q11. The text below describes the recommended answers.
+**Status.** Draft, for the owner to decide. It adds two requests and an export format to the relay protocol, an index and a list of forgotten identities to the relay's storage, and calls to both SDKs, which GENESIS.md reserves for the owner. Every choice names its options and a recommendation; [Questions for the owner](#questions-for-the-owner) lists them, Q1 to Q12. The text below describes the recommended answers.
 
 **At 0.1.** Not built. No release has a request that exports or deletes what a relay keeps about an account; the [follow-up tickets](#follow-up-tickets) build it once the owner decides.
 
@@ -21,9 +21,9 @@ It builds on the relay of [RFC 0007](0007-relay.md), the admission of [RFC 0015]
 | Who may ask? | A device of the account, on its own connection. It shows its member certificate, and the relay checks it as it checks a device that follows the account's pairing mailbox (Q1). |
 | Who answers? | The relay itself, through two requests, so that the operator answers without reading anything by hand. An operator tool runs the same two for a request that reaches the operator another way (Q2). |
 | What does the export hold? | Every item the relay keeps under the account's identity, every member of the account it holds a certificate for, and per member every change, membership and record it wrote or that names it, with sizes and times; never a frame or a sealed byte (Q3). |
-| What does a deletion remove at once? | The admission, the pairing mailbox record and every open pairing request or wait, and the uploads the account's members began. |
-| What waits? | The highest statement number and a guest's one-space record go once no member of the account is current in a space the relay holds (Q5). The relay deletes all of these on its own once no admission holds and no member is current (Q4). |
-| What stays? | What other members need to check the log: the account's changes, membership entries, certificates and key envelopes in every space the relay keeps. They stay for as long as the relay keeps the space; how long that is, is NOC-533's and NOC-772's (Q6). Kept connection records stay for the period the operator chose (Q9). |
+| What does a deletion remove at once? | The admission's until, spaces and admission key, the pairing mailbox record and every open pairing request or wait, and the uploads the account's members began. |
+| What waits? | The count of spaces the identity created, the highest statement number and a guest's one-space record go once no member of the account is current in a space the relay holds (Q5). The relay deletes all of these on its own once no admission holds and no member is current (Q4). |
+| What stays? | What other members need to check the log: the account's changes, membership entries, certificates and key envelopes in every space the relay keeps. They stay for as long as the relay keeps the space; how long that is, is NOC-533's and NOC-772's (Q6). Kept connection records stay for the period the operator chose (Q9), and the export names that period, not the records (Q12). |
 | What does it not reach? | The relay's logs, which expire after their retention, the backups for 35 days, other members' copies, the account's other identities, and anything outside the relay. |
 | What does the operator see? | In its logs: that an identity asked, which member, when, and how many pages. Not the export, unless it runs the operator tool. |
 
@@ -46,7 +46,7 @@ Three things make this harder than a lookup:
 | Present | An account is present on a relay while one of its members is current in a space the relay holds. |
 | Export | The relay's answer to an access request: the items it keeps about one identity, in pages. |
 | Forget | The relay's answer to a deletion request: it deletes what it can and names what it keeps, and why. |
-| Identity records | What the relay keeps under the identity itself: the admission, the highest statement number, a guest's one-space record, the pairing mailbox record and the open pairing requests and waits. |
+| Identity records | What the relay keeps under the identity itself: the admission with the count of spaces created under it, the highest statement number, a guest's one-space record, the pairing mailbox record and the open pairing requests and waits. |
 
 ## What a relay keeps about one account
 
@@ -55,7 +55,8 @@ Every item, where it lives, and what the two requests do with it. The sections b
 | Item | Keyed by | In the export | On forget |
 | --- | --- | --- | --- |
 | An entry of the allowlist | The identity, in the operator's settings | Whether the identity is listed | Stays. The operator removes it from its settings and deploys again. |
-| The admission: until, spaces, the admission key that signed it, the count of spaces created | The identity | Yes | Deleted at once. |
+| The admission: until, spaces and the admission key that signed it | The identity | Yes | Deleted at once. |
+| The count of spaces the identity created under its admissions | The identity | Yes | Deleted once the account is not present (Q5). |
 | The highest account key statement number seen | The identity | Yes | Deleted once the account is not present (Q5). |
 | A guest's one space | The identity | The space id | Deleted once the account is not present (Q5). |
 | The pairing mailbox record | The identity | Yes: it is public | Deleted at once. |
@@ -66,7 +67,7 @@ Every item, where it lives, and what the two requests do with it. The sections b
 | Person-key records the account's members wrote | Space and person-key id | The person-key id, the generation and the space | Stays until a shred deletes it, as today. |
 | Uploads the account's members began | Upload id | Size, space and time | Deleted at once. |
 | Connection records while a connection is open | Connection id | When, and which spaces it follows | End with the connection, as today. |
-| Connection records kept after a connection ended | Connection id | Yes, until their period ends | Stay for the period the operator chose (Q9). |
+| Connection records kept after a connection ended | Connection id | The period the operator keeps them for; not the records (Q12) | Stay for the period the operator chose (Q9). |
 | The relay's logs and API Gateway's access logs | CloudWatch Logs | Named, with their retention; not searched | Not reached: they expire after their retention. |
 | Backups: DynamoDB point-in-time recovery | AWS | Named, with their retention | Not reached: they expire after 35 days. A restore deletes again ([Restores](#restores)). |
 
@@ -109,7 +110,7 @@ The index tells the relay nothing it does not know: it already learns which memb
 
 The device sends `account-export`, and the relay answers in pages, as it answers `keys` ([RFC 0007, "Keys and the person-key store"](0007-relay.md#keys-and-the-person-key-store)): each page is one message of at most 23 KiB, and a page that does not end the export carries `next`, which the device sends back as `after`.
 
-**What it holds (Q3).** First the identity records, then, for each of the account's members, its public keys, its certificate, and for each space it was ever in: its grants and revocations, and every change of the space's log that it wrote or that names it, with the position, the entry type or `sealed`, the author sequence and generation of a sealed change, the time the relay accepted it and the size of its frame. Then the person-key records the members wrote, the uploads they began, the connection records the relay keeps for them, and the logs and backups that hold more, with their retention. Each item is a CBOR map in RFC 0002's deterministic profile; the SDK turns the pages into one JSON document the app saves or shows (Q11).
+**What it holds (Q3).** First the identity records, then, for each of the account's members, its public keys, its certificate, and for each space it was ever in: its grants and revocations, and every change of the space's log that it wrote or that names it, with the position, the entry type or `sealed`, the author sequence and generation of a sealed change, the time the relay accepted it and the size of its frame. Then the person-key records the members wrote, the uploads they began, the connections of its members that are open, and the connection records, logs and backups that hold more, each with its retention. Each item is a CBOR map in RFC 0002's deterministic profile; the SDK turns the pages into one JSON document the app saves or shows (Q11).
 
 **What it never holds.** A frame, a sealed request or answer, a wrapped person-key record or a key envelope's bytes: the relay cannot open them, and the person's devices hold the frames already. Nothing of another account, apart from the member ids and positions of the control changes that name the account's members, such as the admin who added one.
 
@@ -125,17 +126,17 @@ The device sends `forget-account`, and the relay answers `forgotten`, with what 
 
 ### What goes at once
 
-The admission, the pairing mailbox record, every open pairing request and wait, and every upload the account's members began. Each of them serves only what the account does next on the relay: an admission lets it create spaces, the mailbox and the pairings let it pair devices, and an upload carries a change it has not pushed yet. The account creates no space and pairs no device after it asked to be forgotten, and if it does, the SDK rebuilds both as it builds them the first time.
+The admission's until, spaces and admission key, the pairing mailbox record, every open pairing request and wait, and every upload the account's members began. Each of them serves only what the account does next on the relay: an admission lets it create spaces, the mailbox and the pairings let it pair devices, and an upload carries a change it has not pushed yet. The account creates no space and pairs no device after it asked to be forgotten, and if it does, the SDK rebuilds both as it builds them the first time.
 
 ### What goes once the account is not present
 
-The highest statement number and a guest's one-space record are deleted only once no member of the account is current in a space the relay holds (Q5). While one is, both still take part in the rule for who may create a space and who may follow the mailbox ([RFC 0007, "What the relay checks"](0007-relay.md#what-the-relay-checks); [RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)). `forgotten` names them as kept, with the spaces that hold them, so the app can finish leaving and ask again.
+The count of spaces the identity created under its admissions, the highest statement number and a guest's one-space record are deleted only once no member of the account is current in a space the relay holds (Q5). While one is, all three still take part in the rule for who may create a space and who may follow the mailbox ([RFC 0007, "What the relay checks"](0007-relay.md#what-the-relay-checks); [RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)). The count stays because a later admission keeps it, so that renewing grants no new spaces ([RFC 0007, "Admit: present an admission token"](0007-relay.md#admit-present-an-admission-token)); a forget that deleted it would let the next admission grant them again. `forgotten` names the three as kept, with the spaces that hold them, so the app can finish leaving and ask again.
 
 **The relay forgets on its own (Q4).** Once a day, the relay deletes the identity records of every identity whose admission has lapsed or that holds none, and that is not present. It answers the comment on NOC-526: an admission record lasts while it holds, and after that while the account is present, so that renewing it still grants no new spaces for the spaces the account created ([RFC 0007, "Admit: present an admission token"](0007-relay.md#admit-present-an-admission-token)). An account whose members have all left or been removed from every space leaves no identity record behind, even without asking: the next daily run deletes them.
 
 **Not taken (Q4).** Deleting the records only when an account or the operator asks: an account that left without asking would keep them for good. Deleting an admission when it lapses: the next admission would start a new count, and an app that renews admissions would grant the spaces again each time.
 
-**Not taken (Q5).** Deleting the statement number and the guest record at once: the relay would apply those rules to an account still present without the records they read.
+**Not taken (Q5).** Deleting the count, the statement number and the guest record at once: the relay would apply those rules to an account still present without the records they read, and the next admission would start a new count.
 
 ### What stays, and why
 
@@ -151,16 +152,18 @@ So the relay keeps them for as long as it keeps the space. How long the relay ke
 
 **Person-key records the account's members wrote** stay until a shred deletes them, as today ([RFC 0007, "Keys and the person-key store"](0007-relay.md#keys-and-the-person-key-store)). They are wrapped keys of the people whose data the space holds, not the account's own data, and only a shred with its sign-off removes one.
 
-**Connection records the operator keeps (Q9).** An operator that keeps connection records after the connection ends keeps them for abuse investigation, for a period it chose ([RFC 0007, "What the relay sees"](0007-relay.md#what-the-relay-sees)). A forget does not end that period, which the operator chose for that purpose. `forgotten` names them, with the time the last one goes. An operator that keeps none has none to name.
+**Connection records the operator keeps (Q9).** An operator that keeps connection records after the connection ends keeps them for abuse investigation, for a period it chose ([RFC 0007, "What the relay sees"](0007-relay.md#what-the-relay-sees)). A forget does not end that period, which the operator chose for that purpose. `forgotten` names them with the operator's period. An operator that keeps none has none to name.
 
 **Not taken (Q9).** Deleting kept connection records on a forget: it would defeat the reason the operator keeps them.
+
+**The export names the period of kept connection records, not the records (Q12).** A store that keeps connection records marks an ended connection's items as ended, and every read takes them as gone, so the relay never delivers to them; its interface keeps its methods (decision 2026-11-26, NOC-532). Listing the kept records in the export would need a read that returns ended items, which that decision does not have. **Not taken (Q12):** such a read, used only by the export and the operator tool: it shows the person every record kept about them, as Art. 15 asks, but departs from NOC-532's choice that no read returns an ended item, and the owner decides whether to.
 
 ### An account that leaves the relay
 
 An app whose person leaves calls, on one device of the account:
 
 1. The calls that leave or remove the account's members from each space ([RFC 0009, "Spaces"](0009-sdk-api.md#spaces)). The spaces themselves stay at the relay; whether one can be deleted is open (NOC-772).
-2. `forget-account`, which deletes the admission, the mailbox and the open pairings at once, and keeps the statement number and the guest record while a member of the account is still current somewhere.
+2. `forget-account`, which deletes the admission's until, spaces and key, the mailbox and the open pairings at once, and keeps the count of spaces created, the statement number and the guest record while a member of the account is still current somewhere.
 3. Nothing more: once no member is current, the next daily run deletes the rest.
 
 ## In the protocol
@@ -181,7 +184,7 @@ kept      = [{1 kind (text), 2 space id (optional), 3 reason (text), 4 until (Un
 reason    = "shared-log" | "present" | "kept-for-abuse" | "allowlist" | "logs" | "backups"
 ```
 
-The kinds of an item are `listed`, `admission`, `statement`, `guest-space`, `mailbox`, `pairing`, `member`, `membership`, `entry`, `person-key-record`, `upload`, `connection` and `retention`; the follow-up ticket for the format fixes each kind's fields as keys and writes test vectors. `next` and `after` are opaque bytes of at most 64, which name where the relay stopped; an `after` the relay did not hand out gets `malformed`. The certificate is RFC 0003's canonical map, as in `follow-mailbox`. A certificate that fails [Who may ask](#who-may-ask) gets `not_allowed`, and a request above the limits of [The export](#the-export) gets `rate_limited`. No new error code is needed.
+The kinds of an item are `listed`, `admission`, `statement`, `guest-space`, `mailbox`, `pairing`, `member`, `membership`, `entry`, `person-key-record`, `upload`, `connection` and `retention`; the follow-up ticket for the format fixes each kind's fields as keys and writes test vectors. `next` and `after` are opaque bytes of at most 64, which name where the relay stopped; an `after` the relay did not hand out gets `malformed`. The certificate travels as the bytes of RFC 0003's canonical map, with the statement it carries, as in `follow-mailbox`. A certificate that fails [Who may ask](#who-may-ask) gets `not_allowed`, and a request above the limits of [The export](#the-export) gets `rate_limited`, whose meaning in RFC 0007's table widens from a member's or a space's quota to an identity's limit on exports. No new error code is needed (Q10).
 
 **Not taken (Q10).** An HTTP endpoint beside the WebSocket: a second channel to authenticate, which RFC 0007 did not take for push and pull ([RFC 0007, "Transport and encoding"](0007-relay.md#transport-and-encoding)). One request that both exports and forgets: a person who only wants to see would lose their admission.
 
@@ -191,7 +194,7 @@ The checks and the assembly of the export run in the relay core, as every check 
 
 - **The rows of an identity:** the membership rows whose identity it is, through the index, in member id and space id order, from a position.
 - **Whether an identity is present:** whether one of those rows is current.
-- **Forgetting an identity's records:** delete the admission, the mailbox record and the open pairings at once, and the statement number and the guest record only while the identity is not present, in one conditional step, so a genesis that would make the account present again cannot slip in between the check and the deletion.
+- **Forgetting an identity's records:** delete the admission's until, spaces and key, the mailbox record and the open pairings at once, and the count of spaces created, the statement number and the guest record only while the identity is not present, in one conditional step, so a genesis that would make the account present again cannot slip in between the check and the deletion.
 - **The identities to sweep:** those with records, read in pages, for the daily run.
 
 The export reads each space's log in the range the core asks for, as `keys` does, and the core filters the entries by author and by the member ids an entry names. On AWS, the daily run is a step of the hourly sweep that already removes orphaned frames ([RFC 0007, "How large changes go to S3"](0007-relay.md#how-large-changes-go-to-s3)), once a day, in bounded runs.
@@ -267,8 +270,9 @@ Each question has its options and a recommendation.
 | Q7 | What does a restore do with forgotten identities? | **A.** A list of them for 35 days, which the restore forgets again. **B.** Nothing. **C.** The list, kept for good. | A |
 | Q8 | How does the relay find the account's members? | **A.** The identity on each membership row, and an index by identity. **B.** A scan of every membership row per request. **C.** The SDK names them. | A |
 | Q9 | What does a forget do with connection records the operator keeps? | **A.** Keeps them for the operator's period, and names them. **B.** Deletes them. | A |
-| Q10 | How do the requests travel? | **A.** Two new requests on the member's connection, `account-export` in pages and `forget-account`, with the answers `account-export` and `forgotten`, and no new error code. **B.** An HTTP endpoint beside the WebSocket. **C.** One request that exports and forgets. | A |
+| Q10 | How do the requests travel? | **A.** Two new requests on the member's connection, `account-export` in pages and `forget-account`, with the answers `account-export` and `forgotten`, and no new error code: `rate_limited` also answers an identity's limit on exports. **B.** An HTTP endpoint beside the WebSocket. **C.** One request that exports and forgets. | A |
 | Q11 | In what form does the export travel? | **A.** CBOR items in pages, which the SDK turns into one JSON document. **B.** JSON on the wire. | A |
+| Q12 | Does the export list the connection records the operator keeps after a connection ended? | **A.** No: it names the operator's period, and no read returns an ended record, as NOC-532 decided. **B.** Yes, through a new read of ended records for the export and the operator tool, which departs from NOC-532. | A |
 
 The public names in [What changes for developers](#what-changes-for-developers), and the names of the messages and of the item kinds, go to the owner with this RFC.
 
