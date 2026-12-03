@@ -42,15 +42,13 @@ env:
 jobs:
   check:
     # NOC-782: as every pull request workflow (scripts/pr-workflow-trigger.test.mjs):
-    # with the label `ci`, or not a draft and outside any stack or its top;
-    # a labeled event only for `ci`.
+    # with the label `ci`, or not a draft and outside any stack or its top.
     if: >-
       github.event_name == 'pull_request' &&
       (contains(github.event.pull_request.labels.*.name, 'ci') ||
       (!github.event.pull_request.draft &&
       (!github.event.pull_request.stack ||
-      github.event.pull_request.stack.position == github.event.pull_request.stack.size))) &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci')
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
     concurrency:
       group: tauri-build-image-check-${{ github.ref }}
       cancel-in-progress: true

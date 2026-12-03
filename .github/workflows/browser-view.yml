@@ -86,17 +86,17 @@ env:
 jobs:
   # NOC-782: the first job, which every other job needs. A pull request
   # runs when it carries the label `ci`, or is not a draft and is outside any
-  # stack or the top of its stack; a labeled event runs only for `ci`.
+  # stack or the top of its stack. One that can be merged runs on every
+  # event, a label included.
   # Skipped here, not by a paths filter, so a draft starts no browser.
   # scripts/pr-workflow-trigger.test.mjs runs it against each event.
   should-run:
     if: >-
       github.event_name != 'pull_request' ||
-      ((contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (contains(github.event.pull_request.labels.*.name, 'ci') ||
       (!github.event.pull_request.draft &&
       (!github.event.pull_request.stack ||
-      github.event.pull_request.stack.position == github.event.pull_request.stack.size))) &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
