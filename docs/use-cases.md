@@ -170,6 +170,8 @@ ncEditor(body, {
 });
 ```
 
+Edit the binding's own document: run the editor on `body.doc`, and bring text from elsewhere in as edits of that document. An update made by another `Y.Doc` and applied to `body.doc` is never stored, since no member accepts items under another document's client id; the binding loads its document again and reports `{ status: "notSaved", code: "richTextForeignUpdate" }`. When the disk or the browser's quota is full, `body.status` is `{ status: "notSaved", code: "storageFull" }`: the binding keeps what was typed and writes it again on the next edit or on `body.retry()`.
+
 Rich text is one of several field types. In the Rust SDK, you can already define your own field types as plugins, each with its own merge rules, and use them next to the built-in types ([RFC 0011](rfc/0011-plugin-field-types.md)).
 
 **Tell us.** Which editor or collaborative data type would you want to plug in, and what would it need from us?
