@@ -348,9 +348,6 @@ export const connect = async (
     if (pending.length === 0) queueMicrotask(flush);
     pending.push(...message.folds);
   };
-  handle = heard;
-  for (const bytes of early.splice(0)) heard(bytes);
-  reports.listening();
   // Re-runs, once, every subscription a batch of folds may have changed.
   const flush = () => {
     const folds = pending;
@@ -586,6 +583,11 @@ export const connect = async (
         );
   };
 
+  // Everything the handler calls exists now: it takes the events since
+  // `open`'s answer, then every later one.
+  handle = heard;
+  for (const bytes of early.splice(0)) heard(bytes);
+  reports.listening();
   // Every entry of the outbox is written before anything reads (NOC-655).
   if (outbox.on) await replayed;
   return {
