@@ -3,7 +3,9 @@
 # cache. It runs in three parallel jobs, each with its own 4 cores and its own
 # Cargo cache (NOC-714): the ncdb-core native suites, the ncdb-core wasm
 # suites, and everything else (package.json, `gates:*`). The job `gates`, the
-# required check, needs the three and passes only when all three passed.
+# required check, needs the three and passes only when all three passed. The
+# first job, `should-run`, decides whether a pull request runs at all
+# (NOC-782); the others need it.
 # scripts/ci-gates-split.test.mjs proves the three together run every task of
 # `pnpm gates`. Only self-validating caches are reused: the Cargo registry and
 # target dir, the pnpm store, and the proto toolchain (~/.proto, keyed
@@ -18,6 +20,7 @@ name: ci
 # queue commit, main with the queued pull requests, before it merges (NOC-511).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   merge_group:
     types: [checks_requested]
   push:
@@ -29,16 +32,39 @@ permissions:
 # A new push to a pull request cancels its superseded run. Pushes to main and
 # merge-queue runs are never cancelled: each commit gets a group of its own
 # (by SHA), because a shared group would still cancel a *pending* main run
-# once the next one queues.
-concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# once the next one queues. The groups sit on the jobs, one per job, not on
+# the workflow (NOC-782): a run whose jobs are all skipped, a draft push or an
+# unrelated label, then joins no group and cancels no run in progress.
 
 jobs:
+  # NOC-782: the first job, which every other job needs. A pull request
+  # runs when it carries the label `ci`, or is not a draft and is outside any
+  # stack or the top of its stack; a labeled event runs only for `ci`.
+  # Skipped here, not by a paths filter, so the required check `gates` shows
+  # "skipped" (passed) on a draft instead of pending forever.
+  # scripts/pr-workflow-trigger.test.mjs runs it against each event.
+  should-run:
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (!github.event.pull_request.draft &&
+      (!github.event.pull_request.stack ||
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size))) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: A pull request with the label ci, or ready and the top of any stack
+        run: echo "$GITHUB_EVENT_NAME runs"
+
   # Part 1 of the gate: ncdb-core's native suites: test and test-rich-text.
   # The three parts set themselves up with the same steps and differ only in
   # the script they run last (scripts/ci-workflow.test.mjs).
   gates-core-native:
+    needs: should-run
+    concurrency:
+      group: ci-gates-core-native-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # A hung step stops here instead of at GitHub's 6-hour default. The gate
     # took about 29 minutes in one job once the rich-text tasks joined it, and
@@ -108,6 +134,10 @@ jobs:
 
   # Part 2 of the gate: ncdb-core's wasm suites: test-wasm and test-wasm-rich-text.
   gates-core-wasm:
+    needs: should-run
+    concurrency:
+      group: ci-gates-core-wasm-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # A hung step stops here instead of at GitHub's 6-hour default. The gate
     # took about 29 minutes in one job once the rich-text tasks joined it, and
@@ -177,6 +207,10 @@ jobs:
 
   # Part 3 of the gate: every other task of `pnpm gates`.
   gates-other:
+    needs: should-run
+    concurrency:
+      group: ci-gates-other-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # A hung step stops here instead of at GitHub's 6-hour default. The gate
     # took about 29 minutes in one job once the rich-text tasks joined it, and
@@ -248,10 +282,14 @@ jobs:
   # `gates`, so it stays one job. It needs the three parts and passes only
   # when all three passed. `always()` makes it run, and fail, when a part
   # failed, was cancelled or was skipped: GitHub counts a skipped required
-  # check as passed.
+  # check as passed. It is skipped only when `should-run` was, on a pull
+  # request that does not run CI, and then counts as passed on purpose.
   gates:
-    needs: [gates-core-native, gates-core-wasm, gates-other]
-    if: ${{ always() }}
+    needs: [should-run, gates-core-native, gates-core-wasm, gates-other]
+    if: ${{ always() && needs.should-run.result == 'success' }}
+    concurrency:
+      group: ci-gates-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

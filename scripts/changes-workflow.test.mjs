@@ -80,8 +80,9 @@ const TYPES = [
   "opened",
   "synchronize",
   "reopened",
-  "edited",
+  "ready_for_review",
   "labeled",
+  "edited",
   "unlabeled",
 ];
 const ON = {
@@ -152,20 +153,28 @@ set -e
 echo "breaking=$([ "$code" = 3 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 [ "$code" = 0 ] || [ "$code" = 3 ]
 `;
+// On the job, not the workflow (NOC-782), and an edited run in a group of
+// its own, so neither a skipped run nor a body check cancels the full run.
 const CONCURRENCY = {
-  group: `changes-${gh("github.ref")}`,
+  group: `changes-${gh("github.event.action == 'edited' && 'body' || 'full'")}-${gh("github.ref")}`,
   "cancel-in-progress": true,
 };
+const JOB_CONCURRENCY = ["jobs", "changes", "concurrency"];
 const TIMEOUT_MINUTES = 15;
 
 const checks = [
   {
-    name: "runs on pull_request with the six types incl. edited, labeled and unlabeled, and in the merge queue",
+    name: "runs on pull_request with the seven types incl. ready_for_review, edited, labeled and unlabeled, and in the merge queue",
     check: (ctx) => assert.deepEqual(workflow(ctx).on, ON),
     mutants: {
       "drops merge_group": (ctx) => ctx.doc.deleteIn(["on", "merge_group"]),
       "drops the merge_group types": (ctx) =>
         ctx.doc.setIn(["on", "merge_group"], null),
+      "drops ready_for_review": (ctx) =>
+        ctx.doc.setIn(
+          ["on", "pull_request", "types"],
+          TYPES.filter((type) => type !== "ready_for_review"),
+        ),
       "drops labeled": (ctx) =>
         ctx.doc.setIn(
           ["on", "pull_request", "types"],
@@ -491,7 +500,10 @@ const checks = [
       assert.equal(index, steps(ctx).length - 1, "it is not the last step");
       assert.deepEqual(step.env, TEST_CHANGES_ENV);
       assert.equal(step.run, TEST_CHANGES_RUN);
-      assert.equal(step.if, gh("!cancelled()"));
+      assert.equal(
+        step.if,
+        gh("!cancelled() && github.event.action != 'edited'"),
+      );
       assert.equal(step["continue-on-error"], undefined);
     },
     mutants: {
@@ -640,12 +652,21 @@ const checks = [
     },
   },
   {
-    name: "cancels superseded runs per ref",
-    check: (ctx) => assert.deepEqual(workflow(ctx).concurrency, CONCURRENCY),
+    name: "cancels superseded runs per ref, the body check apart",
+    check: (ctx) => {
+      assert.equal(workflow(ctx).concurrency, undefined, "on the workflow");
+      assert.deepEqual(workflow(ctx).jobs.changes.concurrency, CONCURRENCY);
+    },
     mutants: {
       "does not cancel": (ctx) =>
-        ctx.doc.setIn(["concurrency", "cancel-in-progress"], false),
-      "drops the concurrency block": (ctx) => ctx.doc.deleteIn(["concurrency"]),
+        ctx.doc.setIn([...JOB_CONCURRENCY, "cancel-in-progress"], false),
+      "drops the concurrency block": (ctx) => ctx.doc.deleteIn(JOB_CONCURRENCY),
+      "one group for the body check and the full run": (ctx) =>
+        ctx.doc.setIn(
+          [...JOB_CONCURRENCY, "group"],
+          `changes-${gh("github.ref")}`,
+        ),
+      "on the workflow": (ctx) => ctx.doc.set("concurrency", CONCURRENCY),
     },
   },
   {

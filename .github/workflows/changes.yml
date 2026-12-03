@@ -48,7 +48,8 @@
 # log, so the step before it holds a pull request that changes an RFC and adds
 # no decision file whose topics name it, unless its body gives
 # `RFC-change: <reason>` (scripts/check-rfc-history.mjs). The body is part
-# of the input, so the job also runs on `edited`. On a pull request the
+# of the input, so the job also runs on `edited`, and then runs only this
+# step and the toolchain it needs (NOC-782). On a pull request the
 # step writes the event's body to a file, passed through env, never into
 # the script; in the merge queue the step `pr` fetches it through the API.
 #
@@ -60,7 +61,7 @@ name: changes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, edited, unlabeled]
   merge_group:
     types: [checks_requested]
 
@@ -68,12 +69,28 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: changes-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   changes:
+    # NOC-782: a pull request runs when it carries the label `ci`, or is not
+    # a draft and is outside any stack or the top of its stack. A labeled or
+    # unlabeled event runs only for skip-changes, which the check reads, and
+    # a labeled one for `ci`. Skipped here, not by a paths filter, so the
+    # required check shows "skipped" (passed) on a draft instead of pending
+    # forever. scripts/pr-workflow-trigger.test.mjs runs it against each event.
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (!github.event.pull_request.draft &&
+      (!github.event.pull_request.stack ||
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size))) &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'skip-changes' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci')))
+    # An edited run checks only the body, in a group of its own, so it never
+    # cancels the full run of the same push.
+    concurrency:
+      group: changes-${{ github.event.action == 'edited' && 'body' || 'full' }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -92,7 +109,9 @@ jobs:
           key: proto-${{ runner.os }}-${{ hashFiles('.prototools', 'scripts/install-toolchain.sh') }}
       - name: Install proto and the tools in .prototools
         run: bash scripts/install-toolchain.sh
+      # An edited body runs only the toolchain and the RFC History step (NOC-782).
       - run: pnpm install --frozen-lockfile
+        if: github.event.action != 'edited'
       # The pull request a merge group was built for, its head and its label.
       - name: The pull request in the merge group
         id: pr
@@ -110,6 +129,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
       - name: Base for the Rust API
         id: base-worktree
+        if: github.event.action != 'edited'
         env:
           EVENT: ${{ github.event_name }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -122,11 +142,13 @@ jobs:
           fi
           git worktree add --detach "$RUNNER_TEMP/baseline" HEAD^1
       - run: rustup toolchain install --no-self-update
+        if: github.event.action != 'edited'
       # Only the publishable crates the base also has: a crate new in the
       # pull request has no baseline, and the tool's failure on it would read
       # as a breaking change (NOC-253).
       - name: Crates with a baseline
         id: packages
+        if: github.event.action != 'edited'
         run: node scripts/release/semver-packages.mjs --baseline "$RUNNER_TEMP/baseline" >> "$GITHUB_OUTPUT"
       # tauri-plugin-nocentraldb's rustdoc needs WebKitGTK's headers; without
       # them the semver step fails and reads as a breaking change (NOC-699).
@@ -152,6 +174,7 @@ jobs:
         run: 'echo "::warning title=cargo-semver-checks failed::Its log above shows which item broke. If it shows no failed lint, the tool itself failed (a download or build error): re-run the job instead of adding a breaking fragment."'
       - name: TypeScript API against the base
         id: api
+        if: github.event.action != 'edited'
         run: |
           set +e
           node scripts/release/api-report.mjs --base HEAD^1
@@ -160,6 +183,7 @@ jobs:
           echo "breaking=$([ "$code" = 3 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           [ "$code" = 0 ] || [ "$code" = 3 ]
       - name: Required fragment
+        if: github.event.action != 'edited'
         env:
           SKIP: ${{ (contains(github.event.pull_request.labels.*.name, 'skip-changes') || steps.pr.outputs.skip == 'true') && '--skip' || '' }}
           BREAKING: ${{ (steps.semver.outcome == 'failure' || steps.api.outputs.breaking == 'true') && '--require-breaking' || '' }}
@@ -175,7 +199,7 @@ jobs:
           if [ "$EVENT" != merge_group ]; then printf '%s\n' "$BODY" > "$RUNNER_TEMP/pr-body.md"; fi
           node scripts/check-rfc-history.mjs --base "$BASE" --head "$HEAD" --body-file "$RUNNER_TEMP/pr-body.md"
       - name: Test changes
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event.action != 'edited' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
           HEAD: ${{ github.event.pull_request.head.sha || 'HEAD' }}

@@ -130,7 +130,7 @@ const NOOPS = noops();
 /** The CI jobs that run a part of the gate, with the script each runs. */
 const parts = () =>
   Object.entries(ci.jobs)
-    .filter(([id]) => id !== "gates")
+    .filter(([id]) => id !== "gates" && id !== "should-run")
     .map(([id, job]) => {
       const last = job.steps.at(-1).run;
       const match = /^pnpm (gates:[\w-]+)$/.exec(last);
