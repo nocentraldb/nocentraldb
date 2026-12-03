@@ -42,7 +42,7 @@ cargo test -p ncdb-relay-aws --test emulator_coverage -- --ignored --nocapture
 - **Path-style S3.** The endpoint is an IP address, so S3 requests must carry the bucket in the path. The tests build their S3 client with `force_path_style(true)`.
 - **Host-prefix injection off.** `AWS_DISABLE_HOST_PREFIX_INJECTION` keeps the SDK from sending a request to a host name the emulator does not serve.
 
-With the same variables set, the AWS backend's tests run against the emulator: RFC 0007's conformance suite, and the backend's own tests of where a frame is kept, orphans in S3, concurrent appends, the epoch item and the size of one transaction. Each test makes its own tables and bucket under a random prefix and deletes them at its end.
+With the same variables set, the AWS backend's tests run against the emulator: RFC 0007's conformance suite and RFC 0019's rules for the pairing mailbox, and the backend's own tests of where a frame is kept, orphans in S3, concurrent appends, the epoch item, the size of one transaction, and the pairing table's TTL and its eight places under opens from several handles. Each test makes its own tables and bucket under a random prefix and deletes them at its end.
 
 ```sh
 cargo test -p ncdb-relay-aws --test conformance --test aws_backend -- --ignored
