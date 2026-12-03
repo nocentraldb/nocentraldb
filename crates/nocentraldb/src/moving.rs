@@ -191,10 +191,7 @@ impl Space {
 /// The writer of a change by this database's lock (RFC 0002, "The
 /// writer's model").
 fn writer(inner: &Inner) -> WriterModel {
-    WriterModel {
-        id: inner.model.id,
-        version: inner.model.version,
-    }
+    inner.writer
 }
 
 /// Writes the old space's move of `objects` to `new`, then forgets their
