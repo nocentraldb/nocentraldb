@@ -78,7 +78,7 @@ node scripts/release/api-report.mjs --write
 
 Once a pull request with a fragment other than `internal` is merged and `ci` is green on `main`, the `release` workflow turns it into an alpha: a tag `vX.Y.Z-alpha.N` and a GitHub prerelease whose notes are the fragments added since the previous alpha ([Alpha](docs/release-management.md#alpha)). How fragments become release notes, and how releases are made, is in [docs/release-management.md](docs/release-management.md).
 
-**The pull request.** Fill in every section of the template, Authorship and `Follow-up:` included.
+**The pull request.** Fill in every section of the template, `Follow-up:` included.
 
 ## Review
 
