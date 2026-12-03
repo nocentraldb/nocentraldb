@@ -76,3 +76,14 @@ test("a state the core sends before open answers stays older than the answer", a
   const db = await connect(core, { model, lock });
   expect(db.sync.current().connection).toBe("offline");
 });
+
+test("folds the core sends between open and listen open the database", async () => {
+  const core = fake([
+    {
+      event: "folded",
+      folds: [{ space: "aa".repeat(32), collections: ["tasks"], changes: [] }],
+    },
+  ]);
+  const db = await connect(core, { model, lock });
+  expect(db.sync.current().connection).toBe("offline");
+});
