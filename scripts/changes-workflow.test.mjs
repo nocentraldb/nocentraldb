@@ -153,10 +153,11 @@ set -e
 echo "breaking=$([ "$code" = 3 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 [ "$code" = 0 ] || [ "$code" = 3 ]
 `;
-// On the job, not the workflow (NOC-782), and an edited run in a group of
-// its own, so neither a skipped run nor a body check cancels the full run.
+// On the job, not the workflow (NOC-782), so a skipped run on a draft
+// cancels no run in progress. An edited run runs the whole check, so it may
+// share the group: it supersedes the push run on the same head.
 const CONCURRENCY = {
-  group: `changes-${gh("github.event.action == 'edited' && 'body' || 'full'")}-${gh("github.ref")}`,
+  group: `changes-${gh("github.ref")}`,
   "cancel-in-progress": true,
 };
 const JOB_CONCURRENCY = ["jobs", "changes", "concurrency"];
@@ -500,10 +501,7 @@ const checks = [
       assert.equal(index, steps(ctx).length - 1, "it is not the last step");
       assert.deepEqual(step.env, TEST_CHANGES_ENV);
       assert.equal(step.run, TEST_CHANGES_RUN);
-      assert.equal(
-        step.if,
-        gh("!cancelled() && github.event.action != 'edited'"),
-      );
+      assert.equal(step.if, gh("!cancelled()"));
       assert.equal(step["continue-on-error"], undefined);
     },
     mutants: {
@@ -652,7 +650,7 @@ const checks = [
     },
   },
   {
-    name: "cancels superseded runs per ref, the body check apart",
+    name: "cancels superseded runs per ref, on the job",
     check: (ctx) => {
       assert.equal(workflow(ctx).concurrency, undefined, "on the workflow");
       assert.deepEqual(workflow(ctx).jobs.changes.concurrency, CONCURRENCY);
@@ -661,11 +659,6 @@ const checks = [
       "does not cancel": (ctx) =>
         ctx.doc.setIn([...JOB_CONCURRENCY, "cancel-in-progress"], false),
       "drops the concurrency block": (ctx) => ctx.doc.deleteIn(JOB_CONCURRENCY),
-      "one group for the body check and the full run": (ctx) =>
-        ctx.doc.setIn(
-          [...JOB_CONCURRENCY, "group"],
-          `changes-${gh("github.ref")}`,
-        ),
       "on the workflow": (ctx) => ctx.doc.set("concurrency", CONCURRENCY),
     },
   },

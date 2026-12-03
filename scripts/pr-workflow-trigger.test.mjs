@@ -1,12 +1,19 @@
 // When the pull request workflows run (NOC-782, the CI part of the owner's
 // option C on NOC-780). Every workflow with a `pull_request` trigger runs on
 // opened, synchronize, reopened, ready_for_review and labeled; changes.yml
-// also on edited, for its body check, and on unlabeled, for the
+// also on edited, for the body it reads, and on unlabeled, for the
 // skip-changes label it reads. A job-level `if:` on the first job, which
 // every other job needs, lets a pull request run only when it carries the
 // label `ci`, or is not a draft and is outside any stack or the top of its
-// stack. A labeled event runs only for `ci` (and, in changes.yml, for
-// skip-changes). Pushes to main, the merge queue and a dispatch always run.
+// stack. Pushes to main, the merge queue and a dispatch always run.
+//
+// The hard rule (pm, NOC-782): the repository has no merge queue, and its
+// ruleset requires `gates` and `changes`, so a required check that turned
+// green by skipping work would let broken code merge. On a pull request that
+// can be merged (not a draft, outside any stack or the top of it) every
+// event the workflow listens to therefore runs every job: a label other than
+// `ci`, and an edited body, run as a push does. Only a draft or a lower pull
+// request of a stack skips, which cannot be merged.
 //
 // The test does not compare the `if:` text. It runs every job's `if:`
 // (scripts/lib/gh-expression.mjs) against a pull request in each state and
@@ -17,8 +24,8 @@
 // whose workflow never starts stays pending (`gates`, `changes`).
 //
 // Concurrency sits on the jobs, not on the workflow: a run whose jobs are
-// all skipped (a draft push, an unrelated label) then joins no group and
-// cancels no run in progress on the same pull request.
+// all skipped (a draft push) then joins no group and cancels no run in
+// progress on the same pull request.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -182,33 +189,44 @@ test("each runs on the pull request types the condition reads", () => {
   });
 });
 
-test("a ready pull request outside a stack runs every job", () => {
-  for (const action of [
-    "opened",
-    "synchronize",
-    "reopened",
-    "ready_for_review",
-  ]) {
-    each((file) =>
-      assert.deepEqual(
-        jobsThatRun(file, pr({ action })),
-        PR_JOBS[file],
-        `${file} ${action}`,
-      ),
-    );
+/** Every event `file` listens to, with a label for labeled and unlabeled. */
+const events = (file, state) =>
+  workflows[file].on.pull_request.types.flatMap((action) =>
+    action === "labeled" || action === "unlabeled"
+      ? ["bug", "ci", "skip-changes"].map((label) =>
+          pr({ ...state, action, label }),
+        )
+      : [pr({ ...state, action })],
+  );
+const describe = (event) =>
+  `${event.event.action} ${event.event.label?.name ?? ""}`.trim();
+
+test("a pull request that can be merged runs every job on every event", () => {
+  for (const state of [{}, { stack: { position: 3, size: 3 } }]) {
+    each((file) => {
+      for (const event of events(file, state)) {
+        assert.deepEqual(
+          jobsThatRun(file, event),
+          PR_JOBS[file],
+          `${file} ${describe(event)} ${JSON.stringify(state)}`,
+        );
+      }
+    });
   }
 });
 
-test("a draft runs no job, whatever the event", () => {
-  for (const action of ["opened", "synchronize", "reopened", "edited"]) {
-    each((file) =>
+test("a draft without the label ci runs no job, whatever the event", () => {
+  each((file) => {
+    for (const event of events(file, { draft: true })) {
+      if (event.event.label?.name === "ci" && event.event.action === "labeled")
+        continue;
       assert.deepEqual(
-        jobsThatRun(file, pr({ action, draft: true })),
+        jobsThatRun(file, event),
         [],
-        `${file} ${action}`,
-      ),
-    );
-  }
+        `${file} ${describe(event)}`,
+      );
+    }
+  });
 });
 
 test("the label ci runs a draft and a lower pull request of a stack", () => {
@@ -240,34 +258,6 @@ test("in a stack, only the top pull request runs", () => {
       file,
     );
   });
-});
-
-test("a labeled event runs only for ci, and skip-changes in changes.yml", () => {
-  each((file) => {
-    const skip = file === "changes.yml" ? PR_JOBS[file] : [];
-    assert.deepEqual(
-      jobsThatRun(file, pr({ action: "labeled", label: "bug" })),
-      [],
-      file,
-    );
-    assert.deepEqual(
-      jobsThatRun(file, pr({ action: "labeled", label: "ci" })),
-      PR_JOBS[file],
-      file,
-    );
-    assert.deepEqual(
-      jobsThatRun(file, pr({ action: "labeled", label: "skip-changes" })),
-      skip,
-      file,
-    );
-  });
-  const changes = (event) => jobsThatRun("changes.yml", event);
-  assert.deepEqual(
-    changes(pr({ action: "unlabeled", label: "skip-changes" })),
-    PR_JOBS["changes.yml"],
-  );
-  assert.deepEqual(changes(pr({ action: "unlabeled", label: "bug" })), []);
-  assert.deepEqual(changes(pr({ action: "unlabeled", label: "ci" })), []);
 });
 
 test("pushes to main, the merge queue and a dispatch run as before", () => {
@@ -304,13 +294,8 @@ function changesSteps(github) {
   return ran;
 }
 
-test("editing the body of a ready pull request runs only the body check", () => {
-  assert.deepEqual(changesSteps(pr({ action: "edited" })), [
-    "actions/checkout",
-    "Cache the proto toolchain",
-    "Install proto and the tools in .prototools",
-    "RFC history",
-  ]);
+test("editing the body of a ready pull request runs the whole changes check", () => {
+  assert.deepEqual(changesSteps(pr({ action: "edited" })), changesSteps(pr()));
 });
 
 test("a push to a ready pull request runs the whole changes check", () => {
@@ -380,12 +365,4 @@ test("each job that does the work cancels only its own superseded run", () => {
       }
     }
   });
-});
-
-test("an edited run of changes never cancels the full run", () => {
-  const { changes } = workflows["changes.yml"].jobs;
-  assert.notEqual(
-    group(changes, pr({ action: "edited" }), {}),
-    group(changes, pr(), {}),
-  );
 });
