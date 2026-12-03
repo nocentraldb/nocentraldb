@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ncdb_core::change::WriterModel;
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Clock;
 use ncdb_core::ids::SpaceId as CoreSpaceId;
@@ -55,6 +56,11 @@ pub(crate) struct Inner {
     pub(crate) view: View,
     pub(crate) model: Arc<Model>,
     pub(crate) model_id: [u8; 16],
+    /// The lock the app opened the database with, as every change it seals
+    /// names it in key 64 (RFC 0002, "The writer's model"). Not `model`'s
+    /// id and version: while a rebuild runs, `model` is the one the
+    /// serving tables were folded by, narrowed to the app's lock (NOC-779).
+    pub(crate) writer: WriterModel,
     pub(crate) member: Secrets,
     /// What the database holds of its account: the account key, an
     /// agent's certificate, or nothing while it waits to be paired.
@@ -504,6 +510,10 @@ impl Db {
             view,
             model,
             model_id: lock.model.id.0,
+            writer: WriterModel {
+                id: lock.model.id.0,
+                version: lock.model.version,
+            },
             member: keys.member,
             account: keys.account,
             code: keys.code,

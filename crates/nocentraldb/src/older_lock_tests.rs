@@ -9,6 +9,8 @@
 //! then meets the view folded by the newer lock every time, not only in a
 //! race with the rebuild.
 
+use ncdb_core::receive::Checks;
+
 use crate::db::Db;
 use crate::{ErrorCode, ObjectId, OpenOptions, SpaceId, Value};
 
@@ -26,12 +28,17 @@ fn now<F: std::future::Future>(future: F) -> F::Output {
 fn with_note() -> String {
     let title = r#""title": { "rule": 1, "since": 1, "type": "ncdb/string" }"#;
     assert!(LOCK.contains(title), "the test lock has tasks.title");
+    let version = r#""version": 4"#;
+    assert!(
+        LOCK.contains(version),
+        "the test lock is at model version 4"
+    );
     LOCK.replacen(
         title,
-        &format!(r#"{title}, "note": {{ "rule": 1, "since": 2, "type": "ncdb/string" }}"#),
+        &format!(r#"{title}, "note": {{ "rule": 1, "since": 5, "type": "ncdb/string" }}"#),
         1,
     )
-    .replacen(r#""version": 1"#, r#""version": 2"#, 1)
+    .replacen(version, r#""version": 5"#, 1)
 }
 
 /// A directory of its own under the system's temporary directory, removed
@@ -123,14 +130,47 @@ fn an_index_only_a_newer_lock_declares_is_not_found_under_an_older_lock() {
     drop(db);
     let indexed = with_note().replacen(
         r#""byPriority":"#,
-        r#""byNote": { "equal": 0, "fields": [{ "direction": "asc", "field": "note" }], "since": 3 }, "byPriority":"#,
+        r#""byNote": { "equal": 0, "fields": [{ "direction": "asc", "field": "note" }], "since": 6 }, "byPriority":"#,
         1,
     )
-    .replacen(r#""version": 2"#, r#""version": 3"#, 1);
+    .replacen(r#""version": 5"#, r#""version": 6"#, 1);
     drop(now(Db::open(dir.options(&indexed))).unwrap());
     let db = Db::open_without_rebuild(dir.options(LOCK)).unwrap();
 
     let unknown = db.index("tasks", "byNote").unwrap_err();
 
     assert_eq!(unknown.code(), ErrorCode::NotFound);
+}
+
+#[test]
+fn a_write_under_an_older_lock_names_that_lock_as_its_writer() {
+    let (_dir, db, space, _id) = older_lock_over_a_note();
+    let space = now(db.spaces().get(space)).unwrap();
+
+    let written = now(space.write(|tx| {
+        tx.create("tasks", [("title", Value::from("from the older lock"))])?;
+        Ok(())
+    }))
+    .unwrap();
+
+    // RFC 0002, "The writer's model": the core writes key 64 "from the
+    // `model.lock.json` it opened the database with", here version 4,
+    // not the version 5 the view still serves while it rebuilds.
+    let inner = db.lock();
+    let log = inner.view.log(space.id().0).unwrap();
+    let change = log
+        .change(written.change.0, &mut inner.view.stored_frames())
+        .unwrap();
+    let payload = inner.spaces[&space.id().0]
+        .checks
+        .open(&change)
+        .expect("the member opens its own change");
+    let lock = ncdb_core::model_lock::ModelLock::from_json(LOCK).unwrap();
+    assert_eq!(
+        payload.writer_model(),
+        Some(Ok(ncdb_core::change::WriterModel {
+            id: lock.model.id.0,
+            version: lock.model.version,
+        }))
+    );
 }
