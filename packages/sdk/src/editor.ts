@@ -19,7 +19,9 @@ export interface Vocabulary {
  * editor does not fully show also reports `readOnly`. A binding that is
  * read-only for a member of another account than the space's creating
  * account says so with `reason: "richTextOtherAccount"`, so an app can
- * tell it from a reader's. `notSaved`, with a code, when the editor shows
+ * tell it from a reader's. A binding that turned read-only because the
+ * core refused one of its writes gives the refusal's code as the reason,
+ * such as `notAllowed`, `notMember` or `tooLarge` (NOC-766). `notSaved`, with a code, when the editor shows
  * edits the core has not stored (NOC-734, NOC-728): `storageFull` or
  * `storageFailed`, when the core could not store a write, whose edits the
  * binding keeps and writes again on the next edit, on `retry()`, when the

@@ -37,6 +37,8 @@
 //   code, and writes them again on the next edit, on `retry()`, at a hide
 //   or at close, which rejects with the error while they are unwritten
 //   (Carsten, 2026-12-01, NOC-734 A).
+// - Every other write the core refuses turns the binding read-only, with
+//   the refusal's code as the reason, and reloads it (NOC-766).
 // - An update whose items stand under a client id the binding did not
 //   lease, applied without the core's origin, as from another Y.Doc, is
 //   never written, since no member could fold it: the binding writes its
@@ -87,7 +89,7 @@ export interface Opened {
   readonly client: number;
   readonly state: Uint8Array;
   readonly writable: boolean;
-  /** Why the binding is read-only when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
+  /** Why the binding is read-only from the start when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
   readonly readOnly?: ReadOnlyReason;
 }
 
@@ -108,18 +110,17 @@ export interface Binding extends RichTextBinding {
 /** Why a binding reports `notSaved` (NOC-734, NOC-728). */
 type NotSavedCode = Extract<RichTextStatus, { status: "notSaved" }>["code"];
 
-/** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
-const OTHER_ACCOUNT = "richTextOtherAccount";
-
 /** The error's code, if it has one. */
 const codeOf = (error: unknown): unknown =>
   typeof error === "object" && error !== null
     ? (error as { code?: unknown }).code
     : undefined;
 
-/** Whether the core refused a write for the rule for authors of another account. */
-const otherAccount = (error: unknown): boolean =>
-  codeOf(error) === OTHER_ACCOUNT;
+/** The code of a refused write, the read-only reason it gives (NOC-766); undefined for an error without one. */
+const refusalCode = (error: unknown): ReadOnlyReason | undefined => {
+  const code = codeOf(error);
+  return typeof code === "string" ? code : undefined;
+};
 
 /** The code of a write the core could not store, which the binding writes again (NOC-734). */
 const storageCode = (error: unknown): NotSavedCode | undefined => {
@@ -141,7 +142,7 @@ export interface BindOptions {
   readonly vocabulary?: Vocabulary;
 }
 
-/** Opens the binding's document on what the core answered. `refused` hears of a write the core refused; the binding then writes nothing more, its status is `readOnly`, and it loads its document again from the core (`onReload`). */
+/** Opens the binding's document on what the core answered. `refused` hears of a write the core refused; the binding then writes nothing more, its status is `readOnly` with the refusal's code as the reason, and it loads its document again from the core (`onReload`). */
 export const bind = (
   opened: Opened,
   port: RichTextPort,
@@ -229,7 +230,7 @@ export const bind = (
   let stopped = !opened.writable;
   // Writes go one at a time, in order.
   let writing: Promise<void> = Promise.resolve();
-  /** The read-only status, with the reason when the rule for authors of another account gives one. */
+  /** The read-only status, with the reason when there is one: the rule for authors of another account, or the code of a refused write. */
   const readOnly = (reason = opened.readOnly): RichTextStatus =>
     reason === undefined
       ? { status: "readOnly" }
@@ -432,7 +433,7 @@ export const bind = (
         stopped = true;
         unwritten = [];
         storageError = undefined;
-        report(readOnly(otherAccount(error) ? OTHER_ACCOUNT : opened.readOnly));
+        report(readOnly(refusalCode(error) ?? opened.readOnly));
         refused(error);
         answeredAll();
         // The editor must not show text no change holds (RFC 0013, "A
