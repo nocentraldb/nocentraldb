@@ -18,12 +18,16 @@ use ncdb_core::membership::Role;
 use support::space::Space;
 use support::*;
 
-/// How long the test server waits for progress in writing to a member.
+/// How long the server waits for progress in writing to a member that
+/// stops reading. The slow reader's server keeps its default,
+/// [`ncdb_relay_server::WRITE_TIMEOUT`], which no stall of a loaded test
+/// machine reaches; a test server that gave up sooner would close a reader
+/// that only stalls (NOC-765).
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// How long the slow reader stalls once, as a reader on a loaded machine
 /// may: twice [`WRITE_TIMEOUT`], with the server's queue and the sockets'
-/// buffers full (NOC-765).
+/// buffers full.
 const STALL: Duration = Duration::from_millis(1000);
 
 /// The size of each change's payload: about 20 KB, which fits into one
@@ -91,7 +95,7 @@ async fn push_large(zero: &mut Client, space: &mut Space, count: u64) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_reader_gets_every_entry_in_order() {
-    let (addr, _dir) = server_with_write_timeout(WRITE_TIMEOUT).await;
+    let (addr, _dir) = server().await;
     let (mut zero, mut one, mut space, _) = subscribed(addr).await;
     let pushing = tokio::spawn(async move { push_large(&mut zero, &mut space, 60).await });
 
