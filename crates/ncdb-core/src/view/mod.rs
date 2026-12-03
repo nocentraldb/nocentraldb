@@ -348,11 +348,12 @@ impl View {
     }
 
     /// The model an app reads and queries the view by: the model the view
-    /// was opened with, and during a rebuild the part of it the tables that
-    /// serve until the swap hold alike (`Model::shared_with`; NOC-719).
+    /// folds by, and during a rebuild that of the tables that serve until
+    /// the swap, as far as the model the view was opened with names it
+    /// (`Model::named_by`; NOC-719).
     pub fn read_model(&self) -> Model {
         match &self.rebuild {
-            Some(rebuild) => rebuild.model().shared_with(&self.model),
+            Some(rebuild) => self.model.named_by(rebuild.model()),
             None => self.model.clone(),
         }
     }
