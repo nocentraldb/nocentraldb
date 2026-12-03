@@ -194,10 +194,10 @@ The checks and the assembly of the export run in the relay core, as every check 
 
 - **The rows of an identity:** the membership rows whose identity it is, through the index, in member id and space id order, from a position.
 - **Whether an identity is present:** whether one of those rows is current.
-- **Forgetting an identity's records:** delete the admission's until, spaces and key, the mailbox record and the open pairings at once, and the count of spaces created, the statement number and the guest record only while the identity is not present, in one conditional step, so a genesis that would make the account present again cannot slip in between the check and the deletion.
+- **Forgetting an identity's records:** delete the admission's until, spaces and key, the mailbox record and the open pairings at once, and the count of spaces created, the statement number and the guest record only while the identity is not present.
 - **The identities to sweep:** those with records, read in pages, for the daily run.
 
-The export reads each space's log in the range the core asks for, as `keys` does, and the core filters the entries by author and by the member ids an entry names. On AWS, the daily run is a step of the hourly sweep that already removes orphaned frames ([RFC 0007, "How large changes go to S3"](0007-relay.md#how-large-changes-go-to-s3)), once a day, in bounded runs.
+The export reads each space's log in the range the core asks for, as `keys` does.
 
 ## Restores
 
@@ -292,14 +292,14 @@ This RFC changes no other RFC and no code. Once the owner decides, it leads to t
 1. **The decided RFCs.** RFC 0007 gains the two requests, their answers, the backend's new calls, the index and the restore step; RFC 0015 says how long an admission record lasts and that the operator tool deletes one; RFC 0019 names a forget among what deletes a mailbox record; RFC 0009 gains the calls under the names the owner decides.
 2. **The export format.** Each item kind's fields as keys, with test vectors.
 3. **The relay core and the SQLite backend.** The certificate check, the export in pages, the forget, the daily run, the list of forgotten identities and the restore step, with the conformance suite.
-4. **The AWS backend.** The attribute, the `by_identity` index and its backfill, the daily run in the hourly sweep, and `forgotten/` in S3. It writes to AWS, so its deploy waits for the owner.
+4. **The AWS backend.** The attribute, the `by_identity` index and its backfill, the daily run, and `forgotten/` in S3. It writes to AWS, so its deploy waits for the owner.
 5. **The operator tool.** `ncdb-relay account export` and `ncdb-relay account forget`, and a section of [Deploying the relay to AWS](../relay-deploy.md) on answering a person's request.
 6. **Both SDKs.** The two calls, the JSON document and the notice.
 7. **The data sheet.** [What a relay keeps](../relay-data-sheet.md) drops the two questions this RFC answers, and says how each item is exported and deleted.
 
 ## How it is tested
 
-- **The relay's conformance suite,** on SQLite and on the AWS emulator: an export of an account with devices, an agent and a sub-agent in several spaces lists each item of [What a relay keeps about one account](#what-a-relay-keeps-about-one-account) and nothing of another account; a certificate of another account, of an agent, or with a lower statement number gets `not_allowed`; a forget deletes the identity records it names and keeps the others with their reasons; after the account leaves its last space, the daily run on a clock the test controls deletes the rest; a genesis concurrent with a forget never leaves an account present without its statement number.
+- **The relay's conformance suite,** on SQLite and on the AWS emulator: an export of an account with devices, an agent and a sub-agent in several spaces lists each item of [What a relay keeps about one account](#what-a-relay-keeps-about-one-account) and nothing of another account; a certificate of another account, of an agent, or with a lower statement number gets `not_allowed`; a forget deletes the identity records it names and keeps the others with their reasons; after the account leaves its last space, the daily run on a clock the test controls deletes the rest.
 - **A canary test:** after a forget and the daily run, no table, row or S3 key holds the identity, apart from the membership rows of spaces it shares and the `forgotten/` object.
 - **A restore test:** a restore from before a forget brings the admission back, and the restore step deletes it again before the relay serves.
 - **SDK tests** in both SDKs for the calls, the refusal on an agent and the notice.
