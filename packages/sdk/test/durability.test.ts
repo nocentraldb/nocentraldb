@@ -28,7 +28,12 @@ const reported = (durability: Record<string, unknown>) => ({
   droppedEdits: [],
 });
 
-const fake = (refreshed: Record<string, unknown> = PERSISTENT) => {
+/** A core whose `open` answers `opened` as the view, and whose `view` answers `now`. */
+const fake = (
+  refreshed: Record<string, unknown> = PERSISTENT,
+  opened: Record<string, unknown> = { rebuild: null },
+  now: Record<string, unknown> = { rebuild: { folded: 3, total: 10 } },
+) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: string[] = [];
   const core: Core = {
@@ -42,13 +47,13 @@ const fake = (refreshed: Record<string, unknown> = PERSISTENT) => {
             ok: {
               sync: { connection: "none" },
               durability: BEST,
-              view: { rebuild: null },
+              view: opened,
             },
           });
         case "durability":
           return encode({ id, ok: refreshed });
         case "view":
-          return encode({ id, ok: { rebuild: { folded: 3, total: 10 } } });
+          return encode({ id, ok: now });
         default:
           return encode({ id, ok: null });
       }
@@ -151,6 +156,27 @@ test("db.view gives the view's report at once and each new one the core sends", 
     { rebuild: null },
     { rebuild: { folded: 1, total: 4 } },
   ]);
+});
+
+test("a rebuild open reported is read again once the page listens, since its end may have come before (NOC-778)", async () => {
+  browser(false);
+  const { core, calls } = fake(
+    PERSISTENT,
+    { rebuild: { folded: 0, total: 4 } },
+    { rebuild: null },
+  );
+  const db = await connect(core, { model, lock });
+  await settle();
+  expect(calls.filter((call) => call === "view")).toHaveLength(1);
+  expect(db.view.current()).toEqual({ rebuild: null });
+});
+
+test("a view open reported without a rebuild is not read again", async () => {
+  browser(false);
+  const { core, calls } = fake();
+  await connect(core, { model, lock });
+  await settle();
+  expect(calls.filter((call) => call === "view")).toHaveLength(0);
 });
 
 test("after another tab took the database over, durability and view are read again", async () => {
