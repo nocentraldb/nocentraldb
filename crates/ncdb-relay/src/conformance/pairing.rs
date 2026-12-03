@@ -17,10 +17,19 @@ use crate::store::pairing::{
 /// ```text
 /// ncdb_relay::pairing_conformance_suite!(fresh_sqlite_backend);
 /// ```
+///
+/// A backend that needs a service on the machine passes `ignore = "why"`,
+/// as for [`conformance_suite!`](crate::conformance_suite).
 #[macro_export]
 macro_rules! pairing_conformance_suite {
     ($fresh:path) => {
-        $crate::conformance_suite!(@tests $fresh; [#[test]];
+        $crate::pairing_conformance_suite!(@list $fresh; #[test]);
+    };
+    ($fresh:path, ignore = $reason:literal) => {
+        $crate::pairing_conformance_suite!(@list $fresh; #[test] #[ignore = $reason]);
+    };
+    (@list $fresh:path; $($attr:tt)*) => {
+        $crate::conformance_suite!(@tests $fresh; [$($attr)*];
             a_mailbox_record_is_kept_only_when_newer,
             a_member_holds_one_open_pairing_anywhere,
             a_mailbox_holds_eight_open_pairings,
