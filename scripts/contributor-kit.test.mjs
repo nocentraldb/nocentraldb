@@ -204,7 +204,7 @@ test("the pull request template has its sections, in order", () => {
 });
 
 /** The text under one `## ` heading of the pull request template. */
-test("the AI policy says when pm may merge without a person's review", () => {
+test("the AI policy says when pm may merge without a person's review, by its exceptions' names (NOC-780)", () => {
   const policy = read(".github/AI_POLICY.md");
   assert.match(policy, /first exception: a decided design/i);
   assert.match(policy, /decided RFC/);
