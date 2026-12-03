@@ -1,7 +1,7 @@
 ---
 type: fix
 tickets: [NOC-734, NOC-728]
-introduced: cycle
+introduced: 0.2.0
 components: [sdk-ts]
 ---
 ## Symptom
