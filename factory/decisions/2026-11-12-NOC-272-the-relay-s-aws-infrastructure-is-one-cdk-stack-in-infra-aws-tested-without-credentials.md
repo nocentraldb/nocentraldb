@@ -10,4 +10,4 @@
   - **The snapshot.** A committed snapshot of the template is how a pull request shows its diff against the deployed infrastructure without credentials (pm, answer C).
   - **Reporting off.** CDK's version reporting and the CLI's telemetry are off, as the emulator's is.
 - Instead of: table names CloudFormation generates, which the function could not derive from one prefix; the deployment's values committed in `cdk.json`, which would put the owner's address in the repository; or a `cdk diff` against the real account on pull requests, which needs credentials that pull requests do not get.
-- Topics: relay, aws, infrastructure, cdk
+- Topics: relay, aws, infrastructure, cdk, impl

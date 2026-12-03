@@ -21,7 +21,7 @@ flowchart TD
     pr --> approve{Owner approves?}
     approve -->|changes asked| pr
     approve -->|yes| main["main<br/>pm merges"]
-    main -.->|"daily note: diff, what works, communication, decisions, approvals"| source
+    main -.->|"daily note: goals, how automatic, diff, what works, communication, decisions, approvals"| source
 ```
 
 - **Source: the owner.** Says what to build, in GENESIS.md and in conversation with pm. Approves every merge that the merge rule in CONFIG.md reserves for the owner.
@@ -80,7 +80,7 @@ pm never:
 - **An RFC carries its references.** A PR that adds an RFC or changes a decided one writes the RFC's sidecar, one line for each statement that decides something, with what decided it (`docs/rfc/README.md`, "The sidecar"). A statement nothing decided yet is a question for the owner, through pm, never a sentence that passes for decided.
 - **Say why a test gets weaker.** A PR that removes a test, skips one, removes an assertion or changes an expected value carries a `Test-change: <reason>` trailer in one of its commits, with the reason in words. The gate (`repo:test-changes`) and the `changes` check in CI hold the PR until it does; pm reads the reason in review, and the daily note lists the PR.
 - **Promises become tickets.** Anything you would do "later" goes into a ticket or the PR, never only into your session: the session ends, the ticket stays.
-- **Record your calls.** A decision a reviewer could question and that binds work after your ticket is done goes into the decision log with the ticket id. A choice that matters only inside your ticket goes on the ticket as a comment.
+- **Record your calls.** A decision that changes a contract (an RFC, a public API, a format, the factory) goes into the decision log with the ticket id. A choice inside the core goes into the PR and the commit message.
 - **Stop when the ticket needs the owner.** If the work hits something GENESIS.md reserves for the owner, stop, say so on the ticket, and tell pm.
 - **Answer your PR.** Fix failing CI and review comments on your PR until pm marks it done.
 
@@ -95,18 +95,18 @@ Each question to the owner becomes its own ticket, assigned to the owner, with t
 
 ## The decision log
 
-The decision log holds the decisions that still bind work after their ticket is done. It is a folder (path in CONFIG.md) with one file per decision, so two PRs never edit the same file and never conflict over it.
+The decision log holds the decisions that change a contract. It is a folder (path in CONFIG.md) with one file per decision, so two PRs never edit the same file and never conflict over it.
 
-A decision belongs in the log when it is one of these:
+A decision belongs in the log when it changes one of these:
 
-- a design or product decision, including the why behind an RFC's Decisions entries;
-- a rule for how the factory works;
-- a convention that code or texts across the repository follow;
-- an owner decision that an RFC, the glossary or another doc relies on.
+- an RFC, including the why behind its Decisions entries, and an owner decision that an RFC, the glossary or another doc relies on;
+- a public API or a public name: what developers or other members see;
+- a format: on the wire, on disk, of keys;
+- the factory: how it works, and a convention that code or texts across the repository follow.
 
-What matters only for one ticket belongs on that ticket as a comment, not in the log: an implementation choice inside the ticket, the outcome of a review whose result now stands in the text itself, a one-off tooling detail.
+A choice inside the core goes into the PR and the commit message, not the log: a table layout, a cache, a test's setup, a deployment detail. What matters only for one ticket, such as the outcome of a review whose result now stands in the text itself, goes on that ticket as a comment. Entries written before this rule that record such a choice carry the topic `impl`; the reading command leaves them out unless asked for them or searched by ticket or topic.
 
-Agents read the log's index before anything else, so each title states the decision itself and nothing else: "The landing page names the relay 'the server in the middle'", not "The owner's answers to Q1–Q6" or "RFC 0004: every recommendation accepted". Who decided goes only in `Decided by:`, and whether it followed a recommendation does not matter to a reader, so a title never says "the owner decides", "pm decides", "as recommended" or "the owner's answer". A batch of decisions, such as an RFC's review, becomes one file per decision.
+Agents read titles in lists and searches, so each title states the decision itself and nothing else: "The landing page names the relay 'the server in the middle'", not "The owner's answers to Q1–Q6" or "RFC 0004: every recommendation accepted". Who decided goes only in `Decided by:`, and whether it followed a recommendation does not matter to a reader, so a title never says "the owner decides", "pm decides", "as recommended" or "the owner's answer". A batch of decisions, such as an RFC's review, becomes one file per decision.
 
 Agents add files and leave the others alone. A decision that is reversed gets a new file that names the old one in `Supersedes:`; the old file stays as it was, and the reading command leaves it out unless asked for it. pm cleans up the log from time to time: it retitles entries whose title does not state their decision, merges entries that say the same, and moves entries that no longer bind work to their tickets.
 
@@ -122,19 +122,20 @@ Each file is named `YYYY-MM-DD-<ticket>-<slug>.md`, with `no-ticket` when there 
 - Supersedes: 2026-11-06-NOC-9-an-older-decision.md   (optional)
 ```
 
-`Topics:` is required: lowercase tags, so a reader finds every decision on a subject. The gate checks every file's name, heading and fields, refuses a current entry's title that names only a review's outcome, who decided or an answer to questions, and refuses a `Supersedes:` that names no file in the folder. No generated overview is committed, since it would change in every PR; the reading command in CONFIG.md prints the current decisions in date order or as an index, the decisions of one ticket, topic or period, and the superseded ones only when asked.
+`Topics:` is required: lowercase tags, so a reader finds every decision on a subject. The gate checks every file's name, heading and fields, refuses a current entry's title that names only a review's outcome, who decided or an answer to questions, and refuses a `Supersedes:` that names no file in the folder. No generated overview is committed, since it would change in every PR; the reading command in CONFIG.md prints the current decisions in date order or as an index, the decisions of one ticket, topic or period, and the superseded and `impl` ones only when asked.
 
-A decision the owner made carries the owner's name and the date. Agents read the log's index before they start (`pnpm decisions --index`), and in full the decisions of their ticket, the tickets it depends on and the topics it touches (`--ticket`, `--topic`), so they do not reopen settled questions without reading the whole log every time.
+A decision the owner made carries the owner's name and the date. At start, a session reads what its ticket touches, not the whole index: `--topic <tag>` and `--rfc NNNN` for its topics and RFCs, `--ticket <id>` for its ticket and the tickets it depends on, and the factory's own decisions with `pnpm decisions --topic factory`. So it does not reopen settled questions, and does not pay for the whole log every time.
 
 ## How the owner hears back
 
 pm posts one note a day as a status update on the initiative in CONFIG.md, which sits above all projects. The update sets the initiative's health (on track, at risk, off track) and says, in plain words:
 
-1. What shipped, with PR and ticket.
-2. Which PRs wait for the owner, the one that blocks most first.
-3. What broke or is blocked.
-4. What pm decided without the owner.
-5. The open questions to the owner, each linked to its ticket.
+1. Where each goal in `factory/GOALS.md` stands, and how automatic the chain runs.
+2. What shipped, with PR and ticket.
+3. Which PRs wait for the owner, the one that blocks most first.
+4. What broke or is blocked.
+5. What pm decided without the owner.
+6. The open questions to the owner, each linked to its ticket.
 
 ## Running it
 

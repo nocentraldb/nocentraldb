@@ -33,7 +33,7 @@ test("the account key: a database neither paired nor recovered creates its own a
   const accounts = section(read(RFC), "accounts-and-devices");
   assert.match(
     accounts,
-    /neither paired nor recovered creates an account of its own/,
+    /neither paired nor recovered, nor a sub-agent's, creates an account of its own/,
   );
   assert.match(accounts, /unrelated accounts/);
   assert.match(accounts, /`agent\(\)`/);

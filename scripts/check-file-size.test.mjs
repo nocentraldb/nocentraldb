@@ -145,6 +145,29 @@ test("a directory whose name only contains target or node_modules is checked", (
   assert.match(stderr, /my_node_modules\/long\.js has 11 lines/);
 });
 
+test("a generated API report under etc/ is not checked, at any depth (NOC-750)", () => {
+  assert.deepEqual(
+    run({
+      "etc/api-report.d.ts": lines(50),
+      "packages/sdk/etc/api-report.d.ts": lines(50),
+      "packages/tiptap/etc/api-report-node.d.ts": lines(50),
+    }),
+    { status: 0, stderr: "" },
+  );
+});
+
+test("a declaration file that is no API report under etc/ is checked", () => {
+  const { status, stderr } = run({
+    "packages/sdk/etc/other.d.ts": lines(11),
+    "packages/sdk/src/api-report.d.ts": lines(11),
+    "packages/sdk/etc/api-report.d.ts.ts": lines(11),
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /etc\/other\.d\.ts has 11 lines/);
+  assert.match(stderr, /src\/api-report\.d\.ts has 11 lines/);
+  assert.match(stderr, /etc\/api-report\.d\.ts\.ts has 11 lines/);
+});
+
 test("pnpm gates runs the check as repo:file-size", () => {
   const moon = parseYaml(readFileSync(join(scripts, "..", "moon.yml"), "utf8"));
   const task = moon.tasks["file-size"];
