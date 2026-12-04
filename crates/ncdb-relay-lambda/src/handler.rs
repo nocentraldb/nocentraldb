@@ -3,12 +3,14 @@
 //! itself: every request goes through [`ncdb_relay::Relay`], and the
 //! signed challenge through [`ncdb_relay::auth`], as in the WebSocket
 //! server. What the server holds in a connection's task, the step of its
-//! opening and its subscriptions, lives in [`Connections`] between
-//! invocations.
+//! opening, its subscriptions and the pairing mailbox it follows, lives in
+//! [`Connections`] between invocations. `pairing` answers the requests of
+//! an account's pairing mailbox (RFC 0019).
 
 use std::time::Instant;
 
 use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Entry, RelayStore, Token, UploadId};
 use ncdb_relay::wire::{self, Cursor, Frame, MAX_MESSAGE, MAX_PUSH, Request, VERSIONS};
 use ncdb_relay::{ErrorCode, PushFrame, Pushed, Relay, auth, page};
@@ -92,7 +94,7 @@ struct Call<'a> {
 
 impl<S, C, A, U> Handler<S, C, A, U>
 where
-    S: RelayStore,
+    S: PairingStore,
     C: Connections,
     A: ConnectionApi,
     U: Urls<S>,
@@ -405,13 +407,7 @@ where
                     .await
             }
             Request::Ping { req } => self.send(call, wire::pong(req)).await,
-            // The AWS backend keeps no pairing mailbox yet (NOC-731): the
-            // relay serves no account's mailbox (RFC 0019, "In the
-            // protocol").
-            Request::Pairing(pairing) => {
-                self.fail(call, Some(pairing.req()), ErrorCode::UnknownMailbox)
-                    .await
-            }
+            Request::Pairing(pairing) => self.pairing(call, member, pairing).await,
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(call, None, ErrorCode::Malformed).await
             }
@@ -573,6 +569,8 @@ where
         }
     }
 }
+
+mod pairing;
 
 /// The type of a request, as its message names it.
 pub fn kind(request: &Request) -> &'static str {

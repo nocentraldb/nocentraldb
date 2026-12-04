@@ -110,6 +110,9 @@ export const lockIndexDiffers = (collection: unknown, index: unknown): string =>
 /** `noSuchCollection` (notFound): A call given a collection that is not a handle of the model nc.open was given. */
 export const NO_SUCH_COLLECTION = "the model has no such collection; pass a handle such as model.tasks";
 
+/** `databaseOwnedByATab` (invalidValue): nc.deleteDatabase in a browser, while a tab of the origin, this one included, owns the database. */
+export const DATABASE_OWNED_BY_ATAB = "the database is open in a tab of this browser; close it there before deleting it";
+
 /** `coreStopped` (storageFailed): Every call after the SDK's worker's core failed in this tab, until the app closes the database and opens it again. */
 export const CORE_STOPPED = "the database's core stopped after an earlier failure, such as a write too large for its memory: close the database and open it again";
 

@@ -1,0 +1,7 @@
+{
+  "id": "error.deleteDatabaseUnconfirmed",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database holds {count} changes no relay has confirmed, which exist only on this device; to delete it anyway and lose them, pass discard_unconfirmed (discardUnconfirmed in TypeScript)",
+  "when": "Deleting a database that reached a relay and holds changes no relay confirmed, without discarding them; nothing is deleted."
+}

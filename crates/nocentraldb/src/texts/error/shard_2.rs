@@ -84,6 +84,12 @@ pub(crate) fn lock_refused(error: impl std::fmt::Display) -> String {
     format!("the lock is refused: {error}")
 }
 
+/// `deleteDatabaseOpen` (invalidValue): Deleting a database (delete_database,
+/// nc.deleteDatabase) that is open in this process, in a window of the Tauri
+/// app or in another tab of the browser; nothing is deleted.
+pub(crate) const DELETE_DATABASE_OPEN: &str =
+    "the database is open; close it before deleting it";
+
 /// `notWaitingToBePaired` (notAllowed): Account::complete_pairing
 /// (db.account.completePairing) on a database not opened for pairing;
 /// Account::request_pairing and Account::wait_for_pairing

@@ -15,7 +15,10 @@
 //   - RFC 0007's `log`, `changes`, `spaces`, `members` and `person-keys`;
 //   - NOC-270's `uploads` (no `tokens`: behind API Gateway the URLs of
 //     large changes are presigned S3 URLs; NOC-295, NOC-303);
-//   - `connections`, with its TTL and indexes.
+//   - RFC 0019's `pairing`, the accounts' pairing mailboxes, with its TTL
+//     ("In the backend"; NOC-731);
+//   - `connections`, with its TTL and indexes, one of them on the mailbox
+//     a connection follows.
 //   Their keys are those the backend creates in tests (ncdb_relay_aws::schema,
 //   ncdb_relay_lambda::dynamo).
 // - The bucket: all public access blocked, S3-managed encryption, no
@@ -135,6 +138,7 @@ export class Relay extends Construct {
       table("members", binary("space"), binary("member")),
       table("person-keys", binary("space"), binary("id")),
       table("uploads", binary("id"), undefined, "ttl"),
+      table("pairing", binary("identity"), binary("item"), "ttl"),
     ];
     const members = tables[3];
     members?.addGlobalSecondaryIndex({
@@ -158,6 +162,12 @@ export class Relay extends Construct {
     connections.addGlobalSecondaryIndex({
       indexName: "by_member",
       partitionKey: binary("member"),
+      projectionType: ProjectionType.INCLUDE,
+      nonKeyAttributes: ["expires_at"],
+    });
+    connections.addGlobalSecondaryIndex({
+      indexName: "by_mailbox",
+      partitionKey: binary("mailbox"),
       projectionType: ProjectionType.INCLUDE,
       nonKeyAttributes: ["expires_at"],
     });

@@ -22,7 +22,7 @@ use ncdb_core::cbor::Value;
 use super::asks::{self, Asks};
 use super::{Bridge, Failed, get, invalid, text};
 use crate::db::{Db, OpenOptions};
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 
 /// The version a page's SDK must send: this crate's, which the plugin and
 /// `@nocentraldb/sdk` share (they release in lockstep).
@@ -34,9 +34,10 @@ pub struct Databases(Arc<Registry>);
 
 struct Registry {
     dir: PathBuf,
-    /// Keys in a file beside each database instead of the keystore: for
-    /// the tests of a host on a machine without a keystore only.
-    key_files: bool,
+    /// The directory of a key file per database, `<keys>/<name>.keys`,
+    /// instead of the keystore: for a host's tests and CI on a machine
+    /// without a keystore, or one that must not write to it.
+    key_files: Option<PathBuf>,
     open: Mutex<BTreeMap<String, Shared>>,
     /// Held while a database opens, so that two sessions never open one
     /// name twice.
@@ -65,7 +66,7 @@ enum RelayKind {
 
 /// Where a session opened: its databases and the name it holds.
 pub(super) struct Home {
-    databases: Databases,
+    pub(super) databases: Databases,
     name: Option<String>,
 }
 
@@ -73,7 +74,7 @@ impl Databases {
     /// The databases in `dir`, `dir/<name>/` each, with their keys in the
     /// platform keystore.
     pub fn new(dir: impl Into<PathBuf>) -> Databases {
-        Databases::with(dir.into(), false)
+        Databases::with(dir.into(), None)
     }
 
     /// The databases in `dir`, with each one's keys in a file beside it
@@ -81,10 +82,20 @@ impl Databases {
     /// keystore, never for an app.
     #[doc(hidden)]
     pub fn with_key_files(dir: impl Into<PathBuf>) -> Databases {
-        Databases::with(dir.into(), true)
+        let dir = dir.into();
+        Databases::with(dir.clone(), Some(dir))
     }
 
-    fn with(dir: PathBuf, key_files: bool) -> Databases {
+    /// These databases, with each one's keys in a file in `keys`,
+    /// `keys/<name>.keys`, instead of the platform keystore: for an app's
+    /// tests and CI, which must not write to the keystore. Only the
+    /// files' permissions protect the keys. Call it before the first
+    /// session.
+    pub fn key_files(self, keys: impl Into<PathBuf>) -> Databases {
+        Databases::with(self.0.dir.clone(), Some(keys.into()))
+    }
+
+    fn with(dir: PathBuf, key_files: Option<PathBuf>) -> Databases {
         Databases(Arc::new(Registry {
             dir,
             key_files,
@@ -103,6 +114,44 @@ impl Databases {
             name: None,
         });
         bridge
+    }
+
+    /// Deletes the closed database `name` with its keys (RFC 0009,
+    /// "Deleting a database"): its keystore entry, or its key file. A name
+    /// that breaks the browser's rule, a database a session has open, or
+    /// one that reached a relay and holds changes no relay confirmed while
+    /// `discard_unconfirmed` is false, is `InvalidValue`, and nothing is
+    /// deleted. A database that does not exist resolves.
+    pub async fn delete(&self, name: &str, discard_unconfirmed: bool) -> Result<(), Error> {
+        if !is_name(name) {
+            return Err(Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::bridge::OPEN_TAKES_ANAME,
+            ));
+        }
+        // No session opens it while it is deleted.
+        let _opening = self.0.opening.lock().await;
+        if self.registry().contains_key(name) {
+            return Err(Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::DELETE_DATABASE_OPEN,
+            ));
+        }
+        let deleting = crate::delete::Deleting {
+            discard_unconfirmed,
+            key_file: self.key_file(name),
+        };
+        crate::delete::delete_at(
+            &self.0.dir.join(name),
+            &deleting,
+            &crate::keys::store::platform,
+        )
+    }
+
+    /// The key file of the database `name`, when the keys are kept in files.
+    fn key_file(&self, name: &str) -> Option<PathBuf> {
+        let keys = self.0.key_files.as_ref()?;
+        Some(keys.join(format!("{name}.keys")))
     }
 
     /// The names of the open databases, in order.
@@ -161,8 +210,16 @@ pub(super) async fn open(bridge: &mut Bridge, args: &Value) -> Result<(Db, Asks)
         None => {
             let asks = Asks::default();
             let mut options = OpenOptions::new(&lock).path(databases.0.dir.join(&name));
-            if databases.0.key_files {
-                options = options.key_file(databases.0.dir.join(format!("{name}.keys")));
+            if let Some(key_file) = databases.key_file(&name) {
+                if let Some(keys) = key_file.parent() {
+                    std::fs::create_dir_all(keys).map_err(|error| {
+                        Failed::from(crate::keys::io(
+                            crate::texts::part::DATABASE_DIRECTORY_UNCREATABLE,
+                            &error,
+                        ))
+                    })?;
+                }
+                options = options.key_file(key_file);
             }
             match &relay {
                 RelayKind::Url(url) => options = options.relay(url),

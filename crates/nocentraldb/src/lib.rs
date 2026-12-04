@@ -77,6 +77,7 @@ mod changes;
 mod clock;
 mod date;
 mod db;
+mod delete;
 mod durability;
 mod edge;
 mod encode;
@@ -140,6 +141,7 @@ pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
+pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.
@@ -168,6 +170,8 @@ pub struct HowItWorks;
 mod agent_tests;
 #[cfg(test)]
 mod clear_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod delete_tests;
 #[cfg(test)]
 mod durability_tests;
 #[cfg(test)]

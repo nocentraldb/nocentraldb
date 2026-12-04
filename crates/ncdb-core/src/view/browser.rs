@@ -123,6 +123,17 @@ pub async fn exists(path: &str) -> Result<bool, InstallError> {
     }
 }
 
+/// Removes the file at `path` from the pool [`install`] makes the default
+/// VFS, which it installs or reuses (NOC-531); whether there was one. It
+/// is never open: a database is deleted only when it is closed. Nothing
+/// where OPFS is missing. It fails as `install` does.
+pub async fn remove(path: &str) -> Result<bool, InstallError> {
+    match pool().await? {
+        Some(pool) => pool.remove(path).map_err(InstallError::Opfs),
+        None => Ok(false),
+    }
+}
+
 /// Makes room in the pool for `slots` more files beyond those it holds, as
 /// a database with its journal needs two (RFC 0006, "Where a database
 /// lives"; NOC-231): the pool grows when it has fewer. Nothing where OPFS
