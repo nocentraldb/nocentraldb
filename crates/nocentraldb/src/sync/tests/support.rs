@@ -59,7 +59,14 @@ impl LocalRelay {
     /// mailbox's tests run against the server only. `clock` is the
     /// relay's clock, as for [`LocalRelay::start_with_clock`].
     pub async fn server(clock: Option<fn() -> u64>) -> LocalRelay {
-        let allowed = BTreeSet::from([account().verifying_key().to_bytes()]);
+        LocalRelay::server_for(clock, BTreeSet::new()).await
+    }
+
+    /// [`LocalRelay::server`] on which the accounts of the account keys
+    /// `others` may create spaces too.
+    pub async fn server_for(clock: Option<fn() -> u64>, others: BTreeSet<[u8; 32]>) -> LocalRelay {
+        let mut allowed = others;
+        allowed.insert(account().verifying_key().to_bytes());
         let dir = TempDir::new();
         let addr = serve_on(&dir, allowed.clone(), clock, false).await;
         let proxy = Proxy::start(addr).await;

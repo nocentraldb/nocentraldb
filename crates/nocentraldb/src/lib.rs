@@ -225,7 +225,9 @@ pub use erasures::{Acknowledged, Erasure, ErasureMember, ErasureState, Erasures}
 pub use error::{Error, ErrorCode};
 pub use id::{ChangeId, ObjectId, SpaceId};
 pub use list::{SpaceInfo, SpaceModel};
-pub use mailbox::{IncomingPairing, PairedThroughRelay, PairingRequest, PairingRequests};
+pub use mailbox::{
+    IncomingPairing, PairedThroughRelay, PairingRequest, PairingRequests, PairingWait,
+};
 pub use members::{
     AddMember, Fingerprint, Invitation, MemberId, MemberInfo, MemberKind, Members, Notice,
     NoticeCode, Role,

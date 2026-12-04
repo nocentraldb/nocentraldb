@@ -2,6 +2,6 @@
   "id": "error.pairingExpired",
   "kind": "error",
   "code": "pairingExpired",
-  "text": "the pairing request lapsed, or was answered, declined or withdrawn",
-  "when": "PairingRequest::completed (request.completed) when the request lapsed after 10 minutes, and IncomingPairing::accept or decline (request.accept, request.decline) when the request is no longer open at the relay."
+  "text": "the pairing request or wait lapsed, or was answered, declined or withdrawn",
+  "when": "PairingRequest::completed and PairingWait::completed (request.completed, wait.completed) when the request or wait lapsed after 10 minutes or was withdrawn; IncomingPairing::accept or decline (request.accept, request.decline) when the request is no longer open at the relay; and Account::pair_through_relay (db.account.pairThroughRelay) when the new device no longer waits for an answer from this account."
 }

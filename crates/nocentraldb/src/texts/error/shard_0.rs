@@ -23,9 +23,10 @@ pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
     format!("the relay no longer serves this member the space {id}")
 }
 
-/// `answerDoesNotOpen` (invalidCertificate): PairingRequest::completed
-/// (request.completed) when the sealed answer does not open with this member's
-/// key for the account it asked, or holds no pairing answer.
+/// `answerDoesNotOpen` (invalidCertificate): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) when the sealed
+/// answer does not open with this member's key for the account it asked or
+/// waits for, or holds no pairing answer.
 pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
     "the pairing answer through the relay does not open for this database";
 
@@ -94,10 +95,11 @@ pub(crate) const KEY_FILE_MISSING: &str =
     "the database exists, but its key file does not; new keys would open none of its spaces";
 
 /// `pairingRefused` (notAllowed): Account::request_pairing,
-/// PairingRequest::withdraw and IncomingPairing::accept or decline when the
-/// relay refuses a pairing message with a code no other text names, such as
-/// not_allowed or malformed; it names RFC 0007's code, never the relay's own
-/// text.
+/// Account::wait_for_pairing, Account::pair_through_relay,
+/// PairingRequest::withdraw, PairingWait::withdraw and IncomingPairing::accept
+/// or decline when the relay refuses a pairing message with a code no other
+/// text names, such as not_allowed or malformed; it names RFC 0007's code,
+/// never the relay's own text.
 pub(crate) fn pairing_refused(code: impl std::fmt::Display) -> String {
     format!("the relay refused the pairing message with {code}")
 }

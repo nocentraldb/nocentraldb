@@ -69,6 +69,18 @@ export interface PairingRequest {
   withdraw(): Promise<void>;
 }
 
+/** This database's wait for an answer through the relay, from `db.account.waitForPairing`, after a device of the account scanned its invitation (RFC 0019, "One scan, the answer through the mailbox"). The app shows the invitation of `db.invitation()` as a QR code beside it. */
+export interface PairingWait {
+  /** When the wait lapses, by the relay's clock: 10 minutes after the relay accepted it. */
+  readonly until: Date;
+  /** Resolves once a device of the account sent the answer and the pairing completed, with the notices `completePairing` gives. Rejects with `pairingExpired` when the wait lapsed or was withdrawn, and `invalidCertificate` for an answer of another account than the one the app named. */
+  readonly completed: Promise<{
+    readonly notices: readonly import("./members.ts").Notice[];
+  }>;
+  /** Withdraws the wait: the relay deletes it, and `completed` rejects with `pairingExpired`. */
+  withdraw(): Promise<void>;
+}
+
 /** An open pairing request, as a device of the account shows it while the app follows `db.account.pairingRequests()` (RFC 0019, "In the SDK"). */
 export interface IncomingPairing {
   /** Whether a person's device or an agent asks. */

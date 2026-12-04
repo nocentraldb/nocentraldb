@@ -1,15 +1,21 @@
-// Pairing without a scan in the TypeScript SDK (RFC 0019, "In the SDK";
-// NOC-732): `requestPairing` on the new device, `pairingRequests()` on a
-// device of the account. The core answers one call at a time, so what
+// Pairing through the relay in the TypeScript SDK (RFC 0019, "In the
+// SDK"): without a scan (NOC-732), `requestPairing` on the new device and
+// `pairingRequests()` on a device of the account; with one scan (NOC-733),
+// `waitForPairing` on the new device and `pairThroughRelay` on a device of
+// the account. The core answers one call at a time, so what
 // waits for the relay answers `{later: n}` at once and its result follows
 // as the event `{event: "later", later: n, ok | error}`
 // (crates/nocentraldb/src/bridge/pairing.rs). Internal: the package's
 // entry does not reach it.
 
-import type { IncomingPairing, PairingRequest } from "./account.ts";
+import type {
+  IncomingPairing,
+  PairingRequest,
+  PairingWait,
+} from "./account.ts";
 import type { Cbor } from "./cbor.ts";
 import { NcError } from "./error.ts";
-import type { Notice } from "./members.ts";
+import type { Invitation, Notice } from "./members.ts";
 
 type Id = string;
 
@@ -106,6 +112,25 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
     shown = Array.isArray(requests) ? (requests as Shown[]) : [];
     for (const listener of [...listeners]) listener(current());
   };
+  /** The `completed`, `until` and `withdraw` of a request or a wait the core posted under the handle `request`. */
+  const held = (posted: { request: number; until: number }) => {
+    const handle = { request: posted.request };
+    const completed = later
+      .ask("account.pairingCompleted", handle)
+      .then((answer) => {
+        paired(answer);
+        const { notices } = answer as unknown as { notices: Notice[] };
+        return { notices } as { readonly notices: readonly Notice[] };
+      });
+    completed.catch(() => {});
+    return {
+      until: new Date(posted.until),
+      completed,
+      withdraw: async () => {
+        await later.ask("account.withdrawPairing", handle);
+      },
+    };
+  };
   const calls = {
     requestPairing: async ({
       identity,
@@ -115,25 +140,33 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
       const posted = (await later.ask("account.requestPairing", {
         identity,
       })) as unknown as Shown & { request: number };
-      const handle = { request: posted.request };
-      const completed = later
-        .ask("account.pairingCompleted", handle)
-        .then((answer) => {
-          paired(answer);
-          const { notices } = answer as unknown as { notices: Notice[] };
-          return { notices } as { readonly notices: readonly Notice[] };
-        });
-      completed.catch(() => {});
       return Object.freeze({
         fingerprint: posted.fingerprint,
         fingerprintWords: Object.freeze([...posted.fingerprintWords]),
-        until: new Date(posted.until),
-        completed,
-        withdraw: async () => {
-          await later.ask("account.withdrawPairing", handle);
-        },
+        ...held(posted),
       });
     },
+    waitForPairing: async ({
+      identity,
+    }: {
+      identity: string;
+    }): Promise<PairingWait> => {
+      const posted = (await later.ask("account.waitForPairing", {
+        identity,
+      })) as unknown as { request: number; until: number };
+      return Object.freeze(held(posted));
+    },
+    pairThroughRelay: async ({
+      kind,
+      invitation,
+    }: {
+      kind: "device" | "agent";
+      invitation: Invitation;
+    }) =>
+      (await later.ask("account.pairThroughRelay", {
+        kind,
+        invitation: String(invitation),
+      })) as unknown as Added,
     pairingRequests: () => ({
       current,
       subscribe: (listener: (requests: readonly IncomingPairing[]) => void) => {

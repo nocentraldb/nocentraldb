@@ -17,6 +17,13 @@ export interface PairingRequest {
     }>;
     withdraw(): Promise<void>;
 }
+export interface PairingWait {
+    readonly until: Date;
+    readonly completed: Promise<{
+        readonly notices: readonly import("./members.ts").Notice[];
+    }>;
+    withdraw(): Promise<void>;
+}
 export interface IncomingPairing {
     readonly kind: "device" | "agent";
     readonly fingerprint: string;
@@ -283,6 +290,19 @@ export interface Db {
         requestPairing(request: {
             identity: string;
         }): Promise<import("./account.ts").PairingRequest>;
+        waitForPairing(wait: {
+            identity: string;
+        }): Promise<import("./account.ts").PairingWait>;
+        pairThroughRelay(pair: {
+            kind: "device" | "agent";
+            invitation: import("./members.ts").Invitation;
+        }): Promise<{
+            readonly added: readonly {
+                readonly space: string;
+                readonly notice: import("./members.ts").Notice;
+            }[];
+            readonly askAdmins: readonly string[];
+        }>;
         pairingRequests(): {
             current(): readonly import("./account.ts").IncomingPairing[];
             subscribe(listener: (requests: readonly import("./account.ts").IncomingPairing[]) => void): Stop;
@@ -436,6 +456,7 @@ export type { SyncStatus } from "./sync.ts";
 export type PairingAnswer = import("./account.ts").PairingAnswer;
 export type PairingRequest = import("./account.ts").PairingRequest;
 export type IncomingPairing = import("./account.ts").IncomingPairing;
+export type PairingWait = import("./account.ts").PairingWait;
 // file: known.d.ts
 export interface KnownNames {
     readonly nodes: readonly string[];

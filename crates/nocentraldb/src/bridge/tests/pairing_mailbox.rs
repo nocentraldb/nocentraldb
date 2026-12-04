@@ -4,8 +4,10 @@
 //! result follows as the event `{"event": "later", "later": n, "ok":
 //! value}` or `{"event": "later", "later": n, "error": {"code", "message"}}`:
 //! `account.requestPairing`, `account.pairingCompleted`,
-//! `account.withdrawPairing`, `account.acceptPairing` and
-//! `account.declinePairing`. `account.followPairingRequests` answers the
+//! `account.withdrawPairing`, `account.acceptPairing`,
+//! `account.declinePairing`, and the one-scan way's
+//! `account.waitForPairing` and `account.pairThroughRelay` (NOC-733).
+//! `account.followPairingRequests` answers the
 //! open requests and from then on a `pairingRequests` event whenever they
 //! change, until `account.unfollowPairingRequests`.
 
@@ -271,5 +273,77 @@ fn an_identity_that_is_not_hex_is_invalid_value() {
     assert_eq!(
         later(&phone, &answer, &mut Vec::new()).unwrap_err(),
         "invalidValue"
+    );
+}
+
+#[test]
+fn a_phone_pairs_through_the_bridge_with_one_scan() {
+    let runtime = runtime();
+    let relay = runtime.block_on(LocalRelay::server(None));
+    let (mut laptop, mut phone, identity) = devices(&runtime, &relay);
+    ok(&mut laptop, "account.unfollowPairingRequests", map(&[]));
+    let (mut on_laptop, mut on_phone) = (Vec::new(), Vec::new());
+    let waiting = ok(
+        &mut phone,
+        "account.waitForPairing",
+        map(&[("identity", text(&identity))]),
+    );
+    let wait = later(&phone, &waiting, &mut on_phone).unwrap();
+    assert!(matches!(field(&wait, "until"), Some(Value::Unsigned(_))));
+    let completed = ok(
+        &mut phone,
+        "account.pairingCompleted",
+        map(&[("request", field(&wait, "request").unwrap().clone())]),
+    );
+    let invitation = ok(&mut phone, "invitation", map(&[]));
+    let scanned = field(&invitation, "text").unwrap().clone();
+
+    let sent = ok(
+        &mut laptop,
+        "account.pairThroughRelay",
+        map(&[("kind", text("device")), ("invitation", scanned.clone())]),
+    );
+    let sent = later(&laptop, &sent, &mut on_laptop).unwrap();
+    assert!(matches!(field(&sent, "added"), Some(Value::Array(added)) if added.len() == 1));
+    assert_eq!(field(&sent, "askAdmins"), Some(&Value::Array(vec![])));
+    let completed = later(&phone, &completed, &mut on_phone).unwrap();
+    assert_eq!(field(&completed, "identity"), Some(&text(&identity)));
+    assert_eq!(field(&completed, "origin"), Some(&text("paired")));
+
+    let again = ok(
+        &mut laptop,
+        "account.pairThroughRelay",
+        map(&[("kind", text("device")), ("invitation", scanned)]),
+    );
+    assert!(later(&laptop, &again, &mut on_laptop).is_err());
+}
+
+#[test]
+fn a_withdrawn_wait_fails_its_completion_with_pairing_expired() {
+    let runtime = runtime();
+    let relay = runtime.block_on(LocalRelay::server(None));
+    let (_laptop, mut phone, identity) = devices(&runtime, &relay);
+    let mut on_phone = Vec::new();
+    let waiting = ok(
+        &mut phone,
+        "account.waitForPairing",
+        map(&[("identity", text(&identity))]),
+    );
+    let wait = later(&phone, &waiting, &mut on_phone).unwrap();
+    let handle = field(&wait, "request").unwrap().clone();
+    let completed = ok(
+        &mut phone,
+        "account.pairingCompleted",
+        map(&[("request", handle.clone())]),
+    );
+    let withdrawn = ok(
+        &mut phone,
+        "account.withdrawPairing",
+        map(&[("request", handle)]),
+    );
+    assert_eq!(later(&phone, &withdrawn, &mut on_phone), Ok(Value::Null));
+    assert_eq!(
+        later(&phone, &completed, &mut on_phone).unwrap_err(),
+        "pairingExpired"
     );
 }

@@ -242,12 +242,12 @@ impl IncomingPairing {
 
     /// When the relay accepted the request, by its clock.
     pub fn posted_at(&self) -> Timestamp {
-        super::request::timestamp(self.received.posted_at)
+        super::pending::timestamp(self.received.posted_at)
     }
 
     /// When the request lapses, by the relay's clock.
     pub fn until(&self) -> Timestamp {
-        super::request::timestamp(self.received.until)
+        super::pending::timestamp(self.received.until)
     }
 
     /// The two positions of the fingerprint words, counted from 1 and in

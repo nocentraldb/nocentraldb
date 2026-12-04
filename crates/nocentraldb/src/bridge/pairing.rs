@@ -9,10 +9,16 @@
 //! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
 //!   "until": ms, "fingerprint": text, "fingerprintWords": [text]}`, where
 //!   `request` is the handle of the next two calls.
+//! - `account.waitForPairing` `{"identity": text}`, later `{"request": n,
+//!   "until": ms}`: the one-scan way's wait (NOC-733), with a handle of the
+//!   same kind as a request's.
 //! - `account.pairingCompleted` `{"request": n}`, later `{"notices":
 //!   [notice], "identity": text, "origin": "paired"}`, as
-//!   `account.completePairing` answers.
+//!   `account.completePairing` answers, for a request or a wait.
 //! - `account.withdrawPairing` `{"request": n}`, later `null`.
+//! - `account.pairThroughRelay` `{"kind": "device" | "agent", "invitation":
+//!   text}`, on a device of the account, later `{"added": [{"space": id,
+//!   "notice": notice}], "askAdmins": [id]}`, as `account.acceptPairing`.
 //! - `account.followPairingRequests` `{}` answers the open requests, `[{"request":
 //!   id, "kind": "device" | "agent", "fingerprint": text,
 //!   "fingerprintWords": [text], "postedAt": ms, "until": ms}]`, with the
@@ -30,6 +36,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
@@ -39,13 +46,15 @@ use super::account::{identity, origin, space_ids, spaces_with_notices};
 use super::members::notice_of;
 use super::{Failed, entries, get, invalid, text, words};
 use crate::db::Db;
-use crate::mailbox::{self, Following, IncomingPairing, PairingRequest};
+use crate::mailbox::{self, Following, IncomingPairing, PairingRequest, PairingWait};
 use crate::pairing::PairKind;
 use crate::sync::Watch;
 
 /// The calls of this module.
-pub(super) const CALLS: [&str; 7] = [
+pub(super) const CALLS: [&str; 9] = [
     "account.requestPairing",
+    "account.waitForPairing",
+    "account.pairThroughRelay",
     "account.pairingCompleted",
     "account.withdrawPairing",
     "account.followPairingRequests",
@@ -59,10 +68,33 @@ pub(super) const CALLS: [&str; 7] = [
 #[derive(Clone, Default)]
 pub(crate) struct Pairing {
     later: Arc<Mutex<Later>>,
-    /// The requests this database posted, by the handle `request` gave.
-    requests: Arc<Mutex<BTreeMap<u64, Arc<PairingRequest>>>>,
+    /// The requests and waits this database posted, by the handle
+    /// `requestPairing` or `waitForPairing` gave.
+    requests: Arc<Mutex<BTreeMap<u64, Arc<Held>>>>,
     /// The open requests of the mailbox, while the SDK follows them.
     followed: Arc<Mutex<Option<Followed>>>,
+}
+
+/// A request or a wait this database posted.
+enum Held {
+    Request(PairingRequest),
+    Wait(PairingWait),
+}
+
+impl Held {
+    async fn completed(&self) -> Result<Vec<crate::members::Notice>, crate::Error> {
+        match self {
+            Held::Request(request) => request.completed().await,
+            Held::Wait(wait) => wait.completed().await,
+        }
+    }
+
+    async fn withdraw(&self) -> Result<(), crate::Error> {
+        match self {
+            Held::Request(request) => request.withdraw().await,
+            Held::Wait(wait) => wait.withdraw().await,
+        }
+    }
 }
 
 /// The calls that run on their own: the next number, and the results not
@@ -212,8 +244,8 @@ fn request_id(args: &Value) -> Result<[u8; 16], Failed> {
     Ok(id)
 }
 
-/// The handle of a request this database posted.
-fn handle(pairing: &Pairing, args: &Value) -> Result<Arc<PairingRequest>, Failed> {
+/// The handle of a request or a wait this database posted.
+fn handle(pairing: &Pairing, args: &Value) -> Result<Arc<Held>, Failed> {
     let missing = || invalid(crate::texts::bridge::NO_PAIRING_REQUEST);
     let Some(Value::Unsigned(n)) = get(args, "request") else {
         return Err(missing());
@@ -256,12 +288,36 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
                 let request = db.account().request_pairing(&identity).await?;
                 let fingerprint = request.fingerprint();
                 let until = request.until().as_millis().max(0) as u64;
-                guard(&requests).insert(n, Arc::new(request));
+                guard(&requests).insert(n, Arc::new(Held::Request(request)));
                 Ok(entries([
                     ("request", Value::Unsigned(n)),
                     ("until", Value::Unsigned(until)),
                     ("fingerprint", Value::Text(fingerprint.to_string())),
                     ("fingerprintWords", words(&fingerprint)),
+                ]))
+            }))
+        }
+        "account.waitForPairing" => {
+            let identity = text(args, "identity")?.to_owned();
+            let requests = pairing.requests.clone();
+            Ok(pairing.start(move |n| async move {
+                let wait = db.account().wait_for_pairing(&identity).await?;
+                let until = wait.until().as_millis().max(0) as u64;
+                guard(&requests).insert(n, Arc::new(Held::Wait(wait)));
+                Ok(entries([
+                    ("request", Value::Unsigned(n)),
+                    ("until", Value::Unsigned(until)),
+                ]))
+            }))
+        }
+        "account.pairThroughRelay" => {
+            let kind = super::account::kind(args)?;
+            let invitation = crate::members::Invitation::from_str(text(args, "invitation")?)?;
+            Ok(pairing.start(move |_| async move {
+                let paired = db.account().pair_through_relay(kind, &invitation).await?;
+                Ok(entries([
+                    ("added", spaces_with_notices(paired.added)),
+                    ("askAdmins", space_ids(&paired.ask_admins)),
                 ]))
             }))
         }
