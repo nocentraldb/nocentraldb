@@ -6,7 +6,7 @@
 // the package's entry does not reach it, so it is not in the API report;
 // the vitest tests pass a fake core to `connect`.
 
-import { accountOf } from "./accountCalls.ts";
+import { accountEvent, accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
@@ -259,6 +259,7 @@ export const connect = async (
     return space(id);
   };
 
+  const account = accountOf(ask, opened);
   const admitted = admissionOf(ask, options.admission);
   // The app's relay function: the status names the relay it last gave.
   const relayAsked = relayAskOf(
@@ -284,10 +285,8 @@ export const connect = async (
       folds?: Fold[];
       status?: unknown;
     };
-    if (message.event === "sync") {
-      synced(message.status);
-      return;
-    }
+    if (message.event === "sync") return synced(message.status);
+    if (accountEvent(account, message)) return;
     if (message.event === "admission") return admitted(message);
     if (message.event === "relay") return relayAsked(message);
     if (message.event === "durability") {
@@ -662,7 +661,7 @@ export const connect = async (
         }
       },
     },
-    account: Object.assign(accountOf(ask, opened), { signOff: signOffOf(ask) }),
+    account: Object.assign(account, { signOff: signOffOf(ask) }),
     ...erasureCallsOf(ask, read),
     durability: reports.durability,
     view: reports.view,

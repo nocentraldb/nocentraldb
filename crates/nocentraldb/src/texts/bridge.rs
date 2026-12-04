@@ -59,6 +59,12 @@ pub(crate) const NOT_AFIELD_VALUE: &str =
 pub(crate) const TAURI_KEY_STORE_UNAVAILABLE: &str =
     "the platform keystore is unavailable: on Linux, a Tauri app needs a running Secret Service, such as GNOME Keyring or KWallet, and in a Flatpak its manifest grants org.freedesktop.secrets";
 
+/// `bridgePairingAnswers` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: account.acceptPairing (request.accept) given answers that
+/// are not two words at two different positions from 1 to 32.
+pub(crate) const PAIRING_ANSWERS: &str =
+    "accepting a pairing request takes two of its fingerprint words, at two different positions from 1 to 32";
+
 /// `bridgeNoSuchBinding` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a richText.write, richText.pull or richText.close of a
 /// binding that was closed or never opened.
@@ -227,6 +233,13 @@ pub(crate) fn other_lock(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock")
 }
 
+/// `bridgeNotAPairingRequestId` (invalidValue): The bridge, on a request from
+/// the TypeScript SDK: account.acceptPairing or account.declinePairing
+/// (request.accept, request.decline) with a request id that is not 32
+/// hexadecimal digits.
+pub(crate) const NOT_APAIRING_REQUEST_ID: &str =
+    "a pairing request id is 32 hexadecimal digits";
+
 /// `bridgeAddTakesInvitations` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: members.add without its invitations.
 pub(crate) const ADD_TAKES_INVITATIONS: &str =
@@ -265,6 +278,17 @@ pub(crate) const ADMISSION_ANSWER_TAKES_AREQUEST: &str =
 /// TypeScript SDK: space.move given objects that are not such a list.
 pub(crate) const OBJECTS_IS_ALIST: &str =
     "objects is a list of objects, each with space, collection and id";
+
+/// `bridgePairingNotStarted` (invalidValue): The bridge, natively, when it
+/// cannot start the thread that waits for the relay's answer to a pairing call.
+pub(crate) const PAIRING_NOT_STARTED: &str =
+    "the pairing call could not start";
+
+/// `bridgeNoPairingRequest` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: account.pairingCompleted or account.withdrawPairing for a
+/// request handle the bridge did not give.
+pub(crate) const NO_PAIRING_REQUEST: &str =
+    "this database posted no such pairing request";
 
 /// `bridgeStaleIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: references.follow given stale references that are not such a

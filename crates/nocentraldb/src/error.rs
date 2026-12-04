@@ -131,6 +131,18 @@ pub enum ErrorCode {
     /// and the rule ends with the update.
     #[cfg(ncdb_rich_text)]
     RichTextOtherAccount,
+    /// A device of the account declined the pairing request this database
+    /// posted through the relay (RFC 0019, "In the SDK").
+    PairingDeclined,
+    /// A pairing request or wait is no longer open at the relay: it lapsed
+    /// after 10 minutes, or was answered, declined or withdrawn (RFC 0019,
+    /// "In the SDK"). The new device may post again.
+    PairingExpired,
+    /// The relay holds no pairing mailbox for the account: it does not
+    /// serve the account, or no device of the account followed the mailbox
+    /// yet. The app pairs with one scan or with the two codes (RFC 0019,
+    /// "In the protocol").
+    UnknownMailbox,
 }
 
 impl Error {

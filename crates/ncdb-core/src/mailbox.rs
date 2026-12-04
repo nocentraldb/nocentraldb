@@ -11,9 +11,9 @@
 //! publishes the same bytes for the same account key.
 //!
 //! This module holds what the relay needs to check a record: its format,
-//! the digest the account key signs, and the check. Signing a record, the
-//! mailbox key's derivation from the account key and the two seals of a
-//! request and an answer are not built here.
+//! the digest the account key signs, and the check. `seal` adds what the
+//! devices need beside it: the mailbox key's derivation from the account
+//! key, signing a record, and the two seals of a request and an answer.
 
 use std::fmt;
 
@@ -25,6 +25,14 @@ use crate::change::ChangeError;
 use crate::membership::AccountKeyStatement;
 use crate::membership::fields::{self, Fields};
 use crate::redact;
+
+mod seal;
+
+pub use seal::{
+    ANSWER_CONTEXT, MAILBOX_KEY_CONTEXT, MailboxKey, REQUEST_CONTEXT, SealError, answer_info,
+    open_answer, open_request, request_info, seal_answer, seal_answer_with_ephemeral, seal_request,
+    seal_request_with_ephemeral,
+};
 
 /// The length of a sealed pairing request (RFC 0019, "The request and the
 /// answer"): HPKE's encapsulated key, 32 bytes, and the ciphertext with its

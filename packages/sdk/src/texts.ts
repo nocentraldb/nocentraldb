@@ -38,6 +38,9 @@ export const notAField = (path: unknown): string =>
 /** `ownerTabClosed` (storageFailed): A call that changes the database, sent to the tab that owned it, when that tab ended before it answered (NOC-177). */
 export const OWNER_TAB_CLOSED = "the tab that held the database closed before it answered; the call may or may not have run";
 
+/** `pairingRequestsNeedAccountKey` (notAllowed): db.account.pairingRequests() on a database that waits to be paired, which holds no account key yet. */
+export const PAIRING_REQUESTS_NEED_ACCOUNT_KEY = "this database holds no account key, so it follows no pairing requests";
+
 /** `notAQueryStartOne` (invalidValue): db.find, space.find, or a subscription to either, given something that is not a query. */
 export const NOT_AQUERY_START_ONE = "not a query; start one from an index, such as model.tasks.indexes.byPriority";
 

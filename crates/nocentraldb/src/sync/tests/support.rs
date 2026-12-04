@@ -53,6 +53,24 @@ impl LocalRelay {
         LocalRelay::with(BTreeSet::from([account().verifying_key().to_bytes()])).await
     }
 
+    /// The relay server on SQLite, also when NCDB_TEST_RELAY=lambda: the
+    /// Lambda relay answers every pairing request with `unknown_mailbox`
+    /// until its backend keeps the mailbox (NOC-731), so the pairing
+    /// mailbox's tests run against the server only. `clock` is the
+    /// relay's clock, as for [`LocalRelay::start_with_clock`].
+    pub async fn server(clock: Option<fn() -> u64>) -> LocalRelay {
+        let allowed = BTreeSet::from([account().verifying_key().to_bytes()]);
+        let dir = TempDir::new();
+        let addr = serve_on(&dir, allowed.clone(), clock, false).await;
+        let proxy = Proxy::start(addr).await;
+        LocalRelay {
+            addr,
+            dir,
+            proxy,
+            allowed,
+        }
+    }
+
     /// A relay on which no member may create a space.
     pub async fn closed() -> LocalRelay {
         LocalRelay::with(BTreeSet::new()).await
@@ -149,13 +167,25 @@ async fn serve(
     allowed: BTreeSet<[u8; 32]>,
     clock: Option<fn() -> u64>,
 ) -> SocketAddr {
+    let lambda = std::env::var("NCDB_TEST_RELAY").as_deref() == Ok("lambda");
+    serve_on(dir, allowed, clock, lambda).await
+}
+
+/// A relay server on the database in `dir`, or the relay's Lambda handler
+/// behind its local API Gateway when `lambda`; its address.
+async fn serve_on(
+    dir: &TempDir,
+    allowed: BTreeSet<[u8; 32]>,
+    clock: Option<fn() -> u64>,
+    lambda: bool,
+) -> SocketAddr {
     let store = SqliteStore::open(&dir.database()).expect("the relay's database opens");
     let mut config = Config::new(allowed);
     if let Some(clock) = clock {
         config.clock = clock;
     }
     config.max_frame = ncdb_relay_server::MAX_FRAME;
-    if std::env::var("NCDB_TEST_RELAY").as_deref() == Ok("lambda") {
+    if lambda {
         let gateway = Gateway::bind("127.0.0.1:0", Relay::new(store, config), RELAY_ID)
             .await
             .expect("the gateway binds");

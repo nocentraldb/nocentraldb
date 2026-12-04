@@ -55,6 +55,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
         due: Instant::now(),
+        mailbox: super::mailbox::Mailbox::default(),
     };
     let start = Instant::now();
     let req = session.req();

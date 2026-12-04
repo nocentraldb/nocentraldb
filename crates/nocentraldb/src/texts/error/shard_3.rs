@@ -61,10 +61,23 @@ pub(crate) fn recovery_code_unreadable(why: impl std::fmt::Display) -> String {
 pub(crate) const CARRY_OVER_TO_SEVERAL_SPACES: &str =
     "these later edits belong to objects that moved to different spaces; carry them over one space at a time";
 
+/// `pairingExpired` (pairingExpired): PairingRequest::completed
+/// (request.completed) when the request lapsed after 10 minutes, and
+/// IncomingPairing::accept or decline (request.accept, request.decline) when
+/// the request is no longer open at the relay.
+pub(crate) const PAIRING_EXPIRED: &str =
+    "the pairing request lapsed, or was answered, declined or withdrawn";
+
 /// `keystoreEntryUnreadable` (storageFailed): Opening a database at a path when
 /// its platform keystore entry cannot be read.
 pub(crate) const KEYSTORE_ENTRY_UNREADABLE: &str =
     "the keystore entry of the database cannot be read";
+
+/// `mailboxFull` (notAllowed): Account::request_pairing
+/// (db.account.requestPairing) when the relay answers rate_limited because the
+/// mailbox holds eight open requests.
+pub(crate) const MAILBOX_FULL: &str =
+    "the account's pairing mailbox holds as many requests as it takes; ask again once one lapses";
 
 /// `notATimestamp` (invalidValue): Timestamp::from_millis or
 /// Timestamp::try_from(SystemTime) outside the years 1 to 9999, and the bridge
@@ -98,6 +111,11 @@ pub(crate) const ROTATION_MISSING_PERSON_KEY: &str =
 /// the member to remove is this member: leaving is Space::leave.
 pub(crate) const MEMBER_REMOVES_ITSELF: &str =
     "a member does not remove itself: leaving a space is space.leave()";
+
+/// `pairingDeclined` (pairingDeclined): PairingRequest::completed
+/// (request.completed) when a device of the account declined the request.
+pub(crate) const PAIRING_DECLINED: &str =
+    "a device of the account declined the pairing request";
 
 /// `subAgentNotPaired` (notAllowed): Account::pair (db.account.pair) with a
 /// sub-agent's invitation, version 3 (NOC-320 Q1).
@@ -140,3 +158,9 @@ pub(crate) const DATABASE_NAME: &str =
 pub(crate) fn no_such_field_of_object(name: impl std::fmt::Display) -> String {
     format!("the object's collection has no field {name}")
 }
+
+/// `identityNotHex` (invalidValue): Account::request_pairing
+/// (db.account.requestPairing) when the identity is not 64 hexadecimal digits;
+/// nothing reaches the relay.
+pub(crate) const IDENTITY_NOT_HEX: &str =
+    "an account's identity is 64 hexadecimal digits";

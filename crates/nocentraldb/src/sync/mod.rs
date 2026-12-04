@@ -60,7 +60,7 @@ mod time_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod tls;
 mod transport;
-mod wire;
+pub(crate) mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -289,6 +289,9 @@ pub(crate) struct SyncState {
     /// connection and the app resumed: a session open when the app paused
     /// sends and records nothing more, even after an immediate resume.
     pub(crate) halted: bool,
+    /// The pairing mailbox's messages and what the relay sent of it
+    /// (`crate::mailbox`; RFC 0019).
+    pub(crate) mailbox: crate::mailbox::State,
 }
 
 impl SyncState {
@@ -325,6 +328,7 @@ impl SyncState {
             longest: run::LONGEST,
             pause,
             halted: false,
+            mailbox: crate::mailbox::State::new(),
         }
     }
 

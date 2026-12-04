@@ -184,6 +184,7 @@ mod events;
 mod find;
 mod members;
 mod moves;
+mod pairing;
 // The databases of a native host, such as the Tauri plugin (RFC 0020).
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -382,6 +383,10 @@ impl Bridge {
             "account.pairingFingerprintWords" => account::pairing_fingerprint_words(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
+            name if pairing::CALLS.contains(&name) => match &self.events {
+                Some(events) => pairing::call(&db, &events.pairing, name, args),
+                None => Ok(Value::Null),
+            },
             "admission.answer" => match &self.events {
                 Some(events) => events.asks.answer(
                     self.session,
@@ -507,6 +512,12 @@ impl Bridge {
         };
         #[cfg(target_arch = "wasm32")]
         let (db, asks) = self.open_alone(args).await?;
+        Ok(self.adopt(db, asks))
+    }
+
+    /// Takes `db` as this session's open database, with its events: what
+    /// `open` answers.
+    fn adopt(&mut self, db: Db, asks: asks::Asks) -> Value {
         let (status, sync) = db.sync().watch();
         let (durability, durability_watch) = db.durability_watch();
         let (view, view_watch) = db.view().watch();
@@ -519,11 +530,12 @@ impl Bridge {
             view: Arc::new(Mutex::new(view_watch)),
             asks,
             session: self.session,
+            pairing: pairing::Pairing::default(),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");
         self.db = Some(db);
-        Ok(entries([
+        entries([
             ("identity", identity),
             ("origin", origin),
             ("sync", sync_status(&status)),
@@ -533,7 +545,7 @@ impl Bridge {
             // every build sets (NOC-640); a core without it would answer
             // `space.richText` with `notSupported` (NOC-538, Q5).
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
-        ]))
+        ])
     }
 
     /// Opens a database of this session alone: in memory, or in the
