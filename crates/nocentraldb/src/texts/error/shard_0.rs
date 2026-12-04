@@ -10,6 +10,13 @@ pub(crate) fn object_too_large(id: impl std::fmt::Display, collection: impl std:
     format!("the operations of the object {id} of {collection} take {size} bytes, more than one change can carry under the relay's limit of {limit} bytes; a write is split into several changes only between objects")
 }
 
+/// `deleteDatabaseUnconfirmed` (invalidValue): Deleting a database that reached
+/// a relay and holds changes no relay confirmed, without discarding them;
+/// nothing is deleted.
+pub(crate) fn delete_database_unconfirmed(count: impl std::fmt::Display) -> String {
+    format!("the database holds {count} changes no relay has confirmed, which exist only on this device; to delete it anyway and lose them, pass discard_unconfirmed (discardUnconfirmed in TypeScript)")
+}
+
 /// `relayNoLongerServes` (notMember): A write to a space the relay no longer
 /// serves this member: it was removed.
 pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
