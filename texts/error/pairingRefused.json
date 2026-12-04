@@ -3,5 +3,5 @@
   "kind": "error",
   "code": "notAllowed",
   "text": "the relay refused the pairing message with {code}",
-  "when": "Account::request_pairing, PairingRequest::withdraw and IncomingPairing::accept or decline when the relay refuses a pairing message with a code no other text names, such as not_allowed or malformed; it names RFC 0007's code, never the relay's own text."
+  "when": "Account::request_pairing, Account::wait_for_pairing, Account::pair_through_relay, PairingRequest::withdraw, PairingWait::withdraw and IncomingPairing::accept or decline when the relay refuses a pairing message with a code no other text names, such as not_allowed or malformed; it names RFC 0007's code, never the relay's own text."
 }

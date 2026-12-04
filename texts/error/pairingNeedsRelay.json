@@ -3,5 +3,5 @@
   "kind": "error",
   "code": "notAllowed",
   "text": "this database syncs with no relay, so it pairs nobody through one",
-  "when": "Account::request_pairing (db.account.requestPairing) and IncomingPairing::accept or decline on a database opened without a relay."
+  "when": "Account::request_pairing, Account::wait_for_pairing and Account::pair_through_relay (db.account.requestPairing, db.account.waitForPairing, db.account.pairThroughRelay), and IncomingPairing::accept or decline, on a database opened without a relay."
 }

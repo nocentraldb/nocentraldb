@@ -90,13 +90,14 @@ pub(crate) fn space_of_another_model(id: impl std::fmt::Display, space_model: im
     format!("the space {id} is of the model {space_model}, the lock is of the model {lock_model}")
 }
 
-/// `pairingRequestOpen` (notAllowed): Account::request_pairing
-/// (db.account.requestPairing) while an earlier request of this database is
-/// open, refused on the device before anything reaches the relay (Carsten,
-/// 2026-12-01, NOC-744); also when the relay answers rate_limited for a request
-/// this database does not know of.
+/// `pairingRequestOpen` (notAllowed): Account::request_pairing and
+/// Account::wait_for_pairing (db.account.requestPairing,
+/// db.account.waitForPairing) while an earlier request or wait of this database
+/// is open, refused on the device before anything reaches the relay (Carsten,
+/// 2026-12-01, NOC-744; the wait since NOC-733); also when the relay answers
+/// rate_limited for a request or wait this database does not know of.
 pub(crate) const PAIRING_REQUEST_OPEN: &str =
-    "a pairing request of this database is already open; withdraw it first";
+    "a pairing request or wait of this database is already open; withdraw it first";
 
 /// `recoveryOntoWaitingWithSpaces` (invalidValue): Opening with a recovery code
 /// a database that waits to be paired and that a device of the account already
@@ -137,8 +138,10 @@ pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
 pub(crate) const MAILBOX_RECORD_DOES_NOT_HOLD: &str =
     "the relay's mailbox record does not hold for this account, so nothing was sealed to it";
 
-/// `pairingNeedsRelay` (notAllowed): Account::request_pairing
-/// (db.account.requestPairing) and IncomingPairing::accept or decline on a
+/// `pairingNeedsRelay` (notAllowed): Account::request_pairing,
+/// Account::wait_for_pairing and Account::pair_through_relay
+/// (db.account.requestPairing, db.account.waitForPairing,
+/// db.account.pairThroughRelay), and IncomingPairing::accept or decline, on a
 /// database opened without a relay.
 pub(crate) const PAIRING_NEEDS_RELAY: &str =
     "this database syncs with no relay, so it pairs nobody through one";
@@ -182,7 +185,10 @@ pub(crate) const STATEMENT_DOES_NOT_VERIFY: &str =
 
 /// `unknownMailbox` (unknownMailbox): Account::request_pairing
 /// (db.account.requestPairing) when the relay answers unknown_mailbox: it does
-/// not serve the account, or no device of the account followed its mailbox yet.
+/// not serve the account, or no device of the account followed its mailbox yet;
+/// Account::wait_for_pairing and Account::pair_through_relay
+/// (db.account.waitForPairing, db.account.pairThroughRelay) when it does not
+/// serve the account.
 pub(crate) const UNKNOWN_MAILBOX: &str =
     "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes";
 

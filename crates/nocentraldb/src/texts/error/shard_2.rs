@@ -85,7 +85,10 @@ pub(crate) fn lock_refused(error: impl std::fmt::Display) -> String {
 }
 
 /// `notWaitingToBePaired` (notAllowed): Account::complete_pairing
-/// (db.account.completePairing) on a database not opened for pairing.
+/// (db.account.completePairing) on a database not opened for pairing;
+/// Account::request_pairing and Account::wait_for_pairing
+/// (db.account.requestPairing, db.account.waitForPairing) on a database already
+/// of that account, or an agent that holds a certificate.
 pub(crate) const NOT_WAITING_TO_BE_PAIRED: &str =
     "this database is not waiting to be paired";
 
@@ -95,11 +98,12 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
     format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
 }
 
-/// `answerOfAnotherAccount` (invalidCertificate): PairingRequest::completed
-/// (request.completed) when the answer that came through the relay carries
-/// another recovery key than the identity the app gave.
+/// `answerOfAnotherAccount` (invalidCertificate): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) when the answer
+/// that came through the relay carries another recovery key than the identity
+/// the app gave.
 pub(crate) const ANSWER_OF_ANOTHER_ACCOUNT: &str =
-    "the pairing answer is of another account than the one this database asked";
+    "the pairing answer is of another account than the one this database asked or waits for";
 
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
