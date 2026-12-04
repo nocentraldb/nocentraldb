@@ -50,6 +50,13 @@ pub(crate) fn recovery_word_count(count: impl std::fmt::Display) -> String {
 pub(crate) const RECOVERY_CHECKSUM: &str =
     "the recovery code's checksum does not match: a word is wrong or out of order";
 
+/// `pairingSealTooLong`: The core's reason when a pairing request or answer of
+/// RFC 0019 is not sealed or does not open; the SDK maps it to its own error
+/// and drops it: the invitation or the answer is longer than its padded
+/// plaintext holds; the SDK never seals one that long.
+pub(crate) const PAIRING_SEAL_TOO_LONG: &str =
+    "too long for a pairing seal";
+
 /// `pairingReadNumber`: After error.notAPairingAnswer's colon, from parsing a
 /// pairing answer (PairingAnswer::from_str; the bridge's
 /// account.completePairing): the answer's account key number is 0.
@@ -61,6 +68,12 @@ pub(crate) const PAIRING_READ_NUMBER: &str =
 /// account.completePairing): the answer is longer or shorter than its parts.
 pub(crate) const PAIRING_READ_LENGTH: &str =
     "its length is not the one its bytes give";
+
+/// `pairingSealLength`: The core's reason when a pairing request or answer of
+/// RFC 0019 is not sealed or does not open; the SDK maps it to its own error
+/// and drops it: a sealed request is not 317 bytes, or a sealed answer not 398.
+pub(crate) const PAIRING_SEAL_LENGTH: &str =
+    "a sealed pairing message of the wrong length";
 
 /// `recoveryUnknownWord`: After error.recoveryCodeUnreadable's colon, opening
 /// with a recovery code, when a word is not on the word list; it names the
@@ -114,6 +127,20 @@ pub(crate) const PAIRING_READ_LINK: &str =
 /// rules it out first.
 pub(crate) const PAIRING_STATEMENT_NOT_ACCOUNT_KEY: &str =
     "the account key statement does not name the account key";
+
+/// `pairingSealOpen`: The core's reason when a pairing request or answer of RFC
+/// 0019 is not sealed or does not open; the SDK maps it to its own error and
+/// drops it: HPKE does not open a sealed request or answer with this key for
+/// this account, or its length field or padding does not hold.
+pub(crate) const PAIRING_SEAL_OPEN: &str =
+    "a sealed pairing message that does not open";
+
+/// `pairingSealRecipientKey`: The core's reason when a pairing request or
+/// answer of RFC 0019 is not sealed or does not open; the SDK maps it to its
+/// own error and drops it: the mailbox key or the new device's agreement key is
+/// not one HPKE seals to.
+pub(crate) const PAIRING_SEAL_RECIPIENT_KEY: &str =
+    "not a key a pairing seal is sealed to";
 
 /// `pairingForDeviceOrAgent`: The core's reason when a pairing answer is built
 /// for another kind of member. Not shown to a developer today: Account::pair

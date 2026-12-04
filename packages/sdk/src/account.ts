@@ -52,3 +52,45 @@ export const pairingAnswer = (text: string): PairingAnswer => {
   }
   return new PairingAnswerText(trimmed);
 };
+
+/** A pairing request this database posted through the relay, from `db.account.requestPairing` (RFC 0019, "In the SDK"). The app shows its fingerprint, as digits and as words, for the person to type two of the words into a device of the account and compare the rest. */
+export interface PairingRequest {
+  /** The fingerprint of this database's invitation, twelve blocks of five digits: its member's own while it waits to be paired, its old account's when the pairing links an account. */
+  readonly fingerprint: string;
+  /** The same fingerprint as its 32 words, which the app shows in eight blocks of four. */
+  readonly fingerprintWords: readonly string[];
+  /** When the request lapses, by the relay's clock: 10 minutes after the relay accepted it. */
+  readonly until: Date;
+  /** Resolves once a device of the account answered and the pairing completed, with the notices `completePairing` gives. Rejects with `pairingDeclined` when a device of the account declined, `pairingExpired` when the request lapsed or was withdrawn, and `invalidCertificate` for an answer of another account than the one asked. */
+  readonly completed: Promise<{
+    readonly notices: readonly import("./members.ts").Notice[];
+  }>;
+  /** Withdraws the request: the relay deletes it, and `completed` rejects with `pairingExpired`. */
+  withdraw(): Promise<void>;
+}
+
+/** An open pairing request, as a device of the account shows it while the app follows `db.account.pairingRequests()` (RFC 0019, "In the SDK"). */
+export interface IncomingPairing {
+  /** Whether a person's device or an agent asks. */
+  readonly kind: "device" | "agent";
+  /** The fingerprint the new device's invitation gives, twelve blocks of five digits, for the person to compare with the new device's screen. */
+  readonly fingerprint: string;
+  /** The same fingerprint as its 32 words. */
+  readonly fingerprintWords: readonly string[];
+  /** When the relay accepted the request, by its clock. */
+  readonly postedAt: Date;
+  /** When the request lapses, by the relay's clock. */
+  readonly until: Date;
+  /** The two positions of the fingerprint words, counted from 1 and in order, whose words the person types from the new device's screen into `accept`. The SDK picked them at random when it handed out this object: they stay the same for it, and the next `current()` picks new ones. */
+  challenge(): readonly [number, number];
+  /** Pairs the new device with the words the person typed from its screen at the positions of `challenge()`, in that order; letter case and spacing do not matter. When both match, the SDK pairs it as `pair` does, sends it the answer through the relay, and gives the spaces it added it to and those whose admins the app asks. A word that does not match fails with `invalidValue`, naming its position, never a word, and the request stays open; a request no longer open fails with `pairingExpired`. */
+  accept(answers: readonly [string, string]): Promise<{
+    readonly added: readonly {
+      readonly space: string;
+      readonly notice: import("./members.ts").Notice;
+    }[];
+    readonly askAdmins: readonly string[];
+  }>;
+  /** Declines the request: the new device's `completed` rejects with `pairingDeclined`, and the account's other devices stop showing it. A request no longer open fails with `pairingExpired`. */
+  decline(): Promise<void>;
+}

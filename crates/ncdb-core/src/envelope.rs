@@ -152,7 +152,21 @@ pub(crate) fn seal_bytes(
     recipient: &MemberPublicKey,
     ikm: [u8; 32],
 ) -> Result<(Vec<u8>, Vec<u8>), EnvelopeError> {
-    let public = <suite::Kem as Kem>::PublicKey::from_bytes(&recipient.agreement)
+    seal_to(plaintext, info, &recipient.agreement, ikm)
+}
+
+/// Seals `plaintext` with RFC 0003's HPKE suite, base mode, under `info`
+/// and no associated data, to the X25519 public key `recipient`, with the
+/// ephemeral key derived from `ikm`: HPKE's encapsulated key and the
+/// ciphertext. The pairing mailbox's request and answer ([`crate::mailbox`])
+/// seal with it too.
+pub(crate) fn seal_to(
+    plaintext: &[u8],
+    info: &[u8],
+    recipient: &[u8; 32],
+    ikm: [u8; 32],
+) -> Result<(Vec<u8>, Vec<u8>), EnvelopeError> {
+    let public = <suite::Kem as Kem>::PublicKey::from_bytes(recipient)
         .map_err(|_| EnvelopeError::RecipientKey)?;
     let (encapsulated_key, ciphertext) =
         hpke::single_shot_seal_with_rng::<suite::Aead, suite::Kdf, suite::Kem>(
@@ -175,26 +189,36 @@ pub(crate) fn open_bytes(
     info: &[u8],
     recipient: &MemberKey,
 ) -> Result<Zeroizing<[u8; 32]>, EnvelopeError> {
-    let private = <suite::Kem as Kem>::PrivateKey::from_bytes(recipient.agreement())
-        .map_err(|_| EnvelopeError::Open)?;
-    let encapsulated_key = <suite::Kem as Kem>::EncappedKey::from_bytes(encapsulated_key)
-        .map_err(|_| EnvelopeError::Open)?;
-    let plaintext = Zeroizing::new(
-        hpke::single_shot_open::<suite::Aead, suite::Kdf, suite::Kem>(
-            &OpModeR::Base,
-            &private,
-            &encapsulated_key,
-            info,
-            ciphertext,
-            &[],
-        )
-        .map_err(|_| EnvelopeError::Open)?,
-    );
+    let plaintext = open_with(encapsulated_key, ciphertext, info, recipient.agreement())?;
     let bytes: &[u8; 32] = plaintext
         .as_slice()
         .try_into()
         .map_err(|_| EnvelopeError::Open)?;
     Ok(Zeroizing::new(*bytes))
+}
+
+/// Opens what [`seal_to`] sealed under `info` to the X25519 key whose
+/// secret is `secret`: the plaintext, wiped when dropped.
+pub(crate) fn open_with(
+    encapsulated_key: &[u8],
+    ciphertext: &[u8],
+    info: &[u8],
+    secret: &[u8; 32],
+) -> Result<Zeroizing<Vec<u8>>, EnvelopeError> {
+    let private =
+        <suite::Kem as Kem>::PrivateKey::from_bytes(secret).map_err(|_| EnvelopeError::Open)?;
+    let encapsulated_key = <suite::Kem as Kem>::EncappedKey::from_bytes(encapsulated_key)
+        .map_err(|_| EnvelopeError::Open)?;
+    hpke::single_shot_open::<suite::Aead, suite::Kdf, suite::Kem>(
+        &OpModeR::Base,
+        &private,
+        &encapsulated_key,
+        info,
+        ciphertext,
+        &[],
+    )
+    .map(Zeroizing::new)
+    .map_err(|_| EnvelopeError::Open)
 }
 
 /// Unwraps the space key of an envelope in this space for this member.

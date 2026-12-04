@@ -1,0 +1,7 @@
+{
+  "id": "error.mailboxFull",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "the account's pairing mailbox holds as many requests as it takes; ask again once one lapses",
+  "when": "Account::request_pairing (db.account.requestPairing) when the relay answers rate_limited because the mailbox holds eight open requests."
+}

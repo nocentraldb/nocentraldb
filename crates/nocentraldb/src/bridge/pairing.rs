@@ -1,0 +1,338 @@
+//! Pairing without a scan through the bridge (RFC 0019, "In the SDK";
+//! NOC-732). The bridge answers its calls one at a time, so a call that
+//! waits for the relay would hold back every call after it. Each such call
+//! answers `{"later": n}` at once and runs on its own
+//! (`crate::mailbox::spawn`); its result follows as the event `{"event":
+//! "later", "later": n, "ok": value}` or `{"event": "later", "later": n,
+//! "error": {"code": text, "message": text}}`.
+//!
+//! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
+//!   "until": ms, "fingerprint": text, "fingerprintWords": [text]}`, where
+//!   `request` is the handle of the next two calls.
+//! - `account.pairingCompleted` `{"request": n}`, later `{"notices":
+//!   [notice], "identity": text, "origin": "paired"}`, as
+//!   `account.completePairing` answers.
+//! - `account.withdrawPairing` `{"request": n}`, later `null`.
+//! - `account.followPairingRequests` `{}` answers the open requests, `[{"request":
+//!   id, "kind": "device" | "agent", "fingerprint": text,
+//!   "fingerprintWords": [text], "postedAt": ms, "until": ms}]`, with the
+//!   request id as 32 hexadecimal digits, and from then on the event
+//!   `{"event": "pairingRequests", "requests": [...]}` whenever they
+//!   change. The device follows the mailbox until
+//!   `account.unfollowPairingRequests` `{}`, which answers `null`, or the
+//!   database closes.
+//! - `account.acceptPairing` `{"request": id, "answers": [{"position": n,
+//!   "word": text}; 2]}`, later `{"added": [{"space": id, "notice":
+//!   notice}], "askAdmins": [id]}`; `account.declinePairing` `{"request":
+//!   id}`, later `null`.
+//!
+//! The TypeScript SDK picks the two positions it asks for.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+
+use ncdb_core::cbor::{self, Value};
+
+use super::account::{identity, origin, space_ids, spaces_with_notices};
+use super::members::notice_of;
+use super::{Failed, entries, get, invalid, text, words};
+use crate::db::Db;
+use crate::mailbox::{self, Following, IncomingPairing, PairingRequest};
+use crate::pairing::PairKind;
+use crate::sync::Watch;
+
+/// The calls of this module.
+pub(super) const CALLS: [&str; 7] = [
+    "account.requestPairing",
+    "account.pairingCompleted",
+    "account.withdrawPairing",
+    "account.followPairingRequests",
+    "account.unfollowPairingRequests",
+    "account.acceptPairing",
+    "account.declinePairing",
+];
+
+/// What the bridge keeps of pairing through the mailbox, shared with the
+/// events and with the calls that run on their own.
+#[derive(Clone, Default)]
+pub(crate) struct Pairing {
+    later: Arc<Mutex<Later>>,
+    /// The requests this database posted, by the handle `request` gave.
+    requests: Arc<Mutex<BTreeMap<u64, Arc<PairingRequest>>>>,
+    /// The open requests of the mailbox, while the SDK follows them.
+    followed: Arc<Mutex<Option<Followed>>>,
+}
+
+/// The calls that run on their own: the next number, and the results not
+/// taken yet.
+#[derive(Default)]
+struct Later {
+    next: u64,
+    done: Vec<(u64, Result<Value, Failed>)>,
+    waker: Option<Waker>,
+}
+
+/// The open requests, followed.
+struct Followed {
+    watch: Watch<Vec<mailbox::Received>>,
+    #[allow(dead_code)]
+    following: Following,
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Pairing {
+    /// Starts the call `make` gives with its number, and answers `{"later":
+    /// n}`.
+    fn start<F, Fut>(&self, make: F) -> Value
+    where
+        F: FnOnce(u64) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, Failed>> + 'static,
+    {
+        let n = {
+            let mut later = guard(&self.later);
+            later.next += 1;
+            later.next
+        };
+        let done = self.later.clone();
+        let finish = move |result| {
+            let mut later = guard(&done);
+            later.done.push((n, result));
+            if let Some(waker) = later.waker.take() {
+                waker.wake();
+            }
+        };
+        let finished = finish.clone();
+        let started = mailbox::spawn(move || async move { finished(make(n).await) });
+        if !started {
+            finish(Err(invalid(crate::texts::bridge::PAIRING_NOT_STARTED)));
+        }
+        entries([("later", Value::Unsigned(n))])
+    }
+
+    /// The events since the last take: each finished call, then the open
+    /// requests when they changed.
+    pub(super) fn take(&self) -> Vec<Vec<u8>> {
+        let done = std::mem::take(&mut guard(&self.later).done);
+        let mut messages: Vec<Vec<u8>> = done
+            .into_iter()
+            .map(|(n, result)| {
+                let mut pairs = vec![
+                    ("event", Value::Text("later".into())),
+                    ("later", Value::Unsigned(n)),
+                ];
+                match result {
+                    Ok(value) => pairs.push(("ok", value)),
+                    Err(Failed(code, message, _)) => pairs.push((
+                        "error",
+                        entries([
+                            ("code", Value::Text(code)),
+                            ("message", Value::Text(message)),
+                        ]),
+                    )),
+                }
+                cbor::encode(&entries(pairs))
+            })
+            .collect();
+        if let Some(followed) = guard(&self.followed).as_mut()
+            && let Some(open) = followed.watch.take()
+        {
+            messages.push(cbor::encode(&entries([
+                ("event", Value::Text("pairingRequests".into())),
+                ("requests", listed(&followed.following, open)),
+            ])));
+        }
+        messages
+    }
+
+    /// Whether an event waits to be taken; wakes `waker` on the next one.
+    pub(super) fn changed(&self, waker: &Waker) -> bool {
+        let mut later = guard(&self.later);
+        later.waker = Some(waker.clone());
+        if !later.done.is_empty() {
+            return true;
+        }
+        drop(later);
+        guard(&self.followed)
+            .as_ref()
+            .is_some_and(|followed| followed.watch.changed(waker))
+    }
+}
+
+/// The open requests as the bridge sends them.
+fn listed(following: &Following, open: Vec<mailbox::Received>) -> Value {
+    Value::Array(
+        mailbox::listed(following.inner(), open)
+            .iter()
+            .map(request_value)
+            .collect(),
+    )
+}
+
+fn request_value(request: &IncomingPairing) -> Value {
+    let kind = match request.kind() {
+        PairKind::Device => "device",
+        PairKind::Agent => "agent",
+    };
+    let millis = |at: crate::Timestamp| Value::Unsigned(at.as_millis().max(0) as u64);
+    entries([
+        ("request", Value::Text(hex(&request.id()))),
+        ("kind", Value::Text(kind.into())),
+        (
+            "fingerprint",
+            Value::Text(request.fingerprint().to_string()),
+        ),
+        ("fingerprintWords", words(&request.fingerprint())),
+        ("postedAt", millis(request.posted_at())),
+        ("until", millis(request.until())),
+    ])
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The request id of `args`, 32 hexadecimal digits.
+fn request_id(args: &Value) -> Result<[u8; 16], Failed> {
+    let not_one = || invalid(crate::texts::bridge::NOT_APAIRING_REQUEST_ID);
+    let given = text(args, "request")?;
+    if given.len() != 32 || !given.is_ascii() {
+        return Err(not_one());
+    }
+    let mut id = [0u8; 16];
+    for (i, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&given[2 * i..2 * i + 2], 16).map_err(|_| not_one())?;
+    }
+    Ok(id)
+}
+
+/// The handle of a request this database posted.
+fn handle(pairing: &Pairing, args: &Value) -> Result<Arc<PairingRequest>, Failed> {
+    let missing = || invalid(crate::texts::bridge::NO_PAIRING_REQUEST);
+    let Some(Value::Unsigned(n)) = get(args, "request") else {
+        return Err(missing());
+    };
+    guard(&pairing.requests).get(n).cloned().ok_or_else(missing)
+}
+
+/// The two answers of `account.acceptPairing`, each at its position.
+fn answers(args: &Value) -> Result<[(usize, String); 2], Failed> {
+    let wrong = || invalid(crate::texts::bridge::PAIRING_ANSWERS);
+    let given = match get(args, "answers") {
+        Some(Value::Array(given)) if given.len() == 2 => given,
+        _ => return Err(wrong()),
+    };
+    let one = |answer: &Value| -> Result<(usize, String), Failed> {
+        let position = match get(answer, "position") {
+            Some(Value::Unsigned(n)) if (1..=32).contains(n) => *n as usize,
+            _ => return Err(wrong()),
+        };
+        match get(answer, "word") {
+            Some(Value::Text(word)) => Ok((position, word.clone())),
+            _ => Err(wrong()),
+        }
+    };
+    let answers = [one(&given[0])?, one(&given[1])?];
+    if answers[0].0 == answers[1].0 {
+        return Err(wrong());
+    }
+    Ok(answers)
+}
+
+/// Answers one call of [`CALLS`].
+pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Result<Value, Failed> {
+    let db = db.clone();
+    match name {
+        "account.requestPairing" => {
+            let identity = text(args, "identity")?.to_owned();
+            let requests = pairing.requests.clone();
+            Ok(pairing.start(move |n| async move {
+                let request = db.account().request_pairing(&identity).await?;
+                let fingerprint = request.fingerprint();
+                let until = request.until().as_millis().max(0) as u64;
+                guard(&requests).insert(n, Arc::new(request));
+                Ok(entries([
+                    ("request", Value::Unsigned(n)),
+                    ("until", Value::Unsigned(until)),
+                    ("fingerprint", Value::Text(fingerprint.to_string())),
+                    ("fingerprintWords", words(&fingerprint)),
+                ]))
+            }))
+        }
+        "account.pairingCompleted" => {
+            let request = handle(pairing, args)?;
+            Ok(pairing.start(move |_| async move {
+                let notices = request.completed().await?;
+                Ok(entries([
+                    (
+                        "notices",
+                        Value::Array(notices.into_iter().map(notice_of).collect()),
+                    ),
+                    ("identity", identity(&db)),
+                    ("origin", origin(&db)),
+                ]))
+            }))
+        }
+        "account.withdrawPairing" => {
+            let request = handle(pairing, args)?;
+            Ok(pairing.start(move |_| async move {
+                request.withdraw().await?;
+                Ok(Value::Null)
+            }))
+        }
+        "account.followPairingRequests" => {
+            db.account().pairing_requests()?;
+            let following = Following::new(&db.inner);
+            let (open, watch) = crate::sync::watch(&db.inner, mailbox::open);
+            let value = listed(&following, open);
+            *guard(&pairing.followed) = Some(Followed { watch, following });
+            Ok(value)
+        }
+        "account.unfollowPairingRequests" => {
+            *guard(&pairing.followed) = None;
+            Ok(Value::Null)
+        }
+        "account.acceptPairing" => {
+            let id = request_id(args)?;
+            let answers = answers(args)?;
+            Ok(pairing.start(move |_| async move {
+                let positions = [answers[0].0, answers[1].0];
+                let request =
+                    IncomingPairing::find(&db.inner, id, positions).ok_or_else(expired)?;
+                let paired = request
+                    .accept_at([
+                        (answers[0].0, answers[0].1.as_str()),
+                        (answers[1].0, answers[1].1.as_str()),
+                    ])
+                    .await?;
+                Ok(entries([
+                    ("added", spaces_with_notices(paired.added)),
+                    ("askAdmins", space_ids(&paired.ask_admins)),
+                ]))
+            }))
+        }
+        _ => {
+            let id = request_id(args)?;
+            Ok(pairing.start(move |_| async move {
+                let request = IncomingPairing::find(&db.inner, id, [1, 2]).ok_or_else(expired)?;
+                request.decline().await?;
+                Ok(Value::Null)
+            }))
+        }
+    }
+}
+
+/// A request that is no longer open.
+fn expired() -> Failed {
+    crate::error::Error::new(
+        crate::error::ErrorCode::PairingExpired,
+        crate::texts::error::PAIRING_EXPIRED,
+    )
+    .into()
+}

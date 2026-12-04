@@ -20,6 +20,7 @@ use crate::db::{Inner, lock};
 
 mod admission;
 mod join;
+mod mailbox;
 mod person_keys;
 mod upload;
 
@@ -96,6 +97,8 @@ struct Session<'a, T: Transport> {
     /// The spaces whose upload S3 refused, and when each pushes again
     /// (`upload`).
     uploads: Retries,
+    /// The pairing mailbox in this session (`mailbox`).
+    mailbox: mailbox::Mailbox,
 }
 
 /// How long after a fetch that left a named person key missing the
@@ -164,6 +167,7 @@ pub(super) async fn session(
         progress: false,
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
+        mailbox: mailbox::Mailbox::default(),
     };
     if let Err(end) = session.authenticate().await {
         return end;
@@ -225,8 +229,13 @@ impl<T: Transport> Session<'_, T> {
     /// Syncs every space, then follows them until the connection ends.
     async fn serve(&mut self, wake: &mut watch::Receiver<()>) -> Result<(), End> {
         wake.mark_unchanged();
+        let pairing = with(self.db, |inner| {
+            inner.sync.as_ref().map(|sync| sync.mailbox.wake.clone())
+        })?
+        .ok_or(End::Dropped)?;
         let mut push = false;
         loop {
+            self.mailbox().await?;
             let gaps = std::mem::take(&mut self.gaps);
             for space in with(self.db, |inner| apply::spaces(inner))? {
                 if !self.subscribed.contains(&space) {
@@ -321,6 +330,7 @@ impl<T: Transport> Session<'_, T> {
                     Err(_) => return Err(End::Dropped),
                 },
                 () = until(deadline) => {}
+                () = pairing.notified() => {}
                 () = time::sleep(IDLE) => {
                     let req = self.req();
                     self.send(wire::ping(req)).await?;
@@ -517,6 +527,9 @@ impl<T: Transport> Session<'_, T> {
     /// the member was added to is synced by [`Session::serve`] next, as a
     /// space named in `welcome` is.
     fn live(&mut self, answer: Answer) -> Result<(), End> {
+        let Some(answer) = self.mailbox_answer(answer)? else {
+            return Ok(());
+        };
         if let Answer::Added { space } = answer {
             if with(self.db, |inner| apply::added(inner, space))? {
                 self.subscribed.remove(&space);

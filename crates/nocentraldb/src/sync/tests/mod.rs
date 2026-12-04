@@ -44,6 +44,8 @@ mod moves;
 mod newest_model;
 mod origin;
 mod pairing;
+mod pairing_mailbox;
+mod pairing_mailbox_lapse;
 mod pairing_syncing;
 mod pause;
 // The editor binding (NOC-461), built only with the compiler cfg

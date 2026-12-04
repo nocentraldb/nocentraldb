@@ -8,7 +8,10 @@ import {
   type RecoveryCode,
 } from "./account.ts";
 import type { Cbor } from "./cbor.ts";
+import { NcError } from "./error.ts";
 import type { Invitation, Notice } from "./members.ts";
+import { pairingOf } from "./pairingCalls.ts";
+import * as texts from "./texts.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
@@ -57,11 +60,33 @@ const recoveryCodeOf = (
   return Object.freeze(code);
 };
 
+/** The handler of each account's pairing events, which `accountEvent` reaches (NOC-732). */
+const events = new WeakMap<object, (message: { event?: string }) => boolean>();
+
+/** Hands `message` to the pairing calls of `account`; whether it was one of their events. */
+export const accountEvent = (account: object, message: { event?: string }) =>
+  events.get(account)?.(message) ?? false;
+
 /** `db.account` for the core `ask` speaks to; `identity` and `origin` are the ones the core answered on open (RFC 0015, "In the SDK"; NOC-586). */
 export const accountOf = (ask: Ask, opened: Cbor) => {
   let identity = identityOf(opened);
   let origin = originOf(opened);
-  return {
+  const pairing = pairingOf(ask, (completed) => {
+    identity = identityOf(completed);
+    origin = originOf(completed);
+  });
+  const account = {
+    requestPairing: pairing.calls.requestPairing,
+    // A database waiting to be paired holds no account key (NOC-744).
+    pairingRequests: () => {
+      if (identity === null) {
+        throw new NcError(
+          "notAllowed",
+          texts.PAIRING_REQUESTS_NEED_ACCOUNT_KEY,
+        );
+      }
+      return pairing.calls.pairingRequests();
+    },
     get identity(): string | null {
       return identity;
     },
@@ -135,4 +160,6 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
         readonly notice: Notice;
       },
   };
+  events.set(account, pairing.event);
+  return account;
 };

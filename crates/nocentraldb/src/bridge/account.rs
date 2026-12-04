@@ -178,7 +178,7 @@ pub(super) async fn remove_member(db: &Db, args: &Value) -> Result<Value, Failed
 
 /// `[{"space": id, "notice": notice}]`, objects as the TypeScript SDK
 /// returns them (NOC-321 point 4).
-fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
+pub(super) fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
     Value::Array(
         spaces
             .into_iter()
@@ -193,7 +193,7 @@ fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
 }
 
 /// `[id]`.
-fn space_ids(spaces: &[SpaceId]) -> Value {
+pub(super) fn space_ids(spaces: &[SpaceId]) -> Value {
     Value::Array(
         spaces
             .iter()

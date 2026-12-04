@@ -399,6 +399,21 @@ export interface Db {
     completePairing(
       answer: import("./account.ts").PairingAnswer,
     ): Promise<{ readonly notices: readonly import("./members.ts").Notice[] }>;
+    /** On a database opened with `pairing: "request"` and a relay: asks the account whose identity is `identity`, 64 hexadecimal digits, to pair this database through the account's pairing mailbox at the relay (RFC 0019, "A request without a scan"). It fetches the account's mailbox record and checks it against the identity, seals this database's invitation to the mailbox key and posts it. An identity that is not 64 hexadecimal digits fails with `invalidValue` before anything reaches the relay; a relay that holds no mailbox for the account with `unknownMailbox`; a record that does not hold for the identity with `invalidCertificate`. While the relay cannot be reached, it waits for it. */
+    requestPairing(request: {
+      identity: string;
+    }): Promise<import("./account.ts").PairingRequest>;
+    /** On a device of the account: the pairing requests in the account's mailbox (RFC 0019, "In the SDK"). The device follows the mailbox while the app subscribes, and stops when the last listener stops; without a listener, or on a database that holds no account key, `current()` is empty. */
+    pairingRequests(): {
+      /** The open requests, each with two positions picked anew. */
+      current(): readonly import("./account.ts").IncomingPairing[];
+      /** Calls `listener` with the open requests at once, and again whenever one arrives or closes. */
+      subscribe(
+        listener: (
+          requests: readonly import("./account.ts").IncomingPairing[],
+        ) => void,
+      ): Stop;
+    };
     /** On a device of the account, with the recovery code the person typed: removes a lost device or an agent of the account from every space this device administers, and renews the account key so that the lost one's is no longer accepted (RFC 0010, "Losing a device"). Gives the spaces it was removed from, each with its notice, the spaces whose admins the app asks, and `accountKeyRenewed`. The words are never logged. */
     removeMember(
       member: string,

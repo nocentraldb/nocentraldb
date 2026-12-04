@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use ncdb_core::cbor::{self, Key, Value};
 use ncdb_core::ids::SpaceId;
 
+pub(crate) mod pairing;
+
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
 
@@ -50,7 +52,7 @@ pub(crate) const MAX_PUSH: usize = 32;
 const OVERHEAD: usize = 1024;
 
 /// The error codes RFC 0007 lists ("The errors").
-const CODES: [&str; 20] = [
+const CODES: [&str; 22] = [
     "unsupported_version",
     "unauthenticated",
     "not_member",
@@ -71,6 +73,9 @@ const CODES: [&str; 20] = [
     "bad_cursor",
     "rate_limited",
     "unavailable",
+    // RFC 0019, "In the protocol".
+    "unknown_mailbox",
+    "unknown_request",
 ];
 
 /// What the SDK keeps of a code the relay sent that RFC 0007 does not
@@ -381,6 +386,42 @@ pub(crate) enum Answer {
         req: u64,
         records: Vec<Record>,
     },
+    /// The account's mailbox record, the canonical bytes of its map (RFC
+    /// 0019, `mailbox`).
+    Mailbox {
+        req: u64,
+        record: Vec<u8>,
+    },
+    /// The relay took a pairing request: its id and when it lapses.
+    PairingPosted {
+        req: u64,
+        id: [u8; 16],
+        until: u64,
+    },
+    /// A pairing request, to a device that follows the mailbox.
+    PairingRequest {
+        id: [u8; 16],
+        member: [u8; 32],
+        posted_at: u64,
+        until: u64,
+        sealed: Vec<u8>,
+    },
+    /// The answer to a pairing request, or its decline without sealed
+    /// bytes: live without a request id, or the answer to
+    /// `pairing-status`.
+    PairingReply {
+        req: Option<u64>,
+        id: [u8; 16],
+        sealed: Option<Vec<u8>>,
+    },
+    /// A pairing request closed, and why, to a device that follows the
+    /// mailbox.
+    PairingClosed {
+        id: [u8; 16],
+        /// Why: the SDK forgets a closed request whatever the reason.
+        #[cfg_attr(not(test), allow(dead_code))]
+        reason: String,
+    },
     /// `pong`, `ok` or a type this SDK does not read.
     Other {
         req: Option<u64>,
@@ -394,9 +435,18 @@ impl Answer {
             Answer::Pushed { req, .. }
             | Answer::PersonKeys { req, .. }
             | Answer::Keys { req, .. }
-            | Answer::Upload { req, .. } => Some(*req),
-            Answer::Entries { req, .. } | Answer::Error { req, .. } | Answer::Other { req } => *req,
-            Answer::Challenge { .. } | Answer::Welcome { .. } | Answer::Added { .. } => None,
+            | Answer::Upload { req, .. }
+            | Answer::Mailbox { req, .. }
+            | Answer::PairingPosted { req, .. } => Some(*req),
+            Answer::Entries { req, .. }
+            | Answer::Error { req, .. }
+            | Answer::Other { req }
+            | Answer::PairingReply { req, .. } => *req,
+            Answer::Challenge { .. }
+            | Answer::Welcome { .. }
+            | Answer::Added { .. }
+            | Answer::PairingRequest { .. }
+            | Answer::PairingClosed { .. } => None,
         }
     }
 }
@@ -456,7 +506,11 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
         Some(req) => Some(uint(req)?),
         None => None,
     };
-    Ok(match text(field(m, 1)?)? {
+    let kind = text(field(m, 1)?)?;
+    if let Some(answer) = pairing::decode(kind, req, m) {
+        return answer;
+    }
+    Ok(match kind {
         "challenge" => Answer::Challenge {
             relay_id: bytes(field(m, 4)?)?.to_vec(),
             nonce: fixed(field(m, 5)?)?,
