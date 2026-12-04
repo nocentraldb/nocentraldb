@@ -164,6 +164,11 @@ export const connect = async (
 
   let opened: Cbor;
   let member: string;
+  // The core's events between `open`'s answer and the handler below.
+  const early: Uint8Array[] = [];
+  let handle: (bytes: Uint8Array) => void = (bytes) => {
+    early.push(bytes);
+  };
   try {
     opened = await ask("open", {
       lock: JSON.stringify(options.lock),
@@ -173,6 +178,11 @@ export const connect = async (
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });
+    // Every event from here on is newer than the state `open` answered: a
+    // `sync`, `durability` or `view` that comes before the handler below
+    // exists, such as while the invitation is asked, waits for it instead
+    // of being dropped (NOC-783).
+    core.listen((bytes) => handle(bytes));
     // This member's id, which `db.member` gives at once (NOC-661 C). The
     // invitation call answers it in every tab, the owner's and the others'.
     member = ((await ask("invitation", {})) as { member?: string } | null)
@@ -267,7 +277,7 @@ export const connect = async (
   // Told when another worker took the database over (NOC-647).
   const reopenListeners = new Set<() => void>();
   let pending: Fold[] = [];
-  core.listen((bytes) => {
+  const heard = (bytes: Uint8Array) => {
     if (closed) return;
     const message = decode(bytes) as {
       event?: string;
@@ -343,7 +353,7 @@ export const connect = async (
     }
     if (pending.length === 0) queueMicrotask(flush);
     pending.push(...message.folds);
-  });
+  };
   // Re-runs, once, every subscription a batch of folds may have changed.
   const flush = () => {
     const folds = pending;
@@ -579,6 +589,11 @@ export const connect = async (
         );
   };
 
+  // Everything the handler calls exists now: it takes the events since
+  // `open`'s answer, then every later one.
+  handle = heard;
+  for (const bytes of early.splice(0)) heard(bytes);
+  reports.listening();
   // Every entry of the outbox is written before anything reads (NOC-655).
   if (outbox.on) await replayed;
   return {

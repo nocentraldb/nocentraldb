@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ncdb_core::change::WriterModel;
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Clock;
 use ncdb_core::ids::SpaceId as CoreSpaceId;
@@ -55,6 +56,11 @@ pub(crate) struct Inner {
     pub(crate) view: View,
     pub(crate) model: Arc<Model>,
     pub(crate) model_id: [u8; 16],
+    /// The lock the app opened the database with, as every change it seals
+    /// names it in key 64 (RFC 0002, "The writer's model"). Not `model`'s
+    /// id and version: while a rebuild runs, `model` is the one the
+    /// serving tables were folded by, narrowed to the app's lock (NOC-779).
+    pub(crate) writer: WriterModel,
     pub(crate) member: Secrets,
     /// What the database holds of its account: the account key, an
     /// agent's certificate, or nothing while it waits to be paired.
@@ -331,6 +337,14 @@ impl Db {
         opened.finish().await
     }
 
+    /// Opens the database with its keys in the key file the options name,
+    /// without the background work [`Opened::finish`] starts: a test reads
+    /// the view before a rebuild swaps it (NOC-719).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn open_without_rebuild(options: OpenOptions) -> Result<Db, Error> {
+        Ok(Db::open_with(options, None, &keys::store::platform)?.db)
+    }
+
     /// Opens the database without waiting; the caller awaits
     /// [`Opened::finish`] in a statement of its own, so that the keystore,
     /// which is not `Sync`, is not held across it and `Db::open` stays
@@ -475,7 +489,9 @@ impl Db {
         }
         ncdb_core::open_marks::mark("db.view");
         let origin = view.origin().map_err(view_error)?;
-        let model = Arc::new(crate::account::app_model(view.model()));
+        // The app reads by its own lock, and while a rebuild runs only
+        // what the tables that serve meanwhile hold alike (NOC-719).
+        let model = Arc::new(crate::account::app_model(&view.read_model()));
         let mut spaces: BTreeMap<_, _> = view
             .spaces()
             .map(|space| (space, SpaceState::from_log(&view, space, keys.member.key())))
@@ -494,6 +510,10 @@ impl Db {
             view,
             model,
             model_id: lock.model.id.0,
+            writer: WriterModel {
+                id: lock.model.id.0,
+                version: lock.model.version,
+            },
             member: keys.member,
             account: keys.account,
             code: keys.code,
@@ -588,8 +608,8 @@ struct Opened {
 impl Opened {
     /// Keeps the key record of a recovered waiting database, and puts its
     /// origin back when that fails (NOC-586), then starts the background
-    /// work: a rebuild of the view (RFC 0009, step 4), in a thread, which
-    /// wasm32 does not start yet, and the sync with a relay.
+    /// work: a rebuild of the view (RFC 0009, step 4), and the sync with a
+    /// relay.
     async fn finish(self) -> Result<Db, Error> {
         let Opened {
             db,
@@ -604,7 +624,6 @@ impl Opened {
                 return Err(error);
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
             sync::start(&db.inner, relay, page);

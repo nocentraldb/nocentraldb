@@ -17,7 +17,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ncdb_core::change::WriterModel;
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::view::{AdHocCopy, Field};
 
@@ -186,10 +185,7 @@ impl Spaces<'_> {
                 .map(|(name, value)| (name.as_str(), value.clone()));
             tx.create_at(source.object.collection(), source.copy, values)?;
         }
-        let writer = WriterModel {
-            id: inner.model.id,
-            version: inner.model.version,
-        };
+        let writer = inner.writer;
         let written = write_change(&mut inner, space, tx, writer, |_| Ok(()));
         #[cfg(ncdb_rich_text)]
         crate::rich_text_copy::release(&mut inner, &leased, written.is_ok())?;

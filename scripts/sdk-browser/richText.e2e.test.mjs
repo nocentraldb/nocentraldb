@@ -307,9 +307,9 @@ test("the package's own core holds rich text: a first document is written", asyn
 // against the real core, which keeps marks as Yrs does. A writer deletes a
 // whole bold run and only its text, as Yrs's writers do. The open binding
 // pulls it, Yjs deletes the empty pair of marks, and the binding writes
-// that back. Another writer, which opened before the write-back arrived,
-// places text exactly between the two marks. The core and the open
-// binding then read the same: the text is plain in both.
+// that back. Another writer places text exactly between the two marks, as
+// they stood before the write-back. The core and the open binding then
+// read the same: the text is plain in both.
 test("after text is placed between the marks of a deleted run, the core and an open binding read the same formatting", async () => {
   const { tab, errors } = await open(richTextServer);
   const marked = (() => {
@@ -349,21 +349,29 @@ test("after text is placed between the marks of a deleted run, the core and an o
           if (item.content.str === "bold") item.delete(tr);
         }
       });
-      await writer.close();
-      // Before the open binding's write-back arrives.
-      const placer = await at();
-      const marks = items(placer.doc).filter(
+      // The marks as the writer left them, before the open binding's
+      // write-back. A binding opened after the writer closes may already
+      // hold the write-back, which the open binding sends PAUSE_MS after
+      // it pulls, so the placer takes the marks from here (NOC-663).
+      const marks = items(writer.doc).filter(
         (item) => item.content instanceof Y.ContentFormat && !item.deleted,
       );
-      const [start, end] = [marks[0], marks[marks.length - 1]];
+      const [start, end] = [marks[0].id, marks[marks.length - 1].id];
+      const marksBefore = marks.map((item) => item.content.value);
+      await writer.close();
+      const placer = await at();
+      // Placed at the marks' ids, which the placer's document holds
+      // whether or not the write-back deleted them there.
       placer.doc.transact((tr) => {
         const doc = placer.doc;
+        const left = Y.getItemCleanEnd(tr, doc.store, start);
+        const right = Y.getItemCleanStart(tr, end);
         new Y.Item(
           Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID)),
-          start,
-          start.lastId,
-          end,
-          end.id,
+          left,
+          left.lastId,
+          right,
+          right.id,
           text(doc),
           null,
           new Y.ContentString("Z"),
@@ -373,7 +381,6 @@ test("after text is placed between the marks of a deleted run, the core and an o
       await new Promise((resolve) => setTimeout(resolve, 3000));
       const core = (await space.get(model.tasks, ids[0])).body;
       const shown = text(open.doc).toString();
-      const marksBefore = marks.map((item) => item.content.value);
       await open.close();
       await db.close();
       return { core, shown, marksBefore };

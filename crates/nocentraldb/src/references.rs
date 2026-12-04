@@ -16,7 +16,6 @@
 
 use std::collections::BTreeSet;
 
-use ncdb_core::change::WriterModel;
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::reference::MAX_TRACES;
 use ncdb_core::view::Field;
@@ -155,10 +154,7 @@ impl References<'_> {
             }
         }
         tx.edges_again(|collection, id| Object::read(&inner, space.0, collection, id))?;
-        let writer = WriterModel {
-            id: inner.model.id,
-            version: inner.model.version,
-        };
+        let writer = inner.writer;
         let written = write_change(&mut inner, space.0, tx, writer, |inner| {
             writable(inner, space)?;
             not_stopped(inner, space)
