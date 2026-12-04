@@ -33,6 +33,7 @@ mod logs;
 pub use log_table::StoredFrames;
 mod migrate;
 pub mod model;
+mod on_disk;
 mod origin;
 mod pending_links;
 mod pending_moves;
@@ -80,6 +81,7 @@ pub use model::{
     Direction, Field, FieldState, Index, Invalid, Model, PluginField, RESERVED, Reserved, Scope,
     reserved_name,
 };
+pub use on_disk::{RelayState, relay_state_at};
 pub use origin::Origin;
 pub use pending_moves::PendingMove;
 pub use person_key_records::PersonKeyRecord;

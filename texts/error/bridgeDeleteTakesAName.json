@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeDeleteTakesAName",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "deleteDatabase takes the name of a database in the browser, or under a native host",
+  "when": "The bridge, on a request from the TypeScript SDK: deleteDatabase (nc.deleteDatabase) without a name, or in a core that keeps no database at a name."
+}

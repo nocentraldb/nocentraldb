@@ -256,6 +256,12 @@ pub(crate) fn no_such_op(op: impl std::fmt::Display) -> String {
 pub(crate) const OPEN_TAKES_ANAME: &str =
     "in a Tauri app, open takes a name of 1 to 64 of a–z, 0–9, - and _, never inMemory or a path";
 
+/// `bridgeDeleteTakesAName` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: deleteDatabase (nc.deleteDatabase) without a name, or in a
+/// core that keeps no database at a name.
+pub(crate) const DELETE_TAKES_ANAME: &str =
+    "deleteDatabase takes the name of a database in the browser, or under a native host";
+
 /// `bridgeNotAChangeId` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: sync.isConfirmed (db.sync.isConfirmed) given a change that
 /// is not a change id.

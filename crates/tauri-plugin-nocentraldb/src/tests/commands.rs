@@ -18,14 +18,14 @@ use crate::{Builder, texts};
 
 /// A mock app with the plugin, whose capability grants `nocentraldb:default`
 /// to every window, local and remote pages alike.
-fn app(dir: &Dir) -> App<MockRuntime> {
+pub(super) fn app(dir: &Dir) -> App<MockRuntime> {
     let mut context = mock_context(noop_assets());
     *context.runtime_authority_mut() = RuntimeAuthority::new(
         BTreeMap::from([("nocentraldb".into(), manifest())]),
         Resolved::default(),
     );
     let app = mock_builder()
-        .plugin(Builder::new().dir(&dir.0).key_files().build())
+        .plugin(Builder::new().dir(&dir.0).key_files(&dir.0).build())
         .build(context)
         .expect("the app builds");
     app.add_capability(
@@ -40,11 +40,12 @@ fn app(dir: &Dir) -> App<MockRuntime> {
 /// permissions/default.toml.
 fn manifest() -> Manifest {
     let allow = |command: &str| {
+        let identifier = format!("allow-{}", command.replace('_', "-"));
         (
-            format!("allow-{command}"),
+            identifier.clone(),
             Permission {
                 version: None,
-                identifier: format!("allow-{command}"),
+                identifier,
                 description: None,
                 commands: Commands {
                     allow: vec![command.into()],
@@ -59,15 +60,23 @@ fn manifest() -> Manifest {
         default_permission: Some(PermissionSet {
             identifier: "default".into(),
             description: String::new(),
-            permissions: vec!["allow-open".into(), "allow-call".into()],
+            permissions: vec![
+                "allow-open".into(),
+                "allow-call".into(),
+                "allow-delete-database".into(),
+            ],
         }),
-        permissions: BTreeMap::from([allow("open"), allow("call")]),
+        permissions: BTreeMap::from([allow("open"), allow("call"), allow("delete_database")]),
         permission_sets: BTreeMap::new(),
         global_scope_schema: None,
     }
 }
 
-fn window(app: &App<MockRuntime>, label: &str, url: WebviewUrl) -> WebviewWindow<MockRuntime> {
+pub(super) fn window(
+    app: &App<MockRuntime>,
+    label: &str,
+    url: WebviewUrl,
+) -> WebviewWindow<MockRuntime> {
     WebviewWindowBuilder::new(app, label, url)
         .build()
         .expect("the window builds")

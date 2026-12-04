@@ -178,6 +178,7 @@
 mod account;
 mod ad_hoc;
 mod asks;
+mod delete;
 mod erase;
 mod erasures;
 mod events;
@@ -351,6 +352,9 @@ impl Bridge {
         let args = &owned;
         if call == "open" {
             return self.open(args).await;
+        }
+        if call == "deleteDatabase" {
+            return delete::delete(self, args).await;
         }
         let Some(db) = self.db.clone() else {
             return Err(Failed(

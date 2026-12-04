@@ -28,6 +28,7 @@ export interface Page {
 }
 
 const OPEN = "plugin:nocentraldb|open";
+const DELETE = "plugin:nocentraldb|delete_database";
 const CALL = "plugin:nocentraldb|call";
 
 /** The page of a browser document: `visibilitychange` to hidden and `pagehide`. */
@@ -53,6 +54,19 @@ export const documentPage = (): Page => ({
 /** An error the plugin gave as text, as the SDK's error. */
 const refused = (error: unknown): NcError =>
   error instanceof NcError ? error : new NcError("invalidValue", String(error));
+
+/** Sends the bridge's `deleteDatabase` request to the plugin, which answers it in the command's answer (NOC-531). */
+export const tauriDelete =
+  (ipc: Ipc) =>
+  async (request: Uint8Array): Promise<Uint8Array> => {
+    try {
+      return new Uint8Array(
+        (await ipc.invoke(DELETE, request, {})) as ArrayBuffer,
+      );
+    } catch (error) {
+      throw refused(error);
+    }
+  };
 
 /** A core of the app's Rust process, reached through `ipc` (RFC 0020). */
 export const tauriCore = (ipc: Ipc, page: Page = documentPage()): Core => {

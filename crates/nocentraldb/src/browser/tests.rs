@@ -12,7 +12,7 @@ use ncdb_core::view::View;
 use ncdb_core::view::browser::{Storage as Vfs, exists, install};
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use super::{Placed, place, release, valid_name};
+use super::{Placed, delete, place, release, valid_name};
 use crate::durability::Storage;
 use crate::error::ErrorCode;
 use crate::keys::Keys;
@@ -20,7 +20,7 @@ use crate::keys::Keys;
 const LOCK: &str = include_str!("../../tests/model/model.lock.json");
 
 /// A database name no other test uses.
-fn fresh(what: &str) -> String {
+pub(super) fn fresh(what: &str) -> String {
     let random = crate::keys::random();
     let tag: String = random[..6].iter().map(|b| format!("{b:02x}")).collect();
     format!("{what}-{tag}")
@@ -324,3 +324,7 @@ mod sync;
 /// loop (NOC-585).
 #[path = "relay_bound_tests.rs"]
 mod relay_bound;
+
+/// Deleting a closed database (NOC-531).
+#[path = "delete_tests.rs"]
+mod delete_tests;
