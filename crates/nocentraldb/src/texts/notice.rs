@@ -48,8 +48,8 @@ pub(crate) const AD_HOC_SPACE_CREATED: &str =
     "This space limits what the sub-agent can decrypt, not what a process running as the same user can read. Its copies keep no link to an object that was not copied, and no personal or plugin field.";
 
 /// `erased`: Db::erase returns it with the shreds it wrote, once per call, in
-/// every space of the database where a sign-off came for the person's keys.
-/// In a space this database holds, the shred reaches every member (RFC 0003,
+/// every space of the database where a sign-off came for the person's keys. In
+/// a space this database holds, the shred reaches every member (RFC 0003,
 /// "Shredding a person's key"); the limit is the spaces it does not hold.
 /// Carsten, 2026-11-15, NOC-326 (Q6); reworded by Carsten, 2026-12-04, NOC-735.
 pub(crate) const ERASED: &str =
