@@ -58,3 +58,194 @@ async fn a_phone_pairs_with_one_scan_and_the_answer_through_the_relay() {
     assert_eq!(notices[0].code, NoticeCode::DevicePaired);
     assert_eq!(phone.account().identity(), Some(identity));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_pairs_with_one_scan_as_an_agent() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let agent = Db::open(
+        OpenOptions::new(LOCK)
+            .in_memory()
+            .relay(&relay.url())
+            .pairing()
+            .agent(),
+    )
+    .await
+    .unwrap();
+    let wait = agent.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(agent.invitation());
+    laptop
+        .account()
+        .pair_through_relay(PairKind::Agent, &scanned)
+        .await
+        .unwrap();
+    let notices = wait.completed().await.unwrap();
+    assert_eq!(notices[0].code, NoticeCode::AgentPaired);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let phone = waiting(&relay.url()).await;
+    let scanned = now(phone.invitation());
+    let refused = laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::PairingExpired);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_new_device_takes_no_answer_from_another_account() {
+    let other = ed25519_dalek::SigningKey::from_bytes(&[0x42; 32]);
+    let allowed = std::collections::BTreeSet::from([other.verifying_key().to_bytes()]);
+    let relay = LocalRelay::server_for(None, allowed).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let options = OpenOptions::new(LOCK).in_memory().relay(&relay.url());
+    let stranger = Db::open_as(options, [0x43; 32], [0xc3; 32], other)
+        .await
+        .unwrap();
+    now(stranger.spaces().create()).unwrap();
+    synced(&stranger).await;
+
+    let phone = waiting(&relay.url()).await;
+    let wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(phone.invitation());
+    let refused = stranger
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::PairingExpired);
+    assert_eq!(phone.account().identity(), None);
+
+    laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap();
+    wait.completed().await.unwrap();
+    assert_eq!(phone.account().identity(), Some(identity));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawn_wait_fails_its_completion_and_takes_no_answer() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    wait.withdraw().await.unwrap();
+    let failed = wait.completed().await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::PairingExpired);
+    let scanned = now(phone.invitation());
+    let refused = laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::PairingExpired);
+    let again = phone.account().wait_for_pairing(&identity).await;
+    assert!(again.is_ok(), "a new wait after a withdrawal");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_with_an_identity_that_is_not_64_hex_digits_is_refused_before_the_relay() {
+    let relay = LocalRelay::server(None).await;
+    let phone = waiting(&relay.url()).await;
+    for identity in ["", "abc", &"g".repeat(64), &"a".repeat(63)] {
+        let refused = phone
+            .account()
+            .wait_for_pairing(identity)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::InvalidValue, "{identity:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_for_an_account_the_relay_does_not_serve_is_unknown_mailbox() {
+    let relay = LocalRelay::server(None).await;
+    let phone = waiting(&relay.url()).await;
+    let refused = phone
+        .account()
+        .wait_for_pairing(&"ab".repeat(32))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::UnknownMailbox);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_needs_no_device_of_the_account_to_have_followed() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    assert!(phone.account().wait_for_pairing(&identity).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_wait_or_request_while_one_is_open_is_refused_on_the_device() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let _wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let second = phone
+        .account()
+        .wait_for_pairing(&identity)
+        .await
+        .unwrap_err();
+    assert_eq!(second.code(), ErrorCode::NotAllowed);
+    let request = phone
+        .account()
+        .request_pairing(&identity)
+        .await
+        .unwrap_err();
+    assert_eq!(request.code(), ErrorCode::NotAllowed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_database_that_is_not_waiting_to_be_paired_waits_for_nothing() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let refused = laptop
+        .account()
+        .wait_for_pairing(&identity)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_device_that_holds_the_account_key_and_syncs_pairs_through_the_relay() {
+    let relay = LocalRelay::server(None).await;
+    let phone = waiting(&relay.url()).await;
+    let other = waiting(&relay.url()).await;
+    let scanned = now(other.invitation());
+    let refused = phone
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+    let alone = Db::open_as(
+        OpenOptions::new(LOCK).in_memory(),
+        [LAPTOP; 32],
+        [LAPTOP ^ 0x80; 32],
+        account(),
+    )
+    .await
+    .unwrap();
+    let refused = alone
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+}
