@@ -89,7 +89,12 @@ fn padded(size: usize, length: u16, data: &[u8]) -> Vec<u8> {
 fn open_request(plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
     let key = MailboxKey::derive(&account());
     let info = mailbox::request_info(&identity(), 2);
-    mailbox::open_request(&key, &identity(), 2, &sealed(plaintext, &info, &key.public()))
+    mailbox::open_request(
+        &key,
+        &identity(),
+        2,
+        &sealed(plaintext, &info, &key.public()),
+    )
 }
 
 fn open_answer(plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
