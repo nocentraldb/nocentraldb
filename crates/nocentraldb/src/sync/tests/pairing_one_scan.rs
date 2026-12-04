@@ -85,9 +85,9 @@ async fn an_agent_pairs_with_one_scan_as_an_agent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired() {
+async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired_and_the_member_stays_added() {
     let relay = LocalRelay::server(None).await;
-    let (laptop, _) = laptop(&relay).await;
+    let (laptop, project) = laptop(&relay).await;
     let phone = waiting(&relay.url()).await;
     let scanned = now(phone.invitation());
     let refused = laptop
@@ -96,6 +96,10 @@ async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired() {
         .await
         .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::PairingExpired);
+    // The RFC's step order: the pairing added the new device to the spaces
+    // before the relay refused the answer (pm, 2026-12-04, NOC-733).
+    let members = now(project.members().list()).unwrap();
+    assert!(members.iter().any(|member| member.id == scanned.member()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
