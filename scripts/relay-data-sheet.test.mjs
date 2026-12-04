@@ -134,6 +134,15 @@ test("it names the pairing mailbox of RFC 0019, on SQLite and on AWS (NOC-785)",
   assert.match(follows, /not kept|never kept/);
   assert.match(follows, /crates\/ncdb-relay-lambda\/src\/dynamo\.rs/);
 
+  const logs = row(/logs/, "the relay's logs");
+  assert.match(logs, /sealed request, a sealed answer or a record's bytes/);
+  cites(logs, "what-the-relay-sees");
+
+  const addresses = row(/network address/, "network addresses");
+  assert.match(addresses, /pairing/i);
+  assert.match(addresses, /earlier/);
+  cites(addresses, "what-the-relay-sees");
+
   const backups = row(/backup/, "backups");
   assert.match(backups, /`pairing` table/);
   assert.match(backups, /35 days/);
@@ -150,6 +159,11 @@ test("it says plainly that the operator never sees content or keys", () => {
 
 test("it names the gaps where no RFC text decides, for pm to ticket", () => {
   const gaps = section(sheet(), "where-the-rfcs-say-nothing-yet");
+  assert.match(
+    gaps,
+    /\*\*When a mailbox record goes\.\*\*[^\n]*until then the record stays[^\n]*\(NOC-526\)/,
+    "the mailbox record gap says the record stays, and cites NOC-526",
+  );
   assert.ok(
     gaps.split("\n").filter((l) => l.startsWith("- ")).length >= 3,
     "at least three gaps, one per bullet",
