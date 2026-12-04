@@ -233,6 +233,7 @@ RFC 0007 estimates about 10 USD a month for a small team. The stack holds:
 - **Two alarms on the function,** one for errors and one for throttles. They mail through SNS.
 - **The orphan sweep,** which deletes frames in S3 that no change holds and that are older than a day (RFC 0007, "How large changes go to S3"). It runs every hour at :17, in runs that stop 5 seconds before the function's 29-second timeout and continue where the last stopped, and starts a new pass at most once a day (NOC-293). Each run writes two log lines, `{"sweep":"orphans","phase":"start",…}` and `…"phase":"end",…,"pass":"paused"` (or `"completed"`, `"skipped"`). A failed run counts as an error of the function, so the error alarm mails you. `SweepUnfinished` mails you within the hour when a run started and never ended, and `SweepPassOverdue` when no pass completed in two days.
 - **The function's logs,** kept 14 days, or the longer period of `logRetentionDays`. They hold ids, sizes, codes and times; no content and no keys.
+- **Pairing a device through the relay** ([RFC 0019, "In the backend"](rfc/0019-pairing-through-the-relay.md#in-the-backend)) costs a few writes to the table `pairing` and a few Lambda invocations, well under a cent, and nothing while nobody pairs. It changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](rfc/0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long.
 
 ## Use the relay in your own stack
 

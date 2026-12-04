@@ -17,7 +17,8 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 
 use aws_lambda_events::apigw::ApiGatewayWebsocketProxyRequest;
-use ncdb_relay::store::{RelayStore, StoreError};
+use ncdb_relay::store::StoreError;
+use ncdb_relay::store::pairing::PairingStore;
 use serde_json::Value;
 
 use crate::connections::{ConnectionApi, Connections};
@@ -133,7 +134,7 @@ pub async fn invoke<S, C, A, U, W>(
     log: &(dyn Fn(&str) + Sync),
 ) -> bool
 where
-    S: RelayStore,
+    S: PairingStore,
     C: Connections,
     A: ConnectionApi,
     U: Urls<S>,

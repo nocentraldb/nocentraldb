@@ -6,7 +6,10 @@
 //! The rules: a stored connection reads back as stored, and is gone once
 //! its record expired; a subscription lists under its space; a connection
 //! that acts as a member lists under that member; `remove` takes the
-//! connection and all its subscriptions; and `subscribe` again replaces.
+//! connection and all its subscriptions; and `subscribe` again replaces. A
+//! connection follows at most one mailbox (RFC 0019, "In the protocol"):
+//! it lists under that mailbox's identity until it unfollows, follows
+//! another, or is removed, and an ended follow is never kept.
 
 use ncdb_core::ids::{MemberId, SpaceId};
 use ncdb_relay::store::Epoch;
@@ -147,6 +150,35 @@ pub async fn run<C: Connections>(store: &C, tag: &str) {
     assert_eq!(store.get(&id(5)).await.unwrap(), None);
     assert!(listed(store.subscribers(space).await.unwrap()).is_empty());
     assert!(!store.of_member(member).await.unwrap().contains(&id(5)));
+
+    // A connection follows one mailbox; following another replaces it,
+    // and unfollowing or removing the connection ends it.
+    let account = [0x66; 32];
+    let another = [0x77; 32];
+    let followers = |found: Vec<String>| -> Vec<String> {
+        sorted(found.into_iter().filter(|c| c.starts_with(tag)).collect())
+    };
+    assert_eq!(store.following(&id(2)).await.unwrap(), None);
+    store.follow(&id(2), account).await.unwrap();
+    store.follow(&id(3), account).await.unwrap();
+    assert_eq!(store.following(&id(2)).await.unwrap(), Some(account));
+    assert_eq!(
+        followers(store.followers(account).await.unwrap()),
+        [id(2), id(3)]
+    );
+    store.follow(&id(3), another).await.unwrap();
+    assert_eq!(followers(store.followers(account).await.unwrap()), [id(2)]);
+    assert_eq!(followers(store.followers(another).await.unwrap()), [id(3)]);
+    store.unfollow(&id(3)).await.unwrap();
+    assert_eq!(store.following(&id(3)).await.unwrap(), None);
+    assert!(followers(store.followers(another).await.unwrap()).is_empty());
+    // A connection whose record ran out follows nothing.
+    store.follow(&id(5), account).await.unwrap();
+    assert_eq!(store.following(&id(5)).await.unwrap(), None);
+    assert_eq!(followers(store.followers(account).await.unwrap()), [id(2)]);
+    store.remove(&id(2)).await.unwrap();
+    assert_eq!(store.following(&id(2)).await.unwrap(), None);
+    assert!(followers(store.followers(account).await.unwrap()).is_empty());
 
     for n in 1..=5 {
         store.remove(&id(n)).await.unwrap();
