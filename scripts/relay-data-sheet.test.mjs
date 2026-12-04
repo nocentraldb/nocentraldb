@@ -25,6 +25,8 @@ const tableRows = (markdown) => {
   );
 };
 
+const RFC19 = "docs/rfc/0019-pairing-through-the-relay.md";
+
 const sheet = () => read(SHEET);
 const rows = () => tableRows(section(sheet(), "what-the-relay-keeps"));
 
@@ -47,7 +49,7 @@ test("the table names each item, why, how long, where to change it, and its sour
       assert.ok(cell.length > 0, `no empty cell: ${row[0]}`);
     assert.match(
       row[4],
-      /\]\(rfc\/00(01|02|03|07|08|10|15)-[^)]+#[^)]+\)/,
+      /\]\(rfc\/00(01|02|03|07|08|10|15|19)-[^)]+#[^)]+\)/,
       `${row[0]} cites an RFC section`,
     );
   }
@@ -92,10 +94,50 @@ test("every retention period the sheet states stands in the RFC it comes from", 
   for (const period of found) {
     assert.ok(
       rfc7.includes(period) ||
-        read("docs/rfc/0015-relay-admission.md").includes(period),
-      `${period} in the sheet stands in RFC 0007 or RFC 0015`,
+        read("docs/rfc/0015-relay-admission.md").includes(period) ||
+        read(RFC19).includes(period),
+      `${period} in the sheet stands in RFC 0007, RFC 0015 or RFC 0019`,
     );
   }
+});
+
+test("it names the pairing mailbox of RFC 0019, on SQLite and on AWS (NOC-785)", () => {
+  const row = (pattern, what) => {
+    const found = rows().find((r) => pattern.test(r[0].toLowerCase()));
+    assert.ok(found, `a row for ${what}`);
+    return found.join(" | ");
+  };
+  const cites = (text, anchor) =>
+    assert.match(
+      text,
+      new RegExp(`\\]\\(rfc/0019-pairing-through-the-relay\\.md#${anchor}\\)`),
+      `cites RFC 0019, ${anchor}`,
+    );
+
+  const record = row(/mailbox record/, "the mailbox record per account");
+  cites(record, "the-mailbox-key");
+  assert.match(record, /highest statement number/);
+
+  const requests = row(
+    /pairing requests/,
+    "sealed pairing requests and answers",
+  );
+  assert.match(requests, /answer/);
+  assert.match(requests, /10 minutes/);
+  assert.ok(read(RFC19).includes("10 minutes"), "RFC 0019 states 10 minutes");
+  assert.match(requests, /SQLite/);
+  assert.match(requests, /AWS/);
+  cites(requests, "how-long-a-request-lives");
+
+  const follows = row(/follows/, "which mailbox a connection follows");
+  assert.match(follows, /keepConnectionRecordsDays/);
+  assert.match(follows, /not kept|never kept/);
+  assert.match(follows, /crates\/ncdb-relay-lambda\/src\/dynamo\.rs/);
+
+  const backups = row(/backup/, "backups");
+  assert.match(backups, /`pairing` table/);
+  assert.match(backups, /35 days/);
+  cites(backups, "what-the-relay-sees");
 });
 
 test("it says plainly that the operator never sees content or keys", () => {
