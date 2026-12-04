@@ -38,6 +38,10 @@ pub struct OpenOptions {
     pub(crate) browser: Option<String>,
     /// The app's function that fetches an admission (RFC 0015).
     pub(crate) admission: Option<crate::admission::Fetch>,
+    /// Whether a page opened the database, in a browser's worker or a
+    /// Tauri app, through the bridge: its reconnects wait at most 5 s
+    /// (Carsten, 2026-12-02, NOC-757).
+    pub(crate) page: bool,
 }
 
 impl OpenOptions {
@@ -58,6 +62,7 @@ impl OpenOptions {
             pairing: false,
             recover: None,
             plugins: Vec::new(),
+            page: false,
             joins_account: false,
             sub_agent: false,
             #[cfg(target_arch = "wasm32")]

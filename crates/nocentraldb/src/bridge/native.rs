@@ -210,6 +210,8 @@ pub(super) async fn open(bridge: &mut Bridge, args: &Value) -> Result<(Db, Asks)
         None => {
             let asks = Asks::default();
             let mut options = OpenOptions::new(&lock).path(databases.0.dir.join(&name));
+            // A page of a Tauri app opens it (NOC-757).
+            options.page = true;
             if let Some(key_file) = databases.key_file(&name) {
                 if let Some(keys) = key_file.parent() {
                     std::fs::create_dir_all(keys).map_err(|error| {

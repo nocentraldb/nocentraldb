@@ -158,6 +158,17 @@ impl SyncReport<'_> {
     pub fn current(&self) -> SyncStatus {
         status(&self.db.lock())
     }
+
+    /// Tells the sync that the network came back, as a page's `online`
+    /// or its becoming visible again says: a wait between two attempts
+    /// ends after 0–1 s of jitter, and the backoff starts over (Carsten,
+    /// 2026-12-02, NOC-757). A connection that is up is kept.
+    #[cfg_attr(not(any(test, feature = "bridge")), allow(dead_code))]
+    pub(crate) fn network_returned(&self) {
+        if let Some(sync) = self.db.lock().sync.as_ref() {
+            sync.back.send_replace(());
+        }
+    }
 }
 
 /// The sync status of the database `inner`.
@@ -266,6 +277,12 @@ pub(crate) struct SyncState {
     /// Tells the sync thread that the database wrote; dropped with the
     /// database, which ends the thread.
     wake: watch::Sender<()>,
+    /// Tells the sync thread that the network came back
+    /// ([`SyncReport::network_returned`]).
+    back: watch::Sender<()>,
+    /// The longest wait between two attempts: 5 s in a browser and for a
+    /// page of a Tauri app, a few minutes elsewhere (`run`; NOC-757).
+    pub(crate) longest: std::time::Duration,
     /// Whether the app paused syncing, which the sync thread watches.
     pub(crate) pause: watch::Sender<bool>,
     /// Set by a pause, cleared only by the sync thread once it dropped the
@@ -278,7 +295,11 @@ pub(crate) struct SyncState {
 }
 
 impl SyncState {
-    fn new(wake: watch::Sender<()>, pause: watch::Sender<bool>) -> SyncState {
+    fn new(
+        wake: watch::Sender<()>,
+        back: watch::Sender<()>,
+        pause: watch::Sender<bool>,
+    ) -> SyncState {
         SyncState {
             connection: Connection::Connecting,
             epoch_changed: false,
@@ -303,6 +324,8 @@ impl SyncState {
             too_early_retry: TOO_EARLY_RETRY,
             retries: BTreeMap::new(),
             wake,
+            back,
+            longest: run::LONGEST,
             pause,
             halted: false,
             mailbox: crate::mailbox::State::new(),

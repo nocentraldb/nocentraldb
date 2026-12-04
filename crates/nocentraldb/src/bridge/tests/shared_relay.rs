@@ -78,3 +78,19 @@ fn the_first_session_with_a_relay_function_gets_the_asks_and_the_next_one_after_
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+fn a_tauri_page_opens_its_database_with_reconnects_at_most_5_s_apart() {
+    let dir = Dir::new("page-cap");
+    let databases = Databases::with_key_files(&dir.0);
+    let mut session = databases.session();
+    let mut args = page("notes");
+    args.push(("relay", text("ws://127.0.0.1:9")));
+    ok(&mut session, "open", map(&args));
+    let db = session.db.as_ref().expect("an open database");
+    let longest = crate::db::lock(&db.inner)
+        .sync
+        .as_ref()
+        .map(|sync| sync.longest);
+    assert_eq!(longest, Some(std::time::Duration::from_secs(5)));
+}

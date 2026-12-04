@@ -202,22 +202,27 @@ async fn serve_on(
 }
 
 /// A TCP proxy in front of the server. Cut, it drops every connection
-/// through it and refuses new ones, as a lost network would.
+/// through it and refuses new ones, as a lost network would. Stalled, it
+/// keeps every connection open and takes new ones, but passes nothing on,
+/// as a network that drops packets without a close does (NOC-737).
 pub struct Proxy {
     pub addr: SocketAddr,
     target: Arc<Mutex<SocketAddr>>,
     up: Arc<AtomicBool>,
+    stalled: Arc<AtomicBool>,
     links: Arc<Mutex<Vec<JoinHandle<()>>>>,
     /// What [`Proxy::slow`] set, in milliseconds.
     latency: Arc<AtomicU64>,
 }
 
 /// Forwards what `from` reads to `to`, each read held back by the
-/// proxy's latency at the time, until either side closes.
+/// proxy's latency at the time, and while the proxy is stalled, until
+/// either side closes.
 async fn forward(
     mut from: tokio::net::tcp::OwnedReadHalf,
     mut to: tokio::net::tcp::OwnedWriteHalf,
     latency: Arc<AtomicU64>,
+    stalled: Arc<AtomicBool>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut buffer = vec![0; 64 * 1024];
@@ -229,6 +234,9 @@ async fn forward(
         let millis = latency.load(Ordering::SeqCst);
         if millis > 0 {
             tokio::time::sleep(Duration::from_millis(millis)).await;
+        }
+        while stalled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         if to.write_all(&buffer[..n]).await.is_err() {
             break;
@@ -245,6 +253,8 @@ impl Proxy {
         let up = Arc::new(AtomicBool::new(true));
         let links = Arc::new(Mutex::new(Vec::new()));
         let latency = Arc::new(AtomicU64::new(0));
+        let stalled = Arc::new(AtomicBool::new(false));
+        let accept_stalled = stalled.clone();
         let (accept_target, accept_up, accept_links) = (target.clone(), up.clone(), links.clone());
         let accept_latency = latency.clone();
         tokio::spawn(async move {
@@ -257,13 +267,14 @@ impl Proxy {
                 }
                 let target = *accept_target.lock().unwrap();
                 let latency = accept_latency.clone();
+                let stalled = accept_stalled.clone();
                 let link = tokio::spawn(async move {
                     if let Ok(outbound) = TcpStream::connect(target).await {
                         let (from_member, to_member) = inbound.into_split();
                         let (from_relay, to_relay) = outbound.into_split();
                         tokio::join!(
-                            forward(from_member, to_relay, latency.clone()),
-                            forward(from_relay, to_member, latency),
+                            forward(from_member, to_relay, latency.clone(), stalled.clone()),
+                            forward(from_relay, to_member, latency, stalled),
                         );
                     }
                 });
@@ -274,6 +285,7 @@ impl Proxy {
             addr,
             target,
             up,
+            stalled,
             links,
             latency,
         }
@@ -297,6 +309,17 @@ impl Proxy {
     /// Leads new connections to the server at `target`.
     fn lead_to(&self, target: SocketAddr) {
         *self.target.lock().unwrap() = target;
+    }
+
+    /// Passes nothing on, either way, on any connection, old or new, and
+    /// closes none, until [`Proxy::unstall`].
+    pub fn stall(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
+    }
+
+    /// Passes everything on again.
+    pub fn unstall(&self) {
+        self.stalled.store(false, Ordering::SeqCst);
     }
 
     /// Lets connections through again.
