@@ -8,11 +8,11 @@ It builds on the relay of [RFC 0007](0007-relay.md), whose large changes already
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0022 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft, for the owner to decide. It adds a sealed format, messages and errors to the relay protocol, two control entry types, a field type and public names to both SDKs, and storage and cost at the relay, which GENESIS.md reserves for the owner. The owner scheduled the draft on 2026-12-04; building waits for the decided RFC and the owner's slot, after hardening. Every choice names its options and a recommendation; [Questions for the owner](#questions-for-the-owner) lists them, Q1 to Q15. The text below describes the recommended answers.
+**Status.** Draft, for the owner to decide. It adds a sealed format, messages and errors to the relay protocol, two control entry types, a field type and public names to both SDKs, and storage and cost at the relay, which GENESIS.md reserves for the owner. The owner scheduled the draft on 2026-12-04; building waits for the decided RFC and the owner's slot, after hardening. Every choice names its options and a recommendation; [Questions for the owner](#questions-for-the-owner) lists them, Q1 to Q16. The text below describes the recommended answers.
 
 **At 0.1.** Not built. No release has a field for files, and rich text has no embeds; the [follow-up tickets](#follow-up-tickets) build them once the owner decides.
 
-**Out of scope.** Thumbnails and previews that the core computes. Streaming a file while it is written, which is the stream field type's (`nc.stream`, reserved). Exchanging files directly between members in island mode, which waits for the RFC on finding members (RFC 0007). Deleting a whole space and its files, which the draft RFC 0014 designs. Dropping files from history on compaction, which the compaction RFC (NOC-546) weighs. How an agent's MCP tools hand a file to a model ([RFC 0017](0017-mcp-server.md)).
+**Out of scope.** Thumbnails and previews that the core computes. Streaming a file while it is written, which is the stream field type's (`nc.stream`, reserved). Exchanging files directly between members in island mode, which waits for the RFC on finding members (RFC 0007). Deleting a whole space, which the draft RFC 0014 designs. Compaction, which the compaction RFC (NOC-546) designs. How an agent's MCP tools hand a file to a model ([RFC 0017](0017-mcp-server.md)).
 
 ## Summary
 
@@ -112,7 +112,7 @@ reference (CBOR map, argument 1 of a set)
 
 Keys 6 to 63 are "must understand" and keys from 64 up "may ignore", as in RFC 0004's arguments. Clearing the field writes `null`.
 
-- **It can be personal.** `nc.file().personal({ person })` seals the reference under the person key, as [RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value) seals any basic value: the sealed value's plaintext is the reference's canonical CBOR. A scan of a passport or a profile photo is then erased with the person ([Erasure](#erasure)). This widens [RFC 0005, "Two limits"](0005-schema-and-model-lock.md#two-limits), which allows only the basic values `nc.string`, `nc.int`, `nc.float`, `nc.boolean` and `nc.oneOf` to be personal, by one more basic value.
+- **It can be personal.** `nc.file().personal({ person })` seals the reference under the person key, as [RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value) seals any basic value: the sealed value's plaintext is the reference's canonical CBOR. A scan of a passport or a profile photo is then erased with the person ([Erasure](#erasure)). This widens [RFC 0005, "What the build checks"](0005-schema-and-model-lock.md#what-the-build-checks), which allows only the basic values `nc.string`, `nc.int`, `nc.float`, `nc.boolean` and `nc.oneOf` to be personal, by one more basic value.
 - **It cannot be indexed** in v1. An index on a file's name or size can come later.
 - **It reads as plain data.** `space.get` gives `{ id, name, type, size }`: the file id as 64 lowercase hex digits, the name, the media type and the size. The file key never reaches the app ([RFC 0003, "How the SDK hides keys"](0003-keys-and-cryptography.md#how-the-sdk-hides-keys)).
 
@@ -130,7 +130,7 @@ An embed that names an object, not a file, keeps each mechanism in one place: th
 
 The relay keeps a **file store** for each space, beside the log. A file is not a change: it has no position, no author sequence and no place in any member's fold. Only the reference, inside a change, says which object holds it. A file in the log, as a run of changes of up to 16 MiB each, was not taken (Q1): it could never be deleted, and every member that joins would download every file before it could read the space. Files kept outside NoCentralDB, in the app's own storage with the key in a field, were not taken either: the developer would handle keys, storage and their deletion.
 
-Four requests join [RFC 0007's protocol](0007-relay.md#the-protocol), each a message of its own on the member's connection:
+Three requests join [RFC 0007's protocol](0007-relay.md#the-protocol), each a message of its own on the member's connection:
 
 ```text
 member → relay   file-upload   {req, space, id, size}
@@ -180,7 +180,7 @@ The reference is in the member's view as soon as the change that carries it is f
 
 When an object with a file field moves to another space ([RFC 0016](0016-moving-an-object.md)) or a parent copies it into an ad-hoc space ([RFC 0003, "Sub-agents get an ad-hoc space"](0003-keys-and-cryptography.md#sub-agents-get-an-ad-hoc-space)), the member that moves or copies it seals the file again under a new file key, uploads it to the other space, and writes the new reference. The move or copy waits until the member holds the file, and is refused with `fileNotHere` when it cannot fetch it. The file stays in the old space's store, as the old values stay in its log.
 
-A new key and a new id keep the relay from seeing that two spaces hold the same file. Carrying the same sealed file, with its id and key, was not taken: the relay could link the two spaces by the id, and a copy into an ad-hoc space would hand the sub-agent a key that also opens the file in its parent's space.
+A new key and a new id keep the relay from seeing that two spaces hold the same file. Carrying the same sealed file, with its id and key, was not taken (Q16): the relay could link the two spaces by the id, and a copy into an ad-hoc space would hand the sub-agent a key that also opens the file in its parent's space.
 
 An embed in rich text names the object in its own space. When the document moves and the file's object does not, a member of the new space that is not a member of the old one sees the embed as not accessible, as it sees a reference into another space ([RFC 0004, "How a reference resolves"](0004-merge-rules-basic-types.md#how-a-reference-resolves)). An app moves the file's objects with the document.
 
@@ -192,9 +192,9 @@ A deleted object can be restored, and edits to it become visible again ([RFC 000
 
 ### A file deletion
 
-A file goes only through a **file deletion**: a control change, so that the relay can read and check it without a key, and every member reaches the same verdict, as for a shred entry ([RFC 0008, "Shred entry"](0008-membership.md#shred-entry)). It cannot be undone, so it follows the shred's rules (Q9): a writer performs it, and a second account that holds an admin member in the space signs it off; in a space whose members all belong to one account, that account signs it off itself and the deletion is provisional for 7 days, and can be taken back until a decision finalizes it ([RFC 0008, "A provisional erasure in a space with one account"](0008-membership.md#a-provisional-erasure-in-a-space-with-one-account)). GENESIS.md asks this of every job that cannot be undone. The SDK never writes a file deletion on its own: the app asks for it, for example when a person empties the trash.
+A file goes only through a **file deletion**: a control change, so that the relay can read and check it without a key, and every member reaches the same verdict, as for a shred entry ([RFC 0008, "Shred entry"](0008-membership.md#shred-entry)). It cannot be undone, so it follows the shred's rules (Q9): a writer performs it, and a second account that holds an admin member in the space signs it off, or, when the only admin account is the performer's, a second account that holds a writer member; in a space whose members all belong to one account, that account signs it off itself and the deletion is provisional for 7 days, and can be taken back until a decision finalizes it ([RFC 0008, "A provisional erasure in a space with one account"](0008-membership.md#a-provisional-erasure-in-a-space-with-one-account)). GENESIS.md asks this of every job that cannot be undone. The SDK never writes a file deletion on its own: the app asks for it, for example when a person empties the trash.
 
-Two entry types join RFC 0008's table, after the draft RFC 0014's 9 and 10:
+Two entry types join RFC 0008's table. This draft numbers them 11 and 12 and leaves 9 and 10 to the draft RFC 0014, which is parked (Q14):
 
 ```text
 file deletion (entry type 11)
@@ -316,16 +316,17 @@ Each question names its options; the first is the recommendation, which the text
 - **Q3. How are the chunks sealed?** (a) 64 KiB chunks, XChaCha20-Poly1305 with a random nonce each, the index and a last flag in the associated data; (b) libsodium's `secretstream`; (c) one AEAD over the whole file.
 - **Q4. How is a file padded?** (a) Padmé; (b) to a multiple of 64 KiB; (c) not at all.
 - **Q5. How large may a file be?** (a) 100 MiB; (b) 16 MiB; (c) 1 GiB, with multipart uploads.
-- **Q6. Which member fetches which file?** (a) Every member every file, with `files: "onDemand"` as a choice per database; (b) on demand by default; (c) a choice per field in the schema.
+- **Q6. Which member fetches which file?** (a) Every member every file, with `files: "onDemand"` as a choice per database; (b) on demand by default; (c) a choice per field in the schema. In each, `deleted` and `erased` are shared state and the other states are local information.
 - **Q7. Which field types?** (a) `nc.file()`, a basic value that can be personal; (b) also `nc.files()`, a set of files; (c) `nc.image()` beside `nc.file()`.
-- **Q8. What does a rich-text embed hold?** (a) A reference to an object with a file field; (b) the file's reference itself.
-- **Q9. How is a file deleted?** (a) A file deletion signed off like an erasure, provisional for 7 days in a space with one account; (b) by any writer alone; (c) by any admin alone; (d) not at all until compaction or the space's deletion.
+- **Q8. What does a rich-text embed hold?** (a) A reference to an object with a file field, which `fromMarkdown` accepts in the form `![alt](ncdb:<space id>/<object id>/<field>)`, though it refuses every image today (NOC-588); (b) the file's reference itself.
+- **Q9. How is a file deleted?** Deleting its object or replacing it keeps the file's bytes in the file store, in every option. (a) A file deletion signed off like an erasure, by the shred's rules, provisional for 7 days in a space with one account; (b) by any writer alone; (c) by any admin alone; (d) not at all until compaction or the space's deletion.
 - **Q10. Does an erasure delete a personal file's bytes?** (a) Yes, at members and at the relay, which then learns which files belonged to the person; (b) no, the files stay as unreadable ciphertext.
 - **Q11. How is the store bounded?** (a) A limit of stored bytes per identity, over the spaces it created, in its admission, 5 GiB by default; (b) a limit per space; (c) none until RFC 0015's quota design.
 - **Q12. The names.** `nc.file`, `ncdb/file`, `space.files.add`, `open`, `subscribe` and `delete`, the states `here`, `fetching`, `waiting`, `deleted`, `erased` and `damaged`, the option `files: "onDemand"`, the errors `fileTooLarge`, `fileNotHere` and `fileQuota`, the node `ncFile`, the extension `NcFile` and the Markdown form `![alt](ncdb:<space id>/<object id>/<field>)`.
 - **Q13. How does the relay check an upload?** (a) S3 checks the checksum, and the relay reads it back; (b) the relay reads and hashes every upload; (c) it does not check, and members find a damaged file.
-- **Q14. Does a file deletion take entry types 11 and 12,** after the draft RFC 0014's 9 and 10? If RFC 0014 is not decided first, its numbers move down.
+- **Q14. Which entry types does a file deletion take?** (a) 11 and 12, leaving 9 and 10 to the parked draft RFC 0014; (b) 9 and 10, with RFC 0014 renumbered when it resumes.
 - **Q15. How does an app write many files?** (a) `space.files.add` once per file, run at the same time, and one `write` that sets them all, with one upload per file; (b) also a call that seals a list of files, `space.files.addAll`, and relay requests that take a list.
+- **Q16. What does a move or a copy do with a file?** (a) The member seals the file again under a new file key, uploads it to the other space and writes the new reference; (b) it carries the same reference and uploads the same sealed file, which lets the relay link the two spaces by its id.
 
 ## Agreement with GENESIS.md
 
@@ -341,7 +342,7 @@ Each question names its options; the first is the recommendation, which the text
 Once the owner decides, in order:
 
 1. **A spike:** a presigned S3 PUT that fixes the SHA-256 checksum, from a browser with CORS; sealing and opening 100 MiB in chunks in a browser tab and on a phone, with the memory measured; and a test vector of the sealed file with independent libraries.
-2. **The decided RFCs.** RFC 0003 gains the file key and the sealed file's format; RFC 0004 the file field's value; RFC 0005 `nc.file` and its personal form; RFC 0007 the four requests, the errors, the `files` table and the sweep after a new epoch; RFC 0008 entry types 11 and 12; RFC 0009 the calls, the states, the option, the errors and the erasure request's file ids; RFC 0013 the `ncFile` node, its Markdown form and `fromMarkdown`; RFC 0015 `fileBytes`; RFC 0016 moving an object with a file.
+2. **The decided RFCs.** RFC 0003 gains the file key and the sealed file's format; RFC 0004 the file field's value; RFC 0005 `nc.file` and its personal form; RFC 0007 the three requests, the errors, the `files` table and the sweep after a new epoch; RFC 0008 entry types 11 and 12; RFC 0009 the calls, the states, the option, the errors and the erasure request's file ids; RFC 0013 the `ncFile` node, its Markdown form and `fromMarkdown`; RFC 0015 `fileBytes`; RFC 0016 moving an object with a file.
 3. **The core:** the sealed format, the member's file store and fetching, the reference, and the fold of a file deletion and its decision.
 4. **The relay:** the requests on SQLite and on AWS, the quota and the restore steps.
 5. **Both SDKs**, then **`NcFile`** in `@nocentraldb/tiptap`.
@@ -352,7 +353,7 @@ The build will be tested as every field type and relay request is: the convergen
 
 ## How this RFC relates to the others
 
-It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and its personal value, stores them beside [RFC 0007](0007-relay.md)'s log in its S3 bucket, merges the reference as [RFC 0004](0004-merge-rules-basic-types.md)'s basic value, declares it with [RFC 0005](0005-schema-and-model-lock.md)'s schema, adds control entries to [RFC 0008](0008-membership.md), keeps files beside [RFC 0006](0006-local-view.md)'s database, adds calls to [RFC 0009](0009-sdk-api.md), embeds files in [RFC 0013](0013-rich-text.md)'s documents, bounds them with [RFC 0015](0015-relay-admission.md)'s admission, and moves them with [RFC 0016](0016-moving-an-object.md). It takes entry types after those of the draft RFC 0014, whose deletion of a space deletes the space's files too, once both are decided.
+It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and its personal value, stores them beside [RFC 0007](0007-relay.md)'s log in its S3 bucket, merges the reference as [RFC 0004](0004-merge-rules-basic-types.md)'s basic value, declares it with [RFC 0005](0005-schema-and-model-lock.md)'s schema, adds control entries to [RFC 0008](0008-membership.md), keeps files beside [RFC 0006](0006-local-view.md)'s database, adds calls to [RFC 0009](0009-sdk-api.md), embeds files in [RFC 0013](0013-rich-text.md)'s documents, bounds them with [RFC 0015](0015-relay-admission.md)'s admission, and moves them with [RFC 0016](0016-moving-an-object.md). It leaves entry types 9 and 10 to the draft RFC 0014; if both are decided, a deletion of a space has to delete the space's files too.
 
 ## History
 
