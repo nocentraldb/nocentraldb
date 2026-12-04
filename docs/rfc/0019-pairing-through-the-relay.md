@@ -160,7 +160,7 @@ aad        = empty
 sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (366 bytes)                   398 bytes
 ```
 
-350 bytes hold the longest answer, a device's with a link, so every answer has the same size too. The `info` names the member id, which both ways know before the answer is sealed: in the one-scan way there is no request, and a member waits for at most one answer at a time. For a device, the account key inside stays sealed to the same agreement key under RFC 0003's `info` label `"nocentraldb/account-key"`; the outer seal hides the certificate, the account key statement and the kind from the relay. The new device opens the answer, refuses one whose recovery key is not the identity it asked for or waits for with `invalidCertificate`, and completes the pairing with RFC 0010's checks.
+350 bytes hold the longest answer, a device's with a link, so every answer has the same size too. A reader of a request or an answer refuses one whose length field points past its padded plaintext, or whose padding holds a byte that is not zero, as one that does not open: the SDK writes neither. The `info` names the member id, which both ways know before the answer is sealed: in the one-scan way there is no request, and a member waits for at most one answer at a time. For a device, the account key inside stays sealed to the same agreement key under RFC 0003's `info` label `"nocentraldb/account-key"`; the outer seal hides the certificate, the account key statement and the kind from the relay. The new device opens the answer, refuses one whose recovery key is not the identity it asked for or waits for with `invalidCertificate`, and completes the pairing with RFC 0010's checks.
 
 **A decline** carries no bytes. The relay tells the new device that its request was declined, and the account's other devices that it is closed. A wait has nothing to decline: the account's devices never see it, and it lapses unanswered.
 
@@ -406,6 +406,7 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 - **2026-11-28 · A request without a scan is accepted only with two of the new device's fingerprint words typed back.** ([decision](../../factory/decisions/2026-11-28-NOC-607-a-request-without-a-scan-is-accepted-only-with-two-fingerprint-words-typed-back.md))
 - **2026-11-28 · The one-scan way pairs with waitForPairing on the new device and pairThroughRelay on the account's device.** ([decision](../../factory/decisions/2026-11-28-NOC-610-the-one-scan-way-pairs-with-waitforpairing-and-pairthroughrelay.md))
 - **2026-12-01 · The statements no earlier decision named, or named without their detail, are decided as this text states them.** ([decision](../../factory/decisions/2026-12-01-NOC-720-rfc-0019s-remaining-statements-are-decided-as-drafted.md))
+- **2026-12-04 · A pairing request or answer whose length field points past its padded plaintext, or whose padding is not zero, does not open.** ([decision](../../factory/decisions/2026-12-04-NOC-746-a-pairing-seal-whose-length-field-points-past-its-padding-or-whose-padding-is-not-zero-does-not-open.md))
 
 ## History
 
