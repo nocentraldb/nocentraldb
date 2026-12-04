@@ -139,6 +139,7 @@ An admission names the relay's id, the identity, the time it lapses and how many
 - **Count every space.** The number of spaces an admission grants covers the account space, the personal space and every project and shared note the user will create. The relay cannot tell them apart.
 - **Choose when it lapses.** When an admission has lapsed, the SDK fetches a new one through the same function the next time the relay refuses a new space. Your backend withdraws a user by no longer signing for them. The user's spaces keep working: an admission decides only who creates spaces.
 - **A new admission keeps the count.** A later admission for the same identity replaces the earlier one, and the spaces the identity created still count against it.
+- **A person with two accounts.** A person who sets up two devices before either reaches your backend gets an account on each. When your backend admits the first and sends the second device to pairing, what the person wrote on the second device stays in the second account; [Bringing a second account's data into the first](second-account.md) shows how your app re-creates it in the first account.
 
 What admission does not do: it does not decide who your users are, which your signup does, with whatever it uses against fake accounts. It limits how many spaces an identity creates, not how much it writes into them. A leaked admission key admits any identity on that relay until the operator removes the key. A member can present an older admission that has not lapsed yet; a short lapse time bounds that.
 
