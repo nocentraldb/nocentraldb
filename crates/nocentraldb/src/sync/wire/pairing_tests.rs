@@ -135,3 +135,22 @@ fn the_two_new_codes_reach_the_sdk_as_they_are() {
     assert_eq!(mapped_code("unknown_mailbox"), "unknown_mailbox");
     assert_eq!(mapped_code("unknown_request"), "unknown_request");
 }
+
+#[test]
+fn the_relay_reads_what_the_one_scan_way_sends() {
+    assert_eq!(
+        read(wait_pairing(11, &[0x01; 32])),
+        Sent::WaitPairing {
+            req: 11,
+            identity: [0x01; 32]
+        }
+    );
+    assert_eq!(
+        read(send_pairing(12, &[0x05; 32], &[0x06; 398])),
+        Sent::SendPairing {
+            req: 12,
+            member: MemberId([0x05; 32]),
+            sealed: vec![0x06; 398]
+        }
+    );
+}
