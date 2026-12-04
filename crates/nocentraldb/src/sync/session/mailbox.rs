@@ -32,9 +32,13 @@ pub(super) struct Mailbox {
     /// Whether the session sent `follow-mailbox` and not `unfollow-mailbox`
     /// since.
     following: bool,
-    /// Whether the relay refused to let the device follow in this session:
-    /// it does not ask again until it reconnects.
-    refused: bool,
+    /// Whether the relay confirmed the follow: a message that only a
+    /// follower may send waits for it.
+    followed: bool,
+    /// The code the relay refused to let the device follow with in this
+    /// session: it does not ask again until it reconnects, and a message
+    /// that only a follower may send gets this refusal.
+    refused: Option<String>,
     /// Whether the session asked after this database's own request.
     asked: bool,
 }
@@ -59,13 +63,38 @@ impl<T: Transport> Session<'_, T> {
                 .map(|sync| std::mem::take(&mut sync.mailbox.queue))
                 .unwrap_or_default()
         })?;
+        let mut held = std::collections::VecDeque::new();
         for command in queued {
+            if command.message.needs_follow() && !self.mailbox.followed {
+                match &self.mailbox.refused {
+                    Some(code) => {
+                        let _ = command.reply.send(Answer::Error {
+                            req: None,
+                            code: code.clone(),
+                            retry_after: None,
+                            removal: None,
+                        });
+                    }
+                    None => held.push_back(command),
+                }
+                continue;
+            }
             let req = self.req();
             self.mailbox.replies.insert(req, Reply::App(command.reply));
             self.send(command.message.encode(req)).await?;
         }
+        if !held.is_empty() {
+            // Sent once the relay confirmed the follow, ahead of what the
+            // app queued since.
+            with(self.db, |inner| {
+                if let Some(sync) = inner.sync.as_mut() {
+                    held.append(&mut sync.mailbox.queue);
+                    sync.mailbox.queue = held;
+                }
+            })?;
+        }
         let wants = with(self.db, |inner| mailbox::wants_to_follow(inner))?;
-        if wants && !self.mailbox.following && !self.mailbox.refused {
+        if wants && !self.mailbox.following && self.mailbox.refused.is_none() {
             let Some((certificate, record)) = with(self.db, |inner| mailbox::follow(inner))? else {
                 return Ok(());
             };
@@ -78,6 +107,7 @@ impl<T: Transport> Session<'_, T> {
         } else if !wants && self.mailbox.following {
             let req = self.req();
             self.mailbox.following = false;
+            self.mailbox.followed = false;
             // The `ok` needs no one; requests that arrive before it are
             // forgotten with the rest.
             let (reply, _) = oneshot::channel();
@@ -100,18 +130,29 @@ impl<T: Transport> Session<'_, T> {
                     let _ = sender.send(answer);
                 }
                 Reply::Status(id) => with(self.db, |inner| mailbox::settle(inner, id, &answer))?,
-                Reply::Follow => {
-                    if let Answer::Error { code, .. } = answer {
+                Reply::Follow => match answer {
+                    Answer::Error { code, .. } => {
                         self.mailbox.following = false;
-                        self.mailbox.refused = true;
                         with(self.db, |inner| {
                             mailbox::forget_incoming(inner);
                             if let Some(sync) = inner.sync.as_mut() {
                                 sync.error = Some(wire::mapped_code(&code));
+                                sync.mailbox.wake.notify_one();
+                            }
+                        })?;
+                        self.mailbox.refused = Some(code);
+                    }
+                    _ => {
+                        // A follow the app stopped before the relay
+                        // confirmed it stays unconfirmed.
+                        self.mailbox.followed = self.mailbox.following;
+                        with(self.db, |inner| {
+                            if let Some(sync) = inner.sync.as_ref() {
+                                sync.mailbox.wake.notify_one();
                             }
                         })?;
                     }
-                }
+                },
             }
             return Ok(None);
         }

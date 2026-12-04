@@ -15,7 +15,10 @@
 //! one-scan way (NOC-733), which adds a wait and a sent answer.
 
 mod incoming;
+mod pending;
 mod request;
+mod scanned;
+mod wait;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -38,6 +41,7 @@ use crate::sync::wire::{self, Answer};
 pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::PairingRequest;
+pub use wait::PairingWait;
 
 /// How long a request lives at the relay: 10 minutes (RFC 0019, "How long
 /// a request lives"). The tests shorten it.
@@ -92,6 +96,13 @@ pub(crate) enum Message {
         identity: [u8; 32],
         sealed: Vec<u8>,
     },
+    WaitPairing {
+        identity: [u8; 32],
+    },
+    SendPairing {
+        member: [u8; 32],
+        sealed: Vec<u8>,
+    },
     Answer {
         id: [u8; 16],
         sealed: Option<Vec<u8>>,
@@ -113,10 +124,21 @@ impl Message {
             Message::RequestPairing { identity, sealed } => {
                 w::request_pairing(req, identity, sealed)
             }
+            Message::WaitPairing { identity } => w::wait_pairing(req, identity),
+            Message::SendPairing { member, sealed } => w::send_pairing(req, member, sealed),
             Message::Answer { id, sealed } => w::answer_pairing(req, id, sealed.as_deref()),
             Message::Status { id } => w::pairing_status(req, id),
             Message::Withdraw { id } => w::withdraw_pairing(req, id),
         }
+    }
+}
+
+impl Message {
+    /// Whether the relay takes the message only from a connection that
+    /// follows the mailbox, once it confirmed the follow: an answer in the
+    /// one-scan way (RFC 0019, "In the protocol").
+    pub(crate) fn needs_follow(&self) -> bool {
+        matches!(self, Message::SendPairing { .. })
     }
 }
 

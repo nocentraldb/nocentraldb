@@ -45,6 +45,26 @@ pub(crate) fn request_pairing(req: u64, identity: &[u8; 32], sealed: &[u8]) -> V
     )
 }
 
+/// `wait-pairing {req, identity}`: the new device waits for an answer from
+/// the account, after its invitation was scanned.
+pub(crate) fn wait_pairing(req: u64, identity: &[u8; 32]) -> Vec<u8> {
+    message(
+        "wait-pairing",
+        Some(req),
+        vec![Value::Bytes(identity.to_vec())],
+    )
+}
+
+/// `send-pairing {req, member id, sealed}`: the answer to the member that
+/// waits, from a device that follows the mailbox.
+pub(crate) fn send_pairing(req: u64, member: &[u8; 32], sealed: &[u8]) -> Vec<u8> {
+    message(
+        "send-pairing",
+        Some(req),
+        vec![Value::Bytes(member.to_vec()), Value::Bytes(sealed.to_vec())],
+    )
+}
+
 /// `answer-pairing {req, request id, sealed}`; without sealed bytes, a
 /// decline.
 pub(crate) fn answer_pairing(req: u64, id: &[u8; 16], sealed: Option<&[u8]>) -> Vec<u8> {
