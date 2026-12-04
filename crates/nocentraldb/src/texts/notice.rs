@@ -49,9 +49,11 @@ pub(crate) const AD_HOC_SPACE_CREATED: &str =
 
 /// `erased`: Db::erase returns it with the shreds it wrote, once per call, in
 /// every space of the database where a sign-off came for the person's keys.
-/// Carsten, 2026-11-15, NOC-326 (Q6).
+/// In a space this database holds, the shred reaches every member (RFC 0003,
+/// "Shredding a person's key"); the limit is the spaces it does not hold.
+/// Carsten, 2026-11-15, NOC-326 (Q6); reworded by Carsten, 2026-12-04, NOC-735.
 pub(crate) const ERASED: &str =
-    "The person's personal fields are erased in these spaces. Devices that never come back online, copies made outside the database and unmarked free text keep them; other devices and agents of this account erase only when they run the erasure too.";
+    "The person's personal fields are erased in these spaces. Devices that never come back online, copies made outside the database and unmarked free text keep them; spaces this database does not hold, such as those of other apps or agents of this account, are erased only when the erasure runs there too.";
 
 /// `accountRecovered`: db.account().recovered() gives it on the open that
 /// recovered the account from its code (OpenOptions::recover; nc.open with
