@@ -403,6 +403,21 @@ export interface Db {
     requestPairing(request: {
       identity: string;
     }): Promise<import("./account.ts").PairingRequest>;
+    /** On a database opened with `pairing: "request"` and a relay: tells the relay that this database waits for an answer from the account whose identity is `identity`, 64 hexadecimal digits, while a device of the account scans its invitation (RFC 0019, "One scan, the answer through the mailbox"). The app shows the invitation of `invitation()` as a QR code beside it. The new device takes an answer only from that account. An identity that is not 64 hexadecimal digits fails with `invalidValue` before anything reaches the relay; a relay that does not serve the account with `unknownMailbox`; a second wait or request while one is open with `notAllowed`. While the relay cannot be reached, it waits for it. */
+    waitForPairing(wait: {
+      identity: string;
+    }): Promise<import("./account.ts").PairingWait>;
+    /** On a device of the account, after the person scanned the new device's invitation: pairs it as `pair` does, and sends it the answer through the relay, sealed to the new device (RFC 0019, "One scan, the answer through the mailbox"). Gives the spaces it added the new device to, each with its notice, and those whose admins the app asks. Fails as `pair` does; with `pairingExpired` when the new device no longer waits for an answer from this account, and with `unknownMailbox` when the relay does not serve the account. The spaces are added before the relay takes the answer, as `pair` adds them before the app hands its answer over. */
+    pairThroughRelay(pair: {
+      kind: "device" | "agent";
+      invitation: import("./members.ts").Invitation;
+    }): Promise<{
+      readonly added: readonly {
+        readonly space: string;
+        readonly notice: import("./members.ts").Notice;
+      }[];
+      readonly askAdmins: readonly string[];
+    }>;
     /** On a device of the account: the pairing requests in the account's mailbox (RFC 0019, "In the SDK"). The device follows the mailbox while the app subscribes, and stops when the last listener stops; without a listener, or on a database that holds no account key, `current()` is empty. */
     pairingRequests(): {
       /** The open requests, each with two positions picked anew. */

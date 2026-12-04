@@ -77,6 +77,8 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
   });
   const account = {
     requestPairing: pairing.calls.requestPairing,
+    waitForPairing: pairing.calls.waitForPairing,
+    pairThroughRelay: pairing.calls.pairThroughRelay,
     // A database waiting to be paired holds no account key (NOC-744).
     pairingRequests: () => {
       if (identity === null) {

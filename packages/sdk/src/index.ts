@@ -45,3 +45,5 @@ export type PairingAnswer = import("./account.ts").PairingAnswer;
 /** A pairing request this database posted through the relay, and one a device of the account shows (RFC 0019, "In the SDK"; NOC-732). */
 export type PairingRequest = import("./account.ts").PairingRequest;
 export type IncomingPairing = import("./account.ts").IncomingPairing;
+/** The new device's wait for an answer through the relay, in the one-scan way (RFC 0019, "In the SDK"; NOC-733). */
+export type PairingWait = import("./account.ts").PairingWait;
