@@ -32,6 +32,7 @@ use ncdb_core::membership::{record_hash, unwrap_person_key, verify_record};
 
 use ncdb_core::view::{PersonKeyRecord, View};
 
+use super::SyncState;
 use super::wire::Record;
 use crate::db::{Inner, SpaceState};
 
@@ -45,15 +46,36 @@ pub(crate) fn put(inner: &mut Inner, space: SpaceId, records: Vec<Record>) {
     let Inner {
         view, spaces, sync, ..
     } = inner;
-    if let Some(state) = spaces.get_mut(&space) {
-        for record in &records {
-            // A record that cannot be kept is held for this session all the
-            // same; the status names its key as missing after a reopen.
-            let _ = hold(view, state, space, record, true);
+    match spaces.get_mut(&space) {
+        Some(state) => {
+            for record in records {
+                put_one(view, state, sync.as_mut(), space, record);
+            }
+        }
+        None => {
+            if let Some(sync) = sync.as_mut() {
+                sync.puts.entry(space).or_default().extend(records);
+            }
         }
     }
-    if let Some(sync) = sync.as_mut() {
-        sync.puts.entry(space).or_default().extend(records);
+}
+
+/// [`put`] for one record of `space`, from the parts of the database a
+/// write holds apart: the device keeps it and syncing puts it. A write
+/// calls it as soon as the record's entry is stored, so the record is
+/// kept whatever happens to the write after it (NOC-813).
+pub(crate) fn put_one(
+    view: &mut View,
+    state: &mut SpaceState,
+    sync: Option<&mut SyncState>,
+    space: SpaceId,
+    record: Record,
+) {
+    // A record that cannot be kept is held for this session all the
+    // same; the status names its key as missing after a reopen.
+    let _ = hold(view, state, space, &record, true);
+    if let Some(sync) = sync {
+        sync.puts.entry(space).or_default().push(record);
     }
 }
 
