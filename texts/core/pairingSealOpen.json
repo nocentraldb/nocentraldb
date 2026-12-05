@@ -1,0 +1,6 @@
+{
+  "id": "core.pairingSealOpen",
+  "kind": "core",
+  "text": "a sealed pairing message that does not open",
+  "when": "The core's reason when a pairing request or answer of RFC 0019 is not sealed or does not open; the SDK maps it to its own error and drops it: HPKE does not open a sealed request or answer with this key for this account, or its length field or padding does not hold."
+}

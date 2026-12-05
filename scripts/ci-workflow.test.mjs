@@ -64,6 +64,8 @@ const PARTS = {
 };
 const WORK_JOBS = Object.keys(PARTS);
 const [FIRST] = WORK_JOBS;
+/** The first job, whose `if:` decides whether a pull request runs (NOC-782). */
+const SHOULD_RUN = "should-run";
 
 const steps = (ctx, job = FIRST) => workflow(ctx).jobs[job]?.steps ?? [];
 const stepsPath = (job = FIRST) => ["jobs", job, "steps"];
@@ -122,6 +124,11 @@ const caches = (ctx, job) =>
 
 /** A GitHub Actions expression, `${{ … }}`, as the workflow spells it. */
 const gh = (expression) => `\${{ ${expression} }}`;
+/** A group per pull request (its ref), and one per commit for every other run. */
+const PER_RUN = gh(
+  "github.event_name == 'pull_request' && github.ref || github.sha",
+);
+const PR_ONLY = gh("github.event_name == 'pull_request'");
 
 const GATES_ARGV = [
   "moon",
@@ -142,10 +149,17 @@ const TIMEOUT_MINUTES = 75;
 // anything that can hang.
 const COLLECT_TIMEOUT_MINUTES = 5;
 // `always()`: a skipped required check counts as passed, so `gates` must run,
-// and fail, when a part failed, was cancelled or was skipped.
+// and fail, when a part failed, was cancelled or was skipped. It is skipped
+// only when `should-run` was, on a pull request that does not run CI (a
+// draft, a lower pull request of a stack; NOC-782), and then counts as passed
+// on purpose.
 const COLLECT = {
-  needs: WORK_JOBS,
-  if: gh("always()"),
+  needs: [SHOULD_RUN, ...WORK_JOBS],
+  if: gh(`always() && needs.${SHOULD_RUN}.result == 'success'`),
+  concurrency: {
+    group: `ci-gates-${PER_RUN}`,
+    "cancel-in-progress": PR_ONLY,
+  },
   "runs-on": "ubuntu-latest",
   "timeout-minutes": COLLECT_TIMEOUT_MINUTES,
   steps: [
@@ -156,10 +170,11 @@ const COLLECT = {
     },
   ],
 };
-const CONCURRENCY = {
-  group: `ci-${gh("github.event_name == 'pull_request' && github.ref || github.sha")}`,
-  "cancel-in-progress": gh("github.event_name == 'pull_request'"),
-};
+/** A part's concurrency: one group per job, by ref on a pull request, else by SHA. */
+const concurrency = (job) => ({
+  group: `ci-${job}-${PER_RUN}`,
+  "cancel-in-progress": PR_ONLY,
+});
 // Each job keeps its own Cargo cache: `github.job` is the job's id.
 const CARGO_KEY = `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock')")}`;
 // Dependabot proposes updates for the SHA-pinned actions only, resolving each
@@ -185,13 +200,26 @@ const checks = [
     name: "runs on pull_request, in the merge queue and on push to main, never pull_request_target",
     check: (ctx) => {
       assert.deepEqual(workflow(ctx).on, {
-        pull_request: null,
+        pull_request: {
+          types: [
+            "opened",
+            "synchronize",
+            "reopened",
+            "ready_for_review",
+            "labeled",
+          ],
+        },
         merge_group: { types: ["checks_requested"] },
         push: { branches: ["main"] },
       });
     },
     mutants: {
       "drops merge_group": (ctx) => ctx.doc.deleteIn(["on", "merge_group"]),
+      "drops ready_for_review": (ctx) =>
+        ctx.doc.setIn(
+          ["on", "pull_request", "types"],
+          ["opened", "synchronize", "reopened", "labeled"],
+        ),
       "adds pull_request_target": (ctx) =>
         ctx.doc.setIn(["on", "pull_request_target"], null),
       "drops the push trigger": (ctx) => ctx.doc.deleteIn(["on", "push"]),
@@ -224,7 +252,10 @@ const checks = [
     name: "runs the gate in three parts and reports it as the job gates, which needs all three",
     check: (ctx) => {
       const { jobs } = workflow(ctx);
-      assert.deepEqual(Object.keys(jobs), [...WORK_JOBS, "gates"]);
+      assert.deepEqual(Object.keys(jobs), [SHOULD_RUN, ...WORK_JOBS, "gates"]);
+      for (const job of WORK_JOBS) {
+        assert.equal(jobs[job].needs, SHOULD_RUN, `${job} needs ${SHOULD_RUN}`);
+      }
       for (const [id, job] of Object.entries(jobs)) {
         assert.equal(job.name, undefined, `the job ${id} sets a name`);
       }
@@ -253,6 +284,10 @@ const checks = [
       // skipped required check as passed.
       "gates is skipped when a part fails": (ctx) =>
         ctx.doc.deleteIn(["jobs", "gates", "if"]),
+      "gates runs, and fails, on a draft": (ctx) =>
+        ctx.doc.setIn(["jobs", "gates", "if"], gh("always()")),
+      "a part runs on a draft": (ctx) =>
+        ctx.doc.deleteIn(["jobs", "gates-core-wasm", "needs"]),
       "gates passes whatever the parts did": (ctx) =>
         ctx.doc.setIn(["jobs", "gates", "steps", 0, "run"], "true"),
       "gates accepts a skipped part": (ctx) =>
@@ -273,8 +308,16 @@ const checks = [
       for (const job of WORK_JOBS) {
         assert.deepEqual(setup(job), setup(FIRST), job);
         assert.deepEqual(
-          { ...workflow(ctx).jobs[job], steps: undefined },
-          { ...workflow(ctx).jobs[FIRST], steps: undefined },
+          {
+            ...workflow(ctx).jobs[job],
+            steps: undefined,
+            concurrency: undefined,
+          },
+          {
+            ...workflow(ctx).jobs[FIRST],
+            steps: undefined,
+            concurrency: undefined,
+          },
           job,
         );
       }
@@ -510,23 +553,37 @@ const checks = [
     // the end. A shared group would still cancel a *pending* main run when
     // the next push queues behind it, so push runs get a group of their own
     // per commit, and so does each merge-queue commit, so no queue run is
-    // cancelled either.
+    // cancelled either. The groups sit on the jobs, one per job (NOC-782):
+    // a run whose jobs are all skipped then cancels no run in progress.
     name: "cancels superseded pull-request runs only, never a run on main",
     check: (ctx) => {
       const wf = workflow(ctx);
-      assert.deepEqual(wf.concurrency, CONCURRENCY);
-      for (const [id, job] of Object.entries(wf.jobs)) {
-        assert.equal(job.concurrency, undefined, `job ${id} concurrency`);
+      assert.equal(wf.concurrency, undefined, "concurrency on the workflow");
+      for (const job of WORK_JOBS) {
+        assert.deepEqual(wf.jobs[job].concurrency, concurrency(job), job);
       }
+      assert.deepEqual(wf.jobs.gates.concurrency, concurrency("gates"));
     },
     mutants: {
-      "drops the concurrency block": (ctx) => ctx.doc.delete("concurrency"),
+      "concurrency on the workflow": (ctx) =>
+        ctx.doc.set("concurrency", concurrency("all")),
+      "drops a part's concurrency": (ctx) =>
+        ctx.doc.deleteIn(["jobs", "gates-other", "concurrency"]),
       "always cancels": (ctx) =>
-        ctx.doc.setIn(["concurrency", "cancel-in-progress"], true),
+        ctx.doc.setIn(
+          ["jobs", "gates-core-native", "concurrency", "cancel-in-progress"],
+          true,
+        ),
       "shares one group per ref, main included": (ctx) =>
-        ctx.doc.setIn(["concurrency", "group"], `ci-${gh("github.ref")}`),
-      "overrides concurrency on a part": (ctx) =>
-        ctx.doc.setIn(["jobs", "gates-other", "concurrency"], { group: "x" }),
+        ctx.doc.setIn(
+          ["jobs", "gates-core-native", "concurrency", "group"],
+          `ci-gates-core-native-${gh("github.ref")}`,
+        ),
+      "two parts share a group": (ctx) =>
+        ctx.doc.setIn(
+          ["jobs", "gates-core-wasm", "concurrency", "group"],
+          concurrency(FIRST).group,
+        ),
     },
   },
   {

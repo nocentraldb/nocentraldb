@@ -1,0 +1,7 @@
+{
+  "id": "ts.databaseOwnedByATab",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "the database is open in a tab of this browser; close it there before deleting it",
+  "when": "nc.deleteDatabase in a browser, while a tab of the origin, this one included, owns the database."
+}

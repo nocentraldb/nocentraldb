@@ -6,7 +6,7 @@
 // the package's entry does not reach it, so it is not in the API report;
 // the vitest tests pass a fake core to `connect`.
 
-import { accountOf } from "./accountCalls.ts";
+import { accountEvent, accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
@@ -29,6 +29,7 @@ import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
+import { onNetworkReturned } from "./networkReturned.ts";
 import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
@@ -163,6 +164,11 @@ export const connect = async (
 
   let opened: Cbor;
   let member: string;
+  // The core's events between `open`'s answer and the handler below.
+  const early: Uint8Array[] = [];
+  let handle: (bytes: Uint8Array) => void = (bytes) => {
+    early.push(bytes);
+  };
   try {
     opened = await ask("open", {
       lock: JSON.stringify(options.lock),
@@ -172,6 +178,11 @@ export const connect = async (
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });
+    // Every event from here on is newer than the state `open` answered: a
+    // `sync`, `durability` or `view` that comes before the handler below
+    // exists, such as while the invitation is asked, waits for it instead
+    // of being dropped (NOC-783).
+    core.listen((bytes) => handle(bytes));
     // This member's id, which `db.member` gives at once (NOC-661 C). The
     // invitation call answers it in every tab, the owner's and the others'.
     member = ((await ask("invitation", {})) as { member?: string } | null)
@@ -192,6 +203,11 @@ export const connect = async (
   richText = (opened as { richText?: boolean } | null)?.richText === true;
   let rawSync = (opened as { sync?: unknown } | null)?.sync;
   let sync = syncStatusOf(rawSync, relay);
+  // The page's `online`, or the page becoming visible again, reconnects
+  // at once (NOC-757).
+  const stopNetwork = options.relay
+    ? onNetworkReturned(() => ask("sync.networkReturned", {}))
+    : () => {};
   const reports = reportsOf(
     ask,
     (opened ?? {}) as { durability?: unknown; view?: unknown },
@@ -243,6 +259,7 @@ export const connect = async (
     return space(id);
   };
 
+  const account = accountOf(ask, opened);
   const admitted = admissionOf(ask, options.admission);
   // The app's relay function: the status names the relay it last gave.
   const relayAsked = relayAskOf(
@@ -261,17 +278,15 @@ export const connect = async (
   // Told when another worker took the database over (NOC-647).
   const reopenListeners = new Set<() => void>();
   let pending: Fold[] = [];
-  core.listen((bytes) => {
+  const heard = (bytes: Uint8Array) => {
     if (closed) return;
     const message = decode(bytes) as {
       event?: string;
       folds?: Fold[];
       status?: unknown;
     };
-    if (message.event === "sync") {
-      synced(message.status);
-      return;
-    }
+    if (message.event === "sync") return synced(message.status);
+    if (accountEvent(account, message)) return;
     if (message.event === "admission") return admitted(message);
     if (message.event === "relay") return relayAsked(message);
     if (message.event === "durability") {
@@ -337,7 +352,7 @@ export const connect = async (
     }
     if (pending.length === 0) queueMicrotask(flush);
     pending.push(...message.folds);
-  });
+  };
   // Re-runs, once, every subscription a batch of folds may have changed.
   const flush = () => {
     const folds = pending;
@@ -573,6 +588,11 @@ export const connect = async (
         );
   };
 
+  // Everything the handler calls exists now: it takes the events since
+  // `open`'s answer, then every later one.
+  handle = heard;
+  for (const bytes of early.splice(0)) heard(bytes);
+  reports.listening();
   // Every entry of the outbox is written before anything reads (NOC-655).
   if (outbox.on) await replayed;
   return {
@@ -641,7 +661,7 @@ export const connect = async (
         }
       },
     },
-    account: Object.assign(accountOf(ask, opened), { signOff: signOffOf(ask) }),
+    account: Object.assign(account, { signOff: signOffOf(ask) }),
     ...erasureCallsOf(ask, read),
     durability: reports.durability,
     view: reports.view,
@@ -651,6 +671,7 @@ export const connect = async (
         await ask("close", {});
       } finally {
         closed = true;
+        stopNetwork();
         stopWatch();
         subscriptions.clear();
         changeListeners.clear();

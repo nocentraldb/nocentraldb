@@ -44,7 +44,7 @@ pub(crate) async fn sleep_until(deadline: Instant) {
 // Only the tests use them on wasm32 until the browser's session does.
 #[cfg(target_arch = "wasm32")]
 #[allow(unused_imports)]
-pub(crate) use browser::{Instant, sleep, sleep_until, timeout};
+pub(crate) use browser::{Instant, sleep, sleep_until, timeout, yield_now};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -124,6 +124,12 @@ mod browser {
             }
             timer(left).await;
         }
+    }
+
+    /// Gives the event loop a turn: a timer of no delay, so that the tasks
+    /// already waiting, such as the worker's messages, run first.
+    pub(crate) async fn yield_now() {
+        timer(Duration::ZERO).await;
     }
 
     /// One timer of the global's `setTimeout` for `duration`, rounded up to

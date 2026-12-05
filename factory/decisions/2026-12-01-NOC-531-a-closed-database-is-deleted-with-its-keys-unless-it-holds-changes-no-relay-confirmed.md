@@ -1,0 +1,7 @@
+# 2026-12-01 · NOC-531 · A closed database is deleted with its keys, unless it reached a relay and holds changes no relay confirmed
+
+- Decided by: Carsten, 2026-12-01, on NOC-531 (comment 159ad22a, agreeing with pm's proposal of comment b7ab8064)
+- Why: an app that imports data and fails must throw the result away before it syncs, and signing out or deleting an account must remove the database and its key from the device; until now no call did either. `nc.deleteDatabase({ name })` in TypeScript, `nocentraldb::delete_database(path)` in Rust and the same call through the Tauri plugin's bridge delete a closed database's storage and its key on the device: the files and the keychain entry natively, OPFS and the IndexedDB key records in a browser. A database open in this process or in another tab fails, and nothing is deleted. A database that never reached a relay is deleted, as is one whose changes the relay has all confirmed; one with unconfirmed changes fails with `invalidValue` unless the app passes `{ discardUnconfirmed: true }`. So nothing that should sync is lost unless the app asks for it (GENESIS.md, principle 3).
+- Instead of: deleting only a database that never reached a relay, which leaves signing out without a way; deleting any closed database, which can lose unconfirmed changes silently.
+- What this does not do: discarding a single space that never reached a relay stays for later (NOC-531's first "Done when" point); deleting a synced space everywhere is NOC-416.
+- Topics: rfc-0009, sdk-ts, sdk-rust, tauri, keys, public-names

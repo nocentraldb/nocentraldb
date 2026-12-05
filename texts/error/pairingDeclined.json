@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingDeclined",
+  "kind": "error",
+  "code": "pairingDeclined",
+  "text": "a device of the account declined the pairing request",
+  "when": "PairingRequest::completed (request.completed) when a device of the account declined the request."
+}

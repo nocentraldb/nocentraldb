@@ -484,7 +484,7 @@ const rebuild = db.view.current().rebuild;
 if (rebuild !== null) console.log(`rebuilding: ${rebuild.folded} of ${rebuild.total}`);
 ```
 
-`storage` is `"persistent"` or `"best-effort"` (the browser may delete the copy); `"temporary"`, a database in memory, does not occur in a browser. `atRisk` is true while changes are unconfirmed and storage is not persistent. [Browser apps and durability](browser-durability.md) says what each browser does, and what to tell your users. `db.view` reports a rebuild of the view; in the browser it reports `rebuild: null` for now, because the browser runs no rebuild yet.
+`storage` is `"persistent"` or `"best-effort"` (the browser may delete the copy); `"temporary"`, a database in memory, does not occur in a browser. `atRisk` is true while changes are unconfirmed and storage is not persistent. [Browser apps and durability](browser-durability.md) says what each browser does, and what to tell your users. `db.view` reports a rebuild of the view: `rebuild` is `null` when none runs, else how far it is, as `{ folded, total }` frames of the log.
 
 ## 13. Follow your spaces, and leave one
 

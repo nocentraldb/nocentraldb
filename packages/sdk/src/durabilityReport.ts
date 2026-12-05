@@ -162,6 +162,16 @@ export const reportsOf = (
     dropped,
     /** A `view` event of the core. */
     viewChanged,
+    /**
+     * `connect` handles the core's events now. A rebuild that `open`
+     * reported may have ended already, in the browser at once (NOC-778):
+     * read the view again, so the page holds its end whichever way the
+     * core reported it.
+     */
+    listening() {
+      if (view.rebuild !== null)
+        void ask("view", {}).then(viewChanged, () => {});
+    },
     /** Another tab took the database over (NOC-177): read both again. */
     reopened() {
       void refresh();

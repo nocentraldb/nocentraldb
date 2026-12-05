@@ -3,6 +3,7 @@
 //! Tauri's mock runtime (`commands`).
 
 mod commands;
+mod delete;
 mod host;
 mod origin;
 

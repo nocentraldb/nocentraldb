@@ -1,5 +1,6 @@
 //! The AWS backend passes the one backend test suite of RFC 0007 ("The
-//! backend interface"), against the AWS Emulator. The tests are ignored
+//! backend interface") and RFC 0019's rules for the pairing mailbox ("In
+//! the backend"), against the AWS Emulator. The tests are ignored
 //! unless an emulator runs on this machine (docs/aws-emulator.md); the CI
 //! job `aws-emulator` runs them.
 
@@ -9,6 +10,11 @@ mod fresh;
 use fresh::fresh;
 
 ncdb_relay::conformance_suite!(
+    fresh,
+    ignore = "needs the AWS Emulator on this machine, with telemetry off: see docs/aws-emulator.md"
+);
+
+ncdb_relay::pairing_conformance_suite!(
     fresh,
     ignore = "needs the AWS Emulator on this machine, with telemetry off: see docs/aws-emulator.md"
 );
