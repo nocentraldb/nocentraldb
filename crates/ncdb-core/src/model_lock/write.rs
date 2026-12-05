@@ -165,6 +165,9 @@ fn field(field: &Field, descriptions: bool) -> Value {
         Kind::Link(targets) | Kind::Links(targets) | Kind::Ref(targets) => {
             entry.insert("targets".into(), strings(targets));
         }
+        Kind::File { inline: true } => {
+            entry.insert("inline".into(), true.into());
+        }
         Kind::Plugin {
             config: Some(config),
             ..
