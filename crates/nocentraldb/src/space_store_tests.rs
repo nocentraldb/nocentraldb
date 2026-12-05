@@ -1,0 +1,57 @@
+//! Writes that are not stored (NOC-813): when SQLite fails while a write
+//! stores a person key or a new space's control changes, nothing of them
+//! is kept, and the space's state in memory is what the log holds. The
+//! helpers make a store fail in SQLite and compare the state in memory
+//! with the log, for these tests and the sync's.
+
+use std::path::Path;
+
+use ncdb_core::ids::SpaceId;
+
+use crate::db::{Inner, SpaceState};
+use crate::keys::{Keys, Secrets};
+use crate::sync::tests::support::{TempDir, account, now};
+use crate::{Db, OpenOptions, Value};
+
+/// Makes every store into the log of the database in `dir` fail in SQLite
+/// from now on, through a connection of its own.
+pub(crate) fn fail_stores(dir: &Path) {
+    let conn = rusqlite::Connection::open(dir.join(crate::db::DATABASE_FILE)).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_store BEFORE INSERT ON log
+         BEGIN SELECT RAISE(ABORT, 'a store that fails'); END;",
+    )
+    .unwrap();
+}
+
+/// Whether the checks of `space` in memory resolve as its log does.
+pub(crate) fn as_the_log_holds(inner: &Inner, space: SpaceId) -> bool {
+    let read_again = SpaceState::from_log(&inner.view, space, inner.member.key());
+    inner.spaces[&space].checks.resolved() == read_again.checks.resolved()
+}
+
+/// A database on the personal test model in `dir`, without a relay.
+fn open_at(dir: &TempDir) -> Db {
+    let key_file = dir.0.join("member.key");
+    let keys = Keys::of_account(Secrets::new([1; 32], [0x81; 32]), account());
+    std::fs::write(&key_file, keys.encode()).unwrap();
+    let options = OpenOptions::new(&crate::personal_write_tests::lock())
+        .path(dir.0.join("data"))
+        .key_file(key_file);
+    now(Db::open(options)).expect("the personal lock opens")
+}
+
+#[test]
+fn a_write_whose_person_key_is_not_stored_leaves_the_space_as_the_log_holds_it() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let space = now(db.spaces().create()).unwrap();
+    fail_stores(&dir.0.join("data"));
+
+    let written = now(space.create("projects", [("name", Value::from("Anna"))]));
+
+    assert!(written.is_err());
+    let inner = db.lock();
+    assert!(as_the_log_holds(&inner, space.id().0));
+    assert!(inner.spaces[&space.id().0].person_keys.is_empty());
+}

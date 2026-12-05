@@ -10,8 +10,9 @@ use ncdb_core::membership::Role;
 
 use super::super::wire::Entry;
 use super::{controls, removal};
-use crate::db::{Inner, OpenOptions, SpaceState, lock};
+use crate::db::{Inner, OpenOptions, lock};
 use crate::keys::{Keys, Secrets};
+use crate::space::store_tests::{as_the_log_holds, fail_stores};
 use crate::sync::tests::support::*;
 
 /// The simulated admin who creates the space.
@@ -31,24 +32,6 @@ async fn open_at(dir: &TempDir, url: &str) -> crate::Db {
         .key_file(key_file)
         .relay(url);
     crate::Db::open(options).await.expect("the test lock opens")
-}
-
-/// Makes every store into the log of the database in `dir` fail in SQLite
-/// from now on, through a connection of its own.
-pub(crate) fn fail_stores(dir: &TempDir) {
-    let file = dir.0.join("data").join(crate::db::DATABASE_FILE);
-    let conn = rusqlite::Connection::open(file).unwrap();
-    conn.execute_batch(
-        "CREATE TRIGGER fail_store BEFORE INSERT ON log
-         BEGIN SELECT RAISE(ABORT, 'a store that fails'); END;",
-    )
-    .unwrap();
-}
-
-/// Whether the checks of `space` in memory resolve as its log does.
-pub(crate) fn as_the_log_holds(inner: &Inner, space: SpaceId) -> bool {
-    let read_again = SpaceState::from_log(&inner.view, space, inner.member.key());
-    inner.spaces[&space].checks.resolved() == read_again.checks.resolved()
 }
 
 /// A space of `ADMIN`'s with `ME` as a writer, which `ME`'s database in
@@ -84,7 +67,7 @@ async fn a_control_change_keys_carried_that_is_not_stored_leaves_the_state_as_th
     let dir = TempDir::new();
     let (db, mut space, last) = joined(&dir, &relay).await;
     let other = space.add(ADMIN, OTHER, Role::Writer, &[&last]);
-    fail_stores(&dir);
+    fail_stores(&dir.0.join("data"));
 
     let mut inner = lock(&db.inner);
     let entry = Entry {
@@ -104,7 +87,7 @@ async fn a_removal_an_error_carried_that_is_not_stored_leaves_the_state_as_the_l
     let dir = TempDir::new();
     let (db, mut space, last) = joined(&dir, &relay).await;
     let removed = space.remove(ADMIN, ME, 0, &[&last]);
-    fail_stores(&dir);
+    fail_stores(&dir.0.join("data"));
 
     let mut inner = lock(&db.inner);
     let entry = Entry {

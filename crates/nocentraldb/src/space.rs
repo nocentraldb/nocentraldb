@@ -602,3 +602,7 @@ fn person_key(
         signature,
     })
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "space_store_tests.rs"]
+pub(crate) mod store_tests;
