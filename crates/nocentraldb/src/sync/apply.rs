@@ -420,3 +420,7 @@ pub(super) fn own_counts(inner: &Inner) -> (u64, u64) {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "apply_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "controls_tests.rs"]
+pub(crate) mod controls_tests;
