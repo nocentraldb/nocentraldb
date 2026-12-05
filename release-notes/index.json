@@ -27,6 +27,13 @@
       "tag": "v0.3.0-beta.1",
       "date": "2026-12-03",
       "path": "release-notes/0.3.0.md"
+    },
+    {
+      "version": "0.4.0",
+      "stage": "beta",
+      "tag": "v0.4.0-beta.1",
+      "date": "2026-12-05",
+      "path": "release-notes/0.4.0.md"
     }
   ]
 }
