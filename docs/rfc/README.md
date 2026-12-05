@@ -23,6 +23,7 @@ NoCentralDB is designed in the open. Each RFC here describes one part of the des
 | [0018](0018-model-api-for-placement.md) | The model API for an app that decides placement: named indexes, one reference type, edges, indexes through a reference |
 | [0019](0019-pairing-through-the-relay.md) | Pairing a device through the relay: an account's pairing mailbox, and the fingerprint as words |
 | [0020](0020-tauri.md) | Tauri apps: the core runs natively in the app's Rust process, and the page reaches it through a plugin |
+| [0022](0022-files-and-images.md) | Files and images, as a field type and as embeds in rich text |
 
 ## Giving feedback
 
