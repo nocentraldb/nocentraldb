@@ -99,7 +99,8 @@ impl Spaces<'_> {
 }
 
 /// Creates a space of the model `model`: writes its genesis and the
-/// member's own key envelope into the log and folds them, on the device.
+/// member's own key envelope into the log and folds them, both or
+/// neither, on the device.
 /// The member is the space's first admin. The space id derives from the
 /// member and a random nonce. The app's spaces are of its lock's model,
 /// the account space of the model the SDK ships (`crate::account`).
@@ -162,10 +163,10 @@ pub(crate) fn create_space_with(
         generation,
         &ControlBody::new(BTreeSet::from([genesis.id()]), Entry::KeyEnvelope(sealed)),
     );
+    // Both are stored or neither is; the state is the space's only once
+    // they are (NOC-813).
     let mut state = SpaceState::new(space, member);
-    for change in [&genesis, &own] {
-        fold(&mut inner.view, &mut state.checks, change)?;
-    }
+    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own])?;
     inner.spaces.insert(space, state);
     crate::sync::wake(inner);
     Ok(space)
