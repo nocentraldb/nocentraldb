@@ -699,7 +699,7 @@ export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
 // file: readonly.d.ts
-export type ReadOnlyReason = "richTextOtherAccount";
+export type ReadOnlyReason = string;
 // file: references.d.ts
 type Id = string;
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
