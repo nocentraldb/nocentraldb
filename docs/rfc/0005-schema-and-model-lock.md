@@ -429,7 +429,7 @@ Per field:
 | `deprecated` | The model version that deprecated the field, and `deprecatedReason`, the text of `.deprecated()`. |
 | `config` | For a plugin's field type: its options, as the plugin defines them. |
 | `vocabulary` | For `ncdb/richText`: `nodes` and `marks`, the names its editor's schema holds, each sorted; left out when both are empty. |
-| `inline` | For `ncdb/file`: `true` for an inline file; left out for a stored file. |
+| `inline` | For `ncdb/file`: `true` for an inline file. |
 
 ### Canonical form
 
