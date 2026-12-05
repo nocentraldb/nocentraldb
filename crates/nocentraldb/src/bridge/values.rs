@@ -13,7 +13,7 @@ use ncdb_core::view::{Field as ModelField, Model};
 use super::{Failed, entries, invalid};
 use crate::date::{Date, Timestamp};
 use crate::id::{ObjectId, SpaceId};
-use crate::inline_file::{DEFAULT_MEDIA_TYPE, InlineFile};
+use crate::inline_file::InlineFile;
 use crate::object::Object;
 use crate::value::{Reference, Repr, Value as Field};
 
@@ -189,6 +189,10 @@ fn as_point(value: &Value) -> Result<Field, Failed> {
         Timestamp::from_millis(millis).map_err(|_| not_one())?,
     ))
 }
+
+/// The media type of an inline file whose app gives none (RFC 0022, "The
+/// inline file").
+const DEFAULT_MEDIA_TYPE: &str = "application/octet-stream";
 
 /// The inline file `{ bytes, name, type }` names, `type`
 /// "application/octet-stream" when left out (RFC 0022, "The inline file"),

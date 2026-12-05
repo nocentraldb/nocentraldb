@@ -17,10 +17,6 @@ const SIZE: u64 = 2;
 const MEDIA_TYPE: u64 = 3;
 const NAME: u64 = 4;
 
-/// The media type of a file whose app gives none (RFC 0022, "The inline
-/// file").
-pub(crate) const DEFAULT_MEDIA_TYPE: &str = "application/octet-stream";
-
 /// An inline file: its bytes, its name if it has one, and its media type.
 /// Made with [`InlineFile::new`], which refuses more than 256 KiB, written
 /// with `Value::from`, read with `get::<InlineFile>`. Its fields can change
