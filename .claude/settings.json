@@ -114,7 +114,11 @@
       "mcp__claude-code-remote__update_trigger",
       "mcp__claude-code-remote__send_later",
       "mcp__claude-code-remote__subscribe_pr_activity",
-      "mcp__claude-code-remote__unsubscribe_pr_activity"
+      "mcp__claude-code-remote__unsubscribe_pr_activity",
+      "Bash(gh api -X PUT repos/nocentraldb/nocentraldb/pulls/*/merge *)",
+      "Bash(gh api -X POST repos/nocentraldb/nocentraldb/pulls/*/ccr/ready_for_review)",
+      "Bash(git push origin release/*)",
+      "Bash(git push origin v*-beta.*)"
     ]
   }
 }

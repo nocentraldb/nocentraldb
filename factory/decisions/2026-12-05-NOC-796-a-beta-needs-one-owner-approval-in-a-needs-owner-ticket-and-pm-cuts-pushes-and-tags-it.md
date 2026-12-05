@@ -1,0 +1,6 @@
+# 2026-12-05 · NOC-796 · A beta needs one owner approval in a needs-owner ticket, and pm cuts, pushes and tags it
+
+- Decided by: Carsten, 2026-12-05, on NOC-796 (comment 616702a4: Option 1, with the approval package in a ticket that the card links to)
+- Why: a beta took six owner steps. Now pm prepares one approval package as a `needs-owner` ticket: the scope, the curated notes in a draft pull request, every new or changed text in `texts/` as a diff, and the dry-run output; the coordinator's card only links to the ticket. The owner answers once there. After the owner's "Freigabe", pm merges the notes pull request, cuts and pushes `release/X.Y`, pushes the beta tag on the branch head, watches the run and reports when npm is staged. The owner approves the staged npm packages. This narrows NOC-329's separate texts review before each beta: the owner reviews the texts inside the approval package. pm's allow rules in `.claude/settings.json` (NOC-795) let it push `release/*` branches and `v*-beta.*` tags. A stable release stays the owner's: its approval, its notes and its tag.
+- Instead of: the owner pushing the beta tag after pm's preparation (Option 2), or the six separate owner steps as before (Option 3).
+- Topics: release, factory, texts
