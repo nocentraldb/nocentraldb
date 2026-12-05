@@ -149,16 +149,16 @@ async fn a_decline_and_a_withdrawal_close_the_request_for_the_followers() {
     assert_eq!(kind(&status), "pairing-posted");
     assert_eq!(uint(field(&status, 4)), until);
 
-    assert_ok(&phone.ask(&answer(2, &id, None)).await, 2);
+    assert_ok(&ask_past(&mut phone, &answer(2, &id, None), &id).await, 2);
     let declined = new.recv().await;
     assert_eq!(kind(&declined), "pairing-answer");
     assert_eq!(keys(&declined), [1, 3], "a decline carries no bytes");
-    assert_closed(&phone.recv().await, &id, "declined");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "declined");
 
     let (other, _) = post(&mut new, &request(3, 6), 3).await;
-    assert_eq!(kind(&phone.recv().await), "pairing-request");
+    assert_eq!(kind(&recv_past(&mut phone, &id).await), "pairing-request");
     assert_ok(&new.ask(&about("withdraw-pairing", 4, &other)).await, 4);
-    assert_closed(&phone.recv().await, &other, "withdrawn");
+    assert_closed(&recv_past(&mut phone, &id).await, &other, "withdrawn");
     assert_eq!(
         new.ask(&about("pairing-status", 5, &other)).await,
         error(Some(5), "unknown_request")
