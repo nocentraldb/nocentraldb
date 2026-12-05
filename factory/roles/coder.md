@@ -40,3 +40,4 @@ Read `factory/FACTORY.md` (above all "Rules for every coding agent"), `factory/C
 - Write production code that no failing test asked for.
 - Work on another ticket, or change files outside your ticket's scope.
 - Keep a promise only in this session: put it on the ticket or the PR.
+- Write a weakness you find and do not fix into a PR, a commit, a code comment or a public issue. Send it to pm by message instead. A PR's Security considerations section states only what the change means for users' data and keys.
