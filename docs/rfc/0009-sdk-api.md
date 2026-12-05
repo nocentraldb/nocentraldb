@@ -979,6 +979,7 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 - **2026-11-29 · An ad-hoc copy points a reference among the copied objects at the copy, and clears and counts a reference to an object not copied.** ([decision](../../factory/decisions/2026-11-29-NOC-676-an-ad-hoc-copy-points-a-reference-among-the-copies-at-the-copy-and-clears-one-to-an-object-not-copied.md))
 - **2026-12-05 · An inline file is written as `{ bytes, name, type }`, reads as `{ name, type, size, bytes }`, and one above 256 KiB is refused with `fileTooLarge`.** ([decision](../../factory/decisions/2026-12-05-NOC-803-rfc-0004-0005-and-0009-gain-rfc-0022-s-inline-file-and-its-stored-file-once-that-is-built.md))
 - **2026-12-05 · An inline file's value is `InlineFile` in Rust and `{ bytes: Uint8Array, name?, type }` in TypeScript.** ([decision](../../factory/decisions/2026-12-05-NOC-804-an-inline-file-is-inlinefile-in-rust-and-bytes-uint8array-name-type-in-typescript.md))
+- **2026-12-05 · An `InlineFile` is read through its public fields `bytes`, `name` and `media_type`.** ([decision](../../factory/decisions/2026-12-05-NOC-808-an-inlinefile-is-read-through-its-public-fields-bytes-name-and-media-type.md))
 
 ## History
 
