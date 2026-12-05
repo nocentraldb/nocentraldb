@@ -117,6 +117,35 @@ pub async fn follows(client: &mut Client, req: u64, who: Who) {
     assert_ok(&answer, req);
 }
 
+/// The next message on a follower's connection that is not the
+/// `pairing-request` of `id` again. A device that follows a mailbox is
+/// listed before it reads the open requests, so a request posted in
+/// between reaches it twice, live and replayed, in either order.
+pub async fn recv_past(client: &mut Client, id: &[u8]) -> Value {
+    loop {
+        let next = client.recv().await;
+        if kind(&next) != "pairing-request" || bytes(field(&next, 3)) != id {
+            return next;
+        }
+    }
+}
+
+/// Sends `value` on a follower's connection and returns the answer, past
+/// any repeat of the `pairing-request` of `id`.
+pub async fn ask_past(client: &mut Client, value: &Value, id: &[u8]) -> Value {
+    client.send(value).await;
+    recv_past(client, id).await
+}
+
+/// Follows the mailbox as `who` while the request `id` is open, and
+/// asserts `ok`. The relay lists the device among the followers before it
+/// answers, so the live `pairing-request` of `id`, posted by another
+/// connection at that moment, may come before the `ok`; it is skipped.
+pub async fn follows_past(client: &mut Client, req: u64, who: Who, id: &[u8]) {
+    let answer = ask_past(client, &follow(req, who), id).await;
+    assert_ok(&answer, req);
+}
+
 /// Asserts `pairing-closed {request id, reason}`.
 pub fn assert_closed(message: &Value, id: &[u8], reason: &str) {
     assert_eq!(kind(message), "pairing-closed", "{message:?}");
