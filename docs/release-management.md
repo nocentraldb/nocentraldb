@@ -9,7 +9,7 @@ This page describes how NoCentralDB is versioned, how a change reaches a user, a
 NoCentralDB publishes a Rust core (`ncdb-core`), a Rust SDK (`nocentraldb`), the TypeScript SDK `@nocentraldb/sdk`, the CLI `ncdb` and a relay, all under one version. A change goes through three stages.
 
 - **Alpha.** Every merge to `main` that changes the product becomes an alpha automatically, so people can try it at once.
-- **Beta.** When the scope of a planned release is met, the PM proposes a beta and the owner approves it. Then `release/X.Y` is cut from `main`, and the owner tags the beta on that branch.
+- **Beta.** When the scope of a planned release is met, the PM prepares one approval package for the owner. After the owner's "Freigabe", the PM cuts `release/X.Y` from `main`, tags the beta on that branch and watches the run; the owner approves the staged npm packages.
 - **Release.** When the promotion conditions hold, the PM proposes the release, and the owner tags it on the head of `release/X.Y`.
 
 The owner promotes a version by pushing a tag. From the tag, CI produces the GitHub release, the registry packages and the archived notes, built from a commit that CI tested.
@@ -66,13 +66,13 @@ You do not need nexus-flow to contribute. Everything that matters for a contribu
 
 - `main` always moves forward and produces alphas of the next version.
 - `release/X.Y` stabilises one minor line and ships its patches. Betas and releases come only from a release branch. We do not maintain older lines in parallel, and there is no long-term support before 1.0.
-- **Cutting the branch.** When the owner approves a beta, `release/X.Y` is cut from `main` at the merge commit of the approved release-notes pull request (see [Beta](#beta)).
+- **Cutting the branch.** When the owner gives a beta the "Freigabe", `release/X.Y` is cut from `main` at the merge commit of the approved release-notes pull request (see [Beta](#beta)).
   - On the branch, one commit sets the manifests to `X.Y.Z`. For the first cut of a minor line, the manifests on `main` already say `X.Y.0`, and no commit is needed.
   - On `main`, a pull request sets the manifests to `X.(Y+1).0`, so the alphas on `main` sort above the release line. It carries the `skip-changes` label, because it changes nothing a user gets.
-  - The cut tool creates `release/X.Y` locally and prints the push command. The owner pushes the branch, or the PM does on the owner's word.
+  - The cut tool creates `release/X.Y` locally and prints the push command. For a beta, pm pushes it after the owner's "Freigabe" (Carsten, 2026-12-05, NOC-796).
 - **Fixes during beta** land on `main` first, with their fragment. Then they are cherry-picked to the branch, fragment included. The branch holds nothing that is not on `main`, except the release notes and the manifest version.
 - **Which fragments belong to which release.** A release ships the fragments present at the cut, plus every fragment cherry-picked to the branch afterwards. After the release, the release workflow's commit on `main` removes every fragment that shipped in `X.Y.Z`, so the next release's notes never repeat it.
-- **Patch releases** `X.Y.(Z+1)` follow on the same branch and go through beta again. The owner approves, `node scripts/release/cut.mjs X.Y.(Z+1)` sets the branch's manifests to `X.Y.(Z+1)` on its head, a new notes file `release-notes/X.Y.(Z+1).md` is drafted, and `vX.Y.(Z+1)-beta.1` is pushed on the branch head.
+- **Patch releases** `X.Y.(Z+1)` follow on the same branch and go through beta again. The owner gives the "Freigabe", `node scripts/release/cut.mjs X.Y.(Z+1)` sets the branch's manifests to `X.Y.(Z+1)` on its head, a new notes file `release-notes/X.Y.(Z+1).md` is drafted, and `vX.Y.(Z+1)-beta.1` is pushed on the branch head.
 - Never commit `NEXUS_MEMORY.md`, or anything else that is not a cherry-picked fix, the release notes or the version, on a `release/*` branch.
 
 ## Writing a change fragment
@@ -187,7 +187,9 @@ Its log shows the guard's verdict and the answer of next-version, which is the c
 
 ## Beta
 
-1. **Propose (PM).** When the release epic is no longer blocked, the PM compares the epic's description with what was delivered. If the scope is met, the PM proposes a beta to the owner and attaches a draft of the release notes. If not, the PM says what is missing.
+A beta needs one approval from the owner. pm prepares everything the owner judges in one approval package, the owner answers once, and pm does the rest. The owner then approves the staged npm packages (Carsten, 2026-12-05, NOC-796).
+
+1. **Propose (PM).** When the release epic is no longer blocked, the PM compares the epic's description with what was delivered. If the scope is met, the PM prepares the approval package (step 5). If not, the PM says what is missing.
 2. **Draft (PM or agent).** The PM or an agent drafts `release-notes/<X.Y.Z>.md` (see [Release notes](#release-notes)) from two sources. The first is every fragment since the previous release, which `draft-notes` renders into the skeleton with the filter applied and the sections in order. The second is every board item created or closed since the release epic was created, read with `nxf`; it matters most for Known issues.
 
    ```sh
@@ -195,28 +197,34 @@ Its log shows the guard's verdict and the answer of next-version, which is the c
    ```
 
    It writes `release-notes/X.Y.Z.md` and refuses to overwrite an existing file unless you pass `--force`. Each entry is titled by the first line of its first section and shows the sections as bold labels; rewrite the titles and the text for the user. A trailing comment lists the fragments the filter left out. The script also warns about every `introduced: cycle` fix that was added before the previous release was cut (the highest release in `release-notes/index.json`, or `--previous vA.B.C`). Such a bug may have shipped in that release. The script does not change the fragment, because only the PM can tell whether the bug reached the release branch. If it did, change the fragment to `introduced: A.B.C` in the same pull request.
-3. **Review the texts (owner and PM).** Every text a developer reads from the SDKs lives in `texts/`, one file per text, with when it shows (NOC-329, NOC-512). Before each beta, the owner reviews every text that is new or changed since the last release, in one pass, and polishes them together with the PM (Carsten, 2026-11-15, NOC-329):
+3. **Draft pull request to `main`.** The draft goes into a draft pull request against `main` that changes nothing else. An agent curates it.
+4. **The texts and the dry run (PM).** Every text a developer reads from the SDKs lives in `texts/`, one file per text, with when it shows (NOC-329, NOC-512). The PM lists every text that is new or changed since the last release:
 
    ```sh
    pnpm texts
    ```
 
-   It finds the last release tag by itself, the newest `vX.Y.Z-beta.N` or `vX.Y.Z`, compares the texts in `texts/` at that tag with the ones checked out, and prints, for each new, changed and removed entry, its id, kind, code and when it shows, and the old and the new text. Before the first beta every text counts as new. `pnpm texts --since <tag>` compares against another tag. The polished texts go into a pull request to `main` before the cut, and, for a later beta, also to `release/X.Y`.
-4. **Pull request to `main`.** The draft goes into a pull request against `main` that changes nothing else. An agent curates it, and pm merges it without the owner: pm checks that every entry comes from a fragment and names the exception in a comment on the pull request (`.github/AI_POLICY.md`). The owner reads it in the daily note and may ask for a follow-up. The notes of a stable release stay with the owner, who curates them before the release (owner, 2026-11-09, NOC-45).
-5. **Cut (`cut`).** After the merge, cut `release/X.Y` from the merge commit (see [Branches](#branches)):
+   It finds the last release tag by itself, the newest `vX.Y.Z-beta.N` or `vX.Y.Z`, compares the texts in `texts/` at that tag with the ones checked out, and prints, for each new, changed and removed entry, its id, kind, code and when it shows, and the old and the new text. Before the first beta every text counts as new. `pnpm texts --since <tag>` compares against another tag. The PM also runs the publish [dry run](#beta) of the beta tag on `release/X.Y`. Before the first beta of a minor line that branch does not exist yet, because it is cut only after the owner's "Freigabe" (step 8); the package then says so, and the PM runs the dry run after the cut, before the tag. A dry run that fails stops the beta, and the PM reports it in the approval ticket.
+5. **The approval package (PM).** The PM prepares it as a `needs-owner` ticket. It holds the scope, compared with the release plan; the curated release notes, in the draft pull request; every new or changed text in `texts/`, as the diff of `pnpm texts`; and the output of the dry run. The coordinator's card links to the ticket. The texts are reviewed here, inside the package, not in a separate review (NOC-796, narrowing NOC-329).
+6. **The owner answers once** in that ticket, with "Freigabe" or with the changes they want. The PM makes the changes, such as polished texts in a pull request to `main` before the cut, and, for a later beta, also to `release/X.Y`, and asks again in the same ticket. After the "Freigabe", the PM does the rest without asking again.
+7. **Merge the notes (PM).** pm marks the notes pull request ready, and pm merges it without the owner: pm checks that every entry comes from a fragment and names the exception in a comment on the pull request (`.github/AI_POLICY.md`). The notes of a stable release stay with the owner, who curates them before the release (owner, 2026-11-09, NOC-45).
+8. **Cut (`cut`).** After the merge, cut `release/X.Y` from the merge commit (see [Branches](#branches)):
 
    ```sh
    node scripts/release/cut.mjs X.Y.Z --from <merge commit of the notes pull request> [--push]
    ```
 
-   It refuses a detached HEAD, a working tree that is not clean, and a `release/X.Y` that already exists locally or on `origin`. It sets the manifests on the branch and commits only if they changed; for the first cut of a minor they already say `X.Y.0`, and it makes no commit. It always switches back to the branch it started from, also when a step fails, so the next commit, such as a `NEXUS_MEMORY.md` commit, cannot land on the release branch. Then it prints the next steps: the push command (unless `--push`), the commands for the pull request that raises `main` to `X.(Y+1).0` with the label `skip-changes`, and the owner's beta tag command.
-6. **Push the branch.** The owner pushes `release/X.Y`, or the PM does on the owner's word, with `--push` or the printed command.
-7. **Raise `main`.** The PM opens the raise pull request with the printed commands.
-8. **Tag (owner).** The owner pushes the beta tag on the branch head:
+   It refuses a detached HEAD, a working tree that is not clean, and a `release/X.Y` that already exists locally or on `origin`. It sets the manifests on the branch and commits only if they changed; for the first cut of a minor they already say `X.Y.0`, and it makes no commit. It always switches back to the branch it started from, also when a step fails, so the next commit, such as a `NEXUS_MEMORY.md` commit, cannot land on the release branch. Then it prints the next steps: the push command (unless `--push`), the commands for the pull request that raises `main` to `X.(Y+1).0` with the label `skip-changes`, and the beta tag command.
+9. **Push the branch (pm).** pm pushes `release/X.Y`, with `--push` or with `git push origin release/X.Y`.
+10. **Raise `main`.** The PM opens the raise pull request with the printed commands.
+11. **Tag (pm).** pm pushes the beta tag on the branch head:
 
-   ```sh
-   git tag vX.Y.Z-beta.1 release/X.Y && git push origin refs/tags/vX.Y.Z-beta.1
-   ```
+    ```sh
+    git tag vX.Y.Z-beta.1 release/X.Y && git push origin vX.Y.Z-beta.1
+    ```
+
+12. **Watch the run (PM).** The PM watches the release run, re-runs failed jobs where the cause is infrastructure, and tells the owner in the approval ticket when the npm packages are staged.
+13. **npm (owner).** The owner approves the staged npm packages (see [Approving a staged version on npm](#approving-a-staged-version-on-npm)). That stays with the owner, and it decides what reaches developers.
 
 On the tag, the publish job takes over. The `release` workflow runs on `push` of tags `v*` and excludes `-alpha.` tags. Six jobs run in order, each with its own permissions:
 
@@ -266,7 +274,7 @@ With `--json` it prints `{ "stage", "version", "lastBeta" }` for the job. `versi
 - Cherry-pick it to `release/X.Y`, fragment included.
 - The fragment carries `introduced: cycle` if the bug only existed since the last release, or `introduced: X.Y.Z` with the released version that introduced it.
 
-**Later betas.** Before each beta tag, a pull request to the branch updates the curated file there. Then the owner pushes `vX.Y.Z-beta.2`, `vX.Y.Z-beta.3` and so on, on the branch head.
+**Later betas.** Each later beta goes through the same approval package and the owner's one "Freigabe". Before each beta tag, a pull request to the branch updates the curated file there. Then pm pushes `vX.Y.Z-beta.2`, `vX.Y.Z-beta.3` and so on, on the branch head.
 
 **Checks on the release branch.** Pull requests to `release/X.Y` run `ci` and `changes` exactly like pull requests to `main`, because `ci` triggers on every `pull_request`. Only pushes to a release branch do not run `ci`. That is why the publish job runs the full gate on the tagged commit itself.
 
@@ -317,7 +325,7 @@ Steps:
 5. **When something fails.** A partial publish, where the GitHub release exists but a registry job failed, leaves the run red and retracts nothing; a crate already on crates.io stays there, because crates.io versions are permanent. Use "Re-run failed jobs". Every publish step first checks whether its tag, release or package version already exists, and skips it if so, so the re-run sends only what is missing (for a staged npm version, see the limit under [Beta](#beta)). If the commit to `main` fails to push, for example because `main` moved, the job fetches, rebases onto `origin/main`, checks again and retries once. A push that the ruleset refuses (git names a rule violation, `GH013`) fails the retry too: the release app is not on the bypass list, and the owner adds it as [The bypass for commit-back](#the-bypass-for-commit-back) says. If it still fails, the job is red, and a maintainer makes the commit by hand (see [If the commit to main failed](#if-the-commit-to-main-failed)).
 6. **After the release.** The PM updates the `active-release` memory (see [Planning a release](#planning-a-release)).
 
-**Patch releases** `X.Y.(Z+1)` go through the same branch and through beta again. The owner approves, the branch's manifests are set to `X.Y.(Z+1)`, `release-notes/X.Y.(Z+1).md` is drafted, and `vX.Y.(Z+1)-beta.1` is pushed on the branch head.
+**Patch releases** `X.Y.(Z+1)` go through the same branch and through beta again. The owner gives the "Freigabe", the branch's manifests are set to `X.Y.(Z+1)`, `release-notes/X.Y.(Z+1).md` is drafted, and `vX.Y.(Z+1)-beta.1` is pushed on the branch head.
 
 **Withdrawal.** If a published version is broken, we yank it on crates.io and deprecate it on npm, and a fixed version follows at once. Nothing is deleted.
 
@@ -399,11 +407,13 @@ The bypass covers only this app, not every workflow token: a workflow that pushe
 The PM is the nexus-flow persona that plans releases (see [How we plan the work](#how-we-plan-the-work-nexus-flow)). At the start of each session it receives the board and the project memory (`nxf prime` and `nxm prime`), so it sees the active release and whether its epic is still blocked. These checks run in agent sessions, never in GitHub Actions, because the board (`.nxs/`) is local and not synced, so CI cannot read it. The PM reads the facts that live on GitHub with `gh`: CI status, release dates and tags. The PM raises a ready beta or release with the owner in its next session.
 
 - **Surface the active release** at session start, from the `active-release` memory and the board.
-- **Check the scope** when the release epic is no longer blocked. Raise it with the owner in the next session, compare the epic's description with what was delivered, and either propose a beta with a draft of the release notes or say what is missing.
+- **Check the scope** when the release epic is no longer blocked. Compare the epic's description with what was delivered, and either prepare a beta's approval package or say what is missing.
+- **Prepare a beta's approval package** as a `needs-owner` ticket: the scope, the curated notes in a draft pull request, every new or changed text in `texts/` as a diff, and the dry-run output. The coordinator's card links to the ticket (see [Beta](#beta)).
+- **Carry out a beta after the owner's "Freigabe"**: the PM merges the notes pull request, cuts and pushes `release/X.Y`, pushes the beta tag on the branch head, watches the run, and reports in the ticket when the npm packages are staged. The owner approves the staged npm packages.
 - **Derive `introduced`** for open bugs from the bug ticket's description: when the bug was first seen, and which version or change it came with. Ask when the description does not say. Never guess.
 - **Settle the stale-cycle warnings** of `draft-notes`: for each flagged fix, decide whether the bug reached the previous release, and if it did, set `introduced` to that version in the notes pull request.
 - **Run `promotion-check`** for conditions 1, 4, 5 and the mechanical part of 6, and check conditions 2, 6 and 7 on the board and in the notes pull request.
-- **Propose** the beta and the release to the owner. The owner decides and pushes the tag.
+- **Propose** the release to the owner. A stable release stays with the owner: the owner approves it, curates its notes and pushes its tag.
 - **Write the `active-release` memory** at the three moments above, and commit `NEXUS_MEMORY.md`, never on a `release/*` branch.
 - **Mirror the release epic** as a milestone (see [Planning a release](#planning-a-release)).
 
