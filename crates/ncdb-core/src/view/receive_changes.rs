@@ -1,6 +1,9 @@
 //! Receiving changes into the view (RFC 0006, "One change"): each call
 //! appends its changes to the log of their space, takes them through the
-//! steps and folds them, all in one SQLite transaction.
+//! steps and folds them, all in one SQLite transaction. That transaction
+//! is a savepoint: inside a batch (`batch.rs`; NOC-755) it is part of the
+//! batch's transaction, which commits it, and outside one it commits on
+//! its own.
 
 use std::cell::RefCell;
 
@@ -192,7 +195,7 @@ impl View {
         written_at: Option<u64>,
         kept: &RefCell<Kept>,
     ) -> Result<(Vec<Appended>, Vec<derive::Touched>), Error> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let mut appended = Vec::with_capacity(changes.len());
         let mut touched = Vec::with_capacity(changes.len());
         for change in changes {

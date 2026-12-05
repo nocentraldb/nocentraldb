@@ -344,6 +344,15 @@ export function lockVersions(cargoLock) {
   return out;
 }
 
+/** The names of a Cargo.lock's workspace members: its blocks without a source. */
+export function lockMembers(cargoLock) {
+  return new Set(
+    lockBlocks(cargoLock.split("\n"))
+      .filter((b) => b.source === undefined)
+      .map((b) => b.name),
+  );
+}
+
 /**
  * The Cargo.lock text with the version of every workspace member set to
  * `version`, and every other byte as it was. A workspace member is a
@@ -352,11 +361,15 @@ export function lockVersions(cargoLock) {
  * This is what cargo update --workspace writes when only the version
  * changed, without cargo, its registry index or a network: dependency lists
  * name a member by its name alone while one package carries that name.
+ * With `members`, a set of crate names, only the members of that name move:
+ * the lock of a nested workspace, such as the Tauri test app's, names the
+ * root workspace's crates it uses by path beside its own package, which keeps
+ * its version (NOC-786).
  * Throws when a member's name also belongs to a package from a registry (the
  * lock would then name the member with its version), and on a block with no
  * name or no version.
  */
-export function writeLockVersions(cargoLock, version) {
+export function writeLockVersions(cargoLock, version, members) {
   const lines = cargoLock.split("\n");
   const blocks = lockBlocks(lines);
   const sourced = new Set(
@@ -364,6 +377,7 @@ export function writeLockVersions(cargoLock, version) {
   );
   for (const b of blocks) {
     if (b.source !== undefined) continue;
+    if (members !== undefined && !members.has(b.name)) continue;
     if (sourced.has(b.name))
       throw new Error(
         `the workspace crate ${b.name} shares its name with a package from a registry; refresh the lock with cargo update --workspace`,
@@ -463,4 +477,15 @@ export function packageJsonFiles(root) {
 /** crates/*\/Cargo.toml, relative to root, sorted. */
 export function crateManifestFiles(root) {
   return glob(root, ["crates/*/Cargo.toml"]);
+}
+
+/**
+ * The Cargo.lock files of nested workspaces under crates/, such as
+ * crates/tauri-plugin-nocentraldb/tests/app/Cargo.lock, relative to root,
+ * sorted; build output under target/ is left out.
+ */
+export function nestedLockFiles(root) {
+  return glob(root, ["crates/**/Cargo.lock"]).filter(
+    (file) => !file.split("/").includes("target"),
+  );
 }

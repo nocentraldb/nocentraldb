@@ -145,8 +145,11 @@ pub(super) fn cursor(inner: &Inner, space: SpaceId) -> u64 {
 }
 
 /// Folds entries of `space` in position order, from its cursor on, and
-/// records each one's relay position. Returns whether the entries left a
-/// gap after the cursor, so that the member pulls the missing range.
+/// records each one's relay position, all in one commit: a commit per
+/// change waited for the disk twice per change, which made a catch-up in
+/// the browser take 38 s for 5,000 changes (NOC-755). Returns whether the
+/// entries left a gap after the cursor, so that the member pulls the
+/// missing range.
 pub(super) fn entries(
     inner: &mut Inner,
     space: SpaceId,
@@ -157,25 +160,53 @@ pub(super) fn entries(
     let mut gap = false;
     // What other folds of the space touched before is not sync's.
     inner.view.take_touched(space);
-    for entry in entries {
-        if entry.position <= cursor {
-            continue;
+    inner.view.begin_batch()?;
+    let result = (|| -> Result<(), ViewError> {
+        for entry in entries {
+            if entry.position <= cursor {
+                continue;
+            }
+            if entry.position != cursor + 1 {
+                gap = true;
+                break;
+            }
+            folded |= fold(inner, space, &entry.frame)?;
+            if let Ok(change) = Change::decode(&entry.frame) {
+                inner.view.confirm(space, change.id(), entry.position)?;
+            }
+            cursor = entry.position;
         }
-        if entry.position != cursor + 1 {
-            gap = true;
-            break;
-        }
-        folded |= fold(inner, space, &entry.frame)?;
-        if let Ok(change) = Change::decode(&entry.frame) {
-            inner.view.confirm(space, change.id(), entry.position)?;
-        }
-        cursor = entry.position;
+        Ok(())
+    })();
+    if let Err(error) = result.and_then(|()| inner.view.end_batch()) {
+        failed_page(inner, space);
+        return Err(error);
     }
     sync(inner).cursors.insert(space, cursor);
     if folded {
         folded_remote(inner, space);
     }
     Ok(gap)
+}
+
+/// After a page of `space` that was not stored: its batch rolls back, and
+/// what its folds taught the space's state in memory is read again from
+/// the log, so the checks hold no membership, key or control change the
+/// log does not, and sync keeps the refusals the log holds. The person
+/// keys held in memory stay, as their records do; the cursor stays, so
+/// the member pulls the page again.
+fn failed_page(inner: &mut Inner, space: SpaceId) {
+    // A view that cannot read its log again fails the next fold too.
+    let _ = inner.view.roll_back_batch();
+    let member = inner.member.key();
+    if let Some(state) = inner.spaces.get_mut(&space) {
+        let held = std::mem::take(&mut state.person_keys);
+        let bad = std::mem::take(&mut state.bad_person_key_records);
+        *state = SpaceState::from_log(&inner.view, space, member);
+        state.person_keys = held;
+        state.bad_person_key_records = bad;
+    }
+    again::reload(inner, space);
 }
 
 /// Folds the control change that removed this member from `space`, which
@@ -385,3 +416,7 @@ pub(super) fn own_counts(inner: &Inner) -> (u64, u64) {
             (unconfirmed + counts.unconfirmed, refused + counts.refused)
         })
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "apply_tests.rs"]
+mod tests;

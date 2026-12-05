@@ -3085,14 +3085,14 @@ dependencies = [
 
 [[package]]
 name = "ncdb"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ncdb-core",
 ]
 
 [[package]]
 name = "ncdb-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chacha20poly1305",
  "curve25519-dalek",
@@ -3124,7 +3124,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-embedder-example"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "futures-core",
  "ncdb-relay-server",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-harness"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ncdb-plugin",
  "ncdb-test-counter",
@@ -3145,7 +3145,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-plugin"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "minicbor",
  "wasm-bindgen-test",
@@ -3153,7 +3153,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-relay"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3165,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-relay-aws"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aws-config",
  "aws-sdk-apigatewaymanagement",
@@ -3182,7 +3182,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-relay-lambda"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aws-config",
  "aws-sdk-apigatewaymanagement",
@@ -3207,7 +3207,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-relay-server"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ed25519-dalek",
  "futures-util",
@@ -3222,14 +3222,14 @@ dependencies = [
 
 [[package]]
 name = "ncdb-test-counter"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ncdb-plugin",
 ]
 
 [[package]]
 name = "ncdb-wasm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "js-sys",
  "ncdb",
@@ -3244,7 +3244,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nocentraldb"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -3281,7 +3281,7 @@ dependencies = [
 
 [[package]]
 name = "nocentraldb-wasm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "js-sys",
  "nocentraldb",
@@ -3292,7 +3292,7 @@ dependencies = [
 
 [[package]]
 name = "notes-backend"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4917,7 +4917,7 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tasks-rust"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "futures-core",
  "nocentraldb",
@@ -5046,7 +5046,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-nocentraldb"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "nocentraldb",
  "serde_json",

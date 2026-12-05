@@ -39,6 +39,21 @@ pub(super) fn load(inner: &mut Inner) {
     }
 }
 
+/// Reads the refused changes of `space` again from its log, after a
+/// fold that was not stored changed what sync kept of them (NOC-755).
+pub(super) fn reload(inner: &mut Inner, space: SpaceId) {
+    if let Some(sync) = inner.sync.as_mut() {
+        sync.refused.remove(&space);
+    }
+    let ids: Vec<ChangeId> = match inner.view.log(space) {
+        Some(log) => log.refused().collect(),
+        None => return,
+    };
+    for id in ids {
+        refused(inner, space, id);
+    }
+}
+
 /// Keeps the change `id` of `space`, which the relay just refused.
 pub(super) fn refused(inner: &mut Inner, space: SpaceId, id: ChangeId) {
     let seen = rejected(inner, space, id);
