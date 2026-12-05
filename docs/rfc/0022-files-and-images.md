@@ -31,7 +31,7 @@ It builds on the relay of [RFC 0007](0007-relay.md), whose large changes already
 | What does a move do? | It carries both: the reference and an inline file travel in the log, and the relay copies the stored file into the other space's store, so the app neither downloads nor uploads it (Q16). |
 | How is a stored file deleted? | By a **file deletion**, a control change signed off like an erasure (Q9), or with the account's data (Q21). Deleting the object deletes nothing. |
 | What does an erasure do? | A personal file is sealed under the person key, so the shred makes it unreadable at once; members and the relay then delete a stored file's bytes (Q10). |
-| What does it cost? | On AWS, 0.023 USD per GB-month stored, and about 0.09 USD per GB for each member that loads it. Each identity has a quota of stored bytes for the spaces it created (Q11). |
+| What does it cost? | On AWS, 0.023 USD per GB-month stored, and about 0.09 USD per GB for each member that loads it. The app or the relay's operator can set each identity a limit of stored bytes for the spaces it created; over it, only new stored files are refused (Q11). |
 | What does the relay see? | Each stored file's id, padded size, uploader and upload time, which member loaded it when, and which files were copied or deleted. Never a name, a media type, a key or the bytes. Inline files it sees only as part of a change's size. |
 
 ## The problem
@@ -317,7 +317,12 @@ Prices are those of [RFC 0007, "What it costs"](0007-relay.md#what-it-costs): S3
 
 The cost grows with the bytes written and the bytes loaded. A space of 100 members in which every device loads a video of 1 GiB pays about 9.6 USD to deliver it.
 
-**Quota (Q11).** The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit in its admission, `fileBytes`, beside its `spaces` ([RFC 0015](0015-relay-admission.md)). A commit or a copy that would exceed the limit is refused with `file_quota`, which the SDK reports as `fileQuota` in the space's status. How large the limit is, by default and per admission, is decided outside this RFC; the operator sets it. A limit per space only was not taken: an identity could create its allowed number of spaces and fill each. No limit until RFC 0015's quota design was not taken either. The quota bounds stored bytes, not transfer: nothing in this RFC bounds how often a member loads a file again, and the operator pays for each load.
+**Quota (Q11).** NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, `fileBytes`. The app's backend passes the limit in the identity's admission token, beside its `spaces` ([RFC 0015](0015-relay-admission.md)), and the operator's configuration gives it where the admission names none; with neither, there is no limit.
+
+- **Usage.** The relay counts the stored bytes per identity and reports them to its operator, so an operator that serves several apps can compare their usage.
+- **Over the limit,** a member can still read, load and keep every file, and nothing is deleted because of the limit. Only new stored files are refused: a commit or a copy that would exceed the limit is refused with `file_quota`, which the SDK reports as `fileQuota` in the space's status, and the file waits on its writer until the limit is raised or files are deleted.
+
+A limit per space only was not taken: an identity could create its allowed number of spaces and fill each. No limit until RFC 0015's quota design was not taken either. The quota bounds stored bytes, not transfer: nothing in this RFC bounds how often a member loads a file again, and the operator pays for each load.
 
 ## What changes for developers
 
@@ -364,7 +369,7 @@ Each question names its options; the first is the recommendation, which the text
 - **Q8. What does a rich-text embed hold?** (a) A reference to an object with a file field, which `fromMarkdown` accepts in the form `![alt](ncdb:<space id>/<object id>/<field>)`, though it refuses every image today (NOC-588); (b) the file's reference itself.
 - **Q9. How is a file deleted?** Deleting its object or replacing it keeps the file's bytes in the file store, in every option. (a) A file deletion signed off like an erasure, by the shred's rules, provisional for 7 days in a space with one account; (b) by any writer alone; (c) by any admin alone; (d) not at all until compaction or the space's deletion.
 - **Q10. Does an erasure delete a personal file's bytes?** (a) Yes, at members and at the relay, which then learns which files belonged to the person; (b) no, the files stay as unreadable ciphertext.
-- **Q11. How is the store bounded?** (a) A limit of stored bytes per identity, over the spaces it created, in its admission, `fileBytes`, whose size is decided outside this RFC; (b) a limit per space; (c) none until RFC 0015's quota design.
+- **Q11. How is the store bounded?** (a) A limit of stored bytes per identity, over the spaces it created, `fileBytes`, which the app passes in the admission token or the operator configures, with no number in NoCentralDB, the usage reported per identity, and over the limit only new stored files refused; (b) a limit per space; (c) none until RFC 0015's quota design.
 - **Q12. The names.** `nc.file`, its option `inline`, `ncdb/file`, `space.files.add`, `open`, `subscribe`, `keep`, `release`, `info` and `delete`, `db.files.localSize` and `db.files.subscribe`, the states `here`, `remote`, `fetching`, `waiting`, `deleted`, `erased` and `damaged`, the option `files: "all"`, the errors `fileTooLarge` and `fileQuota`, the node `ncFile`, the extension `NcFile` and the Markdown form `![alt](ncdb:<space id>/<object id>/<field>)`.
 - **Q13. How does the relay check an upload?** (a) S3 checks each part's checksum, and the relay computes the file id from them; (b) the relay reads and hashes every upload; (c) it does not check, and members find a damaged file.
 - **Q14. Which entry types does a file deletion take?** (a) 11 and 12, leaving 9 and 10 to the parked draft RFC 0014; (b) 9 and 10, with RFC 0014 renumbered when it resumes.
