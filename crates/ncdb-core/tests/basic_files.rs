@@ -42,7 +42,10 @@ fn file(len: usize) -> Value {
     let blocks = if bytes.is_empty() {
         vec![Vec::new()]
     } else {
-        bytes.chunks(INLINE_FILE_BLOCK).map(<[u8]>::to_vec).collect()
+        bytes
+            .chunks(INLINE_FILE_BLOCK)
+            .map(<[u8]>::to_vec)
+            .collect()
     };
     file_with(blocks, len as u64, &[])
 }
@@ -79,9 +82,17 @@ fn a_value_that_breaks_the_form_is_outside_the_kind() {
         // A block other than the last that is shorter than 65,536 bytes.
         file_with(vec![vec![1; 10], vec![2; 10]], 20, &[]),
         // A last block longer than 65,536 bytes.
-        file_with(vec![vec![1; INLINE_FILE_BLOCK + 1]], INLINE_FILE_BLOCK as u64 + 1, &[]),
+        file_with(
+            vec![vec![1; INLINE_FILE_BLOCK + 1]],
+            INLINE_FILE_BLOCK as u64 + 1,
+            &[],
+        ),
         // An empty block after a full one: an empty file is one empty block only.
-        file_with(vec![full.clone(), Vec::new()], INLINE_FILE_BLOCK as u64, &[]),
+        file_with(
+            vec![full.clone(), Vec::new()],
+            INLINE_FILE_BLOCK as u64,
+            &[],
+        ),
         // No blocks at all.
         file_with(Vec::new(), 0, &[]),
         // Not a map, and other kinds.
@@ -92,7 +103,9 @@ fn a_value_that_breaks_the_form_is_outside_the_kind() {
         assert!(!Kind::InlineFile.allows(&value), "{value:?}");
     }
     // A map without its media type.
-    let Value::Map(mut map) = file(3) else { unreachable!() };
+    let Value::Map(mut map) = file(3) else {
+        unreachable!()
+    };
     map.remove(&Key::Unsigned(3));
     assert!(!Kind::InlineFile.allows(&Value::Map(map)));
 }
@@ -109,11 +122,18 @@ fn a_set_with_an_unknown_must_understand_key_parks_as_an_unknown_argument() {
         kind: Kind::InlineFile,
     };
     for (key, parked) in [(5, true), (63, true), (64, false)] {
-        let op = write(file_with(vec![vec![1]], 1, &[(key, Value::Bool(true))]), &[]);
+        let op = write(
+            file_with(vec![vec![1]], 1, &[(key, Value::Bool(true))]),
+            &[],
+        );
         let operation = field_op::encode(&field, &op, T1, "images", "preview");
         let decoded = field.decode(&operation, origin());
         if parked {
-            assert_eq!(decoded, Err(OperationParkReason::UnknownArgument), "key {key}");
+            assert_eq!(
+                decoded,
+                Err(OperationParkReason::UnknownArgument),
+                "key {key}"
+            );
         } else {
             assert_eq!(decoded.as_ref(), Ok(&op), "key {key}");
         }

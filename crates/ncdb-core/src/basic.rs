@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::cbor::{self, Value};
+use crate::cbor::{self, Key, Value};
 use crate::clock::Hlc;
 use crate::field::{FieldType, Outcome};
 use crate::ids::{MemberId, OperationId};
@@ -27,6 +27,7 @@ use crate::texts;
 ///         Kind::Choice(_) => "choice",
 ///         Kind::Date => "date",
 ///         Kind::Timestamp => "timestamp",
+///         Kind::InlineFile => "inline file",
 ///     }
 /// }
 /// ```
@@ -49,7 +50,22 @@ pub enum Kind {
     /// A point in time: milliseconds since 1970-01-01T00:00:00.000Z, from
     /// 0001-01-01T00:00:00.000Z to 9999-12-31T23:59:59.999Z.
     Timestamp,
+    /// An inline file (RFC 0004, "Inline files"): a map of its blocks of
+    /// [`INLINE_FILE_BLOCK`] bytes (key 1), its size (2), its media type
+    /// (3) and an optional name (4), of at most [`INLINE_FILE_LIMIT`] bytes.
+    InlineFile,
 }
+
+/// The largest inline file, in bytes: 256 KiB (RFC 0022, "The inline
+/// file").
+pub const INLINE_FILE_LIMIT: usize = 262_144;
+
+/// The size of an inline file's blocks, the last one shorter: 64 KiB.
+pub const INLINE_FILE_BLOCK: usize = 65_536;
+
+/// The last key of an inline file's map a member must understand; keys
+/// above it may be ignored (RFC 0004, "Inline files").
+pub(crate) const LAST_MUST_UNDERSTAND_FILE_KEY: u64 = 63;
 
 /// The first and the last day a day field holds, in days since 1970-01-01:
 /// 0001-01-01 and 9999-12-31 (RFC 0004, "Days and points in time").
@@ -242,9 +258,61 @@ impl Kind {
             (Kind::Choice(options), Value::Text(option)) => options.contains(option),
             (Kind::Date, value) => integer(value).is_some_and(|n| DAYS.contains(&n)),
             (Kind::Timestamp, value) => integer(value).is_some_and(|n| MILLISECONDS.contains(&n)),
+            (Kind::InlineFile, value) => inline_file(value),
             _ => false,
         }
     }
+}
+
+/// Whether `value` is a map with a key 5 to 63, which an inline file's
+/// reader must understand and this one does not know.
+pub(crate) fn unknown_file_key(value: &Value) -> bool {
+    let unknown = 5..=LAST_MUST_UNDERSTAND_FILE_KEY;
+    matches!(value, Value::Map(map) if map.keys().any(|key| matches!(key, Key::Unsigned(k) if unknown.contains(k))))
+}
+
+/// Whether `value` is an inline file in RFC 0004's form: blocks of
+/// [`INLINE_FILE_BLOCK`] bytes, the last one shorter and not empty unless
+/// it is the only one; a size that is their sum and at most
+/// [`INLINE_FILE_LIMIT`]; a media type; a name, if any, as text; and no key
+/// 5 to 63, which this member does not understand. Keys from 64 up are
+/// ignored.
+fn inline_file(value: &Value) -> bool {
+    let Value::Map(map) = value else {
+        return false;
+    };
+    let (mut blocks, mut size, mut media_type) = (None, None, false);
+    for (key, value) in map {
+        match (key, value) {
+            (Key::Unsigned(1), Value::Array(items)) => blocks = Some(items),
+            (Key::Unsigned(2), Value::Unsigned(n)) => size = Some(*n),
+            (Key::Unsigned(3), Value::Text(_)) => media_type = true,
+            (Key::Unsigned(4), Value::Text(_)) => {}
+            (Key::Unsigned(key), _) if *key > LAST_MUST_UNDERSTAND_FILE_KEY => {}
+            _ => return false,
+        }
+    }
+    let (Some(blocks), Some(size), true) = (blocks, size, media_type) else {
+        return false;
+    };
+    let Some((last, full)) = blocks.split_last() else {
+        return false;
+    };
+    let lengths = full.iter().map(|block| match block {
+        Value::Bytes(bytes) if bytes.len() == INLINE_FILE_BLOCK => Some(bytes.len()),
+        _ => None,
+    });
+    let last = match last {
+        Value::Bytes(bytes) if bytes.len() <= INLINE_FILE_BLOCK => bytes.len(),
+        _ => return false,
+    };
+    if last == 0 && !full.is_empty() {
+        return false;
+    }
+    let Some(total) = lengths.sum::<Option<usize>>().map(|n| n + last) else {
+        return false;
+    };
+    total <= INLINE_FILE_LIMIT && u64::try_from(total) == Ok(size)
 }
 
 /// A CBOR integer as an `i64`, when it is one that fits.

@@ -57,7 +57,7 @@ impl Model {
                 .filter_map(|(field, f)| match &f.kind {
                     model_lock::Kind::Plugin { .. }
                     | model_lock::Kind::RichText
-                    | model_lock::Kind::File { .. } => {
+                    | model_lock::Kind::File { inline: false } => {
                         Some((field.clone(), (f.kind.type_id().to_owned(), f.rule)))
                     }
                     _ => None,
@@ -175,8 +175,8 @@ impl Model {
 
 /// The view's field type of a lock's field; none for a plugin type
 /// without code, for rich text in a core built without it (RFC 0013), and
-/// for a file the core does not fold yet: their operations park as an
-/// unknown type until it does.
+/// for a stored file, which the core does not fold yet (RFC 0022): their
+/// operations park as an unknown type until it does.
 fn field_type(field: &model_lock::Field, registry: &Registry) -> Option<Field> {
     let kind = &field.kind;
     let basic = |kind| Some(Field::Basic(BasicValue { kind }));
@@ -211,7 +211,8 @@ fn field_type(field: &model_lock::Field, registry: &Registry) -> Option<Field> {
         model_lock::Kind::Plugin { type_id, config } => {
             plugin(type_id, field.rule, config, registry)
         }
-        model_lock::Kind::File { .. } => None,
+        model_lock::Kind::File { inline: true } => basic(Kind::InlineFile),
+        model_lock::Kind::File { inline: false } => None,
     }
 }
 
