@@ -424,15 +424,23 @@ fn write_made(
         view,
         spaces,
         watchers,
+        member: secrets,
         ..
     } = inner;
     let state = spaces.get_mut(&space).expect("a writable space is held");
     // Each person this write drew gets its key first: its person-key
     // entry, folded before the content that is sealed under it (RFC
-    // 0003, "The person key").
+    // 0003, "The person key"). When one is not stored, the space's state
+    // is what the log holds (NOC-813).
     let mut records = Vec::new();
     for drawn in drawn {
-        records.push(person_key(view, state, space, &member, drawn)?);
+        match person_key(view, state, space, &member, drawn) {
+            Ok(record) => records.push(record),
+            Err(error) => {
+                state.read_again(view, space, secrets.key());
+                return Err(error);
+            }
+        }
     }
     let next = next::next(view, space, &state.checks, member.id());
     let generation = next.generation.expect("a writable space has a generation");
