@@ -37,6 +37,20 @@ fn fail_stores_after_a_genesis(dir: &Path) {
     .unwrap();
 }
 
+/// Makes every store into the log of `space` in the database in `dir`
+/// fail in SQLite from now on once the log holds `held` changes of it, so
+/// the next `held` minus what it holds now are stored and the rest fail.
+fn fail_stores_from(dir: &Path, space: SpaceId, held: u64) {
+    let conn = rusqlite::Connection::open(dir.join(crate::db::DATABASE_FILE)).unwrap();
+    let space: String = space.0.iter().map(|byte| format!("{byte:02x}")).collect();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER fail_store BEFORE INSERT ON log
+         WHEN (SELECT count(*) FROM log WHERE space_id = X'{space}') >= {held}
+         BEGIN SELECT RAISE(ABORT, 'a store that fails'); END;"
+    ))
+    .unwrap();
+}
+
 /// Whether the checks of `space` in memory resolve as its log does.
 pub(crate) fn as_the_log_holds(inner: &Inner, space: SpaceId) -> bool {
     let read_again = SpaceState::from_log(&inner.view, space, inner.member.key());
@@ -81,4 +95,37 @@ fn a_space_whose_creation_is_not_stored_is_kept_nowhere() {
     let inner = db.lock();
     assert_eq!(inner.view.spaces().collect::<Vec<_>>(), before);
     assert!(inner.spaces.keys().all(|space| before.contains(space)));
+}
+
+#[test]
+fn a_person_key_that_is_stored_keeps_its_record_whatever_happens_to_the_write_after_it() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let space = now(db.spaces().create()).unwrap();
+    let id = space.id().0;
+    let held = db.lock().view.log(id).unwrap().len() as u64;
+    // The person-key entry is stored; the content after it is not.
+    fail_stores_from(&dir.0.join("data"), id, held + 1);
+
+    let written = now(space.create("projects", [("name", Value::from("Anna"))]));
+
+    assert!(written.is_err());
+    let inner = db.lock();
+    let keys: Vec<[u8; 16]> = inner.spaces[&id].person_keys.keys().copied().collect();
+    assert_eq!(keys.len(), 1, "the stored entry's key is held");
+    let kept: Vec<[u8; 16]> = inner
+        .view
+        .person_key_records(id)
+        .unwrap()
+        .iter()
+        .map(|record| record.person_key)
+        .collect();
+    assert_eq!(kept, keys, "its record is kept");
+    let waiting = inner.view.waiting_person_key_records().unwrap();
+    let waiting: Vec<[u8; 16]> = waiting
+        .iter()
+        .filter(|(space, _)| *space == id)
+        .map(|(_, record)| record.person_key)
+        .collect();
+    assert_eq!(waiting, keys, "its record waits to be put");
 }
