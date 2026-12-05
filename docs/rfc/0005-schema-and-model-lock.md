@@ -8,7 +8,7 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the schema functions `nc.*`, `ncdb model build` and `ncdb model check`, the lock and its checks when a database opens, personal fields and references. Not built: rich text and streams, which the build refuses; computed fields and views, which keep their names only; plugin field types in the TypeScript schema; `space.inspect`, `$raw` and `$conflicts`; `$movedFrom`, with the move of RFC 0016; and `samePersonAs` in TypeScript. Days and points in time, `nc.date()` and `nc.timestamp()`, came after 0.1. Inline files, `nc.file({ inline: true })`, are not built yet.
+**At 0.1.** Partly built. Built: the schema functions `nc.*`, `ncdb model build` and `ncdb model check`, the lock and its checks when a database opens, personal fields and references. Not built: rich text and streams, which the build refuses; computed fields and views, which keep their names only; plugin field types in the TypeScript schema; `space.inspect`, `$raw` and `$conflicts`; `$movedFrom`, with the move of RFC 0016; and `samePersonAs` in TypeScript. Days and points in time, `nc.date()` and `nc.timestamp()`, came after 0.1. Inline files, `nc.file({ inline: true })`, came after 0.1; stored files, `nc.file()`, are not built, and the build refuses them.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0005: The schema language and model.lock.json](https://github.com/nocentraldb/nocentraldb/discussions/144), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
