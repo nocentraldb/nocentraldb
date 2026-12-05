@@ -38,7 +38,9 @@ async fn a_member_reads_an_inline_file_it_received() {
     let b = open_with(B, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
     let bytes: Vec<u8> = (0..150_000u32).map(|i| (i % 253) as u8).collect();
-    let file = InlineFile::new(bytes, "image/webp").unwrap().name("note.webp");
+    let file = InlineFile::new(bytes, "image/webp")
+        .unwrap()
+        .name("note.webp");
     let task = now(space.create("tasks", [("preview", Value::from(file.clone()))]))
         .unwrap()
         .ids[0];

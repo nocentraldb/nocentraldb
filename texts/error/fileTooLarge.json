@@ -1,0 +1,7 @@
+{
+  "id": "error.fileTooLarge",
+  "kind": "error",
+  "code": "fileTooLarge",
+  "text": "an inline file holds at most {limit} bytes (256 KiB); this one holds {size}, so nothing was written",
+  "when": "InlineFile::new, and a write (space.write) that sets an inline file's field (nc.file({ inline: true })), when the file is larger than 256 KiB (RFC 0022, \"The inline file\")."
+}

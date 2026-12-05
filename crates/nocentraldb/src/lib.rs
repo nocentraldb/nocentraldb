@@ -85,6 +85,7 @@ mod erase;
 mod erasures;
 mod error;
 mod id;
+mod inline_file;
 mod keys;
 mod list;
 mod mailbox;
@@ -142,6 +143,7 @@ pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
+pub use inline_file::InlineFile;
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.

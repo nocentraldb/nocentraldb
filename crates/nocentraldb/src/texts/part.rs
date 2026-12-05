@@ -245,6 +245,11 @@ pub(crate) const KIND_INTEGER: &str =
 pub(crate) const INDEXED_DB_UNWRITABLE: &str =
     "IndexedDB cannot be written";
 
+/// `kindInlineFile`: What the read asked for, in fieldDoesNotHold: an inline
+/// file (InlineFile).
+pub(crate) const KIND_INLINE_FILE: &str =
+    "an inline file";
+
 /// `invitationTooShort`: Why, in notAnInvitation: it is shorter than any
 /// version's layout.
 pub(crate) const INVITATION_TOO_SHORT: &str =
