@@ -163,7 +163,7 @@ fn a_batch_rolled_back_keeps_none_of_it_and_the_view_reads_the_log_again() {
     drop(view);
     let view = View::open(&db.0, &lock()).unwrap();
     assert_eq!(view.state(space.space, changes[3].id()), None);
-    // Rolling back outside any batch does nothing.
+    // Rolling back outside any batch changes nothing that was stored.
     let mut view = view;
     view.roll_back_batch().unwrap();
     assert_eq!(view.state(space.space, changes[2].id()), Some(folded()));

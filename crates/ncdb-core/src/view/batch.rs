@@ -24,19 +24,32 @@ impl View {
     }
 
     /// Commits the batch [`View::begin_batch`] opened. When the commit
-    /// fails, nothing of the batch is kept, and the logs in memory and
-    /// the kept rich-text fields follow the database back.
+    /// fails, the batch is rolled back, as [`View::roll_back_batch`] does.
     pub fn end_batch(&mut self) -> Result<(), Error> {
         if self.conn.is_autocommit() {
             return Ok(());
         }
         if let Err(error) = self.conn.execute_batch("COMMIT") {
-            let _ = self.conn.execute_batch("ROLLBACK");
-            self.kept.clear();
-            self.touched.clear();
-            self.logs = log_table::load(&self.conn)?;
+            self.roll_back_batch()?;
             return Err(error.into());
         }
+        Ok(())
+    }
+
+    /// Rolls back the batch [`View::begin_batch`] opened: nothing of it is
+    /// kept, and the logs in memory and the kept rich-text fields follow
+    /// the database back. What the batch's receives taught the caller's
+    /// checks is the caller's to read again from the log. Outside a batch,
+    /// as after a COMMIT that SQLite already rolled back, it only reads
+    /// the logs again, which changes nothing that was stored.
+    pub fn roll_back_batch(&mut self) -> Result<(), Error> {
+        if !self.conn.is_autocommit() {
+            // A failed COMMIT may have rolled back already.
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        self.kept.clear();
+        self.touched.clear();
+        self.logs = log_table::load(&self.conn)?;
         Ok(())
     }
 }
