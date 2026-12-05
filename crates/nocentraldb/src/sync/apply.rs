@@ -189,12 +189,12 @@ pub(super) fn entries(
     Ok(gap)
 }
 
-/// After a page of `space` that was not stored: its batch rolls back, and
-/// what its folds taught the space's state in memory is read again from
-/// the log, so the checks hold no membership, key or control change the
-/// log does not, and sync keeps the refusals the log holds. The person
-/// keys held in memory stay, as their records do; the cursor stays, so
-/// the member pulls the page again.
+/// After a page or control changes of `space` that were not stored: the
+/// batch rolls back, and what its folds taught the space's state in
+/// memory is read again from the log, so the checks hold no membership,
+/// key or control change the log does not, and sync keeps the refusals
+/// the log holds. The person keys held in memory stay, as their records
+/// do; the cursor stays, so the member pulls them again.
 fn failed_page(inner: &mut Inner, space: SpaceId) {
     // A view that cannot read its log again fails the next fold too.
     let _ = inner.view.roll_back_batch();
@@ -232,9 +232,10 @@ pub(super) fn joining(inner: &Inner, space: SpaceId) -> bool {
 
 /// Folds control changes of `space` that the relay served out of the
 /// log's order, as `keys` or an error gives them, and records each one's
-/// relay position. The cursor stays where it is: the pull brings them
-/// again, and the member recognises them by their ids (RFC 0002, "The
-/// cursor").
+/// relay position, all in one commit. The cursor stays where it is: the
+/// pull brings them again, and the member recognises them by their ids
+/// (RFC 0002, "The cursor"). When they are not stored, nothing of them is
+/// kept, and the space's state is read again from the log (NOC-813).
 pub(super) fn controls(
     inner: &mut Inner,
     space: SpaceId,
@@ -242,11 +243,19 @@ pub(super) fn controls(
 ) -> Result<(), ViewError> {
     inner.view.take_touched(space);
     let mut folded = false;
-    for entry in entries {
-        folded |= fold(inner, space, &entry.frame)?;
-        if let Ok(change) = Change::decode(&entry.frame) {
-            inner.view.confirm(space, change.id(), entry.position)?;
+    inner.view.begin_batch()?;
+    let result = (|| -> Result<(), ViewError> {
+        for entry in entries {
+            folded |= fold(inner, space, &entry.frame)?;
+            if let Ok(change) = Change::decode(&entry.frame) {
+                inner.view.confirm(space, change.id(), entry.position)?;
+            }
         }
+        Ok(())
+    })();
+    if let Err(error) = result.and_then(|()| inner.view.end_batch()) {
+        failed_page(inner, space);
+        return Err(error);
     }
     if folded {
         folded_remote(inner, space);
