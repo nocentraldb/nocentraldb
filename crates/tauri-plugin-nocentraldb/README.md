@@ -17,7 +17,7 @@ fn main() {
 }
 ```
 
-`init()` keeps the databases in `<app data>/nocentraldb/<name>/`. To keep them elsewhere, use `tauri_plugin_nocentraldb::Builder::new().dir(path).build()`.
+`init()` keeps the databases in `<app data>/nocentraldb/<name>/`. To keep them elsewhere, use `tauri_plugin_nocentraldb::Builder::new().dir(path).build()`. In tests and CI, `Builder::new().key_files(dir)` keeps each database's keys in `dir/<name>.keys` instead of the platform keystore, so a run leaves no keychain entry behind; only the files' permissions protect them, so an app ships without it.
 
 Grant the permission to the windows that open a database, and to no other, in a capability such as `src-tauri/capabilities/default.json`:
 
@@ -37,6 +37,14 @@ import { tauri } from "@nocentraldb/sdk/tauri";
 
 const db = await nc.open({ model, lock, name: "tasks", core: tauri() });
 ```
+
+To delete a database with its keys, as when a person signs out, close it in every window, then:
+
+```ts
+await nc.deleteDatabase({ name: "tasks", core: tauri() });
+```
+
+A database that holds changes no relay confirmed is refused with `invalidValue`, unless the app passes `discardUnconfirmed: true` (RFC 0009, "Deleting a database").
 
 ## Versions
 

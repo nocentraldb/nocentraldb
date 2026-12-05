@@ -34,7 +34,7 @@ export type { Invitation, Notice } from "./members.ts";
 export type { NativeCore } from "./native.ts";
 /** The schema functions of RFC 0005: `nc.model`, `nc.collection`, the field types and `nc.index`, and the types `nc.Infer` and `nc.Unknown`. */
 export * as nc from "./nc.ts";
-/** Why a rich-text binding is read-only for a member whose role writes: `richTextOtherAccount`, until a dependency update (RFC 0013, "A member of another account"; NOC-606). */
+/** Why a rich-text binding is read-only for a member whose role writes: `richTextOtherAccount`, until a dependency update (RFC 0013, "A member of another account"; NOC-606), or the code of a write the core refused (NOC-766). */
 export type { ReadOnlyReason } from "./readonly.ts";
 /** A space's status (RFC 0009, "Sync and status"; NOC-176 slice 4). */
 export type { SpaceStatus } from "./status.ts";
@@ -42,3 +42,8 @@ export type { SpaceStatus } from "./status.ts";
 export type { SyncStatus } from "./sync.ts";
 /** A pairing answer, which a device of the account hands a new one (RFC 0009, "Accounts and devices"; NOC-316). Its own line, so that the export of `RecoveryCode` above stays as it was. */
 export type PairingAnswer = import("./account.ts").PairingAnswer;
+/** A pairing request this database posted through the relay, and one a device of the account shows (RFC 0019, "In the SDK"; NOC-732). */
+export type PairingRequest = import("./account.ts").PairingRequest;
+export type IncomingPairing = import("./account.ts").IncomingPairing;
+/** The new device's wait for an answer through the relay, in the one-scan way (RFC 0019, "In the SDK"; NOC-733). */
+export type PairingWait = import("./account.ts").PairingWait;

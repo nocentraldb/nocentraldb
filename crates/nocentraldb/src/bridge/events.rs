@@ -38,6 +38,9 @@ pub struct Events {
     pub(super) asks: super::asks::Asks,
     /// The session these events go to, which gets the asks it holds.
     pub(super) session: u64,
+    /// Pairing through the mailbox: the calls that run on their own, and
+    /// the open requests the SDK follows (NOC-732).
+    pub(super) pairing: super::pairing::Pairing,
 }
 
 /// The guarded value of `mutex`, poisoned or not.
@@ -102,6 +105,7 @@ impl Events {
                 ("view", super::reports::view(&view)),
             ])));
         }
+        messages.extend(self.pairing.take());
         for ask in self.asks.take(self.session) {
             messages.push(cbor::encode(&ask));
         }
@@ -182,6 +186,7 @@ impl Events {
             if guard(&events.durability).changed(cx.waker())
                 || guard(&events.view).changed(cx.waker())
                 || events.asks.changed(events.session, cx)
+                || events.pairing.changed(cx.waker())
             {
                 return Poll::Ready(());
             }

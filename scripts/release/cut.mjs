@@ -15,14 +15,14 @@
 //    anything, one commit "Set the version to X.Y.Z on release/X.Y";
 //    otherwise none (the first cut of a minor: main already says X.Y.0).
 // C6 --push pushes release/X.Y to origin; otherwise the push command is
-//    printed: the owner pushes, or the PM on the owner's word.
+//    printed: pm pushes it after the owner's "Freigabe" (NOC-796).
 // C7 cut always switches back to the branch it started from, also when a
 //    step after the switch failed; a failure first resets the release
 //    branch's working tree, which was clean before the cut. So nothing that
 //    follows the cut, such as a NEXUS_MEMORY.md commit, lands on a release
 //    branch.
 // C8 Then it prints the next steps: for X.Y.0 the pull request that raises
-//    main to X.(Y+1).0 with the skip-changes label, and the owner's beta tag.
+//    main to X.(Y+1).0 with the skip-changes label, and pm's beta tag.
 //
 // Test-only seam: CUT_NO_LOCK=1 passes --no-lock to set-version.
 //
@@ -148,9 +148,9 @@ const nextSteps = ({ version, push }, branch) => {
   lines.push(
     push
       ? `1. ${branch} is pushed to origin.`
-      : "1. Push the branch (the owner, or the PM on the owner's word):",
+      : `1. Push the branch (pm, after the owner's "Freigabe"):`,
   );
-  if (!push) lines.push(`  git push -u origin ${branch}`);
+  if (!push) lines.push(`  git push origin ${branch}`);
   if (v.patch === 0) {
     lines.push(
       `2. Raise main to ${raise} in a pull request with the skip-changes label:`,
@@ -160,8 +160,8 @@ const nextSteps = ({ version, push }, branch) => {
     lines.push("2. main needs no raise for a patch release.");
   }
   lines.push(
-    "3. The owner tags the beta on the branch head:",
-    `  git tag v${version}-beta.1 ${branch} && git push origin refs/tags/v${version}-beta.1`,
+    "3. pm tags the beta on the branch head:",
+    `  git tag v${version}-beta.1 ${branch} && git push origin v${version}-beta.1`,
   );
   console.log(lines.join("\n"));
 };
@@ -194,7 +194,7 @@ const main = () => {
   } catch (error) {
     if (committed)
       fail(
-        `${branch} keeps the version commit ${commitOf("HEAD").slice(0, 12)} locally; push it with git push -u origin ${branch}`,
+        `${branch} keeps the version commit ${commitOf("HEAD").slice(0, 12)} locally; push it with git push origin ${branch}`,
       );
     if (switched) {
       git(["reset", "-q", "--hard"]);

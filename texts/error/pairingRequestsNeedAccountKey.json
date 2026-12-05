@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingRequestsNeedAccountKey",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this database holds no account key, so it follows no pairing requests",
+  "when": "Account::pairing_requests (db.account.pairingRequests) on a database that holds no account key: one waiting to be paired, or an agent (Carsten, 2026-12-01, NOC-744)."
+}

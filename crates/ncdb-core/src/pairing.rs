@@ -275,6 +275,13 @@ impl PairingAnswer {
         self.kind
     }
 
+    /// The recovery key of the account the answer is from: its identity.
+    /// A new device that pairs through the relay checks it against the
+    /// identity it asked (RFC 0019, "The request and the answer").
+    pub fn recovery_key(&self) -> [u8; 32] {
+        self.recovery_key
+    }
+
     /// The answer's bytes, in RFC 0010's layout.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(348);

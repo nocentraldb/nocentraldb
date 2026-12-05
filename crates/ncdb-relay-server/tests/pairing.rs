@@ -88,22 +88,24 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(bytes(field(&live, 7)), [5; 317]);
 
     // A device that follows later receives each open request after its ok.
+    // The live copy of a request whose post is still under way may reach it
+    // too, before or after the ok, since it is listed before it is answered.
     let (mut laptop, _) = Client::member(addr, LAPTOP).await;
-    follows(&mut laptop, 1, LAPTOP).await;
+    follows_past(&mut laptop, 1, LAPTOP, &id).await;
     let replayed = laptop.recv().await;
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
 
-    let answered = phone.ask(&answer(2, &id, Some(9))).await;
+    let answered = ask_past(&mut phone, &answer(2, &id, Some(9)), &id).await;
     assert_ok(&answered, 2);
     let reached = new.recv().await;
     assert_eq!(kind(&reached), "pairing-answer");
     assert_eq!(keys(&reached), [1, 3, 4]);
     assert_eq!(bytes(field(&reached, 4)), [9; 398]);
-    assert_closed(&phone.recv().await, &id, "answered");
-    assert_closed(&laptop.recv().await, &id, "answered");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
+    assert_closed(&recv_past(&mut laptop, &id).await, &id, "answered");
     assert_eq!(
-        laptop.ask(&answer(2, &id, None)).await,
+        ask_past(&mut laptop, &answer(2, &id, None), &id).await,
         error(Some(2), "unknown_request")
     );
 
@@ -113,6 +115,25 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(kind(&status), "pairing-answer");
     assert_eq!(keys(&status), [1, 2, 3, 4]);
     assert_eq!(bytes(field(&status, 4)), [9; 398]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_reaches_a_follower_twice_still_closes_for_it() {
+    let (addr, _dir) = serving().await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+    let (mut new, _) = Client::member(addr, NEW).await;
+    let (id, _) = post(&mut new, &request(1, 5), 1).await;
+    assert_eq!(kind(&phone.recv().await), "pairing-request");
+    // Following again replays the open request, so the phone holds it a
+    // second time: the state a request posted while a device starts to
+    // follow leaves it in, since the device is listed before it reads the
+    // open requests.
+    follows(&mut phone, 2, PHONE).await;
+
+    let answered = ask_past(&mut phone, &answer(3, &id, Some(9)), &id).await;
+    assert_ok(&answered, 3);
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -128,16 +149,16 @@ async fn a_decline_and_a_withdrawal_close_the_request_for_the_followers() {
     assert_eq!(kind(&status), "pairing-posted");
     assert_eq!(uint(field(&status, 4)), until);
 
-    assert_ok(&phone.ask(&answer(2, &id, None)).await, 2);
+    assert_ok(&ask_past(&mut phone, &answer(2, &id, None), &id).await, 2);
     let declined = new.recv().await;
     assert_eq!(kind(&declined), "pairing-answer");
     assert_eq!(keys(&declined), [1, 3], "a decline carries no bytes");
-    assert_closed(&phone.recv().await, &id, "declined");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "declined");
 
     let (other, _) = post(&mut new, &request(3, 6), 3).await;
-    assert_eq!(kind(&phone.recv().await), "pairing-request");
+    assert_eq!(kind(&recv_past(&mut phone, &id).await), "pairing-request");
     assert_ok(&new.ask(&about("withdraw-pairing", 4, &other)).await, 4);
-    assert_closed(&phone.recv().await, &other, "withdrawn");
+    assert_closed(&recv_past(&mut phone, &id).await, &other, "withdrawn");
     assert_eq!(
         new.ask(&about("pairing-status", 5, &other)).await,
         error(Some(5), "unknown_request")

@@ -49,6 +49,11 @@ export const REPO_DOCS = [
     label: "Spaces and invitations",
   },
   {
+    file: "second-account.md",
+    slug: "docs/guides/second-account",
+    label: "A second account's data",
+  },
+  {
     file: "browser-durability.md",
     slug: "docs/browser-durability",
     label: "Browser apps and durability",

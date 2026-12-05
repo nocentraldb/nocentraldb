@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ncdb_core::change::WriterModel;
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Clock;
 use ncdb_core::ids::SpaceId as CoreSpaceId;
@@ -55,6 +56,11 @@ pub(crate) struct Inner {
     pub(crate) view: View,
     pub(crate) model: Arc<Model>,
     pub(crate) model_id: [u8; 16],
+    /// The lock the app opened the database with, as every change it seals
+    /// names it in key 64 (RFC 0002, "The writer's model"). Not `model`'s
+    /// id and version: while a rebuild runs, `model` is the one the
+    /// serving tables were folded by, narrowed to the app's lock (NOC-779).
+    pub(crate) writer: WriterModel,
     pub(crate) member: Secrets,
     /// What the database holds of its account: the account key, an
     /// agent's certificate, or nothing while it waits to be paired.
@@ -88,6 +94,11 @@ pub(crate) struct Inner {
     /// (RFC 0013, "An agent: anchored edits"; NOC-464).
     #[cfg(ncdb_rich_text)]
     pub(crate) agent: crate::rich_text_agent::Agent,
+    /// The database's directory, held open until the database closes, so
+    /// that no delete takes it meanwhile (NOC-531); `None` in memory and in
+    /// a browser.
+    #[allow(dead_code)]
+    pub(crate) held: Option<crate::delete::Held>,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -184,7 +195,7 @@ impl SpaceState {
 
 /// The name of the database's SQLite file in the directory of
 /// [`OpenOptions::path`].
-const DATABASE_FILE: &str = "nocentraldb.sqlite";
+pub(crate) const DATABASE_FILE: &str = "nocentraldb.sqlite";
 
 /// A browser database `Db::open` prepared; none exists natively.
 #[cfg(target_arch = "wasm32")]
@@ -208,13 +219,14 @@ fn open_at(
     lock: &ModelLock,
     registry: &Registry,
     new: impl FnOnce() -> Keys,
-) -> Result<(View, Keys, keys::Home), Error> {
+) -> Result<(View, Keys, keys::Home, crate::delete::Held), Error> {
     let store = match key_file {
         Some(_) => None,
         None => Some(store().map_err(keys::store::unavailable)?),
     };
-    std::fs::create_dir_all(&dir)
-        .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_UNCREATABLE, &error))?;
+    // Held open until the database closes, so that no delete takes it
+    // meanwhile (NOC-531).
+    let held = crate::delete::create_and_hold(&dir)?;
     let file = dir.join(DATABASE_FILE);
     let existed = exists(&file)?;
     let (keys, home) = match (key_file, store) {
@@ -234,7 +246,7 @@ fn open_at(
     let member = keys.member.clone();
     let checks = move |space| SealChecks::new(space, member.key());
     let view = View::open_with_plugins(&file, lock, registry, checks).map_err(view_error)?;
-    Ok((view, keys, home))
+    Ok((view, keys, home, held))
 }
 
 /// Whether the database file exists.
@@ -333,7 +345,7 @@ impl Db {
 
     /// Opens the database with its keys in the key file the options name,
     /// without the background work [`Opened::finish`] starts: a test reads
-    /// it as the browser does, where no thread runs a rebuild (NOC-719).
+    /// the view before a rebuild swaps it (NOC-719).
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn open_without_rebuild(options: OpenOptions) -> Result<Db, Error> {
         Ok(Db::open_with(options, None, &keys::store::platform)?.db)
@@ -401,6 +413,7 @@ impl Db {
             let checks = move |space| SealChecks::new(space, member.key());
             View::open_with_plugins(file, &lock, &registry, checks).map_err(view_error)
         };
+        let mut held = None;
         let (view, keys, storage, home, file) = match place {
             Place::Memory => {
                 let view =
@@ -410,13 +423,15 @@ impl Db {
             }
             Place::Path { dir, key_file } => {
                 let file = dir.join(DATABASE_FILE);
-                let (view, keys, home) = open_at(dir, key_file, store, &lock, &registry, new)?;
+                let (view, keys, home, at) = open_at(dir, key_file, store, &lock, &registry, new)?;
+                held = Some(at);
                 (view, keys, Storage::Persistent, home, Some(file))
             }
             #[cfg(target_arch = "wasm32")]
             Place::Browser { .. } => {
                 let placed = placed.expect("Db::open prepares a browser database first");
                 let file = PathBuf::from(&placed.path);
+                held = Some(crate::delete::hold(file.clone()));
                 let view = open_view(&file, &placed.keys.member)?;
                 (
                     view,
@@ -504,6 +519,10 @@ impl Db {
             view,
             model,
             model_id: lock.model.id.0,
+            writer: WriterModel {
+                id: lock.model.id.0,
+                version: lock.model.version,
+            },
             member: keys.member,
             account: keys.account,
             code: keys.code,
@@ -524,6 +543,7 @@ impl Db {
             admission: options.admission.clone(),
             #[cfg(ncdb_rich_text)]
             agent: Default::default(),
+            held,
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
@@ -538,6 +558,7 @@ impl Db {
                 inner: Arc::new(Mutex::new(inner)),
             },
             relay: options.relay,
+            page: options.page,
             save,
         })
     }
@@ -587,6 +608,8 @@ impl Db {
 struct Opened {
     db: Db,
     relay: Option<crate::relay::Relay>,
+    /// Whether a page opened the database (`OpenOptions::page`).
+    page: bool,
     /// The key record that replaces the one of a database waiting to be
     /// paired, which this open recovered the account onto (NOC-710).
     save: Option<Keys>,
@@ -595,10 +618,15 @@ struct Opened {
 impl Opened {
     /// Keeps the key record of a recovered waiting database, and puts its
     /// origin back when that fails (NOC-586), then starts the background
-    /// work: a rebuild of the view (RFC 0009, step 4), in a thread, which
-    /// wasm32 does not start yet, and the sync with a relay.
+    /// work: a rebuild of the view (RFC 0009, step 4), and the sync with a
+    /// relay.
     async fn finish(self) -> Result<Db, Error> {
-        let Opened { db, relay, save } = self;
+        let Opened {
+            db,
+            relay,
+            page,
+            save,
+        } = self;
         if let Some(keys) = save {
             let home = db.lock().home.clone();
             if let Err(error) = home.save(&keys).await {
@@ -606,10 +634,9 @@ impl Opened {
                 return Err(error);
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
-            sync::start(&db.inner, relay);
+            sync::start(&db.inner, relay, page);
         }
         ncdb_core::open_marks::mark("db.sync_start");
         Ok(db)

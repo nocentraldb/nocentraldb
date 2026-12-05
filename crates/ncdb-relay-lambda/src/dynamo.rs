@@ -1,8 +1,10 @@
 //! The `connections` table on DynamoDB (RFC 0007, "Tables and keys"):
 //! one item per open connection and one per subscription, a TTL that
 //! deletes what a missed `$disconnect` leaves behind, an index on space id
-//! that finds a space's subscribers, and an index on member id that finds
-//! a member's connections, to send `added`.
+//! that finds a space's subscribers, an index on member id that finds
+//! a member's connections, to send `added`, and an index on identity that
+//! finds the connections that follow an account's pairing mailbox (RFC
+//! 0019, "In the backend").
 //!
 //! Items, under the partition key `connection` (the API Gateway connection
 //! id, text) and the sort key `item` (text):
@@ -14,7 +16,10 @@
 //! - a subscription, `item` = the space id in lowercase hex: `space`
 //!   (bytes; the key of the index `by_space`), `subscriber` (bytes, its
 //!   member), `req`, `epoch` (bytes), `expires_at` and `ttl` of its
-//!   connection.
+//!   connection;
+//! - the mailbox it follows, `item = "mailbox"`: `mailbox` (bytes, the
+//!   account's identity; the key of the index `by_mailbox`), `expires_at`
+//!   and `ttl` of its connection.
 //!
 //! A store that keeps records (NOC-532) does not delete the items of an
 //! ended connection or subscription: it sets their `ended_at` and
@@ -22,7 +27,8 @@
 //! their `ttl` to the days kept after that. Every `ttl` it writes is the
 //! days kept after `expires_at`, so the TTL keeps what a missed
 //! `$disconnect` leaves behind as long. Ending an item twice keeps its first
-//! `ended_at`.
+//! `ended_at`. The mailbox a connection follows is never kept: its item is
+//! deleted when the follow or the connection ends.
 //!
 //! A subscription carries its member as `subscriber`, not `member`, so it
 //! never lists in `by_member`. The indexes are read eventually
@@ -56,6 +62,12 @@ pub const BY_SPACE: &str = "by_space";
 
 /// The index on member id, of connections that act as a member.
 pub const BY_MEMBER: &str = "by_member";
+
+/// The sort key of the mailbox a connection follows.
+const MAILBOX: &str = "mailbox";
+
+/// The index on identity, of connections that follow a mailbox.
+pub const BY_MAILBOX: &str = "by_mailbox";
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -283,6 +295,36 @@ async fn end(
     }
 }
 
+/// Deletes the item of the mailbox the connection `id` follows.
+async fn unfollow(db: &Client, table: &str, id: &str) -> Result<(), StoreError> {
+    db.delete_item()
+        .table_name(table)
+        .key("connection", s(id))
+        .key("item", s(MAILBOX))
+        .send()
+        .await
+        .map_err(failed("end a follow"))?;
+    Ok(())
+}
+
+/// When the connection `id`'s record expires, 0 when it has none.
+async fn expires_at(db: &Client, table: &str, id: &str) -> Result<u64, StoreError> {
+    let own = db
+        .get_item()
+        .table_name(table)
+        .key("connection", s(id))
+        .key("item", s(CONNECTION))
+        .consistent_read(true)
+        .send()
+        .await
+        .map_err(failed("read a connection"))?;
+    Ok(own
+        .item
+        .as_ref()
+        .and_then(|item| number(item, "expires_at"))
+        .unwrap_or(0))
+}
+
 impl Connections for DynamoConnections {
     fn put(
         &self,
@@ -340,8 +382,10 @@ impl Connections for DynamoConnections {
             let items = items_of(&db, &table, &id).await?;
             if keep > 0 {
                 for item in &items {
-                    if let Some(sort) = text(item, "item") {
-                        end(&db, &table, &id, sort, now, ttl.clone()).await?;
+                    match text(item, "item") {
+                        Some(MAILBOX) => unfollow(&db, &table, &id).await?,
+                        Some(sort) => end(&db, &table, &id, sort, now, ttl.clone()).await?,
+                        None => {}
                     }
                 }
                 return Ok(());
@@ -394,20 +438,7 @@ impl Connections for DynamoConnections {
         let keep = self.keep;
         self.run(move |db, table| async move {
             // A subscription expires with its connection.
-            let own = db
-                .get_item()
-                .table_name(&table)
-                .key("connection", s(&id))
-                .key("item", s(CONNECTION))
-                .consistent_read(true)
-                .send()
-                .await
-                .map_err(failed("read a connection"))?;
-            let expires_at = own
-                .item
-                .as_ref()
-                .and_then(|item| number(item, "expires_at"))
-                .unwrap_or(0);
+            let expires_at = expires_at(&db, &table, &id).await?;
             db.put_item()
                 .table_name(table)
                 .item("connection", s(id))
@@ -482,6 +513,75 @@ impl Connections for DynamoConnections {
             Ok(found)
         })
     }
+
+    fn follow(
+        &self,
+        id: &str,
+        identity: [u8; 32],
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let id = id.to_owned();
+        self.run(move |db, table| async move {
+            // A follow expires with its connection, and is never kept.
+            let expires_at = expires_at(&db, &table, &id).await?;
+            db.put_item()
+                .table_name(table)
+                .item("connection", s(id))
+                .item("item", s(MAILBOX))
+                .item("mailbox", b(&identity))
+                .item("expires_at", n(expires_at))
+                .item("ttl", n(expires_at / 1000))
+                .send()
+                .await
+                .map_err(failed("store a follow"))?;
+            Ok(())
+        })
+    }
+
+    fn unfollow(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let id = id.to_owned();
+        self.run(move |db, table| async move { unfollow(&db, &table, &id).await })
+    }
+
+    fn following(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<[u8; 32]>, StoreError>> + Send {
+        let id = id.to_owned();
+        self.run(move |db, table| async move {
+            let out = db
+                .get_item()
+                .table_name(table)
+                .key("connection", s(id))
+                .key("item", s(MAILBOX))
+                .consistent_read(true)
+                .send()
+                .await
+                .map_err(failed("read a follow"))?;
+            match out.item {
+                Some(item) if live(&item, crate::contract::now()) => {
+                    bytes(&item, "mailbox").map(Some).ok_or_else(malformed)
+                }
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn followers(
+        &self,
+        identity: [u8; 32],
+    ) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send {
+        self.run(move |db, table| async move {
+            let now = crate::contract::now();
+            let items = index(&db, &table, BY_MAILBOX, "mailbox", &identity).await?;
+            let mut found: Vec<String> = items
+                .iter()
+                .filter(|item| live(item, now))
+                .filter_map(|item| text(item, "connection").map(str::to_owned))
+                .collect();
+            found.sort();
+            Ok(found)
+        })
+    }
 }
 
 fn built(e: impl std::fmt::Display) -> StoreError {
@@ -529,6 +629,17 @@ pub async fn create(db: &Client, table: &str) -> Result<(), StoreError> {
         )
         .build()
         .map_err(built)?;
+    let by_mailbox = GlobalSecondaryIndex::builder()
+        .index_name(BY_MAILBOX)
+        .key_schema(key("mailbox", KeyType::Hash)?)
+        .projection(
+            Projection::builder()
+                .projection_type(ProjectionType::Include)
+                .non_key_attributes("expires_at")
+                .build(),
+        )
+        .build()
+        .map_err(built)?;
     db.create_table()
         .table_name(table)
         .billing_mode(BillingMode::PayPerRequest)
@@ -536,10 +647,12 @@ pub async fn create(db: &Client, table: &str) -> Result<(), StoreError> {
         .attribute_definitions(attribute("item", ScalarAttributeType::S)?)
         .attribute_definitions(attribute("space", ScalarAttributeType::B)?)
         .attribute_definitions(attribute("member", ScalarAttributeType::B)?)
+        .attribute_definitions(attribute("mailbox", ScalarAttributeType::B)?)
         .key_schema(key("connection", KeyType::Hash)?)
         .key_schema(key("item", KeyType::Range)?)
         .global_secondary_indexes(by_space)
         .global_secondary_indexes(by_member)
+        .global_secondary_indexes(by_mailbox)
         .send()
         .await
         .map_err(failed("create the table"))?;
