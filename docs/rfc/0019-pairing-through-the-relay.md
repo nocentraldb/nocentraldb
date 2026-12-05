@@ -216,7 +216,7 @@ new device → relay   request-pairing   {req, identity, sealed}
 relay → new device   pairing-posted    {req, request id, until}
 device → relay       follow-mailbox    {req, certificate, mailbox record}
 relay → device       ok                {req}
-relay → device       pairing-request   {request id, member id, posted at, until, sealed}   each open request, then each new one
+relay → device       pairing-request   {request id, member id, posted at, until, sealed}   each open request and each new one; a new one may come before the ok
 device → relay       answer-pairing    {req, request id, sealed}
 relay → device       ok                {req}
 relay → new device   pairing-answer    {request id, sealed}                                  to each open connection of the poster
