@@ -88,8 +88,10 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(bytes(field(&live, 7)), [5; 317]);
 
     // A device that follows later receives each open request after its ok.
+    // The live copy of a request whose post is still under way may reach it
+    // too, before or after the ok, since it is listed before it is answered.
     let (mut laptop, _) = Client::member(addr, LAPTOP).await;
-    follows(&mut laptop, 1, LAPTOP).await;
+    follows_past(&mut laptop, 1, LAPTOP, &id).await;
     let replayed = laptop.recv().await;
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
@@ -101,9 +103,9 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(keys(&reached), [1, 3, 4]);
     assert_eq!(bytes(field(&reached, 4)), [9; 398]);
     assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
-    assert_closed(&laptop.recv().await, &id, "answered");
+    assert_closed(&recv_past(&mut laptop, &id).await, &id, "answered");
     assert_eq!(
-        laptop.ask(&answer(2, &id, None)).await,
+        ask_past(&mut laptop, &answer(2, &id, None), &id).await,
         error(Some(2), "unknown_request")
     );
 

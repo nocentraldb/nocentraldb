@@ -114,18 +114,23 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(bytes(field(&live, 7)), [5; 317]);
 
     // A device that follows later receives each open request after its ok.
+    // The live copy of a request whose post is still under way may reach it
+    // too, before or after the ok, since it is listed before it is answered.
     let (mut laptop, _) = Client::member(addr, LAPTOP).await;
-    follows(&mut laptop, 1, LAPTOP).await;
+    follows_past(&mut laptop, 1, LAPTOP, &id).await;
     let replayed = laptop.recv().await;
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
 
-    assert_ok(&phone.ask(&answer(2, &id, Some(9))).await, 2);
+    assert_ok(
+        &ask_past(&mut phone, &answer(2, &id, Some(9)), &id).await,
+        2,
+    );
     let reached = new.recv().await;
     assert_eq!(kind(&reached), "pairing-answer");
     assert_eq!(bytes(field(&reached, 4)), [9; 398]);
-    assert_closed(&phone.recv().await, &id, "answered");
-    assert_closed(&laptop.recv().await, &id, "answered");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
+    assert_closed(&recv_past(&mut laptop, &id).await, &id, "answered");
 
     // A device that reconnected asks what became of its request.
     let (mut again, _) = Client::member(addr, NEW).await;

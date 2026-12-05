@@ -137,6 +137,15 @@ pub async fn ask_past(client: &mut Client, value: &Value, id: &[u8]) -> Value {
     recv_past(client, id).await
 }
 
+/// Follows the mailbox as `who` while the request `id` is open, and
+/// asserts `ok`. The relay lists the device among the followers before it
+/// answers, so the live `pairing-request` of `id`, posted by another
+/// connection at that moment, may come before the `ok`; it is skipped.
+pub async fn follows_past(client: &mut Client, req: u64, who: Who, id: &[u8]) {
+    let answer = ask_past(client, &follow(req, who), id).await;
+    assert_ok(&answer, req);
+}
+
 /// Asserts `pairing-closed {request id, reason}`.
 pub fn assert_closed(message: &Value, id: &[u8], reason: &str) {
     assert_eq!(kind(message), "pairing-closed", "{message:?}");
