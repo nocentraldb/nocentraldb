@@ -72,7 +72,10 @@ test("the first cut of a minor creates release/X.Y with no commit, ends on main 
   assert.equal(repo.run("status", "--porcelain"), "");
   assert.equal(onOrigin(repo, "release/0.1"), "");
   assert.match(r.stdout, /cut: manifests already at 0\.1\.0, no commit\n/);
-  assert.match(r.stdout, /1\. Push the branch \(pm, after the owner's "Freigabe"\):\n {2}git push origin release\/0\.1\n/);
+  assert.match(
+    r.stdout,
+    /1\. Push the branch \(pm, after the owner's "Freigabe"\):\n {2}git push origin release\/0\.1\n/,
+  );
   assert.match(
     r.stdout,
     /node scripts\/release\/set-version\.mjs 0\.2\.0 && git switch -c release-0\.1-raise && git commit -am "Raise main to 0\.2\.0 after cutting release\/0\.1" && gh pr create --label skip-changes --title "Raise main to 0\.2\.0" --body "/,

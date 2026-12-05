@@ -68,7 +68,10 @@ test("after the owner's Freigabe pm pushes the branch and the beta tag", () => {
   assert.doesNotMatch(beta, /\*\*Tag \(owner\)\.\*\*/);
   assert.doesNotMatch(beta, /\*\*Review the texts \(owner and PM\)\.\*\*/);
   assert.match(beta, /owner approves the staged npm packages/);
-  assert.match(section("Branches"), /pm pushes it after the owner's "Freigabe"/);
+  assert.match(
+    section("Branches"),
+    /pm pushes it after the owner's "Freigabe"/,
+  );
 });
 
 test("the PM's duties name the beta steps and keep a stable release with the owner", () => {
@@ -81,8 +84,13 @@ test("the PM's duties name the beta steps and keep a stable release with the own
 
 test("a decision file records NOC-796 and narrows NOC-329's separate texts review", () => {
   const dir = join(root, "factory/decisions");
-  const [file] = readdirSync(dir).filter((f) => f.startsWith("2026-12-05-NOC-796-"));
-  assert.ok(file && existsSync(join(dir, file)), "no decision file for NOC-796");
+  const [file] = readdirSync(dir).filter((f) =>
+    f.startsWith("2026-12-05-NOC-796-"),
+  );
+  assert.ok(
+    file && existsSync(join(dir, file)),
+    "no decision file for NOC-796",
+  );
   const text = readFileSync(join(dir, file), "utf8");
   assert.match(text, /616702a4/);
   assert.match(text, /NOC-329/);
