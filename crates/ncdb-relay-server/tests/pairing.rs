@@ -116,6 +116,25 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_reaches_a_follower_twice_still_closes_for_it() {
+    let (addr, _dir) = serving().await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+    let (mut new, _) = Client::member(addr, NEW).await;
+    let (id, _) = post(&mut new, &request(1, 5), 1).await;
+    assert_eq!(kind(&phone.recv().await), "pairing-request");
+    // Following again replays the open request, so the phone holds it a
+    // second time: the state a request posted while a device starts to
+    // follow leaves it in, since the device is listed before it reads the
+    // open requests.
+    follows(&mut phone, 2, PHONE).await;
+
+    let answered = phone.ask(&answer(3, &id, Some(9))).await;
+    assert_ok(&answered, 3);
+    assert_closed(&phone.recv().await, &id, "answered");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_decline_and_a_withdrawal_close_the_request_for_the_followers() {
     let (addr, _dir) = serving().await;
     let (mut phone, _) = Client::member(addr, PHONE).await;
