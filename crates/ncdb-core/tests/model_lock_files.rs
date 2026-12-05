@@ -101,7 +101,10 @@ fn no_index_can_use_a_file_field() {
 
 #[test]
 fn inline_is_fixed_once_the_field_is_added() {
-    let inline = preview_as(1, r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#);
+    let inline = preview_as(
+        1,
+        r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#,
+    );
     let stored = preview_as(2, r#"{ "rule": 1, "since": 1, "type": "ncdb/file" }"#);
     for (before, after) in [(&inline, &stored), (&stored, &inline)] {
         let refusals = check::successor(before, after);
@@ -117,13 +120,26 @@ fn inline_is_fixed_once_the_field_is_added() {
 #[test]
 fn a_text_field_cannot_become_a_file() {
     let text = preview_as(1, r#"{ "rule": 1, "since": 1, "type": "ncdb/string" }"#);
-    let file = preview_as(2, r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#);
+    let file = preview_as(
+        2,
+        r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#,
+    );
     assert!(!check::successor(&text, &file).is_empty());
 }
 
 #[test]
 fn the_model_hash_tells_an_inline_file_from_a_stored_one() {
-    let inline = preview_as(1, r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#);
+    let inline = preview_as(
+        1,
+        r#"{ "inline": true, "rule": 1, "since": 1, "type": "ncdb/file" }"#,
+    );
     let stored = preview_as(1, r#"{ "rule": 1, "since": 1, "type": "ncdb/file" }"#);
     assert_ne!(inline.model.hash, stored.model.hash);
+}
+
+#[test]
+fn inline_is_true_or_left_out() {
+    let text = LOCK.replacen(r#""inline": true"#, r#""inline": false"#, 1);
+    let error = ModelLock::from_json(&text).unwrap_err();
+    assert_eq!(error.path, "collections.images.fields.preview.inline");
 }
