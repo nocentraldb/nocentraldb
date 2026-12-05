@@ -43,7 +43,7 @@ impl View {
         new: SpaceId,
         objects: &[(String, ObjectId)],
     ) -> Result<(), Error> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         {
             let mut insert = tx.prepare(
                 "INSERT INTO pending_moves (old_space_id, object_id, new_space_id, collection)
@@ -87,7 +87,7 @@ impl View {
 
     /// Forgets the pending moves of `objects` of `old`.
     pub fn clear_pending_moves(&mut self, old: SpaceId, objects: &[ObjectId]) -> Result<(), Error> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         {
             let mut delete =
                 tx.prepare("DELETE FROM pending_moves WHERE old_space_id = ?1 AND object_id = ?2")?;

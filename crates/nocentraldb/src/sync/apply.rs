@@ -145,8 +145,11 @@ pub(super) fn cursor(inner: &Inner, space: SpaceId) -> u64 {
 }
 
 /// Folds entries of `space` in position order, from its cursor on, and
-/// records each one's relay position. Returns whether the entries left a
-/// gap after the cursor, so that the member pulls the missing range.
+/// records each one's relay position, all in one commit: a commit per
+/// change waited for the disk twice per change, which made a catch-up in
+/// the browser take 38 s for 5,000 changes (NOC-755). Returns whether the
+/// entries left a gap after the cursor, so that the member pulls the
+/// missing range.
 pub(super) fn entries(
     inner: &mut Inner,
     space: SpaceId,
@@ -157,20 +160,26 @@ pub(super) fn entries(
     let mut gap = false;
     // What other folds of the space touched before is not sync's.
     inner.view.take_touched(space);
-    for entry in entries {
-        if entry.position <= cursor {
-            continue;
+    inner.view.begin_batch()?;
+    let result = (|| -> Result<(), ViewError> {
+        for entry in entries {
+            if entry.position <= cursor {
+                continue;
+            }
+            if entry.position != cursor + 1 {
+                gap = true;
+                break;
+            }
+            folded |= fold(inner, space, &entry.frame)?;
+            if let Ok(change) = Change::decode(&entry.frame) {
+                inner.view.confirm(space, change.id(), entry.position)?;
+            }
+            cursor = entry.position;
         }
-        if entry.position != cursor + 1 {
-            gap = true;
-            break;
-        }
-        folded |= fold(inner, space, &entry.frame)?;
-        if let Ok(change) = Change::decode(&entry.frame) {
-            inner.view.confirm(space, change.id(), entry.position)?;
-        }
-        cursor = entry.position;
-    }
+        Ok(())
+    })();
+    inner.view.end_batch()?;
+    result?;
     sync(inner).cursors.insert(space, cursor);
     if folded {
         folded_remote(inner, space);
