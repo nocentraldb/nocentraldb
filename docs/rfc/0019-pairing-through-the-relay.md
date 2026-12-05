@@ -232,7 +232,7 @@ relay → device       ok                {req}
 relay → new device   pairing-answer    {request id, sealed}
 ```
 
-- **`follow-mailbox`** lasts as long as its connection, as a subscription does, or until `unfollow-mailbox`. The relay stores the record when it has none for the identity or the record's statement number is higher than the stored one's. One connection follows one mailbox.
+- **`follow-mailbox`** lasts as long as its connection, as a subscription does, or until `unfollow-mailbox`. The relay stores the record when it has none for the identity or the record's statement number is higher than the stored one's. One connection follows one mailbox. The relay lists the connection among the followers before it answers `ok` and replays the open requests, so that it misses no request posted in between. A new request may therefore reach the follower before the follow's `ok`, and the same request may arrive twice, live and replayed. A client keys requests by their request id.
 - **`request-pairing`** is refused with `unknown_mailbox` when the relay holds no record for the identity, since no device of the account could open the request. **`wait-pairing`** needs no record, since nothing is sealed to it, and is refused with `unknown_mailbox` only when the relay does not serve the account.
 - **`answer-pairing`** and **`send-pairing`** come from a connection that follows the mailbox, or are refused with `not_allowed`. `send-pairing` closes the open wait of that member for that account, and gets `unknown_request` when there is none. The first answer or decline closes a request; a later one gets `unknown_request`.
 - **`pairing-status`** lets a new device that reconnected ask what became of its request or wait: the relay answers `pairing-posted` while it is open, `pairing-answer` once it was answered or declined, and `unknown_request` once it lapsed or was withdrawn, or when the connection's member did not post it.
@@ -408,6 +408,7 @@ It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through 
 - **2026-12-01 · The statements no earlier decision named, or named without their detail, are decided as this text states them.** ([decision](../../factory/decisions/2026-12-01-NOC-720-rfc-0019s-remaining-statements-are-decided-as-drafted.md))
 - **2026-12-04 · A pairing request or answer whose length field points past its padded plaintext, or whose padding is not zero, does not open.** ([decision](../../factory/decisions/2026-12-04-NOC-746-a-pairing-seal-whose-length-field-points-past-its-padding-or-whose-padding-is-not-zero-does-not-open.md))
 - **2026-12-04 · A device holds one pairing request or wait at a time, and `pairThroughRelay` keeps the new member in the spaces when the wait is gone.** ([decision](../../factory/decisions/2026-12-04-NOC-733-a-device-holds-one-pairing-request-or-wait-at-a-time-and-pair-through-relay-keeps-the-member-added-when-the-wait-is-gone.md))
+- **2026-12-05 · A follower may receive a pairing request before the follow's `ok`, and the same request twice; a client keys requests by their id.** ([decision](../../factory/decisions/2026-12-05-NOC-807-a-follower-may-receive-a-pairing-request-before-its-ok-and-the-same-request-twice.md))
 
 ## History
 
