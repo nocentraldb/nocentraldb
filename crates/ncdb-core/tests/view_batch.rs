@@ -143,3 +143,28 @@ fn a_receive_that_fails_inside_a_batch_rolls_back_alone() {
         assert_eq!(view.state(space.space, change.id()), Some(folded()));
     }
 }
+
+#[test]
+fn a_batch_rolled_back_keeps_none_of_it_and_the_view_reads_the_log_again() {
+    let db = TempDb::new("batch-rolled-back");
+    let mut space = Space::new(A);
+    let changes = changes(&mut space);
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    receive(&mut view, &space, &changes[..3]);
+    assert!(view.begin_batch().unwrap());
+    receive(&mut view, &space, &changes[3..]);
+
+    view.roll_back_batch().unwrap();
+
+    // The view in memory and on disk holds what it held before the batch.
+    assert_eq!(view.state(space.space, changes[2].id()), Some(folded()));
+    assert_eq!(view.state(space.space, changes[3].id()), None);
+    assert_eq!(view.relay_position(space.space, changes[4].id()), None);
+    drop(view);
+    let view = View::open(&db.0, &lock()).unwrap();
+    assert_eq!(view.state(space.space, changes[3].id()), None);
+    // Rolling back outside any batch does nothing.
+    let mut view = view;
+    view.roll_back_batch().unwrap();
+    assert_eq!(view.state(space.space, changes[2].id()), Some(folded()));
+}

@@ -394,3 +394,7 @@ pub(super) fn own_counts(inner: &Inner) -> (u64, u64) {
             (unconfirmed + counts.unconfirmed, refused + counts.refused)
         })
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "apply_tests.rs"]
+mod tests;
