@@ -24,6 +24,19 @@ pub(crate) fn fail_stores(dir: &Path) {
     .unwrap();
 }
 
+/// Makes every store into the log of the database in `dir` fail in SQLite
+/// from now on when the log holds a change of the same space already, so
+/// a new space's genesis is stored and what follows it is not.
+fn fail_stores_after_a_genesis(dir: &Path) {
+    let conn = rusqlite::Connection::open(dir.join(crate::db::DATABASE_FILE)).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_store BEFORE INSERT ON log
+         WHEN EXISTS (SELECT 1 FROM log WHERE space_id = NEW.space_id)
+         BEGIN SELECT RAISE(ABORT, 'a store that fails'); END;",
+    )
+    .unwrap();
+}
+
 /// Whether the checks of `space` in memory resolve as its log does.
 pub(crate) fn as_the_log_holds(inner: &Inner, space: SpaceId) -> bool {
     let read_again = SpaceState::from_log(&inner.view, space, inner.member.key());
@@ -54,4 +67,18 @@ fn a_write_whose_person_key_is_not_stored_leaves_the_space_as_the_log_holds_it()
     let inner = db.lock();
     assert!(as_the_log_holds(&inner, space.id().0));
     assert!(inner.spaces[&space.id().0].person_keys.is_empty());
+}
+
+#[test]
+fn a_space_whose_creation_is_not_stored_is_kept_nowhere() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let before: Vec<SpaceId> = db.lock().view.spaces().collect();
+    fail_stores_after_a_genesis(&dir.0.join("data"));
+
+    assert!(now(db.spaces().create()).is_err());
+
+    let inner = db.lock();
+    assert_eq!(inner.view.spaces().collect::<Vec<_>>(), before);
+    assert!(inner.spaces.keys().all(|space| before.contains(space)));
 }
