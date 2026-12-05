@@ -178,13 +178,35 @@ pub(super) fn entries(
         }
         Ok(())
     })();
-    inner.view.end_batch()?;
-    result?;
+    if let Err(error) = result.and_then(|()| inner.view.end_batch()) {
+        failed_page(inner, space);
+        return Err(error);
+    }
     sync(inner).cursors.insert(space, cursor);
     if folded {
         folded_remote(inner, space);
     }
     Ok(gap)
+}
+
+/// After a page of `space` that was not stored: its batch rolls back, and
+/// what its folds taught the space's state in memory is read again from
+/// the log, so the checks hold no membership, key or control change the
+/// log does not, and sync keeps the refusals the log holds. The person
+/// keys held in memory stay, as their records do; the cursor stays, so
+/// the member pulls the page again.
+fn failed_page(inner: &mut Inner, space: SpaceId) {
+    // A view that cannot read its log again fails the next fold too.
+    let _ = inner.view.roll_back_batch();
+    let member = inner.member.key();
+    if let Some(state) = inner.spaces.get_mut(&space) {
+        let held = std::mem::take(&mut state.person_keys);
+        let bad = std::mem::take(&mut state.bad_person_key_records);
+        *state = SpaceState::from_log(&inner.view, space, member);
+        state.person_keys = held;
+        state.bad_person_key_records = bad;
+    }
+    again::reload(inner, space);
 }
 
 /// Folds the control change that removed this member from `space`, which
