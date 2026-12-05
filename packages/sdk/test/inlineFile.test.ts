@@ -117,8 +117,9 @@ describe("nc.file in the schema", () => {
     });
     expect(lockOutOfDate(images, old)).toContain("images.preview");
     const current = structuredClone(old);
-    (current.collections.images.fields.preview as Record<string, unknown>).inline =
-      true;
+    (
+      current.collections.images.fields.preview as Record<string, unknown>
+    ).inline = true;
     expect(lockOutOfDate(images, current)).toBeUndefined();
   });
 

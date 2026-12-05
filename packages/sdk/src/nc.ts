@@ -256,7 +256,12 @@ type SpaceId = string;
 type Target = { space: SpaceId; id: ObjectId };
 
 /** An inline file as the app reads it: its bytes, its name if it has one, its media type and its length in bytes (RFC 0009, "Get by id"; Carsten, 2026-12-05, NOC-804). A write takes `{ bytes, name, type }`, `name` and `type` optional. */
-type InlineFile = { bytes: Uint8Array; name?: string; type: string; size: number };
+type InlineFile = {
+  bytes: Uint8Array;
+  name?: string;
+  type: string;
+  size: number;
+};
 
 /** The field with this state; each modifier returns a new field. */
 const field = <T>(state: FieldState): Field<T> => {
