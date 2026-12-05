@@ -27,6 +27,7 @@ mod erase_agents;
 mod erasures;
 mod fake;
 mod follow;
+mod inline_files;
 pub(crate) mod gate;
 mod join;
 mod keys_relay;
