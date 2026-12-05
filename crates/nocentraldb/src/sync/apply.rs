@@ -200,11 +200,7 @@ fn failed_page(inner: &mut Inner, space: SpaceId) {
     let _ = inner.view.roll_back_batch();
     let member = inner.member.key();
     if let Some(state) = inner.spaces.get_mut(&space) {
-        let held = std::mem::take(&mut state.person_keys);
-        let bad = std::mem::take(&mut state.bad_person_key_records);
-        *state = SpaceState::from_log(&inner.view, space, member);
-        state.person_keys = held;
-        state.bad_person_key_records = bad;
+        state.read_again(&inner.view, space, member);
     }
     again::reload(inner, space);
 }
