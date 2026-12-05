@@ -56,7 +56,9 @@ fn an_inline_file_holds_at_most_256_kib() {
     assert_eq!(file.size(), LIMIT as u64);
     assert_eq!(file.media_type, "image/webp");
     assert_eq!(file.name, None);
-    let named = InlineFile::new(Vec::new(), "text/plain").unwrap().name("empty.txt");
+    let named = InlineFile::new(Vec::new(), "text/plain")
+        .unwrap()
+        .name("empty.txt");
     assert_eq!(named.name.as_deref(), Some("empty.txt"));
     assert_eq!(named.size(), 0);
 
@@ -131,10 +133,15 @@ fn a_file_grown_past_the_limit_after_new_is_refused_and_nothing_is_written() {
 fn a_personal_inline_file_is_written_and_read_back() {
     let db = open();
     let space = now(db.spaces().create()).unwrap();
-    let photo = InlineFile::new(bytes(70_000), "image/jpeg").unwrap().name("me.jpg");
+    let photo = InlineFile::new(bytes(70_000), "image/jpeg")
+        .unwrap()
+        .name("me.jpg");
     let project = now(space.create(
         "projects",
-        [("name", Value::from("Anna")), ("photo", Value::from(photo.clone()))],
+        [
+            ("name", Value::from("Anna")),
+            ("photo", Value::from(photo.clone())),
+        ],
     ))
     .unwrap()
     .ids[0];
@@ -150,7 +157,10 @@ fn a_move_carries_an_inline_file_to_the_other_space() {
     let file = InlineFile::new(bytes(100_000), "image/webp").unwrap();
     let task = now(personal.create(
         "tasks",
-        [("title", Value::from("a note")), ("preview", Value::from(file.clone()))],
+        [
+            ("title", Value::from("a note")),
+            ("preview", Value::from(file.clone())),
+        ],
     ))
     .unwrap()
     .ids[0];

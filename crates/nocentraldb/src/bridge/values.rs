@@ -230,6 +230,7 @@ pub(super) fn value_of(field: &Field) -> Value {
             n if n >= 0 => Value::Unsigned(n.unsigned_abs()),
             n => Value::Negative((-1 - n).unsigned_abs()),
         },
+        Repr::InlineFile(_) => Value::Null,
         Repr::Id(id) => Value::Text(id.to_string()),
         Repr::Ref(reference) => entries([
             ("space", Value::Text(reference.space.to_string())),
