@@ -163,10 +163,10 @@ export const reportsOf = (
     /** A `view` event of the core. */
     viewChanged,
     /**
-     * `connect` listens to the core's events now. A rebuild that `open`
-     * reported may have ended before, in the browser at once (NOC-778),
-     * and its `view` event, which came before the listener, was dropped
-     * (heldEvents.ts): read the view again.
+     * `connect` handles the core's events now. A rebuild that `open`
+     * reported may have ended already, in the browser at once (NOC-778):
+     * read the view again, so the page holds its end whichever way the
+     * core reported it.
      */
     listening() {
       if (view.rebuild !== null)

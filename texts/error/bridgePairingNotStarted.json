@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgePairingNotStarted",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the pairing call could not start",
+  "when": "The bridge, natively, when it cannot start the thread that waits for the relay's answer to a pairing call."
+}

@@ -3,5 +3,5 @@
   "kind": "error",
   "code": "notAllowed",
   "text": "this database is not waiting to be paired",
-  "when": "Account::complete_pairing (db.account.completePairing) on a database not opened for pairing."
+  "when": "Account::complete_pairing (db.account.completePairing) on a database not opened for pairing; Account::request_pairing and Account::wait_for_pairing (db.account.requestPairing, db.account.waitForPairing) on a database already of that account, or an agent that holds a certificate."
 }

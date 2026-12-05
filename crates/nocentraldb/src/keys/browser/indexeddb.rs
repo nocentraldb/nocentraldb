@@ -129,6 +129,29 @@ impl IndexedDb {
     }
 }
 
+/// Deletes the IndexedDB database of the SDK database `name`, with both
+/// its records (NOC-531); nothing when there is none. It waits while
+/// another context still has it open.
+pub(crate) async fn delete_database(name: &str) -> Result<(), Error> {
+    let factory = Reflect::get(&js_sys::global(), &JsValue::from_str("indexedDB"))
+        .ok()
+        .filter(|factory| factory.is_object())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::KeyStoreUnavailable,
+                crate::texts::error::NO_INDEXED_DB,
+            )
+        })?
+        .unchecked_into::<IdbFactory>();
+    let request = factory
+        .delete_database(&format!("{PREFIX}{name}"))
+        .map_err(|error| refused(crate::texts::part::INDEXED_DB_UNWRITABLE, &error))?;
+    done(&request)
+        .await
+        .map(|_| ())
+        .map_err(|error| refused(crate::texts::part::INDEXED_DB_UNWRITABLE, &error))
+}
+
 impl Drop for IndexedDb {
     fn drop(&mut self) {
         self.db.close();

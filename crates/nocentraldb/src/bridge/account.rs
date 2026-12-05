@@ -87,15 +87,21 @@ pub(super) async fn recovered(db: &Db) -> Result<Value, Failed> {
         .map_or(Value::Null, notice_of))
 }
 
+/// The kind `{"kind": "device" | "agent"}` of `account.pair` and
+/// `account.pairThroughRelay`.
+pub(super) fn kind(args: &Value) -> Result<PairKind, Failed> {
+    match text(args, "kind")? {
+        "device" => Ok(PairKind::Device),
+        "agent" => Ok(PairKind::Agent),
+        _ => Err(invalid(crate::texts::bridge::KIND_IS_DEVICE_OR_AGENT)),
+    }
+}
+
 /// `account.pair` `{"kind": "device" | "agent", "invitation": text}`, on a
 /// device of the account: `{"answer": text, "added": [{"space": id,
 /// "notice": notice}], "askAdmins": [id]}` (NOC-321 points 3 and 4).
 pub(super) async fn pair(db: &Db, args: &Value) -> Result<Value, Failed> {
-    let kind = match text(args, "kind")? {
-        "device" => PairKind::Device,
-        "agent" => PairKind::Agent,
-        _ => return Err(invalid(crate::texts::bridge::KIND_IS_DEVICE_OR_AGENT)),
-    };
+    let kind = kind(args)?;
     let invitation = Invitation::from_str(text(args, "invitation")?)?;
     let paired = db.account().pair(kind, &invitation).await?;
     Ok(entries([
@@ -178,7 +184,7 @@ pub(super) async fn remove_member(db: &Db, args: &Value) -> Result<Value, Failed
 
 /// `[{"space": id, "notice": notice}]`, objects as the TypeScript SDK
 /// returns them (NOC-321 point 4).
-fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
+pub(super) fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
     Value::Array(
         spaces
             .into_iter()
@@ -193,7 +199,7 @@ fn spaces_with_notices(spaces: Vec<(SpaceId, Notice)>) -> Value {
 }
 
 /// `[id]`.
-fn space_ids(spaces: &[SpaceId]) -> Value {
+pub(super) fn space_ids(spaces: &[SpaceId]) -> Value {
     Value::Array(
         spaces
             .iter()

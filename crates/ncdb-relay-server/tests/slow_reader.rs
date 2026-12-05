@@ -1,7 +1,8 @@
 //! A member that reads slowly, or not at all (RFC 0007, "Subscribe" and
 //! "Liveness"). Each connection's outgoing queue is bounded: a
 //! subscription reads the log only as fast as its member takes the
-//! entries, so a slow reader gets every entry, in order. A member that
+//! entries, so a slow reader gets every entry, in order, even when it
+//! stalls for a while, as a member on a loaded machine does. A member that
 //! takes nothing for longer than the server's write timeout is closed, as a
 //! relay may close any connection at any time; it reconnects and
 //! resubscribes from its cursor, and misses nothing.
@@ -17,8 +18,17 @@ use ncdb_core::membership::Role;
 use support::space::Space;
 use support::*;
 
-/// How long the test server waits for progress in writing to a member.
+/// How long the server waits for progress in writing to a member that
+/// stops reading. The slow reader's server keeps its default,
+/// [`ncdb_relay_server::WRITE_TIMEOUT`], which no stall of a loaded test
+/// machine reaches; a test server that gave up sooner would close a reader
+/// that only stalls (NOC-765).
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// How long the slow reader stalls once, as a reader on a loaded machine
+/// may: twice [`WRITE_TIMEOUT`], with the server's queue and the sockets'
+/// buffers full.
+const STALL: Duration = Duration::from_millis(1000);
 
 /// The size of each change's payload: about 20 KB, which fits into one
 /// message of 23 KiB, and two of which do not: one entry per message
@@ -85,13 +95,18 @@ async fn push_large(zero: &mut Client, space: &mut Space, count: u64) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_reader_gets_every_entry_in_order() {
-    let (addr, _dir) = server_with_write_timeout(WRITE_TIMEOUT).await;
+    let (addr, _dir) = server().await;
     let (mut zero, mut one, mut space, _) = subscribed(addr).await;
     let pushing = tokio::spawn(async move { push_large(&mut zero, &mut space, 60).await });
 
     let mut seen = Vec::new();
     while seen.len() < 60 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        let pause = if seen.len() == 5 {
+            STALL
+        } else {
+            Duration::from_millis(10)
+        };
+        tokio::time::sleep(pause).await;
         let (entries, head) = positions(&one.recv().await);
         seen.extend(entries);
         assert!(seen.last().is_some_and(|last| *last <= head));

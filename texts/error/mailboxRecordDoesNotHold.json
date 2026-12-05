@@ -1,0 +1,7 @@
+{
+  "id": "error.mailboxRecordDoesNotHold",
+  "kind": "error",
+  "code": "invalidCertificate",
+  "text": "the relay's mailbox record does not hold for this account, so nothing was sealed to it",
+  "when": "Account::request_pairing (db.account.requestPairing) when the mailbox record the relay gives does not verify under the identity: its statement is of another account, or the account key did not sign its mailbox key."
+}

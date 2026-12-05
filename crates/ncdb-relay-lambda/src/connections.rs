@@ -1,7 +1,8 @@
 //! What the relay knows of each open connection between invocations, and
 //! the connection API it posts through. A Lambda invocation keeps nothing in
 //! memory for the next, so the step of a connection's opening, the member
-//! it acts as, and its subscriptions live in a store: the `connections`
+//! it acts as, its subscriptions and the pairing mailbox it follows (RFC
+//! 0019, "In the backend") live in a store: the `connections`
 //! table on AWS (RFC 0007, "Tables and keys"), with a TTL for what a missed
 //! `$disconnect` leaves behind; [`MemoryConnections`] here, for tests and
 //! the local harness.
@@ -10,7 +11,8 @@
 //! its records for a number of days the operator sets, for abuse
 //! investigation (RFC 0007, "What the relay sees"; NOC-532): which member
 //! id was connected when, and to which spaces it subscribed. A kept record
-//! reads as gone, exactly as a forgotten one.
+//! reads as gone, exactly as a forgotten one. Which mailbox a connection
+//! followed is never kept: it is forgotten when the follow ends.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -109,6 +111,29 @@ pub trait Connections: Send + Sync {
         &self,
         member: MemberId,
     ) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send;
+
+    /// The connection `id` follows the pairing mailbox of `identity`, in
+    /// place of any it followed. The follow expires with its connection.
+    fn follow(
+        &self,
+        id: &str,
+        identity: [u8; 32],
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    /// The connection `id` follows no mailbox from now on.
+    fn unfollow(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    /// The identity whose mailbox the connection `id` follows, if any.
+    fn following(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<[u8; 32]>, StoreError>> + Send;
+
+    /// The ids of the connections that follow the mailbox of `identity`.
+    fn followers(
+        &self,
+        identity: [u8; 32],
+    ) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send;
 }
 
 /// What posting to a connection did.
@@ -164,6 +189,8 @@ struct Memory {
     keep: u64,
     connections: HashMap<String, Connection>,
     subscriptions: HashMap<(String, SpaceId), Subscription>,
+    /// The mailbox each connection follows, by its identity.
+    follows: HashMap<String, [u8; 32]>,
     /// When each kept connection, and each kept subscription, ended.
     ended: HashMap<String, u64>,
     ended_subscriptions: HashMap<(String, SpaceId), u64>,
@@ -256,6 +283,7 @@ impl Connections for MemoryConnections {
     async fn remove(&self, id: &str) -> Result<(), StoreError> {
         let now = crate::contract::now();
         self.with(|memory| {
+            memory.follows.remove(id);
             if memory.keep == 0 {
                 memory.connections.remove(id);
                 memory.subscriptions.retain(|(conn, _), _| conn != id);
@@ -328,6 +356,38 @@ impl Connections for MemoryConnections {
                 .iter()
                 .filter(|(_, c)| c.stage == Stage::Member(member) && c.expires_at > now)
                 .filter(|(id, _)| !memory.ended.contains_key(id.as_str()))
+                .map(|(id, _)| id.clone())
+                .collect();
+            found.sort();
+            found
+        }))
+    }
+
+    async fn follow(&self, id: &str, identity: [u8; 32]) -> Result<(), StoreError> {
+        self.with(|memory| memory.follows.insert(id.to_owned(), identity));
+        Ok(())
+    }
+
+    async fn unfollow(&self, id: &str) -> Result<(), StoreError> {
+        self.with(|memory| memory.follows.remove(id));
+        Ok(())
+    }
+
+    async fn following(&self, id: &str) -> Result<Option<[u8; 32]>, StoreError> {
+        let now = crate::contract::now();
+        Ok(self.with(|memory| {
+            memory.live(id, now)?;
+            memory.follows.get(id).copied()
+        }))
+    }
+
+    async fn followers(&self, identity: [u8; 32]) -> Result<Vec<String>, StoreError> {
+        let now = crate::contract::now();
+        Ok(self.with(|memory| {
+            let mut found: Vec<String> = memory
+                .follows
+                .iter()
+                .filter(|(id, followed)| **followed == identity && memory.live(id, now).is_some())
                 .map(|(id, _)| id.clone())
                 .collect();
             found.sort();

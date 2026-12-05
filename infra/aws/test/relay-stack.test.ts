@@ -31,8 +31,9 @@ const template = synth();
 
 type Key = [name: string, type: "B" | "N" | "S", kind: "HASH" | "RANGE"];
 
-/// RFC 0007's tables ("Tables and keys"), NOC-270's `uploads`, and the
-/// `connections` table of the Lambda crate.
+/// RFC 0007's tables ("Tables and keys"), NOC-270's `uploads`, RFC 0019's
+/// `pairing` ("In the backend"), and the `connections` table of the Lambda
+/// crate.
 const tables: Record<string, { keys: Key[]; ttl?: string }> = {
   log: {
     keys: [
@@ -60,6 +61,13 @@ const tables: Record<string, { keys: Key[]; ttl?: string }> = {
     ],
   },
   uploads: { keys: [["id", "B", "HASH"]], ttl: "ttl" },
+  pairing: {
+    keys: [
+      ["identity", "B", "HASH"],
+      ["item", "B", "RANGE"],
+    ],
+    ttl: "ttl",
+  },
   connections: {
     keys: [
       ["connection", "S", "HASH"],
@@ -70,8 +78,8 @@ const tables: Record<string, { keys: Key[]; ttl?: string }> = {
 };
 
 describe("the tables", () => {
-  test("there are exactly the seven tables, and no tokens table (NOC-295 A)", () => {
-    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 7);
+  test("there are exactly the eight tables, and no tokens table (NOC-295 A)", () => {
+    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 8);
   });
 
   for (const [name, { keys, ttl }] of Object.entries(tables)) {
@@ -132,7 +140,7 @@ describe("the tables", () => {
     });
   });
 
-  test("connections: the indexes by space and by member", () => {
+  test("connections: the indexes by space, by member and by mailbox", () => {
     template.hasResourceProperties("AWS::DynamoDB::GlobalTable", {
       TableName: "ncdb-prod-connections",
       GlobalSecondaryIndexes: Match.arrayWith([
@@ -144,6 +152,14 @@ describe("the tables", () => {
         {
           IndexName: "by_member",
           KeySchema: [{ AttributeName: "member", KeyType: "HASH" }],
+          Projection: {
+            ProjectionType: "INCLUDE",
+            NonKeyAttributes: ["expires_at"],
+          },
+        },
+        {
+          IndexName: "by_mailbox",
+          KeySchema: [{ AttributeName: "mailbox", KeyType: "HASH" }],
           Projection: {
             ProjectionType: "INCLUDE",
             NonKeyAttributes: ["expires_at"],

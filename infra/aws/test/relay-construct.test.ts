@@ -36,8 +36,8 @@ describe("in a stack of an app's own", () => {
   const relay = relayIn(stack);
   const template = Template.fromStack(stack);
 
-  test("it holds the relay: seven tables, the bucket, the function, three routes and the sweep", () => {
-    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 7);
+  test("it holds the relay: eight tables, the bucket, the function, three routes and the sweep", () => {
+    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 8);
     template.hasResourceProperties("AWS::DynamoDB::GlobalTable", {
       TableName: "ncdb-beta-log",
     });

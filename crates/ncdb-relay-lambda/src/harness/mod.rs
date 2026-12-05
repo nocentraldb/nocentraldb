@@ -30,6 +30,7 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::{SinkExt, StreamExt};
 use ncdb_core::ids::SpaceId;
 use ncdb_relay::page::{Downloads, TokenDownloads};
+use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Entry, StoreError, Token, TokenUrls, UploadId};
 use ncdb_relay::{ErrorCode, Relay};
 use serde_json::Value;
@@ -166,7 +167,7 @@ pub struct Gateway<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + 'static> Gateway<S> {
+impl<S: TokenUrls + PairingStore + 'static> Gateway<S> {
     /// A gateway on `addr`, and its URLs on another port of the same
     /// host, in front of the handler over `relay`, whose deployment has
     /// the stable id `relay_id`.
@@ -254,7 +255,7 @@ struct Link<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + 'static> Link<S> {
+impl<S: TokenUrls + PairingStore + 'static> Link<S> {
     async fn serve(mut self, stream: TcpStream) {
         let config = WebSocketConfig::default()
             .max_message_size(Some(API_MESSAGE))

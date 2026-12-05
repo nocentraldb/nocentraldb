@@ -226,7 +226,7 @@ impl Fingerprint {
 
 impl Invitation {
     /// The layout of RFC 0003, "Invitation".
-    fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let kind = |kind: MemberKind| match kind {
             MemberKind::Device => 1,
             MemberKind::Agent => 2,
@@ -270,7 +270,7 @@ impl Invitation {
     }
 
     /// Reads the layout: its shape, not its signatures.
-    fn read(bytes: &[u8]) -> Result<Invitation, &'static str> {
+    pub(crate) fn read(bytes: &[u8]) -> Result<Invitation, &'static str> {
         let version = *bytes.first().ok_or("it is empty")?;
         let at = |offset: usize| -> [u8; 32] { bytes[offset..offset + 32].try_into().unwrap() };
         let kind = |byte: u8| match byte {

@@ -218,3 +218,43 @@ fn a_followed_space_yields_a_space_status_event_when_its_status_changed() {
     );
     ok(&mut bridge, "close", map(&[]));
 }
+
+#[test]
+fn a_database_the_bridge_opens_for_a_page_waits_at_most_5_s_between_attempts() {
+    let mut bridge = Bridge::new();
+    ok(
+        &mut bridge,
+        "open",
+        map(&[
+            ("lock", text(LOCK)),
+            ("inMemory", Value::Bool(true)),
+            ("relay", text("ws://127.0.0.1:9")),
+        ]),
+    );
+    let db = bridge.db.as_ref().expect("an open database");
+    let longest = crate::db::lock(&db.inner)
+        .sync
+        .as_ref()
+        .map(|sync| sync.longest);
+    assert_eq!(longest, Some(std::time::Duration::from_secs(5)));
+    ok(&mut bridge, "close", map(&[]));
+}
+
+#[test]
+fn the_page_tells_the_core_that_the_network_returned() {
+    let mut bridge = Bridge::new();
+    ok(
+        &mut bridge,
+        "open",
+        map(&[
+            ("lock", text(LOCK)),
+            ("inMemory", Value::Bool(true)),
+            ("relay", text("ws://127.0.0.1:9")),
+        ]),
+    );
+    assert_eq!(
+        ok(&mut bridge, "sync.networkReturned", map(&[])),
+        Value::Null
+    );
+    ok(&mut bridge, "close", map(&[]));
+}

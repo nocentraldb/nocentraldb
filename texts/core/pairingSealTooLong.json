@@ -1,0 +1,6 @@
+{
+  "id": "core.pairingSealTooLong",
+  "kind": "core",
+  "text": "too long for a pairing seal",
+  "when": "The core's reason when a pairing request or answer of RFC 0019 is not sealed or does not open; the SDK maps it to its own error and drops it: the invitation or the answer is longer than its padded plaintext holds; the SDK never seals one that long."
+}

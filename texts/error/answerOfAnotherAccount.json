@@ -1,0 +1,7 @@
+{
+  "id": "error.answerOfAnotherAccount",
+  "kind": "error",
+  "code": "invalidCertificate",
+  "text": "the pairing answer is of another account than the one this database asked or waits for",
+  "when": "PairingRequest::completed and PairingWait::completed (request.completed, wait.completed) when the answer that came through the relay carries another recovery key than the identity the app gave."
+}

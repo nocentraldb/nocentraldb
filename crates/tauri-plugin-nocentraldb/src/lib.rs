@@ -13,7 +13,10 @@
 //!
 //! and a page opens its database with `nc.open({ ..., core: tauri() })`.
 //! The plugin keeps the databases in `<app data>/nocentraldb/<name>/`;
-//! [`Builder::dir`] keeps them elsewhere. Every window shares one open
+//! [`Builder::dir`] keeps them elsewhere, and [`Builder::key_files`] keeps
+//! their keys in files instead of the platform keystore, for an app's CI.
+//! `nc.deleteDatabase({ name, core: tauri() })` deletes a closed database
+//! with its keys (NOC-531). Every window shares one open
 //! database per name, and each page that opens it has a session of its
 //! own. The page's capability grants the permission `nocentraldb:default`,
 //! and the plugin answers only the app's own pages.
@@ -53,10 +56,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 #[derive(Debug, Default)]
 pub struct Builder {
     dir: Option<PathBuf>,
-    /// Keys in files beside the databases, for this crate's tests on a
-    /// machine without a keystore.
-    #[cfg(test)]
-    key_files: bool,
+    /// The directory of the databases' key files, when the keys are not
+    /// kept in the platform keystore.
+    key_files: Option<PathBuf>,
 }
 
 impl Builder {
@@ -72,28 +74,28 @@ impl Builder {
         self
     }
 
-    #[cfg(test)]
-    fn key_files(mut self) -> Builder {
-        self.key_files = true;
+    /// Keeps each database's keys in a file in `dir`, `dir/<name>.keys`,
+    /// instead of the platform keystore: for an app's tests and CI, which
+    /// then write no keychain entry. Only the files' permissions protect
+    /// the keys, so an app ships without it.
+    pub fn key_files(mut self, dir: impl Into<PathBuf>) -> Builder {
+        self.key_files = Some(dir.into());
         self
     }
 
     /// The plugin, for `tauri::Builder::plugin`.
     pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
         PluginBuilder::new("nocentraldb")
-            .invoke_handler(tauri::generate_handler![open, call])
+            .invoke_handler(tauri::generate_handler![open, call, delete_database])
             .setup(move |app, _api| {
                 let dir = match self.dir {
                     Some(dir) => dir,
                     None => app.path().app_data_dir()?.join("nocentraldb"),
                 };
-                #[cfg(test)]
                 let databases = match self.key_files {
-                    true => Databases::with_key_files(dir),
-                    false => Databases::new(dir),
+                    Some(keys) => Databases::new(dir).key_files(keys),
+                    None => Databases::new(dir),
                 };
-                #[cfg(not(test))]
-                let databases = Databases::new(dir);
                 app.manage(Plugin {
                     host: Arc::new(Host::new(databases)),
                     released: Mutex::new(BTreeSet::new()),
@@ -234,6 +236,24 @@ async fn open<R: Runtime>(
     Ok(plugin
         .host
         .open(webview.label(), window.label(), body, sink))
+}
+
+/// `delete_database`: the bridge's `deleteDatabase` request as the body
+/// (NOC-531). Answers the bridge's answer as raw bytes: the database is
+/// deleted, or refused, as one a window has open is.
+#[tauri::command]
+async fn delete_database<R: Runtime>(
+    webview: Webview<R>,
+    request: Request<'_>,
+    plugin: State<'_, Plugin>,
+) -> Result<Response, String> {
+    let page = webview.url().map_err(|error| error.to_string())?;
+    let dev_url = webview.config().build.dev_url.clone();
+    if !origin::is_own(&page, dev_url.as_ref(), tauri::is_dev()) {
+        return Err(texts::NOT_THE_APPS_ORIGIN.into());
+    }
+    let body = raw(&request)?;
+    Ok(Response::new(plugin.host.delete_database(body).await))
 }
 
 /// `call`: one bridge request as the body, with the session's handle in
