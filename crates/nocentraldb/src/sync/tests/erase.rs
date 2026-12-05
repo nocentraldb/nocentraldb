@@ -118,6 +118,12 @@ async fn a_second_account_signs_off_and_the_person_is_erased_in_both_spaces_for_
     let erased_now = performer.erase(&request, &signed.sign_offs).await.unwrap();
 
     assert_eq!(erased_now.notice.code, NoticeCode::Erased);
+    // The owner's text, NOC-735: in a space this database holds the shred
+    // reaches every member; the limit is about spaces it does not hold.
+    assert_eq!(
+        erased_now.notice.text,
+        "The person's personal fields are erased in these spaces. Devices that never come back online, copies made outside the database and unmarked free text keep them; spaces this database does not hold, such as those of other apps or agents of this account, are erased only when the erasure runs there too."
+    );
     assert!(erased_now.skipped.is_empty(), "{:?}", erased_now.skipped);
     let mut spaces: Vec<SpaceId> = erased_now.shreds.iter().map(|s| s.space).collect();
     spaces.sort();
