@@ -18,7 +18,7 @@ body.onStatus((status) => {
 ```
 
 ## Migration
-`ReadOnlyReason` is now `string`, not the literal `"richTextOtherAccount"`, and a read-only status can carry a reason for a member of the space's creating account too. Code that took any `reason` to mean another account compares it with `"richTextOtherAccount"` instead:
+`ReadOnlyReason` is now `string`, not the literal `"richTextOtherAccount"` (Carsten, 2026-12-04, NOC-784), and a read-only status can carry a reason for a member of the space's creating account too. Code that took any `reason` to mean another account compares it with `"richTextOtherAccount"` instead:
 
 ```ts
 if (status.status === "readOnly" && status.reason === "richTextOtherAccount") {
