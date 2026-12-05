@@ -229,7 +229,7 @@ The reference and every inline file are in the member's view as soon as the chan
 
 - **An inline file and a reference travel in the log,** as the current value of their fields, as a move carries every field. A personal one is sealed again under the person key of the other space, as RFC 0016 does for every personal field.
 - **A stored file is copied by the relay.** Before it writes the move, the SDK asks `file-copy` for each stored file the object holds, so the other space's store holds the same sealed file under the same id, and the reference stays valid there. The app neither downloads nor uploads it, and the moving member need not hold it locally. The file stays in the old space's store.
-- **A move back** follows the rule RFC 0016 gives a written rich-text field: when the space moved back into already holds the object, the SDK refuses to move back a written file field for now with `notAllowed`, until a move back writes only the difference (NOC-581).
+- **A move back** follows the rule RFC 0016 gives a written rich-text field: when the space moved back into already holds the object, the SDK refuses to move back a written file field for now with `notAllowed`, until a move back writes only the difference (NOC-581). The old space's store already holds the file under the same id, so lifting the refusal needs no copy.
 
 The relay copying the file shows it that the two spaces hold the same file. The member sealing the file again under a new key in the other space was not taken (Q16): it hides that link, but the moving device would have to download and upload every original, up to 1 GiB each, which a phone moving a folder of notes cannot do.
 
