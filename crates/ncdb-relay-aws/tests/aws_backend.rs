@@ -3,7 +3,9 @@
 //! failed append leaves in S3 and the sweep that deletes it, a sweep that
 //! resumes across runs (NOC-293), appends from
 //! several handles with frames on both sides of the line, the reserved
-//! epoch item, and the limit of one transaction. Ignored unless an AWS
+//! epoch item, the limit of one transaction, and the pairing mailbox's TTL
+//! and its eight places under opens from several handles (RFC 0019, "In
+//! the backend"; NOC-731). Ignored unless an AWS
 //! Emulator runs on this machine (docs/aws-emulator.md); the CI job
 //! `aws-emulator` runs them.
 
@@ -17,6 +19,7 @@ use fresh::{Aws, fresh};
 use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 use ncdb_relay::conformance::{Backend, block_on};
+use ncdb_relay::store::pairing::{MAILBOX_PLACES, NewPairing, Opened, PairingStore, RequestId};
 use ncdb_relay::store::{AppendOutcome, Effect, MemberRecord, NewEntry, RelayStore};
 use ncdb_relay_aws::{EPOCH_ITEM, INLINE_LIMIT, SWEEP_ITEM, SweepBudget, SweepOutcome, frame_key};
 
@@ -338,4 +341,99 @@ fn an_append_beyond_one_transaction_fails_and_appends_nothing() {
     assert_eq!(block_on(store.head(space(1))).unwrap(), None);
     let fits = block_on(store.append(space(1), 0, entries, vec![effect])).unwrap();
     assert_eq!(fits, AppendOutcome::Appended { head: 49 });
+}
+
+/// A pairing request of member `n` to the account `[0xA1; 32]`, posted at
+/// `at` for 10 minutes.
+fn pairing_request(n: u8, at: u64) -> NewPairing {
+    NewPairing {
+        id: RequestId([n; 16]),
+        identity: [0xA1; 32],
+        member: MemberId([n; 32]),
+        posted_at: at,
+        until: at + 10 * 60 * 1000,
+        sealed: Some(vec![n; 317]),
+    }
+}
+
+/// Every item of the pairing table.
+fn pairing_items(aws: &Aws) -> Vec<std::collections::HashMap<String, AttributeValue>> {
+    let db = aws.db();
+    let out = aws
+        .runtime
+        .block_on(
+            db.scan()
+                .table_name(&aws.names.pairing)
+                .consistent_read(true)
+                .send(),
+        )
+        .expect("a scan of the pairing table");
+    out.items().to_vec()
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator"]
+fn the_pairing_table_deletes_by_ttl_what_lapsed_a_second_after_its_until() {
+    // RFC 0019, "In the backend": each request and wait carries its until
+    // as a time-to-live attribute, so DynamoDB deletes what lapsed.
+    let aws = fresh();
+    let db = aws.db();
+    let described = aws
+        .runtime
+        .block_on(
+            db.describe_time_to_live()
+                .table_name(&aws.names.pairing)
+                .send(),
+        )
+        .expect("the pairing table's TTL");
+    let ttl = described
+        .time_to_live_description()
+        .expect("a TTL description");
+    assert_eq!(ttl.attribute_name(), Some("ttl"));
+    let store = aws.connect();
+    let at = 1_700_000_000_000;
+    let request = pairing_request(1, at);
+    let until = request.until;
+    assert_eq!(
+        block_on(store.open_pairing(request, at)).unwrap(),
+        Opened::Opened
+    );
+    let items = pairing_items(&aws);
+    assert!(!items.is_empty());
+    for item in items {
+        assert_eq!(
+            item.get("ttl"),
+            Some(&AttributeValue::N((until / 1000 + 1).to_string())),
+            "every item of an open request lapses with it: {:?}",
+            item.get("item")
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator"]
+fn opens_from_several_handles_at_once_fill_eight_places_and_no_more() {
+    const POSTERS: u8 = 16;
+    let aws = fresh();
+    let at = now_ms();
+    let opened: Vec<Opened> = thread::scope(|scope| {
+        let handles: Vec<_> = (1..=POSTERS)
+            .map(|n| {
+                let aws = &aws;
+                scope.spawn(move || {
+                    block_on(aws.connect().open_pairing(pairing_request(n, at), at)).unwrap()
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let stored = opened.iter().filter(|o| **o == Opened::Opened).count();
+    assert_eq!(stored, MAILBOX_PLACES);
+    assert!(
+        opened
+            .iter()
+            .all(|o| matches!(o, Opened::Opened | Opened::MailboxFull { .. }))
+    );
+    let open = block_on(aws.connect().open_requests([0xA1; 32], at)).unwrap();
+    assert_eq!(open.len(), MAILBOX_PLACES);
 }

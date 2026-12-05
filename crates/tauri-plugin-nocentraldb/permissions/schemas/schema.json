@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the call command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_database command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-database",
+          "markdownDescription": "Enables the delete_database command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_database command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-database",
+          "markdownDescription": "Denies the delete_database command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open",
@@ -319,10 +331,10 @@
           "markdownDescription": "Denies the open command without any pre-configured scope."
         },
         {
-          "description": "Lets a page of the app open a NoCentralDB database and call it: every database of the app, with every space its member belongs to (RFC 0020, \"The security boundary\"). Grant it only to the windows that need it. The plugin refuses a page that is not of the app's own origin, whatever a capability grants.\n\n#### This default permission set includes:\n\n- `allow-open`\n- `allow-call`",
+          "description": "Lets a page of the app open a NoCentralDB database and call it, and delete a closed one: every database of the app, with every space its member belongs to (RFC 0020, \"The security boundary\"; NOC-531). Grant it only to the windows that need it. The plugin refuses a page that is not of the app's own origin, whatever a capability grants.\n\n#### This default permission set includes:\n\n- `allow-open`\n- `allow-call`\n- `allow-delete-database`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Lets a page of the app open a NoCentralDB database and call it: every database of the app, with every space its member belongs to (RFC 0020, \"The security boundary\"). Grant it only to the windows that need it. The plugin refuses a page that is not of the app's own origin, whatever a capability grants.\n\n#### This default permission set includes:\n\n- `allow-open`\n- `allow-call`"
+          "markdownDescription": "Lets a page of the app open a NoCentralDB database and call it, and delete a closed one: every database of the app, with every space its member belongs to (RFC 0020, \"The security boundary\"; NOC-531). Grant it only to the windows that need it. The plugin refuses a page that is not of the app's own origin, whatever a capability grants.\n\n#### This default permission set includes:\n\n- `allow-open`\n- `allow-call`\n- `allow-delete-database`"
         }
       ]
     }

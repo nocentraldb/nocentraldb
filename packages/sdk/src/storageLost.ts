@@ -29,6 +29,8 @@ export interface Markers {
   present(name: string): Promise<boolean>;
   /** Records that the database `name` was opened: the twin on OPFS first, then the record outside it. */
   record(name: string): Promise<void>;
+  /** Forgets the database `name`, deleted with `nc.deleteDatabase` (NOC-531): the record outside OPFS first, then its twin, so that a forget cut short never looks like a loss. */
+  forget?(name: string): Promise<void>;
 }
 
 /** What `nc.open` does with a database whose storage the browser dropped: `"refuse"`, the default, or `"open-empty"`. */

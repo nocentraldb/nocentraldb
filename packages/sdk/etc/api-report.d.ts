@@ -8,6 +8,38 @@ export interface PairingAnswer {
     toString(): string;
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
+export interface PairingRequest {
+    readonly fingerprint: string;
+    readonly fingerprintWords: readonly string[];
+    readonly until: Date;
+    readonly completed: Promise<{
+        readonly notices: readonly import("./members.ts").Notice[];
+    }>;
+    withdraw(): Promise<void>;
+}
+export interface PairingWait {
+    readonly until: Date;
+    readonly completed: Promise<{
+        readonly notices: readonly import("./members.ts").Notice[];
+    }>;
+    withdraw(): Promise<void>;
+}
+export interface IncomingPairing {
+    readonly kind: "device" | "agent";
+    readonly fingerprint: string;
+    readonly fingerprintWords: readonly string[];
+    readonly postedAt: Date;
+    readonly until: Date;
+    challenge(): readonly [number, number];
+    accept(answers: readonly [string, string]): Promise<{
+        readonly added: readonly {
+            readonly space: string;
+            readonly notice: import("./members.ts").Notice;
+        }[];
+        readonly askAdmins: readonly string[];
+    }>;
+    decline(): Promise<void>;
+}
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -255,6 +287,26 @@ export interface Db {
         completePairing(answer: import("./account.ts").PairingAnswer): Promise<{
             readonly notices: readonly import("./members.ts").Notice[];
         }>;
+        requestPairing(request: {
+            identity: string;
+        }): Promise<import("./account.ts").PairingRequest>;
+        waitForPairing(wait: {
+            identity: string;
+        }): Promise<import("./account.ts").PairingWait>;
+        pairThroughRelay(pair: {
+            kind: "device" | "agent";
+            invitation: import("./members.ts").Invitation;
+        }): Promise<{
+            readonly added: readonly {
+                readonly space: string;
+                readonly notice: import("./members.ts").Notice;
+            }[];
+            readonly askAdmins: readonly string[];
+        }>;
+        pairingRequests(): {
+            current(): readonly import("./account.ts").IncomingPairing[];
+            subscribe(listener: (requests: readonly import("./account.ts").IncomingPairing[]) => void): Stop;
+        };
         removeMember(member: string, options: {
             recover: string;
         }): Promise<{
@@ -290,6 +342,14 @@ export declare const open: (options: OpenOptions) => Promise<Db>;
 export declare const add: <E>(...elements: E[]) => Elements<E>;
 export declare const remove: <E>(...elements: E[]) => Elements<E>;
 export {};
+// file: deletion.d.ts
+import type { NativeCore } from "./native.ts";
+export interface DeleteOptions {
+    name: string;
+    discardUnconfirmed?: boolean;
+    core?: NativeCore;
+}
+export declare const deleteDatabase: (options: DeleteOptions) => Promise<void>;
 // file: durability.d.ts
 export interface Durability {
     readonly storage: "persistent" | "best-effort" | "temporary";
@@ -329,6 +389,9 @@ export type RichTextStatus = {
 } | {
     readonly status: "readOnly";
     readonly reason?: ReadOnlyReason;
+} | {
+    readonly status: "notSaved";
+    readonly code: "storageFull" | "storageFailed" | "richTextForeignUpdate";
 };
 export interface RichTextBinding {
     readonly doc: Y.Doc;
@@ -340,6 +403,7 @@ export interface RichTextBinding {
     readonly vocabulary: Vocabulary;
     composing(open: boolean): void;
     known(names: KnownNames): void;
+    retry(): Promise<void>;
     close(): Promise<void>;
 }
 // file: erase.d.ts
@@ -390,6 +454,9 @@ export type { ReadOnlyReason } from "./readonly.ts";
 export type { SpaceStatus } from "./status.ts";
 export type { SyncStatus } from "./sync.ts";
 export type PairingAnswer = import("./account.ts").PairingAnswer;
+export type PairingRequest = import("./account.ts").PairingRequest;
+export type IncomingPairing = import("./account.ts").IncomingPairing;
+export type PairingWait = import("./account.ts").PairingWait;
 // file: known.d.ts
 export interface KnownNames {
     readonly nodes: readonly string[];
@@ -627,11 +694,12 @@ export declare function index<const K extends readonly (string | {
 }): Index<Names<K>, N>;
 export { pairingAnswer } from "./account.ts";
 export { add, open, remove } from "./db.ts";
+export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
 // file: readonly.d.ts
-export type ReadOnlyReason = "richTextOtherAccount";
+export type ReadOnlyReason = string;
 // file: references.d.ts
 type Id = string;
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;

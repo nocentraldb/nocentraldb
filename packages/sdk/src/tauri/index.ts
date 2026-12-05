@@ -7,7 +7,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { NativeCore } from "../native.ts";
 import { nativeCore } from "../nativeStart.ts";
-import { type Ipc, tauriCore } from "./core.ts";
+import { type Ipc, tauriCore, tauriDelete } from "./core.ts";
 
 export type { NativeCore };
 
@@ -21,5 +21,8 @@ const tauriIpc = (): Ipc => ({
   },
 });
 
-/** The core in the app's Rust process, which tauri-plugin-nocentraldb runs: `nc.open({ model, lock, relay, core: tauri() })` keeps the database natively, on SQLite and the platform keystore, and the WebView stores nothing (RFC 0020, "Opening a database"). */
-export const tauri = (): NativeCore => nativeCore(() => tauriCore(tauriIpc()));
+/** The core in the app's Rust process, which tauri-plugin-nocentraldb runs: `nc.open({ model, lock, relay, core: tauri() })` keeps the database natively, on SQLite and the platform keystore, and the WebView stores nothing (RFC 0020, "Opening a database"); `nc.deleteDatabase({ name, core: tauri() })` deletes one there (NOC-531). */
+export const tauri = (): NativeCore => {
+  const ipc = tauriIpc();
+  return nativeCore(() => tauriCore(ipc), tauriDelete(ipc));
+};

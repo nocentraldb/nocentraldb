@@ -34,6 +34,7 @@ mod logs;
 pub use log_table::StoredFrames;
 mod migrate;
 pub mod model;
+mod on_disk;
 mod origin;
 mod pending_links;
 mod pending_moves;
@@ -81,6 +82,7 @@ pub use model::{
     Direction, Field, FieldState, Index, Invalid, Model, PluginField, RESERVED, Reserved, Scope,
     reserved_name,
 };
+pub use on_disk::{RelayState, relay_state_at};
 pub use origin::Origin;
 pub use pending_moves::PendingMove;
 pub use person_key_records::PersonKeyRecord;
@@ -346,6 +348,17 @@ impl View {
     /// were folded by, until the rebuild swaps in the new ones.
     pub fn model(&self) -> &Model {
         &self.model
+    }
+
+    /// The model an app reads and queries the view by: the model the view
+    /// folds by, and during a rebuild that of the tables that serve until
+    /// the swap, as far as the model the view was opened with names it
+    /// (`Model::named_by`; NOC-719).
+    pub fn read_model(&self) -> Model {
+        match &self.rebuild {
+            Some(rebuild) => self.model.named_by(rebuild.model()),
+            None => self.model.clone(),
+        }
     }
 
     /// How far a rebuild is, or `None` when none runs.

@@ -106,6 +106,12 @@ impl Host {
         handle
     }
 
+    /// Answers the bridge's `deleteDatabase` request, outside any session
+    /// (NOC-531): a database a session of any window has open is refused.
+    pub(crate) async fn delete_database(&self, request: Vec<u8>) -> Vec<u8> {
+        self.databases.session().handle(&request).await
+    }
+
     /// The call numbered `seq` of the session `handle` of the page in
     /// `webview`.
     pub(crate) fn call(

@@ -10,11 +10,25 @@ pub(crate) fn object_too_large(id: impl std::fmt::Display, collection: impl std:
     format!("the operations of the object {id} of {collection} take {size} bytes, more than one change can carry under the relay's limit of {limit} bytes; a write is split into several changes only between objects")
 }
 
+/// `deleteDatabaseUnconfirmed` (invalidValue): Deleting a database that reached
+/// a relay and holds changes no relay confirmed, without discarding them;
+/// nothing is deleted.
+pub(crate) fn delete_database_unconfirmed(count: impl std::fmt::Display) -> String {
+    format!("the database holds {count} changes no relay has confirmed, which exist only on this device; to delete it anyway and lose them, pass discard_unconfirmed (discardUnconfirmed in TypeScript)")
+}
+
 /// `relayNoLongerServes` (notMember): A write to a space the relay no longer
 /// serves this member: it was removed.
 pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
     format!("the relay no longer serves this member the space {id}")
 }
+
+/// `answerDoesNotOpen` (invalidCertificate): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) when the sealed
+/// answer does not open with this member's key for the account it asked or
+/// waits for, or holds no pairing answer.
+pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
+    "the pairing answer through the relay does not open for this database";
 
 /// `removeMemberNeedsAccountKey` (notAllowed): Account::remove_member
 /// (db.account.removeMember) on a database that holds no account key: only a
@@ -79,6 +93,16 @@ pub(crate) const PAIRING_CREATES_NO_SPACE: &str =
 /// not.
 pub(crate) const KEY_FILE_MISSING: &str =
     "the database exists, but its key file does not; new keys would open none of its spaces";
+
+/// `pairingRefused` (notAllowed): Account::request_pairing,
+/// Account::wait_for_pairing, Account::pair_through_relay,
+/// PairingRequest::withdraw, PairingWait::withdraw and IncomingPairing::accept
+/// or decline when the relay refuses a pairing message with a code no other
+/// text names, such as not_allowed or malformed; it names RFC 0007's code,
+/// never the relay's own text.
+pub(crate) fn pairing_refused(code: impl std::fmt::Display) -> String {
+    format!("the relay refused the pairing message with {code}")
+}
 
 /// `signOffDoesNotHold` (invalidValue): Db::erase when one of the sign-offs
 /// would not hold in its space by RFC 0008's rules; it writes no shred in any

@@ -1,0 +1,7 @@
+{
+  "id": "ts.pairingRequestsNeedAccountKey",
+  "kind": "ts",
+  "code": "notAllowed",
+  "text": "this database holds no account key, so it follows no pairing requests",
+  "when": "db.account.pairingRequests() on a database that waits to be paired, which holds no account key yet."
+}

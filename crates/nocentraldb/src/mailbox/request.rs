@@ -1,0 +1,131 @@
+//! The new device's side of a request without a scan (RFC 0019, "A request
+//! without a scan", steps 1 to 3 and 7; "In the SDK"): it fetches and
+//! checks the account's mailbox record, seals its invitation to the
+//! mailbox key and posts it, shows its fingerprint, and completes the
+//! pairing with the answer that comes back.
+
+use ncdb_core::mailbox::{self as core, MailboxRecord};
+
+use super::pending::{Pending, identity_of, may_ask};
+use super::{Message, ask, refused};
+use crate::date::Timestamp;
+use crate::error::{Error, ErrorCode};
+use crate::members::{Fingerprint, Invitation, Notice};
+use crate::pairing::Account;
+use crate::sync::wire::Answer;
+
+/// A pairing request this database posted through the relay, from
+/// [`Account::request_pairing`]. The app shows its fingerprint, as digits
+/// and as words, for the person to type two of the words into a device of
+/// the account and compare the rest.
+pub struct PairingRequest {
+    pending: Pending,
+    until: Timestamp,
+    fingerprint: Fingerprint,
+}
+
+impl std::fmt::Debug for PairingRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairingRequest")
+            .field("fingerprint", &self.fingerprint)
+            .field("until", &self.until)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Account<'_> {
+    /// Asks the account whose identity is `identity`, 64 hexadecimal
+    /// digits, to pair this database, through the account's pairing mailbox
+    /// at the relay (RFC 0019, "A request without a scan"). It fetches the
+    /// account's mailbox record and checks it against the identity, seals
+    /// this database's invitation to the mailbox key, and posts it.
+    ///
+    /// An identity that is not 64 hexadecimal digits is `InvalidValue`,
+    /// before anything reaches the relay. A relay that holds no mailbox for
+    /// the account is `UnknownMailbox`; a record that does not hold for the
+    /// identity is `InvalidCertificate`, and nothing is sealed (NOC-744). A
+    /// database opened without a relay, one that is already of the account,
+    /// and an agent or a sub-agent that holds a certificate are
+    /// `NotAllowed`, and so is a second request while this database's first
+    /// one is open, before anything reaches the relay (NOC-744). While the
+    /// relay cannot be reached, the call waits for it, with no time limit of
+    /// its own; `withdraw` ends a posted request (NOC-744).
+    pub async fn request_pairing(&self, identity: &str) -> Result<PairingRequest, Error> {
+        let identity = identity_of(identity)?;
+        let invitation = {
+            let mut inner = self.db.lock();
+            may_ask(&mut inner, &identity)?;
+            Invitation::of(&inner)
+        };
+        let db = &self.db.inner;
+        let record = match ask(db, Message::Mailbox { identity }).await? {
+            Answer::Mailbox { record, .. } => MailboxRecord::decode(&record)
+                .ok()
+                .filter(|record| record.verify(&identity))
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidCertificate,
+                        crate::texts::error::MAILBOX_RECORD_DOES_NOT_HOLD,
+                    )
+                })?,
+            Answer::Error { code, .. } => return Err(refused(&code)),
+            _ => return Err(refused(super::MALFORMED)),
+        };
+        let sealed = core::seal_request(&record, &invitation.bytes()).map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
+            )
+        })?;
+        let message = Message::RequestPairing {
+            identity,
+            sealed: sealed.to_vec(),
+        };
+        let (pending, until) = Pending::post(db, identity, message).await?;
+        Ok(PairingRequest {
+            pending,
+            until,
+            fingerprint: invitation.fingerprint(),
+        })
+    }
+}
+
+impl PairingRequest {
+    /// The fingerprint of this database's invitation, as
+    /// [`Invitation::fingerprint`] gives it: its member's own while it waits
+    /// to be paired, its old account's when the pairing links an account.
+    /// It shows as 60 digits.
+    pub fn fingerprint(&self) -> Fingerprint {
+        self.fingerprint
+    }
+
+    /// The same fingerprint as its 32 words, which the app shows in eight
+    /// blocks of four, and two of which the person types into the device of
+    /// the account.
+    pub fn fingerprint_words(&self) -> [&'static str; 32] {
+        self.fingerprint.words()
+    }
+
+    /// When the request lapses, by the relay's clock: 10 minutes after the
+    /// relay accepted it.
+    pub fn until(&self) -> Timestamp {
+        self.until
+    }
+
+    /// Waits until a device of the account answered the request, then
+    /// completes the pairing as [`Account::complete_pairing`] does and
+    /// gives its notices. A declined request fails with `PairingDeclined`,
+    /// one that lapsed or was withdrawn with `PairingExpired`. An answer
+    /// that is not of the account this database asked, or does not open
+    /// for it, is `InvalidCertificate` and changes nothing.
+    pub async fn completed(&self) -> Result<Vec<Notice>, Error> {
+        self.pending.completed().await
+    }
+
+    /// Withdraws the request: the relay deletes it, the devices of the
+    /// account stop showing it, and [`PairingRequest::completed`] fails
+    /// with `PairingExpired`. A request no longer open is `PairingExpired`.
+    pub async fn withdraw(&self) -> Result<(), Error> {
+        self.pending.withdraw().await
+    }
+}

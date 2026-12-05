@@ -53,6 +53,31 @@ impl LocalRelay {
         LocalRelay::with(BTreeSet::from([account().verifying_key().to_bytes()])).await
     }
 
+    /// The relay server on SQLite, also when NCDB_TEST_RELAY=lambda: the
+    /// Lambda relay answers every pairing request with `unknown_mailbox`
+    /// until its backend keeps the mailbox (NOC-731), so the pairing
+    /// mailbox's tests run against the server only. `clock` is the
+    /// relay's clock, as for [`LocalRelay::start_with_clock`].
+    pub async fn server(clock: Option<fn() -> u64>) -> LocalRelay {
+        LocalRelay::server_for(clock, BTreeSet::new()).await
+    }
+
+    /// [`LocalRelay::server`] on which the accounts of the account keys
+    /// `others` may create spaces too.
+    pub async fn server_for(clock: Option<fn() -> u64>, others: BTreeSet<[u8; 32]>) -> LocalRelay {
+        let mut allowed = others;
+        allowed.insert(account().verifying_key().to_bytes());
+        let dir = TempDir::new();
+        let addr = serve_on(&dir, allowed.clone(), clock, false).await;
+        let proxy = Proxy::start(addr).await;
+        LocalRelay {
+            addr,
+            dir,
+            proxy,
+            allowed,
+        }
+    }
+
     /// A relay on which no member may create a space.
     pub async fn closed() -> LocalRelay {
         LocalRelay::with(BTreeSet::new()).await
@@ -149,13 +174,25 @@ async fn serve(
     allowed: BTreeSet<[u8; 32]>,
     clock: Option<fn() -> u64>,
 ) -> SocketAddr {
+    let lambda = std::env::var("NCDB_TEST_RELAY").as_deref() == Ok("lambda");
+    serve_on(dir, allowed, clock, lambda).await
+}
+
+/// A relay server on the database in `dir`, or the relay's Lambda handler
+/// behind its local API Gateway when `lambda`; its address.
+async fn serve_on(
+    dir: &TempDir,
+    allowed: BTreeSet<[u8; 32]>,
+    clock: Option<fn() -> u64>,
+    lambda: bool,
+) -> SocketAddr {
     let store = SqliteStore::open(&dir.database()).expect("the relay's database opens");
     let mut config = Config::new(allowed);
     if let Some(clock) = clock {
         config.clock = clock;
     }
     config.max_frame = ncdb_relay_server::MAX_FRAME;
-    if std::env::var("NCDB_TEST_RELAY").as_deref() == Ok("lambda") {
+    if lambda {
         let gateway = Gateway::bind("127.0.0.1:0", Relay::new(store, config), RELAY_ID)
             .await
             .expect("the gateway binds");
@@ -172,22 +209,27 @@ async fn serve(
 }
 
 /// A TCP proxy in front of the server. Cut, it drops every connection
-/// through it and refuses new ones, as a lost network would.
+/// through it and refuses new ones, as a lost network would. Stalled, it
+/// keeps every connection open and takes new ones, but passes nothing on,
+/// as a network that drops packets without a close does (NOC-737).
 pub struct Proxy {
     pub addr: SocketAddr,
     target: Arc<Mutex<SocketAddr>>,
     up: Arc<AtomicBool>,
+    stalled: Arc<AtomicBool>,
     links: Arc<Mutex<Vec<JoinHandle<()>>>>,
     /// What [`Proxy::slow`] set, in milliseconds.
     latency: Arc<AtomicU64>,
 }
 
 /// Forwards what `from` reads to `to`, each read held back by the
-/// proxy's latency at the time, until either side closes.
+/// proxy's latency at the time, and while the proxy is stalled, until
+/// either side closes.
 async fn forward(
     mut from: tokio::net::tcp::OwnedReadHalf,
     mut to: tokio::net::tcp::OwnedWriteHalf,
     latency: Arc<AtomicU64>,
+    stalled: Arc<AtomicBool>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut buffer = vec![0; 64 * 1024];
@@ -199,6 +241,9 @@ async fn forward(
         let millis = latency.load(Ordering::SeqCst);
         if millis > 0 {
             tokio::time::sleep(Duration::from_millis(millis)).await;
+        }
+        while stalled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         if to.write_all(&buffer[..n]).await.is_err() {
             break;
@@ -215,6 +260,8 @@ impl Proxy {
         let up = Arc::new(AtomicBool::new(true));
         let links = Arc::new(Mutex::new(Vec::new()));
         let latency = Arc::new(AtomicU64::new(0));
+        let stalled = Arc::new(AtomicBool::new(false));
+        let accept_stalled = stalled.clone();
         let (accept_target, accept_up, accept_links) = (target.clone(), up.clone(), links.clone());
         let accept_latency = latency.clone();
         tokio::spawn(async move {
@@ -227,13 +274,14 @@ impl Proxy {
                 }
                 let target = *accept_target.lock().unwrap();
                 let latency = accept_latency.clone();
+                let stalled = accept_stalled.clone();
                 let link = tokio::spawn(async move {
                     if let Ok(outbound) = TcpStream::connect(target).await {
                         let (from_member, to_member) = inbound.into_split();
                         let (from_relay, to_relay) = outbound.into_split();
                         tokio::join!(
-                            forward(from_member, to_relay, latency.clone()),
-                            forward(from_relay, to_member, latency),
+                            forward(from_member, to_relay, latency.clone(), stalled.clone()),
+                            forward(from_relay, to_member, latency, stalled),
                         );
                     }
                 });
@@ -244,6 +292,7 @@ impl Proxy {
             addr,
             target,
             up,
+            stalled,
             links,
             latency,
         }
@@ -267,6 +316,17 @@ impl Proxy {
     /// Leads new connections to the server at `target`.
     fn lead_to(&self, target: SocketAddr) {
         *self.target.lock().unwrap() = target;
+    }
+
+    /// Passes nothing on, either way, on any connection, old or new, and
+    /// closes none, until [`Proxy::unstall`].
+    pub fn stall(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
+    }
+
+    /// Passes everything on again.
+    pub fn unstall(&self) {
+        self.stalled.store(false, Ordering::SeqCst);
     }
 
     /// Lets connections through again.

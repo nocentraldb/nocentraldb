@@ -32,6 +32,18 @@
 // - A pull that fails reports the document as not fully shown, with the
 //   reason, until a pull succeeds; the binding stays writable, since what
 //   it writes merges with what it missed (NOC-647).
+// - A write the core cannot store (`storageFull`, `storageFailed`) is no
+//   refusal: the binding keeps its edits, reports `notSaved` with the
+//   code, and writes them again on the next edit, on `retry()`, at a hide
+//   or at close, which rejects with the error while they are unwritten
+//   (Carsten, 2026-12-01, NOC-734 A).
+// - Every other write the core refuses turns the binding read-only, with
+//   the refusal's code as the reason, and reloads it (NOC-766).
+// - An update whose items stand under a client id the binding did not
+//   lease, applied without the core's origin, as from another Y.Doc, is
+//   never written, since no member could fold it: the binding writes its
+//   own edits before it, reloads from the core and reports `notSaved`
+//   with `richTextForeignUpdate` (Carsten, 2026-12-01, NOC-728 option 1).
 // - The document outlives its lease: when another worker takes the
 //   database over, the SDK opens the lease again (richText/space.ts), and
 //   `leased` moves the document to the client id the new lease holds, if
@@ -47,7 +59,11 @@ import {
   unknownDeleted,
 } from "./guard.ts";
 
-export type { RichTextBinding, RichTextStatus, Vocabulary } from "../editor.ts";
+export type {
+  RichTextBinding,
+  RichTextStatus,
+  Vocabulary,
+} from "../editor.ts";
 export type { Known } from "./guard.ts";
 
 /** The pause in typing after which the binding writes (RFC 0013, "An editor: the binding"). */
@@ -73,7 +89,7 @@ export interface Opened {
   readonly client: number;
   readonly state: Uint8Array;
   readonly writable: boolean;
-  /** Why the binding is read-only when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
+  /** Why the binding is read-only from the start when it is not a reader's: `richTextOtherAccount`, a member of another account than the space's creating account, until a dependency update (RFC 0013, "A member of another account"). */
   readonly readOnly?: ReadOnlyReason;
 }
 
@@ -91,14 +107,29 @@ export interface Binding extends RichTextBinding {
   onAnswered(listener: () => void): () => void;
 }
 
-/** The code, and the read-only reason, of the rule for authors of another account (RFC 0013, "A member of another account"). */
-const OTHER_ACCOUNT = "richTextOtherAccount";
+/** Why a binding reports `notSaved` (NOC-734, NOC-728). */
+type NotSavedCode = Extract<RichTextStatus, { status: "notSaved" }>["code"];
 
-/** Whether the core refused a write for the rule for authors of another account. */
-const otherAccount = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  (error as { code?: unknown }).code === OTHER_ACCOUNT;
+/** The error's code, if it has one. */
+const codeOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null
+    ? (error as { code?: unknown }).code
+    : undefined;
+
+/** The code of a refused write, the read-only reason it gives (NOC-766); undefined for an error without one. */
+const refusalCode = (error: unknown): ReadOnlyReason | undefined => {
+  const code = codeOf(error);
+  return typeof code === "string" ? code : undefined;
+};
+
+/** The code of a write the core could not store, which the binding writes again (NOC-734). */
+const storageCode = (error: unknown): NotSavedCode | undefined => {
+  const code = codeOf(error);
+  return code === "storageFull" || code === "storageFailed" ? code : undefined;
+};
+
+/** The code of an update with items the binding did not lease (NOC-728). */
+const FOREIGN = "richTextForeignUpdate";
 
 /** The origin under which the binding applies what the core folded. */
 const FROM_CORE = Symbol("nocentraldb: from the core");
@@ -111,7 +142,7 @@ export interface BindOptions {
   readonly vocabulary?: Vocabulary;
 }
 
-/** Opens the binding's document on what the core answered. `refused` hears of a write the core refused; the binding then writes nothing more, its status is `readOnly`, and it loads its document again from the core (`onReload`). */
+/** Opens the binding's document on what the core answered. `refused` hears of a write the core refused; the binding then writes nothing more, its status is `readOnly` with the refusal's code as the reason, and it loads its document again from the core (`onReload`). */
 export const bind = (
   opened: Opened,
   port: RichTextPort,
@@ -126,6 +157,11 @@ export const bind = (
   // A pull is being applied: a transaction meanwhile is Yjs's formatting cleanup.
   let applying = false;
   const reloadListeners = new Set<(doc: Y.Doc) => void>();
+  // The client ids the binding leased: its edits stand under these only.
+  const clients = new Set([opened.client]);
+  /** Whether `update` adds an item under a client id the binding did not lease. */
+  const foreign = (update: Uint8Array) =>
+    Y.decodeUpdate(update).structs.some((s) => !clients.has(s.id.client));
 
   let declared: KnownNames = { nodes: [], marks: [] };
   /** What the guard knows: the binding's names and what the editor declared. */
@@ -194,7 +230,7 @@ export const bind = (
   let stopped = !opened.writable;
   // Writes go one at a time, in order.
   let writing: Promise<void> = Promise.resolve();
-  /** The read-only status, with the reason when the rule for authors of another account gives one. */
+  /** The read-only status, with the reason when there is one: the rule for authors of another account, or the code of a refused write. */
   const readOnly = (reason = opened.readOnly): RichTextStatus =>
     reason === undefined
       ? { status: "readOnly" }
@@ -241,6 +277,25 @@ export const bind = (
   };
   // The status a failed pull reported, which the next pull that succeeds clears.
   let pullFailed: RichTextStatus | undefined;
+  // The status before `notSaved`, which the next accepted write restores.
+  let beforeNotSaved: RichTextStatus | undefined;
+  // The error of the write the core could not store, while its edits wait.
+  let storageError: unknown;
+  const notSaved = (code: NotSavedCode) => {
+    if (status.status === "notSaved") {
+      if (status.code === code) return;
+    } else {
+      beforeNotSaved = status;
+    }
+    report({ status: "notSaved", code });
+  };
+  const saved = () => {
+    storageError = undefined;
+    if (status.status !== "notSaved") return;
+    const back = beforeNotSaved ?? { status: "shown" };
+    beforeNotSaved = undefined;
+    report(back);
+  };
   /** What the core folded since, as a Yjs update; a pull that fails reports the document as not fully shown (NOC-647). */
   const fetchMissing = async () => {
     try {
@@ -248,6 +303,9 @@ export const bind = (
       if (pullFailed !== undefined && status === pullFailed) {
         pullFailed = undefined;
         report({ status: "shown" });
+      } else if (pullFailed !== undefined && beforeNotSaved === pullFailed) {
+        pullFailed = undefined;
+        beforeNotSaved = { status: "shown" };
       }
       return missing;
     } catch (error) {
@@ -322,7 +380,10 @@ export const bind = (
   const refuse = async () => {
     const names = deletes;
     deletes = [];
+    // The guard refuses every edit not yet written, kept ones included.
     unwritten = [];
+    storageError = undefined;
+    beforeNotSaved = undefined;
     answeredAll();
     trips += 1;
     if (trips > 1) {
@@ -356,12 +417,23 @@ export const bind = (
       try {
         await port.write(update);
         inFlight.delete(update);
+        saved();
         answeredAll();
       } catch (error) {
         inFlight.delete(update);
+        const code = storageCode(error);
+        if (code !== undefined) {
+          // Kept, ahead of what was typed since, for the next write; the
+          // outbox keeps it too, since the core has not answered it.
+          unwritten = [update, ...unwritten];
+          storageError = error;
+          notSaved(code);
+          return;
+        }
         stopped = true;
         unwritten = [];
-        report(readOnly(otherAccount(error) ? OTHER_ACCOUNT : opened.readOnly));
+        storageError = undefined;
+        report(readOnly(refusalCode(error) ?? opened.readOnly));
         refused(error);
         answeredAll();
         // The editor must not show text no change holds (RFC 0013, "A
@@ -372,8 +444,30 @@ export const bind = (
     return writing;
   };
 
+  // An update from another Y.Doc was applied: what follows until the
+  // reload is made on a document that is replaced.
+  let discarding = false;
+  /** Writes the edits before the foreign update, then reloads and reports it (NOC-728). */
+  const dropForeign = () => {
+    discarding = true;
+    void write();
+    const step = async () => {
+      try {
+        await reload();
+      } finally {
+        discarding = false;
+        notSaved(FOREIGN);
+      }
+    };
+    writing = writing.then(step, step);
+  };
+
   function edited(update: Uint8Array, origin: unknown) {
-    if (origin === FROM_CORE || stopped) return;
+    if (origin === FROM_CORE || stopped || discarding) return;
+    if (foreign(update)) {
+      dropForeign();
+      return;
+    }
     unwritten.push(update);
     clearTimeout(pause);
     pause = setTimeout(() => {
@@ -424,6 +518,7 @@ export const bind = (
       if (!open && unwritten.length > 0 && pause === undefined) void write();
     },
     hidden: () => write(),
+    retry: () => write(),
     unanswered: () => {
       // What the guard would refuse is never kept: it is not written.
       const waiting = deletes.length > 0 || stopped ? [] : unwritten;
@@ -436,10 +531,13 @@ export const bind = (
     },
     leased: (client) => {
       // Yjs writes new items under the new id; those written keep theirs.
+      clients.add(client);
       if (doc.clientID !== client) doc.clientID = client;
     },
     close: async () => {
       await write();
+      // The core could not store what is left: the binding stays open.
+      if (storageError !== undefined) throw storageError;
       stopped = true;
       undoManager.destroy();
       await port.close();

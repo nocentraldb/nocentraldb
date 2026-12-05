@@ -306,10 +306,7 @@ impl Space {
         tx.edges_again(|collection, id| Object::read(&inner, self.id.0, collection, id))?;
         // Key 64: the lock this database was opened with wrote the change
         // (RFC 0002, "The writer's model").
-        let writer = WriterModel {
-            id: inner.model.id,
-            version: inner.model.version,
-        };
+        let writer = inner.writer;
         let id = self.id;
         write_change(&mut inner, self.id.0, tx, writer, |inner| {
             writable(inner, id)?;

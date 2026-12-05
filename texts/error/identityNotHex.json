@@ -1,0 +1,7 @@
+{
+  "id": "error.identityNotHex",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "an account's identity is 64 hexadecimal digits",
+  "when": "Account::request_pairing and Account::wait_for_pairing (db.account.requestPairing, db.account.waitForPairing) when the identity is not 64 hexadecimal digits; nothing reaches the relay."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "error.deleteDatabaseOpen",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the database is open; close it before deleting it",
+  "when": "Deleting a database (delete_database, nc.deleteDatabase) that is open in this process, in a window of the Tauri app or in another tab of the browser; nothing is deleted."
+}

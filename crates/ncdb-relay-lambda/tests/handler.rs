@@ -385,11 +385,11 @@ async fn a_kept_record_names_the_member_and_every_space_it_subscribed_to() {
     assert_eq!(kept.spaces, [stays, left]);
 }
 
-/// The AWS backend keeps no pairing mailbox until NOC-731: every pairing
-/// request of RFC 0019 is answered `unknown_mailbox`, and the log line
-/// names its type and never its sealed bytes.
+/// A pairing request to an account the relay holds no mailbox record of
+/// is answered `unknown_mailbox` (RFC 0019, "In the protocol"), and the
+/// log line names its type and never its sealed bytes.
 #[tokio::test]
-async fn a_pairing_request_is_answered_unknown_mailbox_until_the_aws_backend_keeps_one() {
+async fn a_pairing_request_to_an_unknown_mailbox_is_refused_and_logs_no_sealed_bytes() {
     let (handler, _dir) = handler();
     let now = ncdb_relay_lambda::contract::now();
     let member = Connection {

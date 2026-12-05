@@ -144,6 +144,7 @@ fn open_subscribe_and_end(runtime: &tokio::runtime::Runtime, store: &DynamoConne
             .await
             .unwrap();
         store.unsubscribe("c", SpaceId([0x44; 16])).await.unwrap();
+        store.follow("c", [0x66; 32]).await.unwrap();
         store.remove("c").await.unwrap();
     });
 }
@@ -155,7 +156,8 @@ fn the_dynamodb_store_keeps_ended_records_for_the_days_set() {
         let store = DynamoConnections::new(db.clone(), table, runtime.handle().clone()).keeping(30);
         open_subscribe_and_end(runtime, &store);
         let kept = items(runtime, db, table, "c");
-        // The connection and both its subscriptions.
+        // The connection and both its subscriptions; never the mailbox it
+        // followed (NOC-731).
         assert_eq!(kept.len(), 3, "{kept:?}");
         for item in &kept {
             let ended = number(item, "ended_at");

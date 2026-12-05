@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNotAPairingRequestId",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a pairing request id is 32 hexadecimal digits",
+  "when": "The bridge, on a request from the TypeScript SDK: account.acceptPairing or account.declinePairing (request.accept, request.decline) with a request id that is not 32 hexadecimal digits."
+}

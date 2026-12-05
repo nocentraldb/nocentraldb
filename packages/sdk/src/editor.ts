@@ -19,12 +19,25 @@ export interface Vocabulary {
  * editor does not fully show also reports `readOnly`. A binding that is
  * read-only for a member of another account than the space's creating
  * account says so with `reason: "richTextOtherAccount"`, so an app can
- * tell it from a reader's.
+ * tell it from a reader's. A binding that turned read-only because the
+ * core refused one of its writes gives the refusal's code as the reason,
+ * such as `notAllowed`, `notMember` or `tooLarge` (NOC-766). `notSaved`, with a code, when the editor shows
+ * edits the core has not stored (NOC-734, NOC-728): `storageFull` or
+ * `storageFailed`, when the core could not store a write, whose edits the
+ * binding keeps and writes again on the next edit, on `retry()`, when the
+ * page is hidden or at `close()`; `richTextForeignUpdate`, when the app
+ * applied an update made by another `Y.Doc`, which no member could fold,
+ * so the binding reloaded its document from the core without it. The
+ * binding goes back to its status before at its next accepted write.
  */
 export type RichTextStatus =
   | { readonly status: "shown" }
   | { readonly status: "notFullyShown"; readonly reason: string }
-  | { readonly status: "readOnly"; readonly reason?: ReadOnlyReason };
+  | { readonly status: "readOnly"; readonly reason?: ReadOnlyReason }
+  | {
+      readonly status: "notSaved";
+      readonly code: "storageFull" | "storageFailed" | "richTextForeignUpdate";
+    };
 
 /** A binding on a rich-text field, which `space.richText` opens. */
 export interface RichTextBinding {
@@ -46,6 +59,8 @@ export interface RichTextBinding {
   composing(open: boolean): void;
   /** The names the editor knows beyond the vocabulary, its placeholders: the guard lets a deliberate deletion of them through. Each call replaces the names of the call before. */
   known(names: KnownNames): void;
-  /** Writes what is left and gives the client id back. */
+  /** Writes at once what the binding holds unwritten, such as the edits of a write the core could not store (`notSaved`); answers when the core has answered. */
+  retry(): Promise<void>;
+  /** Writes what is left and gives the client id back. When the core cannot store what is left (`storageFull`, `storageFailed`), it rejects with that error and the binding stays open, with its edits, so the app can close it again. */
   close(): Promise<void>;
 }

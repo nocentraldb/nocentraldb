@@ -373,3 +373,91 @@ test("a pin of a workspace package in peerDependencies or dependencies takes the
   const lines = read(dir, "packages/editor/package.json").split("\n");
   assert.equal(lines.length, editor.split("\n").length, "the layout stays");
 });
+
+test("a nested workspace's Cargo.lock, like the Tauri test app's, follows the version of the root crates it uses, and cargo metadata --locked passes there (NOC-786; needs cargo)", (t) => {
+  const app = "crates/b/tests/app";
+  const dir = fixture(t, {
+    "rust-toolchain.toml": toolchain,
+    "Cargo.toml": `[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+c = { path = "crates/c", version = "=0.1.0" }
+`,
+    "crates/b/Cargo.toml": crate("b", "\n[dependencies]\nc.workspace = true\n"),
+    "crates/b/src/lib.rs": "pub use c::C;\n",
+    "crates/c/Cargo.toml": crate("c"),
+    "crates/c/src/lib.rs": "pub struct C;\n",
+    // A workspace of its own with its own lock, outside the root's members.
+    [`${app}/Cargo.toml`]: `[workspace]
+
+[package]
+name = "app"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+b = { path = "../.." }
+`,
+    [`${app}/src/main.rs`]: "fn main() {}\n",
+  });
+  for (const cwd of [dir, join(dir, app)]) {
+    const lock = spawnSync("cargo", ["generate-lockfile", "--offline"], {
+      cwd,
+      encoding: "utf8",
+    });
+    assert.equal(
+      lock.status,
+      0,
+      `cargo must be on PATH for this test: ${lock.error ?? lock.stderr}`,
+    );
+  }
+
+  const r = run(dir, "0.2.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(
+    lockVersions(read(dir, `${app}/Cargo.lock`)),
+    new Map([
+      ["app", "0.0.0"],
+      ["b", "0.2.0"],
+      ["c", "0.2.0"],
+    ]),
+  );
+  const locked = spawnSync(
+    "cargo",
+    ["metadata", "--locked", "--offline", "--format-version", "1"],
+    { cwd: join(dir, app), encoding: "utf8" },
+  );
+  assert.equal(locked.status, 0, locked.stderr);
+});
+
+test("--no-lock leaves a nested workspace's Cargo.lock as it was (NOC-786)", (t) => {
+  const appLock = `version = 4
+
+[[package]]
+name = "app"
+version = "0.0.0"
+dependencies = [
+ "b",
+]
+
+[[package]]
+name = "b"
+version = "0.1.0"
+`;
+  const dir = fixture(t, {
+    "Cargo.toml": CARGO,
+    "Cargo.lock": LOCK,
+    "crates/b/Cargo.toml": crate("b"),
+    "crates/b/tests/app/Cargo.lock": appLock,
+  });
+  const r = run(dir, "0.2.0", "--no-lock");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(read(dir, "crates/b/tests/app/Cargo.lock"), appLock);
+});

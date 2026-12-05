@@ -1,0 +1,6 @@
+# 2026-12-04 · NOC-721 · An app re-creates a second account's data in the first account; NoCentralDB adds only a guide
+
+- Decided by: Carsten, 2026-12-04, on NOC-721 (option 1)
+- Why: when a person sets up two devices before either reaches the app's backend, each creates its own account, the backend admits only the first, and what the person wrote offline lives in the second account's spaces. The app reads the second account's objects, pairs a new database into the first account under a new `name`, and writes the objects anew into the first account's spaces, rewriting the references among them; ids, history and authorship are new. It is a rare case at a small cost, and it needs no format or API beyond the guide (docs/second-account.md, NOC-788) and NOC-531's delete of the abandoned database, which moves up. Avoiding the case is the app's job, since the SDK cannot see the backend: it creates the account only after the backend admits it, which does not work offline.
+- Instead of: a cross-account "adopt" that moves or merges a whole space into another account's space (option 2), which needs new format and membership work (RFC 0008, RFC 0013, RFC 0016) for a rare case; preventing the case only (option 3), which does not work offline.
+- Topics: accounts, pairing, docs, rfc-0010

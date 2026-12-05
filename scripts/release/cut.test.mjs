@@ -72,14 +72,17 @@ test("the first cut of a minor creates release/X.Y with no commit, ends on main 
   assert.equal(repo.run("status", "--porcelain"), "");
   assert.equal(onOrigin(repo, "release/0.1"), "");
   assert.match(r.stdout, /cut: manifests already at 0\.1\.0, no commit\n/);
-  assert.match(r.stdout, /\n {2}git push -u origin release\/0\.1\n/);
+  assert.match(
+    r.stdout,
+    /1\. Push the branch \(pm, after the owner's "Freigabe"\):\n {2}git push origin release\/0\.1\n/,
+  );
   assert.match(
     r.stdout,
     /node scripts\/release\/set-version\.mjs 0\.2\.0 && git switch -c release-0\.1-raise && git commit -am "Raise main to 0\.2\.0 after cutting release\/0\.1" && gh pr create --label skip-changes --title "Raise main to 0\.2\.0" --body "/,
   );
   assert.match(
     r.stdout,
-    /git tag v0\.1\.0-beta\.1 release\/0\.1 && git push origin refs\/tags\/v0\.1\.0-beta\.1\n/,
+    /3\. pm tags the beta on the branch head:\n {2}git tag v0\.1\.0-beta\.1 release\/0\.1 && git push origin v0\.1\.0-beta\.1\n/,
   );
 });
 
@@ -128,7 +131,7 @@ test("a patch commits the version change on the existing release branch and ends
   assert.match(r.stdout, /main needs no raise for a patch/);
   assert.doesNotMatch(r.stdout, /gh pr create/);
   assert.match(r.stdout, /git tag v0\.1\.1-beta\.1 release\/0\.1/);
-  assert.match(r.stdout, /git push -u origin release\/0\.1\n/);
+  assert.match(r.stdout, /git push origin release\/0\.1\n/);
 });
 
 test("--push pushes the branch to origin", (t) => {
@@ -136,7 +139,7 @@ test("--push pushes the branch to origin", (t) => {
   const r = run(repo, ["0.1.0", "--push"]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(onOrigin(repo, "release/0.1"), /refs\/heads\/release\/0\.1$/);
-  assert.doesNotMatch(r.stdout, /\n {2}git push -u origin/);
+  assert.doesNotMatch(r.stdout, /\n {2}git push (-u )?origin release/);
   assert.equal(branch(repo), "main");
 });
 
@@ -156,7 +159,7 @@ test("a failed --push after the version commit keeps the commit locally, says so
   assert.match(
     r.stderr,
     new RegExp(
-      `cut: release/0\\.1 keeps the version commit ${sha.slice(0, 12)} locally; push it with git push -u origin release/0\\.1`,
+      `cut: release/0\\.1 keeps the version commit ${sha.slice(0, 12)} locally; push it with git push origin release/0\\.1`,
     ),
   );
 });
