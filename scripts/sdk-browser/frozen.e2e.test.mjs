@@ -266,31 +266,29 @@ const recordWaiting = (page) =>
   });
 
 /**
- * Hides `page` and freezes it for `ms` right after, with only microtasks
- * between, as a phone that freezes a tab at once: the hide handler gives
- * the database up and releases the tabs' lock, but the owner's worker has
- * no time to give the storage back before the page stops. With the two in
- * separate steps, WebKit's worker sometimes gave it back in between, and
- * nothing waited. Does not wait.
+ * Hides `page` and freezes it for `ms` right after, in one step, as a
+ * phone that freezes a tab at once: the hide handler gives the database up
+ * and releases the tabs' lock, but the owner's worker has no time to give
+ * the storage back before the page stops. With the two in separate steps,
+ * WebKit's worker sometimes gave it back in between, and nothing waited.
+ * Answers once the page is hidden, before the freeze starts, so a write
+ * started after it never reaches the owner before it gives the database
+ * up (NOC-791).
  */
-const hideAndFreeze = (page, ms = FROZEN) => {
-  page
-    .evaluate(async (ms) => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "hidden",
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+const hideAndFreeze = (page, ms = FROZEN) =>
+  page.evaluate((ms) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    setTimeout(() => {
       const end = Date.now() + ms;
       while (Date.now() < end) {
         // Frozen.
       }
-    }, ms)
-    .catch(() => {
-      // The page closed while frozen.
-    });
-};
+    }, 0);
+  }, ms);
 
 test("while a write waits for a frozen owner, the tab reports waitingForTab, and clears it once the write goes through (NOC-355)", async () => {
   const context = await browser.newContext();
@@ -300,7 +298,7 @@ test("while a write waits for a frozen owner, the tab reports waitingForTab, and
   await handle(writer.page, space);
   await recordWaiting(writer.page);
   const started = Date.now();
-  hideAndFreeze(owner.page);
+  await hideAndFreeze(owner.page);
   await startWrite(writer.page, "waits for the owner");
   await writtenAfterFreeze(writer.page, started, 10000);
   const waits = await writer.page.evaluate(() => window.waits);
