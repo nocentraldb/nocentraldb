@@ -19,5 +19,6 @@
 ## Security considerations
 
 <!-- If this touches sync, the relay, auth, storage or the on-disk format: what could go wrong for a user's data or keys, and why it does not. Otherwise write "Not applicable." -->
+<!-- State only what this change means for users' data and keys. A weakness you found and did not fix never goes here, in a commit or in a code comment: report it privately as SECURITY.md describes. -->
 
 Follow-up: <!-- The GitHub handle of the person who understands this change and answers review on it, with its @. Required. -->
