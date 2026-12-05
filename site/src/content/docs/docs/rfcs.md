@@ -25,3 +25,4 @@ NoCentralDB is designed in RFCs. Each RFC says its status at the top. Feedback i
 - [RFC 0018: The model API for an app that decides placement (draft)](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0018-model-api-for-placement.md)
 - [RFC 0019: Pairing a device through the relay (draft)](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0019-pairing-through-the-relay.md)
 - [RFC 0020: Tauri apps: the core runs natively in the app's Rust process (draft)](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0020-tauri.md)
+- [RFC 0022: Files and images, as a field type and as embeds in rich text](https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/0022-files-and-images.md)

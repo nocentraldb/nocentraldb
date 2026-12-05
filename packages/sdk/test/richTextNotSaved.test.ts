@@ -125,6 +125,6 @@ test("a write refused for another reason still turns the binding read-only and r
   type(body.doc, "Stray");
   await body.hidden();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(body.status).toEqual({ status: "readOnly" });
+  expect(body.status).toEqual({ status: "readOnly", reason: "notAllowed" });
   expect(text(body.doc)).toBe("");
 });
