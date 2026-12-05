@@ -230,6 +230,31 @@ test("pairingRequests follows the mailbox while subscribed and shows each reques
   );
 });
 
+test("a request the relay sends twice leaves one entry in pairingRequests (NOC-806)", async () => {
+  const { core, calls, send, finish } = fake({
+    "account.declinePairing": { ok: null },
+  });
+  const db = await connect(core, { model, lock, relay });
+  const requests = db.account.pairingRequests();
+  const seen: (readonly IncomingPairing[])[] = [];
+  const stop = requests.subscribe((list) => seen.push(list));
+  await tick();
+  send({ event: "pairingRequests", requests: [SHOWN] });
+  send({ event: "pairingRequests", requests: [SHOWN] });
+  expect(requests.current()).toHaveLength(1);
+  expect(seen.at(-1)).toHaveLength(1);
+  const [request] = requests.current() as [IncomingPairing];
+  expect(request.fingerprint).toBe(FINGERPRINT);
+  const declined = request.decline();
+  await tick();
+  finish("account.declinePairing");
+  await declined;
+  expect(calls.find((c) => c.call === "account.declinePairing")?.args).toEqual({
+    request: REQUEST_ID,
+  });
+  stop();
+});
+
 test("accept sends the typed words at their positions and gives what pair gives", async () => {
   const added = [{ space: "aa".repeat(16), notice: PAIRED }];
   const { core, calls, send, finish } = fake({
