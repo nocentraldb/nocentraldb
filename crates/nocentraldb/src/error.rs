@@ -89,10 +89,6 @@ pub enum ErrorCode {
     /// into one change; the message names the object, its size and the
     /// limit (NOC-431, B′).
     TooLarge,
-    /// An inline file larger than 256 KiB, from `InlineFile::new` or a
-    /// write that sets one; nothing is written (RFC 0022, "The inline
-    /// file"). The message names the limit.
-    FileTooLarge,
     /// A first document from Markdown, `RichText::from_markdown`, written
     /// into a rich-text field that holds content in the copy: it would
     /// overwrite what others may be editing (RFC 0013, "The first
@@ -147,6 +143,10 @@ pub enum ErrorCode {
     /// yet. The app pairs with one scan or with the two codes (RFC 0019,
     /// "In the protocol").
     UnknownMailbox,
+    /// An inline file larger than 256 KiB, from `InlineFile::new` or a
+    /// write that sets one; nothing is written (RFC 0022, "The inline
+    /// file"). The message names the limit.
+    FileTooLarge,
 }
 
 impl Error {
