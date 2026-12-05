@@ -94,13 +94,13 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
 
-    let answered = phone.ask(&answer(2, &id, Some(9))).await;
+    let answered = ask_past(&mut phone, &answer(2, &id, Some(9)), &id).await;
     assert_ok(&answered, 2);
     let reached = new.recv().await;
     assert_eq!(kind(&reached), "pairing-answer");
     assert_eq!(keys(&reached), [1, 3, 4]);
     assert_eq!(bytes(field(&reached, 4)), [9; 398]);
-    assert_closed(&phone.recv().await, &id, "answered");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
     assert_closed(&laptop.recv().await, &id, "answered");
     assert_eq!(
         laptop.ask(&answer(2, &id, None)).await,
@@ -129,9 +129,9 @@ async fn a_request_that_reaches_a_follower_twice_still_closes_for_it() {
     // open requests.
     follows(&mut phone, 2, PHONE).await;
 
-    let answered = phone.ask(&answer(3, &id, Some(9))).await;
+    let answered = ask_past(&mut phone, &answer(3, &id, Some(9)), &id).await;
     assert_ok(&answered, 3);
-    assert_closed(&phone.recv().await, &id, "answered");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");
 }
 
 #[tokio::test(flavor = "multi_thread")]
