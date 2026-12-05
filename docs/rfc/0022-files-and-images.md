@@ -8,7 +8,7 @@ It builds on the relay of [RFC 0007](0007-relay.md), whose large changes already
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0022 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-12-05. Nothing is built yet: building waits until after hardening, and [Follow-up tickets](#follow-up-tickets) is the build plan.
+**Status.** Decided, 2026-12-05. Nothing is built yet. Inline files are built first, in the 0.5 line; stored files, the calls for an app's cache, the quota, the file deletion and `NcFile` wait until after hardening. [Follow-up tickets](#follow-up-tickets) is the build plan.
 
 **At 0.1.** Not built. No release has a field for files, and rich text has no embeds; the [follow-up tickets](#follow-up-tickets) build them.
 
@@ -371,7 +371,7 @@ if (file.state === "remote") await space.files.keep(row.original);
 
 ## Follow-up tickets
 
-In order. The first app needs images first, for an import and for daily use; the field knows no file types, so that sets only the order of examples and tests, not the design:
+Inline files come first, in the 0.5 line: their part of the decided RFCs (RFC 0004, RFC 0005 and RFC 0009), of the core and of both SDKs (NOC-803). The rest follows after hardening, in order. The first app needs images first, for an import and for daily use; the field knows no file types, so that sets only the order of examples and tests, not the design:
 
 1. **A spike:** a presigned S3 part upload that fixes the part's SHA-256 checksum, from a browser with CORS, and the checksums S3 gives back; sealing, uploading, resuming and opening 1 GiB in chunks in a browser tab and on a phone, with the memory measured; and a test vector of the sealed file and the file id with independent libraries.
 2. **The decided RFCs.** RFC 0003 gains the file key and the sealed file's format; RFC 0004 the file field's values; RFC 0005 `nc.file`, its option `inline` and its personal form; RFC 0007 the four requests, the errors, the `files` table, the lifecycle rule and the sweep after a new epoch; RFC 0008 entry types 11 and 12; RFC 0009 the calls, the states, the option, the errors and the erasure request's file ids; RFC 0013 the `ncFile` node, its Markdown form and `fromMarkdown`; RFC 0015 `fileBytes`; RFC 0016 moving an object with a file.
@@ -387,6 +387,10 @@ The build will be tested as every field type and relay request is: the convergen
 ## How this RFC relates to the others
 
 It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and its personal value, stores them beside [RFC 0007](0007-relay.md)'s log in its S3 bucket, merges a file's value as [RFC 0004](0004-merge-rules-basic-types.md)'s basic value, declares it with [RFC 0005](0005-schema-and-model-lock.md)'s schema, adds control entries to [RFC 0008](0008-membership.md), keeps files beside [RFC 0006](0006-local-view.md)'s database, adds calls to [RFC 0009](0009-sdk-api.md), embeds files in [RFC 0013](0013-rich-text.md)'s documents, bounds them with [RFC 0015](0015-relay-admission.md)'s admission, and moves them with [RFC 0016](0016-moving-an-object.md). It leaves entry types 9 and 10 to the draft RFC 0014; if both are decided, a deletion of a space has to delete the space's files too.
+
+## Decisions
+
+- **2026-12-05 · Inline files are built now, in the 0.5 line, and stored files wait until after hardening.** ([decision](../../factory/decisions/2026-12-05-NOC-802-inline-files-are-built-now-in-the-0-5-line-and-stored-files-wait-until-after-hardening.md))
 
 ## History
 

@@ -10,7 +10,7 @@ Merge rules are hard to change once a type ships: a changed rule makes old and n
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built in the core: basic values, sets, links and references, creating and deleting objects, the operation numbers, and the plugin contract with its harness. Not built: the calls that let an app read a field's conflicts, an outcome, or the state of a link or reference (`space.inspect`, `$conflicts`), in either SDK, and the move of [RFC 0016](0016-moving-an-object.md) with the link status **moved**. Days and points in time came after 0.1.
+**At 0.1.** Partly built. Built in the core: basic values, sets, links and references, creating and deleting objects, the operation numbers, and the plugin contract with its harness. Not built: the calls that let an app read a field's conflicts, an outcome, or the state of a link or reference (`space.inspect`, `$conflicts`), in either SDK, and the move of [RFC 0016](0016-moving-an-object.md) with the link status **moved**. Days and points in time came after 0.1. Inline files ([Inline files](#inline-files)) are not built yet.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0004: Merge rules for basic values, sets and links](https://github.com/nocentraldb/nocentraldb/discussions/127), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -157,6 +157,25 @@ Both are basic values, written only by **set** (1) with set's arguments `{1: val
 **A value that does not fit,** such as a float, a text, or an integer outside the range, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`, and `space.inspect` returns it as written ([RFC 0009, "Get by id"](0009-sdk-api.md#get-by-id)); it indexes as unset. The SDKs refuse to write one with `invalidValue` ([RFC 0005, "Days and points in time"](0005-schema-and-model-lock.md#days-and-points-in-time)).
 
 **The value is not the stamp.** A point in time is what the app writes, such as when an event occurred, read from the writer's clock or typed by a person. It does not take part in the merge: the stamp of RFC 0002 decides which write wins, as for every basic value, so a point in time far in the past or the future wins or loses like any other value.
+
+### Inline files
+
+An inline file is a file of at most 256 KiB whose bytes are the value of its field, in the log ([RFC 0022, "The inline file"](0022-files-and-images.md#the-inline-file)). Its field type is `ncdb/file`, rule 1, a basic value: it is written only by **set** (1) with set's arguments `{1: value, 2: replaces}`, the last writer wins, a write that loses stays readable as a conflict, and `null` clears the field.
+
+**The value** is a CBOR map in RFC 0002's profile:
+
+| Key | Name | CBOR | Meaning |
+| --- | --- | --- | --- |
+| 1 | blocks | array of byte strings | The file in blocks of 65,536 bytes, the last one shorter; an empty file is one empty block. |
+| 2 | size | unsigned integer | The file's length in bytes. |
+| 3 | media type | text | Such as `"image/webp"`; `"application/octet-stream"` when the app gives none. |
+| 4 | name | text, optional | The file's name as the app gives it. |
+| 5 to 63 | reserved | "must understand" | A member that does not know the key parks the operation, as for an unknown argument ([The arguments of each operation](#the-arguments-of-each-operation)). |
+| 64 and up | reserved | "may ignore" | A member that does not know the key applies the operation as if the key were absent. |
+
+**A value that does not fit,** such as a map without blocks, blocks whose lengths do not add up to the size, a block other than the last that is shorter than 65,536 bytes, or a file above 256 KiB, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
+
+A personal inline file is a personal value: argument 1 is the sealed value, whose plaintext is the map's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
 
 ## Sets
 
@@ -868,6 +887,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that "the same set 
 - **2026-11-23 · Operation 5 is the rich-text update of RFC 0013, and the move of RFC 0016 is operation 6; the reserved range is 7 to 63.** (NOC-474)
 - **2026-11-22 · A link to a moved object reads `moved`, and a reference follows the trace.** ([decision](../../factory/decisions/2026-11-22-NOC-447-a-moved-object-s-links-and-references.md))
 - **2026-11-27 · `nc.ref` is the one function for a reference, and a reference into its own space resolves as a link does.** ([decision](../../factory/decisions/2026-11-27-NOC-552-nc-ref-is-the-one-function-for-a-reference-and-a-reference-into-its-own-space-resolves-as-a-link-does.md))
+- **2026-12-05 · An inline file of at most 256 KiB is the basic value of an `ncdb/file` field.** ([decision](../../factory/decisions/2026-12-05-NOC-803-rfc-0004-0005-and-0009-gain-rfc-0022-s-inline-file-and-its-stored-file-once-that-is-built.md))
 
 ## History
 
