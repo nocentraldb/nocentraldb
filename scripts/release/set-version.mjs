@@ -19,6 +19,10 @@
 //   rewritten directly, the way cargo update --workspace writes it. It needs
 //   no cargo, registry index or network, so it works in a fresh CI runner
 //   without a cargo cache (NOC-281).
+// - every Cargo.lock of a nested workspace under crates/, such as the Tauri
+//   test app's, unless --no-lock: the version of each workspace member of
+//   the root lock that it names, the same way; its own packages keep theirs
+//   (NOC-786).
 //
 // Everything is read and validated before anything is written: an invalid
 // version or a manifest or lock the reader cannot parse leaves every file as
@@ -27,6 +31,8 @@
 // usage error.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
+  lockMembers,
+  nestedLockFiles,
   packageJsonFiles,
   pinWorkspaceDependencies,
   publishes,
@@ -128,6 +134,14 @@ const main = () => {
         "Cargo.lock",
         at("Cargo.lock", () => writeLockVersions(text, version)),
       ]);
+      const members = at("Cargo.lock", () => lockMembers(text));
+      for (const file of nestedLockFiles(".")) {
+        const nested = readFileSync(file, "utf8");
+        writes.push([
+          file,
+          at(file, () => writeLockVersions(nested, version, members)),
+        ]);
+      }
     }
     for (const [file, text] of writes) writeFileSync(file, text);
     console.log(`set-version: ${version} written to ${manifests} manifests`);
