@@ -87,17 +87,18 @@ export const launchPrivate = async () => {
  * `browser.newContext()`: in WebKit that is a private window, which has no
  * OPFS, so the SDK keeps the database in memory and loses it when its
  * owning tab closes or is hidden (private.e2e.test.mjs tests that case on
- * its own, from `launchPrivate`).
+ * its own, from `launchPrivate`). `extra` adds options to every window,
+ * such as a Playwright device's profile.
  */
-export const launch = async () => {
+export const launch = async (extra = {}) => {
   const open = new Set();
   return {
     newContext: async () => {
       const dir = await mkdtemp(join(tmpdir(), "ncdb-sdk-browser-"));
-      const context = await TYPES[engine].launchPersistentContext(
-        dir,
-        OPTIONS[engine],
-      );
+      const context = await TYPES[engine].launchPersistentContext(dir, {
+        ...OPTIONS[engine],
+        ...extra,
+      });
       const close = context.close.bind(context);
       const window = { context, dir };
       open.add(window);
