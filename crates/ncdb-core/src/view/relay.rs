@@ -40,8 +40,12 @@ impl View {
     /// after the position `after` and up to `through`. A push walks the
     /// unconfirmed changes this way, a push at a time, so it never holds
     /// all of them at once (NOC-519).
+    ///
+    /// A read that starts at or before [`View::unconfirmed_after`] moves
+    /// it forward: up to the first change it found, or up to `through`
+    /// when it found none.
     pub fn unconfirmed_between(
-        &self,
+        &mut self,
         space: SpaceId,
         after: u64,
         through: u64,
@@ -61,13 +65,24 @@ impl View {
                 Change::decode(&frame).map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
             changes.push((at, change));
         }
+        drop(rows);
+        drop(statement);
+        if after <= self.unconfirmed_after(space) {
+            let done = changes.first().map_or(through, |(at, _)| at - 1);
+            let start = self.unconfirmed_after.entry(space).or_insert(0);
+            *start = (*start).max(done);
+        }
         Ok(changes)
     }
 
-    /// Where a push of `space` starts reading: the local position up to
-    /// which the relay confirmed or refused every change of the space.
-    pub fn unconfirmed_after(&self, _space: SpaceId) -> u64 {
-        0
+    /// Where a push of `space` starts reading: a local position up to
+    /// which the relay confirmed or refused every change of the space, so
+    /// a push reads only what came since, not the space's whole log
+    /// (NOC-819). The view keeps it in memory: a read moves it forward
+    /// ([`View::unconfirmed_between`]), a change that becomes unconfirmed
+    /// again moves it back, and a view opened again starts at 0.
+    pub fn unconfirmed_after(&self, space: SpaceId) -> u64 {
+        self.unconfirmed_after.get(&space).copied().unwrap_or(0)
     }
 
     /// The local position of the newest change the log holds, of any
@@ -199,6 +214,19 @@ impl View {
     /// state; until the relay answers again, it is unconfirmed, unless the
     /// relay already holds it.
     pub fn clear_refusal(&mut self, space: SpaceId, id: ChangeId) -> Result<(), Error> {
+        let at: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT local_position FROM log WHERE space_id = ?1 AND change_id = ?2",
+                params![space.0, id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(start) = self.unconfirmed_after.get_mut(&space)
+            && let Some(at) = at.and_then(|at| u64::try_from(at).ok())
+        {
+            *start = (*start).min(at.saturating_sub(1));
+        }
         self.conn.execute(
             "UPDATE log SET relay_refusal = NULL WHERE space_id = ?1 AND change_id = ?2",
             params![space.0, id.0],
@@ -284,6 +312,7 @@ impl View {
     pub fn forget_relay_positions(&mut self) -> Result<(), Error> {
         self.conn
             .execute("UPDATE log SET relay_position = NULL", [])?;
+        self.unconfirmed_after.clear();
         for log in self.logs.values_mut() {
             log.forget_relay_confirmations();
         }
