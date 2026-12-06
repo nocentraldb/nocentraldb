@@ -18,4 +18,4 @@ Every push looked through every change of the space in the log to find the few t
 
 ## Fix
 
-A push now reads only the changes that came since the last push, and finds where it ends without reading the space's log. A one-record write costs the same at 100,000 changes as at 1,000: natively, 100,000 one-record writes ran at about 600 per second at the start and about 470 per second at the end, and reached the relay in 288 s. Nothing on disk or on the wire changes.
+A push now reads only the changes that came since the last push, and finds where it ends without reading the space's log. A one-record write costs the same at 100,000 changes as at 1,000. In a Chromium tab, one-record writes run at about 100 per second at both sizes, and 100,000 of them reached the relay in 1,018 s. Natively, 100,000 one-record writes reached the relay in 280 s. Nothing on disk or on the wire changes.
