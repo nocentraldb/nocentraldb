@@ -105,7 +105,10 @@ fn an_id_with_no_change_gives_the_empty_version_which_comes_first() {
     let unknown: ObjectId = "77".repeat(16).parse().unwrap();
     let empty = now(project.version(&[unknown])).unwrap();
     assert_eq!(empty.to_string().len(), 25);
-    assert_eq!(now(project.version(&[id, unknown])).unwrap(), now(project.version(&[id])).unwrap());
+    assert_eq!(
+        now(project.version(&[id, unknown])).unwrap(),
+        now(project.version(&[id])).unwrap()
+    );
     let some = now(project.version(&[id])).unwrap();
     assert_eq!(now(project.compare(&empty, &some)).unwrap(), Order::Before);
 }

@@ -1,0 +1,7 @@
+{
+  "id": "error.versionOfAnotherSpace",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a version of space {space} does not compare in space {this}; compare versions in the space that gave them",
+  "when": "Space::compare given a version that another space gave."
+}

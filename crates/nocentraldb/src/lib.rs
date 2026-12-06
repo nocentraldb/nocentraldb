@@ -73,6 +73,7 @@ mod browser;
 #[cfg(any(test, feature = "bridge"))]
 #[doc(hidden)]
 pub mod bridge;
+mod causal;
 mod changes;
 mod clock;
 mod date;
@@ -139,6 +140,7 @@ mod view_report;
 
 pub use account::{AccountOrigin, Removed};
 pub use ad_hoc::{AdHoc, AdHocCreated};
+pub use causal::{Order, Version};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};

@@ -59,7 +59,10 @@ async fn versions_taken_on_two_islands_compare_concurrent_once_both_hold_every_c
     let of_b = retitle(&on_b, task, "B's title");
     // B does not hold A's change yet, so it cannot tell.
     let text_of_a: Version = of_a.to_string().parse().unwrap();
-    assert_eq!(now(on_b.compare(&of_b, &text_of_a)).unwrap(), Order::Unknown);
+    assert_eq!(
+        now(on_b.compare(&of_b, &text_of_a)).unwrap(),
+        Order::Unknown
+    );
     relay.proxy.restore();
 
     synced(&a).await;
