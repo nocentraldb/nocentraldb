@@ -19,10 +19,10 @@
 //   rewritten directly, the way cargo update --workspace writes it. It needs
 //   no cargo, registry index or network, so it works in a fresh CI runner
 //   without a cargo cache (NOC-281).
-// - every Cargo.lock of a nested workspace under crates/, such as the Tauri
-//   test app's, unless --no-lock: the version of each workspace member of
-//   the root lock that it names, the same way; its own packages keep theirs
-//   (NOC-786).
+// - every Cargo.lock of a nested workspace under crates/ or scripts/, such
+//   as the Tauri test app's or the first-sync benchmark's, unless --no-lock:
+//   the version of each workspace member of the root lock that it names, the
+//   same way; its own packages keep theirs (NOC-786, NOC-822).
 //
 // Everything is read and validated before anything is written: an invalid
 // version or a manifest or lock the reader cannot parse leaves every file as
