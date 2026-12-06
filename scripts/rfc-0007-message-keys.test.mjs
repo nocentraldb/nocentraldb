@@ -57,6 +57,11 @@ const MESSAGES = [
   ["ok", "relay → member", "2 req"],
   ["upload", "member → relay", "2 req, 3 space, 4 size"],
   ["upload", "relay → member", "2 req, 3 id, 4 url"],
+  // NOC-501: the space-key backups an account keeps at the relay (RFC 0010).
+  ["put-backup", "member → relay", "2 req, 3 backup"],
+  ["delete-backup", "member → relay", "2 req, 3 space"],
+  ["backups", "member → relay", "2 req, 3 certificate, 4 after"],
+  ["backups", "relay → member", "2 req, 3 backups, 4 next"],
   ["admit", "member → relay", "2 req, 3 admission"],
   ["ping", "member → relay", "2 req"],
   ["pong", "relay → member", "2 req"],
