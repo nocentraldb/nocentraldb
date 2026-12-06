@@ -22,7 +22,7 @@ It builds on [RFC 0003](0003-keys-and-cryptography.md), which defines the accoun
 | Where does the account key live? | On every device of the account, in the platform keystore next to the member key, as RFC 0003 decided. Never on an agent, never at the relay. |
 | What is the account's identity? | A recovery key that only the recovery code holds. It signs a statement naming the current account key, so a lost device is answered with a new account key. |
 | What is the recovery code? | Twelve words that hold 128 random bits; the recovery key derives from them. |
-| What does it restore? | The account, and the spaces the app opted into a space-key backup, which the new device reads; other members add it to their spaces to write again. |
+| What does it restore? | The account, and the spaces the app opted into a space-key backup, which the new device reads; an admin of each space adds it to write again. |
 | How does a device join? | Two codes: the new device shows its invitation, a device of the account reads it, the person confirms, and the answer carries the certificate and the sealed account key back. |
 | How are per-database accounts linked? | A database with its own account pairs like a new device; both account keys sign a link; the old key is deleted; memberships already written keep their certificate. |
 | What does a certificate mean for RFC 0008? | Who answers for a member. It is checked once, when the member enters a space, and gives no right of its own. |
@@ -44,8 +44,8 @@ It builds on [RFC 0003](0003-keys-and-cryptography.md), which defines the accoun
 | Per-database account | The account key each database drew for itself on first open before this RFC was built ([RFC 0003, "The account key"](0003-keys-and-cryptography.md#the-account-key)). |
 | Linking | Turning a per-database account into a part of another account. |
 | Fingerprint | A short, readable digest of the account's identity, which people compare once. |
-| Space-key backup | A space's current key, sealed to the backup key and kept at the relay per space and account, for spaces the app opted in. |
-| Backup key | A key pair that derives from the recovery code with Argon2id, whose public half the account's devices hold and whose secret half only the code gives. |
+| Space-key backup | A backup of a space's keys at the relay, sealed under the backup key, for a space the app opted in. |
+| Backup key | A key pair derived from the recovery code with a memory-hard derivation, whose public half reaches the account's devices through the account space. |
 
 ## Where things stand today
 
@@ -237,17 +237,17 @@ Linking needs the old database. A per-database account whose database is gone ca
 
 ## Backing up a space's keys
 
-A person who loses their only device loses every space whose only member it was: the relay holds ciphertext, and nobody holds a key. A **space-key backup** keeps those spaces readable with the recovery code alone. The relay keeps, per space and account, the space's current key sealed to a **backup key** that derives from the recovery code, so a new device that recovers the account opens the backup and reads the space again. The relay never holds the code, so it stays blind. The cost is plain: a leaked code then reads every space the account backs up, at once and with its whole history, where without a backup it could only sign ([What a leaked code reads](#what-a-leaked-code-reads)). So the backup is **opt-in per space and off by default**, and the space's status says when a space is backed up (2026-11-23, NOC-498). A backup of every space by default was not taken, nor keeping recovery to the account alone.
+A person who loses their only device loses every space whose only member it was: the relay holds ciphertext, and nobody holds a key. A **space-key backup** keeps those spaces readable with the recovery code alone. The relay keeps a backup of the space's keys, sealed under a **backup key** derived from the recovery code, so a new device that recovers the account opens the backup and reads the space again. The relay never holds the code, so it stays blind. The cost is plain: a leaked code then reads every backed-up space at once, including all past content the backed-up keys open, where without a backup it could only sign ([What a leaked code reads](#what-a-leaked-code-reads)). So the backup is **opt-in per space and off by default**, and the space's status says when a space is backed up (2026-11-23, NOC-498). A backup of every space by default was not taken, nor keeping recovery to the account alone.
 
 ### Opting a space in
 
-The app opts a space in or out, with `db.account.backUp(spaceId)` and `db.account.stopBackup(spaceId)`; in Rust `db.account().back_up(&space)` and `stop_backup(&space)`. The person decides through the app's own screens: the SDK has no screen of its own, as for the recovery code. Any space this device is a member of can be backed up. A space whose status says `onlyMember` gains most from it, and the guides point apps to it there, but a shared space gains too: its backup lets a recovered device read at once, before any other admin acts. Narrowing the backup to `onlyMember` spaces was not taken: a space that gains a second member would lose its backup, and with it the reason a person opted in.
+The app opts a space in or out, with `db.account.backUp(spaceId)` and `db.account.stopBackup(spaceId)`; in Rust `db.account().back_up(&space, recover)` and `stop_backup(&space)`. The person decides through the app's own screens: the SDK has no screen of its own, as for the recovery code. Any space this device is a member of can be backed up. A space whose status says `onlyMember` gains most from it, and the guides point apps to it there, but a shared space gains too: its backup lets a recovered device read at once, before any other admin acts. Narrowing the backup to `onlyMember` spaces was not taken: a space that gains a second member would lose its backup, and with it the reason a person opted in.
 
-The space's status says `backedUp` (Rust `backed_up`) while the relay holds a backup of the space's current generation for this account ([RFC 0009, "Sync and status"](0009-sdk-api.md#sync-and-status)). It is false while a backup waits to be written, for example offline, so it never says more than the relay holds.
+The space's status says `backedUp` (Rust `backed_up`) while the relay holds a backup of the space for this account ([RFC 0009, "Sync and status"](0009-sdk-api.md#sync-and-status)). It is false while a backup waits to be written, for example offline, so it never says more than the relay holds.
 
-Which spaces the account backs up, and the backup key's public half, live in the [account space](#the-account-space), so that every device of the account keeps the backups current, also one that never held the recovery code. Two collections join the account space's model, an additive change: `backups`, one object per backed-up space, with `space` (string, 32 hex digits), whose object id is the first 16 bytes of SHA-256 of `"nocentraldb/account-backup"` and the space id; and `backupKey`, one object, with `publicKey` (string, base64url of the backup key's public half). Opting out deletes the space's object and the relay's backup.
+Which spaces the account backs up, and the backup key's public half, reach the account's other devices through the [account space](#the-account-space). Two collections join the account space's model: `backups`, one object per backed-up space, with its `space`; and `backupKey`, one object, with the `publicKey`. Opting out deletes the space's object and the relay's backup.
 
-A device derives the backup key whenever it holds the recovery code: when it creates the account, recovers it, or removes a lost device. It writes the public half into the account space and forgets the rest with the code. An account whose account space holds no backup key yet, such as every account made before backups were built, gives the code once: `backUp(spaceId, { recover: words })` derives the key, writes its public half, and fails with `invalidValue` without the code when no public half is there.
+A device that has no backup public key yet, as on every account made before backups were built, asks once for the recovery code: `backUp(spaceId, { recover: words })` derives the backup key, writes its public half into the account space and forgets the rest with the code, and `backUp` fails with `invalidValue` when the account space holds no backup public key and no code is given.
 
 ### The backup key
 
@@ -260,15 +260,15 @@ backup seed   = HKDF-SHA256(ikm = backup secret, salt = none,
 backup key    = the key pair the hybrid construction derives from the backup seed
 ```
 
-**Argon2id,** the memory-hard derivation of RFC 9106, with the second of the two settings it gives, the one for memory-constrained devices, which a phone and a browser's WebAssembly run in about a second. The recovery key itself derives with HKDF alone ([The recovery code](#the-recovery-code)), because nobody can guess against it: the relay holds no ciphertext under it. The backups are such ciphertext, held at the relay, in its backups and in any copy of its store. Against them, **the code's 128 random bits are the bound**: a guesser who holds the relay's store has no shorter way than to try codes, and 2^128 tries are out of reach with or without Argon2id. Argon2id matters where part of the code is known, as when someone saw eight of the twelve words: the about 40 bits left would be a short search with HKDF alone, and here each guess costs 64 MiB of memory and a full Argon2id run. RFC 9106's first setting, 2 GiB, was not taken: more than a phone or a browser tab can spend. Nor was HKDF alone, which gives a partly known code no protection.
+**Argon2id,** the memory-hard derivation of RFC 9106, with the second of the two settings it gives, the one for memory-constrained devices. The recovery key itself derives with HKDF alone ([The recovery code](#the-recovery-code)), because the relay holds no ciphertext under it. The backups are such ciphertext, held at the relay, in its backups and in any copy of its store. Against them, **the code's 128 random bits are the bound**: a guesser who holds the relay's store has no shorter way than to try codes. Argon2id matters where part of the code is known, as when someone saw eight of the twelve words: each guess at the rest then costs 64 MiB of memory and a full Argon2id run. RFC 9106's first setting, 2 GiB, was not taken: more than a phone or a browser tab can spend. Nor was HKDF alone, which gives a partly known code no protection.
 
-**The salt** derives from the identity, so every device and every recovery computes it without storing anything, and two accounts never share one. The identity derives from the code, so the salt stops no precomputation over codes, and none is possible over 2^128 codes. A random salt kept at the relay was not taken: one more item the relay must hand out before recovery can begin, and two devices that opt in at once could draw two.
+**The salt** derives from the identity, so every device and every recovery computes it without storing anything. A random salt kept at the relay was not taken: one more item the relay must hand out before recovery can begin, and two devices that opt in at once could draw two.
 
-**The hybrid construction.** The backup key is a key pair of a hybrid key encapsulation, which combines X25519 with a post-quantum key encapsulation, so that a backup stays sealed while either holds (2026-12-05, NOC-771). Backups sit at the relay and in its backups for years, so they are what someone who records ciphertext today and holds a quantum computer later would read first. They have no format yet, so they take hybrid wrapping from the start, unlike the key envelopes of [RFC 0003](0003-keys-and-cryptography.md#not-post-quantum-in-v1). Which construction, its crate, and so the bytes and sizes of the seal below, is named in its own decision; the construction must derive its key pair from a 32-byte seed, because only the code holds the backup key's secret half.
+**The hybrid construction.** The backup key is a key pair of a hybrid construction (2026-12-05, NOC-771). Backups sit at the relay and in its backups for years, and they have no format yet, so they take hybrid wrapping from the start; the key envelopes of [RFC 0003](0003-keys-and-cryptography.md#not-post-quantum-in-v1) stay as they are. Which construction, and so the sizes of the seal below, is the owner's to name; it must derive its key pair from a 32-byte seed, because only the code holds the backup key's secret half.
 
 ### What a backup holds
 
-A backup holds the space key of the space's **current generation**: one key, or one per head after concurrent rotations ([RFC 0003, "The space key"](0003-keys-and-cryptography.md#the-space-key)). It needs no older generation, because each generation's key chain entry holds the keys before it, so the current key opens the whole history, as for a new member ([RFC 0003, "Sharing a space key with a new member"](0003-keys-and-cryptography.md#sharing-a-space-key-with-a-new-member)). The person-key records open too, since they are wrapped under the current generation.
+A backup holds the space key of the space's **current generation**: one key, or one per head after concurrent rotations ([RFC 0003, "The space key"](0003-keys-and-cryptography.md#the-space-key)). It needs no older generation, because each generation's key chain entry holds the keys before it, so the current key opens the whole history, as for a new member ([RFC 0003, "Sharing a space key with a new member"](0003-keys-and-cryptography.md#sharing-a-space-key-with-a-new-member)). The person-key records open too, since a rotation re-wraps them under the new generation.
 
 ```text
 space-key backup (CBOR map, canonical)
@@ -284,35 +284,33 @@ sealed key: the 32-byte space key of that generation, sealed to the backup key w
                    generation id (8 bytes, big-endian) || identity (32 bytes)
 ```
 
-The `info` binds each sealed key to its space, its generation and its account, so a sealed key cannot be moved to another place. The writer's signature lets the relay check who wrote it, as for a person-key record.
-
-**A rotation updates it.** When a device of the account that is a member of a backed-up space learns a newer generation, by its own rotation, by its key envelope or by a key chain entry, it writes the backup again for the new heads. Several devices may do so at once; the relay keeps one ([At the relay](#at-the-relay)). A member removed from the space does not reach the backup: it is sealed to the backup key, not to any member. Removing the account's last member from the space removes the backup at the relay. Backing up every generation was not taken: the backup would grow with each rotation, for keys the key chain already holds. Nor was backing up only the generation of the opt-in, which would stop opening the space at its first removal.
+**A rotation updates it.** When a device of the account that is a member of a backed-up space learns a newer generation, it writes the backup again for the new heads. Removing the account's last member from the space removes the backup at the relay. Backing up every generation was not taken: the backup would grow with each rotation, for keys the key chain already holds. Nor was backing up only the generation of the opt-in, which would stop opening the space at its first removal.
 
 ### At the relay
 
 The relay keeps one backup per space and identity ([RFC 0007, "Space-key backups"](0007-relay.md#space-key-backups)):
 
-- **Who writes it:** a current member of the space whose certificate names the identity, through an account key statement whose number is no lower than the highest the relay has seen for that identity. Its signature must verify, and each generation it names must be known to the relay's generation graph and be no ancestor of one the stored backup names, so a backup never goes back to an older generation.
-- **Who deletes it:** the same members, when the app opts out; and the relay itself, once it appends a control change after which no member whose certificate names the identity is current in the space.
-- **Who reads it:** only a connection that shows a device certificate whose account key statement verifies under the identity, with a number no lower than the highest the relay has seen. A stranger who knows the identity, as every member of a shared space does, cannot collect the backups to guess against them later. A recovered device passes this check, since its statement carries the newest number.
+- **Who writes it:** a current member of the space whose certificate names the identity. The relay takes a new backup only if its generations are the stored backup's or descend from them, the same rule as for person-key records.
+- **Who deletes it:** the same members, when the app opts out; and the relay itself, once no member whose certificate names the identity is current in the space.
+- **Who reads it:** only a connection that shows a device certificate whose account key statement verifies under the identity, with a number no lower than the highest the relay has seen, as for the pairing mailbox ([RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)). A stranger who knows the identity cannot collect the backups.
 
-The relay keeps backups only for spaces it holds, so admission and the relay's rule for who may create a space apply as they do to the space itself ([RFC 0007, "What the relay checks"](0007-relay.md#what-the-relay-checks)).
+The relay keeps backups only for spaces it holds.
 
 ### Restoring the spaces
 
 On recovery, after the account comes back ([The recovery code](#the-recovery-code)):
 
-1. The SDK derives the backup key from the code, before it forgets the code, and asks the relay for the identity's backups, showing the new device's certificate.
-2. For each backup, it reads the space's control changes through `keys`, checks the writer's signature against the writer's member key from those changes, opens each sealed key, and accepts it only where the generation's own control change opens under it, as for a key envelope ([RFC 0003, "Primitives"](0003-keys-and-cryptography.md#primitives)).
-3. It pulls the space's log and folds it. The space shows in `db.spaces` with no role, and its status says `restored` (Rust `restored`).
+1. The SDK derives the backup key from the code and asks the relay for the identity's backups, showing the new device's certificate.
+2. For each backup, it reads the space's control changes through `keys`, opens each sealed key, and accepts it only where the generation's own control change opens under it, as for a key envelope ([RFC 0003, "Primitives"](0003-keys-and-cryptography.md#primitives)).
+3. It pulls the space's log and folds it. The space shows in `db.spaces` with no role, and its status says `restored`.
 
-**The recovered device reads only.** It is not a member of the space: nobody added it, and the relay lets it pull the space, read its control changes and person-key records and subscribe to it, never push. Other members do not learn of it; only the relay sees that the identity reads the space. A write to a restored space fails with `notAllowed`. The device becomes a member, and writes again, when an admin of the space adds it, as after any recovery: the SDK lists the restored spaces whose admins the app asks, with the new device's invitation, as pairing does ([Adding a device or an agent to an account](#adding-a-device-or-an-agent-to-an-account)). A space whose only admin was the lost device stays read-only, and the app copies what it needs into a new space. The recovered device writes the restored spaces into its account space's `backups`, so that it keeps them current once it is a member again.
+**The recovered device reads only.** It is not a member of the space, and the relay serves it `pull`, `keys`, `person-keys` and `subscribe` for the space, never `push`. Other members do not learn of it. A write to a restored space fails with `notAllowed`. The device writes again when an admin of the space adds it, as after any recovery: the SDK lists the restored spaces whose admins the app asks, as pairing does ([Adding a device or an agent to an account](#adding-a-device-or-an-agent-to-an-account)). Where no other admin exists, the space stays read-only, and the app copies its data into a new space.
 
-Letting a device of the account with a newer statement add itself back with the role the account held was not taken: a certificate would then give a right, which [What a member certificate means for RFC 0008](#what-a-member-certificate-means-for-rfc-0008) rules out, a leaked code would write as an admin in every backed-up space as well as read it, and RFC 0008's membership rules would change.
+Letting a device of the account with a newer statement add itself back with the role the account held was not taken: a certificate would then give a right, which [What a member certificate means for RFC 0008](#what-a-member-certificate-means-for-rfc-0008) rules out, a leaked code could then also write as an admin, and RFC 0008's membership rules would change.
 
 ### What a leaked code reads
 
-**Every backed-up space, at once, with its whole history,** up to the generation the backup holds, and every later change under that generation. Without a backup, a leaked code lets a thief take over the account's identity and pair devices, but another member must still add them before they read a space; with one, the code alone reads. Nothing at the relay can tell the thief from the person: both hold the code. That is why the backup is opt-in, per space, and why the status says which spaces are backed up. A person who fears the code leaked opts the spaces out, which deletes the backups at the relay but not a copy someone already took, and removes a member to rotate the space key, so that what is written afterwards stays out of the old backup's reach.
+**Every backed-up space, at once, including all past content the backed-up keys open.** Without a backup, a leaked code lets a thief take over the account's identity and pair devices, but another member must still add them before they read a space; with one, the code alone reads. Nothing at the relay can tell the thief from the person: both hold the code. That is why the backup is opt-in, per space, and why the status says which spaces are backed up. A person who fears the code leaked opts the spaces out, which deletes the backups at the relay but not a copy someone already took.
 
 ## What the relay learns
 
@@ -330,21 +328,21 @@ It learns no key. The account key travels sealed between two devices, mostly not
 - **Recovery does not bring back a space whose every member was lost and that has no backup.** The relay holds only ciphertext and nobody holds its key.
 - **A backed-up space comes back to read, not to write.** The recovered device writes there again only once an admin adds it; a space whose only admin was lost stays read-only.
 - **A leaked recovery code reads every backed-up space,** with its whole history, and nothing at the relay tells the thief from the person. Opting out deletes the relay's backup, not a copy someone already took ([What a leaked code reads](#what-a-leaked-code-reads)).
-- **A backup is only as current as the devices that write it.** It opens the generations up to the one a device of the account last wrote; a space that rotates while no device of the account is a member of it, or online, holds changes the backup does not open.
+- **A backup is only as current as the devices that write it.** A device of the account writes it again when it learns a newer generation; until one does, the backup does not open what is written under that generation.
 - **A lost device keeps its copy**, of the spaces and of the account key. Removal stops it from reading what is written next; nothing takes back what it holds.
 - **The new account key does not reach a member that has not learnt it**, and the fold refuses the old key only in a space that holds the account key statement entry.
 - **Linking does not rewrite memberships.** Other members, the fold and the relay may see two accounts where the person sees one.
 - **An account is not a person.** Anybody can draw any number of accounts. The rule that a second account signs off an erasure rests on the admin role, not on accounts being people.
 - **Losing every device and the recovery code loses the account.** Nobody can restore it, by design: no server holds anything that could.
 - **No directory.** Nothing finds an account by name, address or phone number; people compare fingerprints once, the way messaging apps compare safety numbers.
-- **Not post-quantum**, as RFC 0003 says for v1 ([Not post-quantum in v1](0003-keys-and-cryptography.md#not-post-quantum-in-v1)), except the space-key backup, whose seal is hybrid. A backed-up space's key envelopes and changes are still X25519 and XChaCha20-Poly1305 as everywhere else.
+- **Not post-quantum**, as RFC 0003 says for v1 ([Not post-quantum in v1](0003-keys-and-cryptography.md#not-post-quantum-in-v1)), except the space-key backup, whose seal is hybrid. A backed-up space's key envelopes and changes stay as RFC 0003 seals them.
 
 ## Agreement with GENESIS.md and the decided RFCs
 
 | GENESIS.md says | This RFC |
 | --- | --- |
 | "The relay never reads content." | No key reaches the relay; the account space is sealed content; pairing passes beside it; a space-key backup is sealed to a key only the recovery code gives. |
-| "Never invent cryptography." | Ed25519, HKDF-SHA256 and HPKE as RFC 0003 uses them; Argon2id as RFC 9106 gives it; BIP-39 only as a word list. No short-code protocol. |
+| "Never invent cryptography." | Ed25519, HKDF-SHA256 and HPKE as RFC 0003 uses them; BIP-39 only as a word list. No short-code protocol. |
 | "Nothing is lost silently." | A space the app opted into a backup survives the loss of every device; `onlyMember` and `backedUp` say which spaces would not. |
 | "Never give an agent more than its spaces." | An agent never holds the account key and joins no space automatically. |
 | "A developer doesn't need to care about keys." | The app handles invitations, answers and a recovery code it shows once; never key bytes. |
@@ -381,7 +379,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-11-13 · A linked database creates no account space while it keeps its link statement.** ([decision](../../factory/decisions/2026-11-13-NOC-311-a-linked-database-creates-no-account-space-while-it-keeps-its-link.md))
 - **2026-11-14 · A paired device keeps that it joined an account in the table `joined`, beside its log.** ([decision](../../factory/decisions/2026-11-14-NOC-311-a-paired-device-keeps-that-it-joined-beside-its-log.md))
 - **2026-11-23 · Confirming the recovery code asks for two of its words back, at positions the SDK picks at random.** ([decision](../../factory/decisions/2026-11-23-NOC-502-confirming-the-recovery-code-asks-for-two-of-its-words-back.md))
-- **2026-11-23 · Recovery restores the spaces the app opted into a space-key backup at the relay, sealed to a key derived from the recovery code; off by default.** (NOC-498)
+- **2026-11-23 · Recovery restores the account and the spaces the app opted into a space-key backup at the relay, sealed under a key derived from the recovery code; off by default.** ([decision](../../factory/decisions/2026-12-06-NOC-498-the-recovery-code-restores-the-account-and-the-spaces-the-app-opted-into-a-space-key-backup.md))
 - **2026-11-22 · The view names the account space's collections `$members`, `$memberships`, `$links`, `$statements` and `$wrappedKeys`.** ([decision](../../factory/decisions/2026-11-12-NOC-266-the-view-holds-the-shipped-account-model-under-dollar-names.md))
 - **2026-11-29 · `db.account.origin` says whether the database created its account, paired into it or recovered it, kept in the table `origin` beside its log.** ([decision](../../factory/decisions/2026-11-29-NOC-586-db-account-origin-says-whether-the-database-created-paired-or-recovered-its-account.md))
 - **2026-11-29 · A database from before the table `origin` works its origin out once, at its next open.** ([decision](../../factory/decisions/2026-11-29-NOC-682-a-database-from-before-the-origin-note-works-it-out-once-at-its-next-open.md))
