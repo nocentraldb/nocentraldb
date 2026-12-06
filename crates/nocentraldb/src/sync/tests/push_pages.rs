@@ -73,8 +73,8 @@ async fn the_pushes_are_those_of_reading_every_change_at_once() {
     let expected: Vec<Vec<Vec<u8>>> = wire::batches(frames);
     assert!(expected.len() > 4, "the changes fill pushes by their bytes");
 
-    let through = pages::through(&mut inner, space).unwrap();
-    let (mut after, mut pushed) = (0, Vec::new());
+    let pages::Bounds { mut after, through } = pages::bounds(&mut inner, space).unwrap();
+    let mut pushed = Vec::new();
     loop {
         let page = pages::next(&mut inner, space, after, through).unwrap();
         for (ids, frames) in page.pushes {
