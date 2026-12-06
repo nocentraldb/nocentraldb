@@ -28,7 +28,9 @@ pub(super) struct Page {
 /// Where a push of `space` that starts now reads: after the local
 /// position `after` and up to `through`.
 pub(super) struct Bounds {
-    /// Where the push starts: the beginning of the log.
+    /// Where the push starts: after the changes the relay confirmed or
+    /// refused, as far as the view knows, so a push reads only what came
+    /// since the last one, not the space's whole log (NOC-819).
     pub(super) after: u64,
     /// The local position of the newest change the log holds. A change
     /// written during the push waits for the next one.
@@ -42,7 +44,7 @@ pub(super) struct Bounds {
 pub(super) fn bounds(inner: &mut Inner, space: SpaceId) -> Result<Bounds, ViewError> {
     again::check(inner, space)?;
     Ok(Bounds {
-        after: 0,
+        after: inner.view.unconfirmed_after(space),
         through: inner.view.last_local_position()?,
     })
 }
