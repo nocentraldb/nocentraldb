@@ -112,3 +112,29 @@ async fn a_burst_longer_than_a_push_reaches_the_relay_in_local_order() {
     );
     assert_eq!(status.unconfirmed, 0);
 }
+
+/// A push starts reading after the changes the relay already confirmed,
+/// so it reads what came since the last push, not the space's whole log
+/// (NOC-819).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_starts_after_the_changes_the_relay_confirmed() {
+    let db = crate::Db::open(crate::OpenOptions::new(LOCK).in_memory())
+        .await
+        .unwrap();
+    let space = db.spaces().create().await.unwrap();
+    burst(&space).await;
+    let mut inner = crate::db::lock(&db.inner);
+    let space = space.id().0;
+    let first = pages::bounds(&mut inner, space).unwrap();
+    for (position, change) in inner.view.unconfirmed(space).unwrap().iter().enumerate() {
+        inner
+            .view
+            .confirm(space, change.id(), position as u64 + 1)
+            .unwrap();
+    }
+    pages::next(&mut inner, space, first.after, first.through).unwrap();
+
+    let next = pages::bounds(&mut inner, space).unwrap();
+
+    assert_eq!(next.after, first.through);
+}
