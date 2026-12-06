@@ -20,9 +20,9 @@ It carries out the owner's decision on NOC-652 and builds on the SDK API of [RFC
 | --- | --- |
 | What ships? | A Rust crate, `tauri-plugin-nocentraldb`, in `crates/tauri-plugin-nocentraldb`, and a subpath of the TypeScript SDK, `@nocentraldb/sdk/tauri`, in `packages/sdk`. |
 | How does an app open a database? | The app adds the plugin in its Rust `main`. The page calls `nc.open` as in a browser, with `core: tauri()`. |
-| What does the app configure? | In Rust, the directory that holds the databases, by default the app's data directory. In the page, what `nc.open` takes in a browser: model, lock, relay, name, pairing, recover, admission, warnings. |
+| What does the app configure? | In Rust, the directory that holds the databases, by default the app's data directory, and, for its tests and CI, key files instead of the keystore. In the page, what `nc.open` takes in a browser: model, lock, relay, name, pairing, recover, admission, warnings. |
 | Where does the data live? | In SQLite files in `<app data>/nocentraldb/<name>/`, natively. The WebView keeps only the page outbox's unwritten rich-text edits, until the next open writes them. |
-| Where do the keys live? | In the platform keystore, as with the Rust SDK: the Keychain on macOS, the Credential Manager on Windows, the Secret Service on Linux. |
+| Where do the keys live? | In the platform keystore, as with the Rust SDK: the Keychain on macOS, the Credential Manager on Windows, the Secret Service on Linux. In key files only when the app's Rust side asks for them, for its tests and CI. |
 | How many databases, how many windows? | One open database per name in the app's process, shared by every window. Each page that opens it has a session of its own. |
 | What from the browser no longer applies? | Every rule about tabs, workers and OPFS: the lock per transaction, the syncing tab, `waitingForTab`, the worker's restart after a hidden page, `storageLost`, persistent storage. |
 | How do events reach the page? | Through one Tauri channel per session, which carries the answers and the events in the order the core sends them. |
@@ -79,7 +79,9 @@ tauri_plugin_nocentraldb::Builder::new()
     .build()
 ```
 
-That is everything the Rust side configures. RFC 0009 left the platform's app data directory as a default that "can come later on top" of `path` ([RFC 0009, "The Rust SDK"](0009-sdk-api.md#the-rust-sdk)); the plugin is that layer, since Tauri knows the app's identifier. The keys stay in the keystore: the builder has no key file, since a desktop app has a keystore, and a key file the page could reach would put the key where RFC 0003 keeps it from ([RFC 0003, "The member key"](0003-keys-and-cryptography.md#the-member-key)).
+RFC 0009 left the platform's app data directory as a default that "can come later on top" of `path` ([RFC 0009, "The Rust SDK"](0009-sdk-api.md#the-rust-sdk)); the plugin is that layer, since Tauri knows the app's identifier.
+
+The keys stay in the platform keystore, since a desktop app has one. The builder's one other setting is for an app's tests and CI: `.key_files(dir)` keeps each database's keys in `<dir>/<name>.keys` instead, so a CI run on macOS leaves no keychain entry behind, and `nc.deleteDatabase` deletes the file with its database. Only the file's permissions protect those keys, so an app ships without it. The setting is the Rust side's alone: a key file the page could name would put the key where RFC 0003 keeps it from ([RFC 0003, "The member key"](0003-keys-and-cryptography.md#the-member-key)). That is everything the Rust side configures.
 
 ### In the page
 
@@ -158,10 +160,11 @@ The entry is the Rust SDK's: the service `nocentraldb`, the canonical path of th
 
 ## Calls, events and subscriptions over Tauri's IPC
 
-The plugin has two commands, both on raw bytes, so no request or answer is turned into JSON:
+The plugin has three commands, all on raw bytes, so no request or answer is turned into JSON:
 
 - **`open`** takes the bridge's `open` request, the SDK's version and a Tauri `Channel`. It starts the session, opens or joins the database, and answers the session's handle. From then on, everything the core sends the session goes through that channel.
 - **`call`** takes one bridge request and the session's handle, in a request header. It returns at once; the answer comes through the session's channel.
+- **`delete_database`** takes the request of `nc.deleteDatabase({ name, core: tauri() })` and deletes that closed database with its keys, as [RFC 0009, "Deleting a database"](0009-sdk-api.md#deleting-a-database) says.
 
 **Answers and events share one channel, in order.** The worker sends its answers and its events through one stream today, and the SDK relies on their order: a `spaceStatus` event follows the answer to the `space.status` that asked for it, and a `folded` event that a write caused never overtakes that write's answer. One channel per session keeps that order exactly. Answering through `invoke`'s own response, with events on a channel beside it, was not taken: Tauri promises no order between the two.
 
@@ -184,7 +187,7 @@ The editor binding speaks the calls it speaks to a worker: `richText.open` lease
 
 Every page that can call the plugin reads and writes every database of the app, with every space its member belongs to. So the boundary is which pages can call it.
 
-- **Tauri's permissions.** The plugin's commands need its permission, `nocentraldb:default`, which allows `open` and `call`. The app grants it in a capability file, to the windows it names. A window without the capability cannot reach the plugin. The plugin's README shows a capability that grants it to the app's main window only.
+- **Tauri's permissions.** The plugin's commands need its permission, `nocentraldb:default`, which allows `open`, `call` and `delete_database`. The app grants it in a capability file, to the windows it names. A window without the capability cannot reach the plugin. The plugin's README shows a capability that grants it to the app's main window only.
 - **Only the app's own pages.** A Tauri capability can also be granted to remote URLs. The plugin refuses `open` from a page that is not of the app's own origin, whatever the capability says. The app's own origin is that of its bundled frontend, and in a development build that of the `devUrl` in its Tauri config. A remote page that can call the plugin reads every space of the app, and a page loaded from the internet can change without a release. There is no option to allow it.
 - **Inside the app.** Content crosses the IPC in plaintext, inside the app's own process and its WebView; it reaches no network and no file. A script that runs in a granted page reads what the page reads, as a script in a browser tab does. An app that loads scripts it does not control should use Tauri's isolation pattern. The plugin logs no request, answer or event; a logger the app adds to Tauri's IPC would see content, and the README says so.
 - **No space scoping per window.** A window cannot be limited to some spaces. An app that needs that runs the narrow part as an agent with an ad-hoc space ([RFC 0009, "Sub-agents and ad-hoc spaces"](0009-sdk-api.md#sub-agents-and-ad-hoc-spaces)).
@@ -275,6 +278,8 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 - **2026-11-29 · `tauri()` returns a `NativeCore`, the opaque type `nc.open` takes as `core`.** ([decision](../../factory/decisions/2026-11-29-NOC-673-tauri-returns-a-nativecore-which-nc-open-takes-as-core.md))
 - **2026-11-29 · The gate skips the plugin on Linux without the WebKitGTK headers, and the plugin's own CI job runs it on three platforms.** ([decision](../../factory/decisions/2026-11-29-NOC-674-the-gate-skips-the-tauri-plugin-on-linux-without-the-webkitgtk-headers-and-its-own-ci-job-runs-it-on-three-platforms.md))
 - **2026-11-29 · In a Tauri app the rich-text binding uses the page outbox of NOC-655 on a reload or a navigation, and a window's close and a quit still wait at most 1 s.** ([decision](../../factory/decisions/2026-11-29-NOC-674-a-tauri-app-keeps-a-reload-s-rich-text-edit-in-the-page-outbox-and-still-holds-a-close-for-at-most-1-s.md))
+- **2026-12-01 · `Builder::key_files(dir)` keeps the databases' keys in files instead of the keystore, for an app's tests and CI.** ([decision](../../factory/decisions/2026-12-01-NOC-531-the-tauri-plugin-keeps-keys-in-files-with-builder-key-files.md))
+- **2026-12-02 · The plugin's third command, `delete_database`, is in `nocentraldb:default`, and a key file sits at `<dir>/<name>.keys`.** ([decision](../../factory/decisions/2026-12-02-NOC-751-deletedatabase-takes-a-required-name-deletes-a-named-key-file-refuses-an-open-database-and-needs-a-keystore.md))
 
 ## History
 
