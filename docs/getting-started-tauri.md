@@ -75,7 +75,7 @@ tauri::Builder::default()
     )
 ```
 
-That is all the Rust side configures. There is no key file: the keys stay in the platform keystore.
+The keys stay in the platform keystore. For your app's tests and CI, `.key_files(dir)` keeps each database's keys in `<dir>/<name>.keys` instead, so a CI run on macOS leaves no keychain entry behind. Only the file's permissions protect those keys, so ship your app without it. That is all the Rust side configures.
 
 ## 3. Grant the plugin to your window
 
