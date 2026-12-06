@@ -15,9 +15,13 @@
 //! keeps no index of the changes per object yet.
 //!
 //! A change the log holds but did not fold, parked whole or rejected,
-//! cannot be read here, so it counts for nothing in a version, and a
-//! comparison that names one answers [`Order::Unknown`], as for a change
-//! the copy does not hold.
+//! cannot be read here, so it counts for nothing in a version, and a walk
+//! cannot pass it: a comparison that names one, or needs to walk past one
+//! before it can tell, answers [`Order::Unknown`], as for a change the
+//! copy does not hold. Such a copy can name, in a version, a change that
+//! another named change follows through the unread one, so a comparison
+//! answers only when both directions are settled; it never answers wrong,
+//! and answers once the copy folds the change (NOC-828).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -177,10 +181,18 @@ pub fn compare(
     if a.space != log.space() || b.space != log.space() {
         return Err(Refused::AnotherSpace);
     }
-    if a.changes == b.changes {
-        return Ok(Order::Equal);
-    }
     let dependencies = held(log, checks, frames);
+    if a.changes == b.changes {
+        // Equal texts are equal versions, unless one of their changes is
+        // held here but not folded: then this copy cannot tell.
+        let unread =
+            |id: &ChangeId| log.position_of(*id).is_some() && !dependencies.contains_key(id);
+        return Ok(if a.changes.iter().any(unread) {
+            Order::Unknown
+        } else {
+            Order::Equal
+        });
+    }
     if a.changes
         .iter()
         .chain(&b.changes)
@@ -190,18 +202,23 @@ pub fn compare(
     }
     let a_in_b = within(&a.changes, &b.changes, &dependencies);
     let b_in_a = within(&b.changes, &a.changes, &dependencies);
+    // Each direction must be settled: a version of a copy that holds a
+    // change parked or rejected may name a change that another of its
+    // changes follows through that change, so one direction alone
+    // settles nothing.
     Ok(match (a_in_b, b_in_a) {
         (Some(true), Some(true)) => Order::Equal,
-        (Some(true), _) => Order::Before,
-        (_, Some(true)) => Order::After,
+        (Some(true), Some(false)) => Order::Before,
+        (Some(false), Some(true)) => Order::After,
         (Some(false), Some(false)) => Order::Concurrent,
         _ => Order::Unknown,
     })
 }
 
 /// Whether every change of `inner` is one of `outer` or happened before
-/// one of them: `None` when the walk back from `outer` reached a
-/// dependency the copy does not hold before it found them all.
+/// one of them: `None` when the walk back from `outer` reached, before it
+/// found them all, a dependency the copy does not hold, or holds parked or
+/// rejected, which it cannot walk past.
 fn within(
     inner: &BTreeSet<ChangeId>,
     outer: &BTreeSet<ChangeId>,
