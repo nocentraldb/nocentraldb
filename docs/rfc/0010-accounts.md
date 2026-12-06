@@ -268,7 +268,7 @@ backup key    = the key pair the hybrid construction derives from the backup see
 
 ### What a backup holds
 
-A backup holds the space key of the space's **current generation**: one key, or one per head after concurrent rotations ([RFC 0003, "The space key"](0003-keys-and-cryptography.md#the-space-key)). It needs no older generation, because each generation's key chain entry holds the keys before it, so the current key opens the whole history, as for a new member ([RFC 0003, "Sharing a space key with a new member"](0003-keys-and-cryptography.md#sharing-a-space-key-with-a-new-member)). The person-key records open too, since a rotation re-wraps them under the new generation.
+A backup holds the space key of the space's **current generation**: one key, or one per head after concurrent rotations ([RFC 0003, "The space key"](0003-keys-and-cryptography.md#the-space-key)). It needs no older generation, because each generation's key chain entry holds the keys before it, so the current key opens the whole history, as for a new member ([RFC 0003, "Sharing a space key with a new member"](0003-keys-and-cryptography.md#sharing-a-space-key-with-a-new-member)).
 
 ```text
 space-key backup (CBOR map, canonical)
@@ -327,7 +327,7 @@ It learns no key. The account key travels sealed between two devices, mostly not
 
 - **Recovery does not bring back a space whose every member was lost and that has no backup.** The relay holds only ciphertext and nobody holds its key.
 - **A backed-up space comes back to read, not to write.** The recovered device writes there again only once an admin adds it; a space whose only admin was lost stays read-only.
-- **A leaked recovery code reads every backed-up space,** with its whole history, and nothing at the relay tells the thief from the person. Opting out deletes the relay's backup, not a copy someone already took ([What a leaked code reads](#what-a-leaked-code-reads)).
+- **A leaked recovery code reads every backed-up space,** including all past content the backed-up keys open, and nothing at the relay tells the thief from the person. Opting out deletes the relay's backup, not a copy someone already took ([What a leaked code reads](#what-a-leaked-code-reads)).
 - **A backup is only as current as the devices that write it.** A device of the account writes it again when it learns a newer generation; until one does, the backup does not open what is written under that generation.
 - **A lost device keeps its copy**, of the spaces and of the account key. Removal stops it from reading what is written next; nothing takes back what it holds.
 - **The new account key does not reach a member that has not learnt it**, and the fold refuses the old key only in a space that holds the account key statement entry.
