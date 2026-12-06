@@ -323,3 +323,49 @@ fn cursor(positions: &[u64]) -> u64 {
 
 /// The `meta` key of the relay epoch, as 32 lowercase hex digits.
 pub(super) const RELAY_EPOCH: &str = "relay_epoch";
+
+#[cfg(test)]
+mod tests {
+    // On wasm32, wasm-bindgen-test runs only #[wasm_bindgen_test]
+    // functions; this routes #[test] there (NOC-10).
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use rusqlite::types::Null;
+    use rusqlite::{Connection, params_from_iter};
+
+    use super::{LAST_LOCAL_POSITION, UNCONFIRMED_BETWEEN};
+
+    /// How SQLite runs `sql` on the view's fixed tables.
+    fn plan(sql: &str) -> String {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(super::schema::FIXED).unwrap();
+        let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let unbound = vec![Null; statement.parameter_count()];
+        let details: Vec<String> = statement
+            .query_map(params_from_iter(unbound), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        details.join("; ")
+    }
+
+    // A push reads the rows from where it starts, in the log's own order:
+    // through the `(space_id, change_id)` index it would look up every row
+    // of the space at a random place and sort them, at a cost that grows
+    // with the log (NOC-819).
+    #[test]
+    fn a_push_reads_the_log_in_its_own_order_from_where_it_starts() {
+        assert_eq!(
+            plan(UNCONFIRMED_BETWEEN),
+            "SEARCH log USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"
+        );
+    }
+
+    // Where a push ends is the log's last row, found without walking the
+    // space's rows (NOC-819).
+    #[test]
+    fn where_a_push_ends_is_found_without_walking_the_space() {
+        assert_eq!(plan(LAST_LOCAL_POSITION), "SEARCH log");
+    }
+}
