@@ -99,7 +99,8 @@ impl Spaces<'_> {
 }
 
 /// Creates a space of the model `model`: writes its genesis and the
-/// member's own key envelope into the log and folds them, on the device.
+/// member's own key envelope into the log and folds them, both or
+/// neither, on the device.
 /// The member is the space's first admin. The space id derives from the
 /// member and a random nonce. The app's spaces are of its lock's model,
 /// the account space of the model the SDK ships (`crate::account`).
@@ -162,10 +163,10 @@ pub(crate) fn create_space_with(
         generation,
         &ControlBody::new(BTreeSet::from([genesis.id()]), Entry::KeyEnvelope(sealed)),
     );
+    // Both are stored or neither is; the state is the space's only once
+    // they are (NOC-813).
     let mut state = SpaceState::new(space, member);
-    for change in [&genesis, &own] {
-        fold(&mut inner.view, &mut state.checks, change)?;
-    }
+    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own])?;
     inner.spaces.insert(space, state);
     crate::sync::wake(inner);
     Ok(space)
@@ -424,15 +425,21 @@ fn write_made(
         view,
         spaces,
         watchers,
+        member: secrets,
+        sync,
         ..
     } = inner;
     let state = spaces.get_mut(&space).expect("a writable space is held");
     // Each person this write drew gets its key first: its person-key
     // entry, folded before the content that is sealed under it (RFC
-    // 0003, "The person key").
-    let mut records = Vec::new();
+    // 0003, "The person key"), and its record, kept and put as soon as
+    // the entry is stored. When an entry is not stored, the space's
+    // state is what the log holds (NOC-813).
     for drawn in drawn {
-        records.push(person_key(view, state, space, &member, drawn)?);
+        if let Err(error) = person_key(view, state, sync.as_mut(), space, &member, drawn) {
+            state.read_again(view, space, secrets.key());
+            return Err(error);
+        }
     }
     let next = next::next(view, space, &state.checks, member.id());
     let generation = next.generation.expect("a writable space has a generation");
@@ -474,9 +481,6 @@ fn write_made(
         },
     );
     crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
-    if !records.is_empty() {
-        crate::sync::put_person_keys(inner, space, records);
-    }
     crate::sync::wake(inner);
     Ok(Written { change: id, ids })
 }
@@ -554,16 +558,18 @@ impl Space {
 
 /// Writes the person-key entry of the person `drawn`, under the space's
 /// current generation, folds it, and holds the key, which the view opens
-/// with from then on; returns the record to
-/// put at the relay's person-key store (RFC 0003, "The person key"; RFC
-/// 0007, "Keys and the person-key store").
+/// with from then on. Once the entry is stored, the device keeps its
+/// record and syncing puts it at the relay's person-key store, whatever
+/// happens to the write after it (RFC 0003, "The person key"; RFC 0007,
+/// "Keys and the person-key store"; NOC-813).
 fn person_key(
     view: &mut View,
     state: &mut SpaceState,
+    sync: Option<&mut crate::sync::SyncState>,
     space: ncdb_core::ids::SpaceId,
     member: &ncdb_core::keys::MemberKey,
     drawn: crate::personal::Drawn,
-) -> Result<crate::sync::Record, Error> {
+) -> Result<(), Error> {
     let id = drawn.person.person_key;
     let next = next::next(view, space, &state.checks, member.id());
     let generation = next.generation.expect("a writable space has a generation");
@@ -594,11 +600,17 @@ fn person_key(
         .map_err(storage)?;
     state.opened.insert(id);
     state.person_keys.insert(id, drawn.key);
-    Ok(crate::sync::Record {
+    let record = crate::sync::Record {
         person_key: id,
         generation,
         writer: member.id().0,
         wrapped: wrapped.to_vec(),
         signature,
-    })
+    };
+    crate::sync::put_person_key(view, state, sync, space, record);
+    Ok(())
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "space_store_tests.rs"]
+pub(crate) mod store_tests;

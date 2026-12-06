@@ -125,11 +125,7 @@ pub(crate) fn commit(
 ) -> Result<(), Error> {
     let written_at = crate::clock::now_millis();
     if let Err(error) = view.receive_all_own(frames, &mut state.checks, written_at) {
-        let held = std::mem::take(&mut state.person_keys);
-        let bad = std::mem::take(&mut state.bad_person_key_records);
-        *state = SpaceState::from_log(view, space, secrets.key());
-        state.person_keys = held;
-        state.bad_person_key_records = bad;
+        state.read_again(view, space, secrets.key());
         return Err(storage(error));
     }
     state.forget_shredded(view, space).map_err(storage)?;

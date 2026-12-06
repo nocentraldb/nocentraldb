@@ -191,6 +191,18 @@ impl SpaceState {
         }
         state
     }
+
+    /// Reads the state again from the log of `space` after a store that
+    /// failed in SQLite, so the checks hold what the log holds (NOC-813).
+    /// The person keys held in memory stay, as their records do, and so do
+    /// the writers whose records failed.
+    pub(crate) fn read_again(&mut self, view: &View, space: CoreSpaceId, member: MemberKey) {
+        let held = std::mem::take(&mut self.person_keys);
+        let bad = std::mem::take(&mut self.bad_person_key_records);
+        *self = SpaceState::from_log(view, space, member);
+        self.person_keys = held;
+        self.bad_person_key_records = bad;
+    }
 }
 
 /// The name of the database's SQLite file in the directory of
