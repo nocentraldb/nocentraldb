@@ -28,6 +28,7 @@ mod erasures;
 mod fake;
 mod follow;
 pub(crate) mod gate;
+mod inline_files;
 mod join;
 mod keys_relay;
 mod large;

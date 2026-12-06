@@ -1,0 +1,6 @@
+{
+  "id": "ts.storedFileNotBuilt",
+  "kind": "ts",
+  "text": "{path}: nc.file() without inline: true declares a stored file, which is not built yet; with inline: true it holds a file of at most 256 KiB in the log (RFC 0022).",
+  "when": "ncdb model build, on a model with nc.file() without the option inline: a stored file, which RFC 0022 designs and which comes with its build."
+}

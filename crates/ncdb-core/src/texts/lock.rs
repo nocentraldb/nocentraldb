@@ -74,6 +74,13 @@ pub(crate) fn lock_not_json(error: impl std::fmt::Display) -> String {
     format!("not valid JSON: {error}")
 }
 
+/// `lockExpectedInline`: After the JSON path of the value at fault, when the
+/// lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
+/// error.lockRefused) or the schema's description (cli.descriptionUnreadable)
+/// cannot be read: a file field's inline is something other than true.
+pub(crate) const LOCK_EXPECTED_INLINE: &str =
+    "expected true or no inline";
+
 /// `lockUnknownFormat`: After the JSON path of the value at fault, when the
 /// lock (`ncdb model build`, `ncdb model check`, cli.cannotBeRead; opening,
 /// error.lockRefused) or the schema's description (cli.descriptionUnreadable)

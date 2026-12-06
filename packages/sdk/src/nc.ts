@@ -206,7 +206,8 @@ export type Unknown = { unknown: string };
  * the app"): every field optional, without the deprecated ones. A choice
  * reads as its options or `Unknown`, an `nc.int` as a `number`, an
  * `nc.date` as a `"YYYY-MM-DD"` string, an `nc.timestamp` as a `Date`, a set as
- * an array, a link as an object id, a reference as `{ space, id }`
+ * an array, a link as an object id, a reference as `{ space, id }`, an inline
+ * file as `{ bytes, name, type, size }`
  * (RFC 0009, "Get by id").
  */
 export type Infer<C extends Collection<Fields, boolean>> =
@@ -253,6 +254,14 @@ type SpaceId = string;
 
 /** A reference as the app reads it: the target's space id and object id, without its state (RFC 0009, "Get by id"). */
 type Target = { space: SpaceId; id: ObjectId };
+
+/** An inline file as the app reads it: its bytes, its name if it has one, its media type and its length in bytes (RFC 0009, "Get by id"; Carsten, 2026-12-05, NOC-804). A write takes `{ bytes, name, type }`, `name` and `type` optional. */
+type InlineFile = {
+  bytes: Uint8Array;
+  name?: string;
+  type: string;
+  size: number;
+};
 
 /** The field with this state; each modifier returns a new field. */
 const field = <T>(state: FieldState): Field<T> => {
@@ -474,6 +483,11 @@ export const richText = Object.assign(
     edit,
   },
 );
+/** A file. With `inline: true`, an inline file: at most 256 KiB, in the log, so every member of the space holds it, read as `{ bytes, name, type, size }` and written as `{ bytes, name, type }`, `type` "application/octet-stream" when left out; a larger one is refused with `fileTooLarge` (RFC 0022, "The inline file"). Without it, a stored file, which is not built yet: `ncdb model build` refuses it. */
+export const file = (options?: { inline?: boolean }): Field<InlineFile> =>
+  options?.inline === true
+    ? field({ spec: { kind: "basic", type: "ncdb/file", inline: true } })
+    : field({ spec: { kind: "storedFile" } });
 /** A stream: reserved, its field type belongs to a later RFC. */
 export const stream = (): Field<never> =>
   field({ spec: { kind: "reserved", name: "nc.stream" } });

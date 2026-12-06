@@ -17,6 +17,7 @@ use ncdb_plugin::Data;
 use crate::date::{Date, Timestamp};
 use crate::error::{Error, ErrorCode};
 use crate::id::{ObjectId, SpaceId};
+use crate::inline_file::InlineFile;
 
 /// A value to write into a field, or one read from it.
 #[derive(Clone, PartialEq)]
@@ -32,6 +33,8 @@ pub(crate) enum Repr {
     Date(Date),
     /// A point in time to the millisecond, in UTC.
     Timestamp(Timestamp),
+    /// An inline file (RFC 0022, "The inline file").
+    InlineFile(InlineFile),
     Id(ObjectId),
     /// A reference: the target's space id and object id (RFC 0004,
     /// "References").
@@ -177,6 +180,12 @@ impl From<Timestamp> for Value {
     }
 }
 
+impl From<InlineFile> for Value {
+    fn from(file: InlineFile) -> Value {
+        Value(Repr::InlineFile(file))
+    }
+}
+
 impl From<Reference> for Value {
     fn from(reference: Reference) -> Value {
         Value(Repr::Ref(reference))
@@ -218,6 +227,7 @@ read_as!(f64, crate::texts::part::KIND_FLOAT, Repr::Float(x) => *x);
 read_as!(bool, crate::texts::part::KIND_BOOLEAN, Repr::Boolean(b) => *b);
 read_as!(Date, crate::texts::part::KIND_DATE, Repr::Date(day) => *day);
 read_as!(Timestamp, crate::texts::part::KIND_TIMESTAMP, Repr::Timestamp(point) => *point);
+read_as!(InlineFile, crate::texts::part::KIND_INLINE_FILE, Repr::InlineFile(file) => file.clone());
 read_as!(ObjectId, crate::texts::part::KIND_OBJECT_ID, Repr::Id(id) => *id);
 read_as!(Reference, crate::texts::part::KIND_REFERENCE, Repr::Ref(reference) => *reference);
 read_as!(&'a [Value], crate::texts::part::KIND_LIST, Repr::List(elements) => elements.as_slice());
@@ -249,6 +259,7 @@ impl Value {
             Repr::Boolean(b) => cbor::Value::Bool(*b),
             Repr::Date(day) => integer(day.days()),
             Repr::Timestamp(point) => integer(point.as_millis()),
+            Repr::InlineFile(file) => file.to_cbor(),
             Repr::Id(id) => ncdb_core::link::value(id.0),
             Repr::Ref(reference) => ncdb_core::reference::value(Target {
                 space: reference.space.0,
@@ -295,6 +306,7 @@ impl Value {
         match kind {
             Kind::Date => Date::from_days(n()?).map(Value::from),
             Kind::Timestamp => Timestamp::from_millis(n()?).ok().map(Value::from),
+            Kind::InlineFile => InlineFile::from_cbor(value).map(Value::from),
             _ => Value::from_cbor(value, false),
         }
     }
@@ -307,6 +319,8 @@ impl Value {
             (Repr::Clear, _) => true,
             (Repr::Date(_), Kind::Date) | (Repr::Timestamp(_), Kind::Timestamp) => true,
             (Repr::Date(_) | Repr::Timestamp(_), _) | (_, Kind::Date | Kind::Timestamp) => false,
+            (Repr::InlineFile(_), Kind::InlineFile) => true,
+            (Repr::InlineFile(_), _) | (_, Kind::InlineFile) => false,
             _ => true,
         }
     }

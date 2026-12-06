@@ -1,0 +1,6 @@
+{
+  "id": "part.kindInlineFile",
+  "kind": "part",
+  "text": "an inline file",
+  "when": "What the read asked for, in fieldDoesNotHold: an inline file (InlineFile)."
+}
