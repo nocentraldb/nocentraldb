@@ -163,6 +163,13 @@ pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::f
     format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
 }
 
+/// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
+/// that sets an inline file's field (nc.file({ inline: true })), when the file
+/// is larger than 256 KiB (RFC 0022, "The inline file").
+pub(crate) fn file_too_large(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("an inline file holds at most {limit} bytes (256 KiB); this one holds {size}, so nothing was written")
+}
+
 /// `noSuchCollection` (notFound): A read or a write that names a collection the
 /// model does not have.
 pub(crate) fn no_such_collection(collection: impl std::fmt::Display) -> String {

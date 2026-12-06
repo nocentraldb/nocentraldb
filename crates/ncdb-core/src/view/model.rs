@@ -455,6 +455,7 @@ fn describe(kind: &Kind) -> Value {
         Kind::Boolean => Value::Unsigned(3),
         Kind::Date => Value::Unsigned(4),
         Kind::Timestamp => Value::Unsigned(5),
+        Kind::InlineFile => Value::Unsigned(6),
         Kind::Choice(options) => {
             Value::Array(options.iter().map(|o| Value::Text(o.clone())).collect())
         }

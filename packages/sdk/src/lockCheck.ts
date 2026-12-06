@@ -24,9 +24,10 @@ const vocabularyShape = (vocabulary: Json): Json => {
   return shaped.nodes.length + shaped.marks.length === 0 ? undefined : shaped;
 };
 
-/** What a field's type is in the lock and in the model's description: the type, with its options, targets, element, person and vocabulary. */
+/** What a field's type is in the lock and in the model's description: the type, with its options, targets, element, person, vocabulary and, for a file, whether it is inline. */
 const shape = (field: Record<string, Json>): Json => ({
   type: field.type,
+  inline: field.inline,
   options: field.options,
   targets: field.targets,
   of: field.of,

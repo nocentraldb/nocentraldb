@@ -1,0 +1,7 @@
+{
+  "id": "ts.notAnInlineFile",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "{collection}.{field} takes an inline file: an object of bytes, a Uint8Array, and name and type, each a text that may be left out",
+  "when": "A write (space.write and its shorthands) into an nc.file with inline: true field of a value that is not such an object, before the core."
+}

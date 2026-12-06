@@ -93,7 +93,14 @@ type ReferenceForms = {
 type Write<T> = [T] extends [readonly (infer E)[] | undefined] ? Elements<E> : [T] extends [{
     space: Id;
     id: Id;
-} | undefined] ? Exclude<T, undefined> | ReferenceForms | null : Exclude<T, undefined> | null;
+} | undefined] ? Exclude<T, undefined> | ReferenceForms | null : [T] extends [{
+    bytes: Uint8Array;
+} | undefined] ? InlineFileWrite | null : Exclude<T, undefined> | null;
+type InlineFileWrite = {
+    bytes: Uint8Array;
+    name?: string;
+    type?: string;
+};
 type FieldsOf<C> = C extends {
     readonly "nc.collection": infer F;
 } ? F : never;
@@ -635,6 +642,12 @@ type Target = {
     space: SpaceId;
     id: ObjectId;
 };
+type InlineFile = {
+    bytes: Uint8Array;
+    name?: string;
+    type: string;
+    size: number;
+};
 export declare function model<C extends Record<string, Collection<Fields, boolean>>>(collections: C): InModel<Visible<C>, C>;
 export declare function collection<F extends Fields, const I extends Indexes = Record<never, never>>(fields: F, options?: {
     computed?: Record<string, Named>;
@@ -673,6 +686,9 @@ export declare const richText: ((options?: {
     fromMarkdown: typeof fromMarkdown;
     edit: typeof edit;
 };
+export declare const file: (options?: {
+    inline?: boolean;
+}) => Field<InlineFile>;
 export declare const stream: () => Field<never>;
 export declare const reach: (..._args: unknown[]) => Named;
 export declare const view: (..._args: unknown[]) => Named;

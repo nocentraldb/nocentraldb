@@ -174,8 +174,17 @@ impl Encoding for BasicValue {
         write_arguments(op)
     }
 
+    /// An inline file's map with a "must understand" key this member does
+    /// not know, 5 to 63, parks as an unknown argument (RFC 0004, "Inline
+    /// files"), as an argument key would.
     fn decode(&self, operation: &Operation, origin: Origin) -> Result<Write, OperationParkReason> {
-        decode_write(operation, origin)
+        let write = decode_write(operation, origin)?;
+        if self.kind == crate::basic::Kind::InlineFile
+            && crate::basic::unknown_file_key(&write.value)
+        {
+            return Err(OperationParkReason::UnknownArgument);
+        }
+        Ok(write)
     }
 }
 

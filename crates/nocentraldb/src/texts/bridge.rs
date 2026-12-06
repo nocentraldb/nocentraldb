@@ -59,6 +59,12 @@ pub(crate) const NOT_AFIELD_VALUE: &str =
 pub(crate) const TAURI_KEY_STORE_UNAVAILABLE: &str =
     "the platform keystore is unavailable: on Linux, a Tauri app needs a running Secret Service, such as GNOME Keyring or KWallet, and in a Flatpak its manifest grants org.freedesktop.secrets";
 
+/// `bridgeNotAnInlineFile` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write into an nc.file({ inline: true }) field of a value
+/// that is neither such a map nor null.
+pub(crate) const NOT_AN_INLINE_FILE: &str =
+    "an inline file is a map of bytes, a byte string, and optionally name and type, each a text";
+
 /// `bridgePairingAnswers` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: account.acceptPairing (request.accept) given answers that
 /// are not two words at two different positions from 1 to 32.

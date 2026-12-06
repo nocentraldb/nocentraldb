@@ -61,6 +61,9 @@ impl Site<'_> {
         let invalid = || self.invalid();
         match (field, state, intent) {
             (Field::Basic(basic), FieldState::Basic(state), Intent::Set(value)) => {
+                if let Repr::InlineFile(file) = &value.0 {
+                    file.check()?;
+                }
                 if !value.fits(&basic.kind) {
                     return Err(invalid());
                 }
