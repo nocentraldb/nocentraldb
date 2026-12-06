@@ -63,8 +63,8 @@ pub enum Order {
     /// misses changes of the other.
     Concurrent,
     /// This copy cannot tell: it does not hold a change one of them names,
-    /// or the walk between them needs a dependency it does not hold. After
-    /// sync the same call may answer.
+    /// or the walk between them needs a dependency it does not hold, or
+    /// holds parked or rejected. After sync the same call may answer.
     Unknown,
 }
 
@@ -104,7 +104,10 @@ impl Space {
     }
 
     /// How version `a` stands to version `b`, from the changes this copy
-    /// holds: two members that hold the same changes answer the same.
+    /// holds: two members that folded the same changes answer the same. A
+    /// copy that holds one of the changes it needs parked or rejected
+    /// answers `Unknown` until it folds it; it never answers otherwise
+    /// than a copy that folded it.
     /// A version of another space is refused with `InvalidValue`, and a
     /// space this copy no longer holds with `NotFound`.
     pub async fn compare(&self, a: &Version, b: &Version) -> Result<Order, Error> {

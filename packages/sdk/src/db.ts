@@ -173,7 +173,7 @@ export interface Space {
    */
   version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
   /**
-   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold; after sync the same call may answer.
+   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds parked or rejected; after sync the same call may answer. Two members that folded the same changes answer the same.
    * A version of another space, or a text that is no version, is refused with `invalidValue`.
    */
   compare(
