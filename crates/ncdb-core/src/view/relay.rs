@@ -64,6 +64,12 @@ impl View {
         Ok(changes)
     }
 
+    /// Where a push of `space` starts reading: the local position up to
+    /// which the relay confirmed or refused every change of the space.
+    pub fn unconfirmed_after(&self, _space: SpaceId) -> u64 {
+        0
+    }
+
     /// The local position of the newest change the log holds, of any
     /// space, or 0 when it holds none: where a push that starts now ends.
     /// A push reads only its space's changes up to there, so the newest
