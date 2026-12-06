@@ -19,6 +19,7 @@ use super::diff::{self, write_blocks};
 use super::kept;
 use super::lookup::{self, Match, Parts};
 use super::parse::{Read, read};
+use super::split;
 use super::view::{self, Block, Old, blocks_eq};
 use super::{Anchored, Error};
 
@@ -65,6 +66,9 @@ pub(super) fn one(
             if !blocks_eq(&held, &read_back.blocks) {
                 return Err(unsupported);
             }
+            let quote = kept::masked(found.range.start - region.start, &old_tags)
+                ..kept::masked(found.range.end - region.start, &old_tags);
+            split::mark(&mut touched, &read_back.offsets, &quote);
             let new = read(&kept::mask(&replaced, &new_tags), &units).ok_or(unsupported)?;
             let new = links(new, &read_back.ncdb, k)?;
             diff::blocks(&mut txn, root, &touched, &new, old[found.first].index)

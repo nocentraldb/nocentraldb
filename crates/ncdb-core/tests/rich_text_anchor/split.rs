@@ -15,8 +15,7 @@ use crate::doc::{m, p, t};
 use crate::rich_text_support::type_text;
 use crate::support::{Agent, Edit, Field, edited, holds, replace};
 
-const MENTION: &str =
-    "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
+const MENTION: &str = "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
 
 /// Makes `edits` on a field that holds `Ask about it.`; the Markdown after
 /// and how many characters the edit deleted.
@@ -116,7 +115,10 @@ fn the_rewritten_side_keeps_its_marks_also_those_markdown_does_not_show() {
     assert_eq!(
         edited(
             &mut field,
-            &[replace("**Ask** about", &format!("**Ask** {MENTION} about"))]
+            &[replace(
+                "**Ask** about",
+                &format!("**Ask** {MENTION} about")
+            )]
         ),
         Ok(format!("**Ask** {MENTION} about it."))
     );
