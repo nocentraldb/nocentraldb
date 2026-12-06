@@ -171,6 +171,8 @@ pub struct HowItWorks;
 #[cfg(test)]
 mod agent_tests;
 #[cfg(test)]
+mod causal_tests;
+#[cfg(test)]
 mod clear_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delete_tests;
