@@ -372,3 +372,68 @@ fn a_change_one_member_folds_and_another_parks_as_another_model_compares_unknown
     assert_eq!(compare(&parking, &of_parking, &of_folding), Order::Unknown);
     assert_eq!(compare(&folding, &of_parking, &of_folding), Order::Before);
 }
+
+/// Three changes, the middle one of MODEL: the first and the last write
+/// `A`, the middle `B`; each depends on the one before.
+fn three_with_a_parked_middle() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    use ncdb_core::change::WriterModel;
+    let first = change(1, 1, &[], vec![set_title(A)]);
+    let mut payload = Payload::new(Hlc(2), [id(&first)].into(), vec![set_title(B)]);
+    payload.set_writer_model(WriterModel {
+        id: MODEL,
+        version: 1,
+    });
+    let middle = frame(sealed_header(1, 2, 0, payload.encode()), GOOD);
+    let last = change(1, 3, &[&middle], vec![set_title(A)]);
+    (first, middle, last)
+}
+
+/// A member whose lock is of another model, which parks a change of MODEL
+/// whole, that receives `frames`.
+fn parking(frames: &[&[u8]]) -> Member {
+    let mut m = copy(&[]);
+    let mut fold = OtherModel::default();
+    for frame in frames {
+        m.log
+            .receive(frame, &mut m.control, &mut fold)
+            .expect("appended");
+    }
+    m
+}
+
+#[test]
+fn a_comparison_that_cannot_see_past_a_parked_change_answers_unknown_on_that_member() {
+    let (first, middle, last) = three_with_a_parked_middle();
+    let folding = copy(&[&first, &middle, &last]);
+    let parks = parking(&[&first, &middle, &last]);
+    let of_folding = version(&folding, &[A]);
+    let of_parking = version(&parks, &[A]);
+    assert_eq!(changes(&of_folding), vec![id(&last)]);
+    // The parking member cannot see that the first change lies behind the
+    // last: its version names both.
+    assert_eq!(changes(&of_parking).len(), 2);
+
+    assert_eq!(compare(&folding, &of_parking, &of_folding), Order::Equal);
+    assert_eq!(compare(&parks, &of_parking, &of_folding), Order::Unknown);
+    assert_eq!(compare(&parks, &of_folding, &of_parking), Order::Unknown);
+}
+
+#[test]
+fn equal_versions_that_name_a_parked_change_answer_unknown() {
+    let (first, middle, _) = three_with_a_parked_middle();
+    let naming_middle: Version = {
+        let mut bytes = SPACE.0.to_vec();
+        bytes.extend_from_slice(&id(&middle).0);
+        format!("v1.{}", base64url(&bytes)).parse().unwrap()
+    };
+    let parks = parking(&[&first, &middle]);
+    assert_eq!(
+        compare(&parks, &naming_middle, &naming_middle),
+        Order::Unknown
+    );
+    let folding = copy(&[&first, &middle]);
+    assert_eq!(
+        compare(&folding, &naming_middle, &naming_middle),
+        Order::Equal
+    );
+}
