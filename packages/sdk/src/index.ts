@@ -12,6 +12,8 @@ export type {
   RichTextReading,
   RichTextVersion,
 } from "./anchored.ts";
+/** The causal version of objects that `space.version` gives and `space.compare` takes (RFC 0009, "The causal version of objects"; NOC-827). */
+export type { Version } from "./causal.ts";
 /** The TypeScript types of a database, a space and a transaction (RFC 0009, "Public names"; Carsten, 2026-11-12, NOC-274). */
 /** The TypeScript types of a query and its page (RFC 0009, "Public names"; NOC-176 slice 2). */
 export type { Db, Page, Query, Space, Tx } from "./db.ts";

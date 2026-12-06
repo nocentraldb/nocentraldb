@@ -167,6 +167,19 @@ export interface Space {
     /** Takes the provisional erasure `shred` back within its 7 days, and gives `takenBack`: only an admin of the performer's account may, others are refused with `notAllowed`; a shred that is final, decided or not of this space is refused with `invalidValue` (RFC 0009, "Erasing a person"; Carsten, 2026-11-15, NOC-326). */
     takeBack(shred: string): Promise<import("./members.ts").Notice>;
   };
+  /**
+   * The causal version of the objects with these ids in this space (RFC 0009, "The causal version of objects"): of the changes this copy folded that write one of them, those that no other of them happened after. A change writes an object when it creates, updates, deletes or restores it, or holds any operation on one of its fields. An id this copy holds no change of adds nothing, so objects with no change give the empty version.
+   * It covers the objects named, not those they link or reference, and only the changes this copy holds; a change the copy holds but did not fold, parked or rejected, counts for nothing. Each call walks the space's log.
+   */
+  version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
+  /**
+   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold; after sync the same call may answer.
+   * A version of another space, or a text that is no version, is refused with `invalidValue`.
+   */
+  compare(
+    a: import("./causal.ts").Version,
+    b: import("./causal.ts").Version,
+  ): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
   /** What this space holds that a read does not show, as a report (RFC 0009, "Sync and status"). */
   readonly status: {
     /** The report as it is now. */
