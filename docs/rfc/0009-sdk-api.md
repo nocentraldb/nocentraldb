@@ -321,6 +321,8 @@ await project.compare(summary.covers, now);      // "before": the notes changed 
 - **It refuses** a version of another space, and a text that is no version, with `invalidValue`.
 - **Its cost.** The member computes a version from the dependencies it holds already: the change format, the log and what the relay sees do not change. `version` reads an index of the changes that write each object, which the core keeps beside the log and can rebuild from it. `compare` walks the dependencies back from the newer version until it reaches the changes of the other, so it costs as many changes as lie between them. Neither is meant for every read of a list.
 
+The names `space.version`, `space.compare`, `Version` and `Order`, the answers, the version's text and the answer `"unknown"` are proposals that wait for the owner (NOC-815).
+
 **What it does not do.**
 
 - It covers the objects whose ids the app names, not the objects they link or reference: an app that derives from those as well names their ids too.
