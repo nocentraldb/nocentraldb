@@ -279,7 +279,6 @@ It runs the SDK API of [RFC 0009](0009-sdk-api.md) through the bridge of the bro
 - **2026-11-29 · The gate skips the plugin on Linux without the WebKitGTK headers, and the plugin's own CI job runs it on three platforms.** ([decision](../../factory/decisions/2026-11-29-NOC-674-the-gate-skips-the-tauri-plugin-on-linux-without-the-webkitgtk-headers-and-its-own-ci-job-runs-it-on-three-platforms.md))
 - **2026-11-29 · In a Tauri app the rich-text binding uses the page outbox of NOC-655 on a reload or a navigation, and a window's close and a quit still wait at most 1 s.** ([decision](../../factory/decisions/2026-11-29-NOC-674-a-tauri-app-keeps-a-reload-s-rich-text-edit-in-the-page-outbox-and-still-holds-a-close-for-at-most-1-s.md))
 - **2026-12-01 · `Builder::key_files(dir)` keeps the databases' keys in files instead of the keystore, for an app's tests and CI.** ([decision](../../factory/decisions/2026-12-01-NOC-531-the-tauri-plugin-keeps-keys-in-files-with-builder-key-files.md))
-- **2026-12-02 · The plugin's third command, `delete_database`, is in `nocentraldb:default`, and a key file sits at `<dir>/<name>.keys`.** ([decision](../../factory/decisions/2026-12-02-NOC-751-deletedatabase-takes-a-required-name-deletes-a-named-key-file-refuses-an-open-database-and-needs-a-keystore.md))
 
 ## History
 
