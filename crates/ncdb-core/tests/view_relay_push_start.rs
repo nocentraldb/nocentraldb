@@ -61,8 +61,8 @@ fn confirm(view: &mut View, space: &Space, changes: &[Change]) {
 /// after where it starts.
 fn read(view: &mut View, space: &Space) -> Vec<u64> {
     let after = view.unconfirmed_after(space.space);
-    let through = view.last_local_position().unwrap();
-    view.unconfirmed_between(space.space, after, through, 64)
+    let through = view.newest_local_position().unwrap();
+    view.unconfirmed_to_push(space.space, after, through, 64)
         .unwrap()
         .into_iter()
         .map(|(position, _)| position)
@@ -147,7 +147,7 @@ fn a_read_that_starts_after_unconfirmed_changes_leaves_the_start_where_it_is() {
 
     // The second page of a push starts after the first page's changes,
     // which are still unconfirmed.
-    let read = view.unconfirmed_between(space.space, 4, 6, 64).unwrap();
+    let read = view.unconfirmed_to_push(space.space, 4, 6, 64).unwrap();
 
     assert!(read.is_empty());
     assert_eq!(view.unconfirmed_after(space.space), 0);

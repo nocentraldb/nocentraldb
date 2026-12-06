@@ -45,7 +45,7 @@ pub(super) fn bounds(inner: &mut Inner, space: SpaceId) -> Result<Bounds, ViewEr
     again::check(inner, space)?;
     Ok(Bounds {
         after: inner.view.unconfirmed_after(space),
-        through: inner.view.last_local_position()?,
+        through: inner.view.newest_local_position()?,
     })
 }
 
@@ -61,7 +61,7 @@ pub(super) fn next(
 ) -> Result<Page, ViewError> {
     let read = inner
         .view
-        .unconfirmed_between(space, after, through, wire::MAX_PUSH)?;
+        .unconfirmed_to_push(space, after, through, wire::MAX_PUSH)?;
     let last = read.len() < wire::MAX_PUSH;
     let mut positions = Vec::with_capacity(read.len());
     let mut ids = Vec::with_capacity(read.len());

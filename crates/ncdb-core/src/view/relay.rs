@@ -40,12 +40,8 @@ impl View {
     /// after the position `after` and up to `through`. A push walks the
     /// unconfirmed changes this way, a push at a time, so it never holds
     /// all of them at once (NOC-519).
-    ///
-    /// A read that starts at or before [`View::unconfirmed_after`] moves
-    /// it forward: up to the first change it found, or up to `through`
-    /// when it found none.
     pub fn unconfirmed_between(
-        &mut self,
+        &self,
         space: SpaceId,
         after: u64,
         through: u64,
@@ -65,8 +61,21 @@ impl View {
                 Change::decode(&frame).map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
             changes.push((at, change));
         }
-        drop(rows);
-        drop(statement);
+        Ok(changes)
+    }
+
+    /// What a push of `space` reads next: [`View::unconfirmed_between`],
+    /// which a read that starts at or before [`View::unconfirmed_after`]
+    /// moves forward, up to the first change it found, or up to `through`
+    /// when it found none (NOC-819).
+    pub fn unconfirmed_to_push(
+        &mut self,
+        space: SpaceId,
+        after: u64,
+        through: u64,
+        limit: usize,
+    ) -> Result<Vec<(u64, Change)>, Error> {
+        let changes = self.unconfirmed_between(space, after, through, limit)?;
         if after <= self.unconfirmed_after(space) {
             let done = changes.first().map_or(through, |(at, _)| at - 1);
             let start = self.unconfirmed_after.entry(space).or_insert(0);
@@ -78,11 +87,21 @@ impl View {
     /// Where a push of `space` starts reading: a local position up to
     /// which the relay confirmed or refused every change of the space, so
     /// a push reads only what came since, not the space's whole log
-    /// (NOC-819). The view keeps it in memory: a read moves it forward
-    /// ([`View::unconfirmed_between`]), a change that becomes unconfirmed
+    /// (NOC-819). The view keeps it in memory: a push's read moves it
+    /// forward ([`View::unconfirmed_to_push`]), a change that becomes unconfirmed
     /// again moves it back, and a view opened again starts at 0.
     pub fn unconfirmed_after(&self, space: SpaceId) -> u64 {
         self.unconfirmed_after.get(&space).copied().unwrap_or(0)
+    }
+
+    /// The local position of the newest change the log of `space` holds,
+    /// or 0 when it holds none. It walks the space's rows; a push ends at
+    /// [`View::newest_local_position`] instead (NOC-819).
+    pub fn last_local_position(&self, space: SpaceId) -> Result<u64, Error> {
+        let last: Option<i64> = self
+            .conn
+            .query_row(LAST_LOCAL_POSITION, [space.0], |row| row.get(0))?;
+        Ok(last.and_then(|p| u64::try_from(p).ok()).unwrap_or(0))
     }
 
     /// The local position of the newest change the log holds, of any
@@ -90,10 +109,10 @@ impl View {
     /// A push reads only its space's changes up to there, so the newest
     /// change of all serves every space, and SQLite finds it at the end of
     /// the table without walking the space's rows (NOC-819).
-    pub fn last_local_position(&self) -> Result<u64, Error> {
+    pub fn newest_local_position(&self) -> Result<u64, Error> {
         let last: Option<i64> = self
             .conn
-            .query_row(LAST_LOCAL_POSITION, [], |row| row.get(0))?;
+            .query_row(NEWEST_LOCAL_POSITION, [], |row| row.get(0))?;
         Ok(last.and_then(|p| u64::try_from(p).ok()).unwrap_or(0))
     }
 
@@ -343,8 +362,11 @@ const UNCONFIRMED_BETWEEN: &str = "SELECT local_position, frame FROM log NOT IND
      AND relay_position IS NULL AND relay_refusal IS NULL
      ORDER BY local_position LIMIT ?4";
 
+/// The local position of the newest change of the space `?1`.
+const LAST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log WHERE space_id = ?1";
+
 /// The local position of the newest change the log holds, of any space.
-const LAST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log";
+const NEWEST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log";
 
 /// The highest position `c` such that `positions` holds every position
 /// from 1 to `c`, in any order and with repeats. `c` cannot exceed the
@@ -375,7 +397,7 @@ mod tests {
     use rusqlite::types::Null;
     use rusqlite::{Connection, params_from_iter};
 
-    use super::{LAST_LOCAL_POSITION, UNCONFIRMED_BETWEEN};
+    use super::{NEWEST_LOCAL_POSITION, UNCONFIRMED_BETWEEN};
 
     /// How SQLite runs `sql` on the view's fixed tables.
     fn plan(sql: &str) -> String {
@@ -407,6 +429,6 @@ mod tests {
     // space's rows (NOC-819).
     #[test]
     fn where_a_push_ends_is_found_without_walking_the_space() {
-        assert_eq!(plan(LAST_LOCAL_POSITION), "SEARCH log");
+        assert_eq!(plan(NEWEST_LOCAL_POSITION), "SEARCH log");
     }
 }
