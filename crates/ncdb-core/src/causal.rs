@@ -139,6 +139,31 @@ fn walk(
     }
 }
 
+/// The dependencies of each folded sealed change of `log`, and each
+/// control change it holds with none: a control change depends only on
+/// control changes (RFC 0008, "The control bodies"), so no sealed change
+/// lies behind it, and a walk that reaches it stops there instead of
+/// taking it for a gap.
+fn held(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+) -> BTreeMap<ChangeId, BTreeSet<ChangeId>> {
+    let mut dependencies: BTreeMap<ChangeId, BTreeSet<ChangeId>> = log
+        .controls()
+        .map(|(change, _)| (change.id(), BTreeSet::new()))
+        .collect();
+    for (id, _) in log.folded_sealed() {
+        let Some(change) = log.change(id, frames) else {
+            continue;
+        };
+        if let Ok(payload) = checks.open_folded(&change) {
+            dependencies.insert(id, payload.dependencies);
+        }
+    }
+    dependencies
+}
+
 /// How `a` stands to `b`, from what `log` holds. `checks` and `frames` are
 /// as for [`version`]. Refused when either names another space than the
 /// log's.
@@ -155,15 +180,7 @@ pub fn compare(
     if a.changes == b.changes {
         return Ok(Order::Equal);
     }
-    let mut dependencies = BTreeMap::new();
-    for (id, _) in log.folded_sealed() {
-        let Some(change) = log.change(id, frames) else {
-            continue;
-        };
-        if let Ok(payload) = checks.open_folded(&change) {
-            dependencies.insert(id, payload.dependencies);
-        }
-    }
+    let dependencies = held(log, checks, frames);
     if a.changes
         .iter()
         .chain(&b.changes)
