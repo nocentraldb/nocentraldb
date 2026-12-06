@@ -301,3 +301,74 @@ fn a_dependency_on_a_control_change_the_copy_holds_is_no_gap() {
     let only_left = version(&copy(&[&entry, &left]), &[A]);
     assert_eq!(compare(&m, &old, &only_left), Order::Concurrent);
 }
+
+/// The recorder of a member whose lock is of another model than `MODEL`.
+#[derive(Default)]
+struct OtherModel(Recorder);
+
+impl ncdb_core::receive::Fold for OtherModel {
+    fn model_id(&self) -> [u8; 16] {
+        [0x0f; 16]
+    }
+    fn knows_collection(&self, collection: &str) -> bool {
+        self.0.knows_collection(collection)
+    }
+    fn knows_field(&self, collection: &str, field: &str) -> bool {
+        self.0.knows_field(collection, field)
+    }
+    fn fold(
+        &mut self,
+        origin: ncdb_core::field_op::Origin,
+        operation: &Operation,
+    ) -> Result<(), ncdb_core::log::OperationParkReason> {
+        self.0.fold(origin, operation)
+    }
+    fn fold_object(&mut self, object: ObjectId, operation: &ncdb_core::object::ObjectOperation) {
+        self.0.fold_object(object, operation)
+    }
+    fn clear_field(&mut self, object: ObjectId, collection: &str, field: &str) {
+        self.0.clear_field(object, collection, field)
+    }
+    fn clear_object(&mut self, object: ObjectId) {
+        self.0.clear_object(object)
+    }
+}
+
+#[test]
+fn a_change_one_member_folds_and_another_parks_as_another_model_compares_unknown_there() {
+    use ncdb_core::change::WriterModel;
+    use ncdb_core::log::{ParkReason, State};
+    use ncdb_core::receive::Fold;
+
+    let first = change(1, 1, &[], vec![set_title(A)]);
+    let mut payload = Payload::new(Hlc(2), [id(&first)].into(), vec![set_title(A)]);
+    payload.set_writer_model(WriterModel {
+        id: MODEL,
+        version: 1,
+    });
+    let of_model = frame(sealed_header(1, 2, 0, payload.encode()), GOOD);
+
+    // A member of MODEL folds both changes.
+    let folding = copy(&[&first, &of_model]);
+    let of_folding = version(&folding, &[A]);
+    assert_eq!(changes(&of_folding), vec![id(&of_model)]);
+
+    // A member whose lock is of another model parks the second whole.
+    let mut parking = copy(&[]);
+    let mut fold = OtherModel::default();
+    assert_ne!(fold.model_id(), MODEL);
+    for frame in [&first, &of_model] {
+        parking
+            .log
+            .receive(frame, &mut parking.control, &mut fold)
+            .expect("appended");
+    }
+    assert_eq!(
+        parking.log.state(id(&of_model)),
+        Some(&State::Parked(ParkReason::AnotherModel))
+    );
+    let of_parking = version(&parking, &[A]);
+    assert_eq!(changes(&of_parking), vec![id(&first)]);
+    assert_eq!(compare(&parking, &of_parking, &of_folding), Order::Unknown);
+    assert_eq!(compare(&folding, &of_parking, &of_folding), Order::Before);
+}
