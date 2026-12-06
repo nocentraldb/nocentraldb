@@ -116,3 +116,28 @@ fn a_version_of_another_space_or_no_version_fails_with_invalid_value() {
     let no_ids = map(&[("space", space.clone()), ("ids", text("not a list"))]);
     assert_eq!(code(&mut bridge, "space.version", no_ids), "invalidValue");
 }
+
+/// A version the TypeScript SDK's core gives reads and compares in the
+/// Rust SDK, and one the Rust SDK gives in the TypeScript SDK's core: both
+/// give the same text for the same changes.
+#[test]
+fn a_version_of_one_sdk_compares_in_the_other() {
+    let mut bridge = opened();
+    let (space, id) = task(&mut bridge);
+    let of_ts = version(&mut bridge, &space, &[&id]);
+    let db = bridge.db.clone().expect("open");
+    let in_rust = super::now(db.spaces().get(as_text(&space).parse().unwrap())).unwrap();
+    let task: crate::ObjectId = as_text(&id).parse().unwrap();
+    let of_rust = super::now(in_rust.version(&[task])).unwrap();
+    assert_eq!(as_text(&of_ts), of_rust.to_string());
+
+    super::now(in_rust.update("tasks", task, [("title", crate::Value::from("in Rust"))])).unwrap();
+    let newer_in_rust = super::now(in_rust.version(&[task])).unwrap();
+    let read: crate::Version = as_text(&of_ts).parse().unwrap();
+    assert_eq!(
+        super::now(in_rust.compare(&read, &newer_in_rust)).unwrap(),
+        crate::Order::Before
+    );
+    let newer = text(&newer_in_rust.to_string());
+    assert_eq!(compare(&mut bridge, &space, &newer, &of_ts), "after");
+}
