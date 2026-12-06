@@ -174,7 +174,7 @@ fn a_text_that_is_no_version_is_refused() {
         format!("V1.{one}"),
         one.clone(),
         format!("v1.{one}="),
-        format!("v1.{}", one.replace('-', "+")),
+        format!("v1.{}+", &one[..one.len() - 1]),
         format!("v1.{}", &space[..20]),
         format!("v1.{short}"),
         format!("v1.{unsorted}"),
@@ -249,11 +249,12 @@ fn a_walk_that_needs_a_dependency_this_copy_does_not_hold_is_unknown() {
     let gap = change(1, 2, &[&first], vec![set_title(B)]);
     let last = change(2, 1, &[&gap], vec![set_title(A)]);
     let old = version(&copy(&[&first]), &[A]);
-    let m = copy(&[&first, &last]);
-    let new = version(&m, &[A]);
-    assert_eq!(compare(&m, &old, &new), Order::Unknown);
     let full = copy(&[&first, &gap, &last]);
+    let new = version(&full, &[A]);
+    assert_eq!(changes(&new), vec![id(&last)]);
     assert_eq!(compare(&full, &old, &new), Order::Before);
+    let m = copy(&[&first, &last]);
+    assert_eq!(compare(&m, &old, &new), Order::Unknown);
 }
 
 #[test]
