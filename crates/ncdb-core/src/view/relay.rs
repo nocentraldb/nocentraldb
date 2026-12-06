@@ -48,12 +48,7 @@ impl View {
         limit: usize,
     ) -> Result<Vec<(u64, Change)>, Error> {
         let position = |p: u64| i64::try_from(p).unwrap_or(i64::MAX);
-        let mut statement = self.conn.prepare(
-            "SELECT local_position, frame FROM log WHERE space_id = ?1
-             AND relay_position IS NULL AND relay_refusal IS NULL
-             AND local_position > ?2 AND local_position <= ?3
-             ORDER BY local_position LIMIT ?4",
-        )?;
+        let mut statement = self.conn.prepare(UNCONFIRMED_BETWEEN)?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut rows =
             statement.query(params![space.0, position(after), position(through), limit])?;
@@ -72,11 +67,9 @@ impl View {
     /// The local position of the newest change the log of `space` holds,
     /// or 0 when it holds none: where a push that starts now ends.
     pub fn last_local_position(&self, space: SpaceId) -> Result<u64, Error> {
-        let last: Option<i64> = self.conn.query_row(
-            "SELECT MAX(local_position) FROM log WHERE space_id = ?1",
-            [space.0],
-            |row| row.get(0),
-        )?;
+        let last: Option<i64> = self
+            .conn
+            .query_row(LAST_LOCAL_POSITION, [space.0], |row| row.get(0))?;
         Ok(last.and_then(|p| u64::try_from(p).ok()).unwrap_or(0))
     }
 
@@ -301,6 +294,16 @@ impl View {
         Ok(changes)
     }
 }
+
+/// The unconfirmed changes of a space `?1` after the local position `?2`
+/// and up to `?3`, at most `?4`, in local order.
+const UNCONFIRMED_BETWEEN: &str = "SELECT local_position, frame FROM log WHERE space_id = ?1
+     AND relay_position IS NULL AND relay_refusal IS NULL
+     AND local_position > ?2 AND local_position <= ?3
+     ORDER BY local_position LIMIT ?4";
+
+/// The local position of the newest change of the space `?1`.
+const LAST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log WHERE space_id = ?1";
 
 /// The highest position `c` such that `positions` holds every position
 /// from 1 to `c`, in any order and with repeats. `c` cannot exceed the
