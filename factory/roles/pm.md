@@ -99,7 +99,7 @@ When all of that holds, name the exception and the RFC sections you checked in a
 
 A PR that carries out a decision may be merged without the owner (owner, 2026-11-10, NOC-83). Check that:
 
-- It changes documentation only (`docs/`, the RFCs, the FAQ, the use cases), and nothing in `factory/GENESIS.md`, `README.md`, `factory/` or `.github/`. Its tests, if any, check that documentation.
+- It changes documentation only (`docs/`, the RFCs, the FAQ, the use cases), and nothing in `factory/GENESIS.md`, `README.md`, `factory/` or `.github/`. It may add new files to `factory/decisions/`, but only files that each record a decision the owner made, with its date and where it was made; it changes or removes none (owner, 2026-12-06). Its tests, if any, check that documentation.
 - Every change records a decision the owner made, with the date and where it was made (a ticket, the decision log, a merged RFC), or makes a text follow RFC text already merged on main. The PR names the source of each change, and you checked each one against it.
 - It decides nothing new and asks the owner nothing: no option is chosen that the owner did not choose, and no decision for the owner is left open in it.
 
