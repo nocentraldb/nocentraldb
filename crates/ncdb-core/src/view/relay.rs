@@ -64,12 +64,15 @@ impl View {
         Ok(changes)
     }
 
-    /// The local position of the newest change the log of `space` holds,
-    /// or 0 when it holds none: where a push that starts now ends.
-    pub fn last_local_position(&self, space: SpaceId) -> Result<u64, Error> {
+    /// The local position of the newest change the log holds, of any
+    /// space, or 0 when it holds none: where a push that starts now ends.
+    /// A push reads only its space's changes up to there, so the newest
+    /// change of all serves every space, and SQLite finds it at the end of
+    /// the table without walking the space's rows (NOC-819).
+    pub fn last_local_position(&self) -> Result<u64, Error> {
         let last: Option<i64> = self
             .conn
-            .query_row(LAST_LOCAL_POSITION, [space.0], |row| row.get(0))?;
+            .query_row(LAST_LOCAL_POSITION, [], |row| row.get(0))?;
         Ok(last.and_then(|p| u64::try_from(p).ok()).unwrap_or(0))
     }
 
@@ -296,14 +299,17 @@ impl View {
 }
 
 /// The unconfirmed changes of a space `?1` after the local position `?2`
-/// and up to `?3`, at most `?4`, in local order.
-const UNCONFIRMED_BETWEEN: &str = "SELECT local_position, frame FROM log WHERE space_id = ?1
+/// and up to `?3`, at most `?4`, in local order. It walks the table from
+/// `?2` in its own order: through the `(space_id, change_id)` index SQLite
+/// would look up every row of the space at a random place and sort them,
+/// at a cost that grows with the log (NOC-819).
+const UNCONFIRMED_BETWEEN: &str = "SELECT local_position, frame FROM log NOT INDEXED
+     WHERE local_position > ?2 AND local_position <= ?3 AND space_id = ?1
      AND relay_position IS NULL AND relay_refusal IS NULL
-     AND local_position > ?2 AND local_position <= ?3
      ORDER BY local_position LIMIT ?4";
 
-/// The local position of the newest change of the space `?1`.
-const LAST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log WHERE space_id = ?1";
+/// The local position of the newest change the log holds, of any space.
+const LAST_LOCAL_POSITION: &str = "SELECT MAX(local_position) FROM log";
 
 /// The highest position `c` such that `positions` holds every position
 /// from 1 to `c`, in any order and with repeats. `c` cannot exceed the

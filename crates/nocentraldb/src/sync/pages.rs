@@ -26,13 +26,13 @@ pub(super) struct Page {
 }
 
 /// Where a push of `space` that starts now ends: the local position of
-/// the newest change its log holds. A change written during the push waits
+/// the newest change the log holds. A change written during the push waits
 /// for the next one. A refused change the fold newly accepted since, after
 /// a control change the member wrote itself, is unconfirmed again first
 /// (RFC 0008, "How the relay applies the rules").
 pub(super) fn through(inner: &mut Inner, space: SpaceId) -> Result<u64, ViewError> {
     again::check(inner, space)?;
-    inner.view.last_local_position(space)
+    inner.view.last_local_position()
 }
 
 /// The next pushes of `space`: those of the changes the relay has neither
