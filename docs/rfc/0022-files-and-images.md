@@ -8,7 +8,7 @@ It builds on the relay of [RFC 0007](0007-relay.md), whose large changes already
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0022 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-12-05. Nothing is built yet. Inline files are built first, in the 0.5 line; stored files, the calls for an app's cache, the quota, the file deletion and `NcFile` wait until after hardening. [Follow-up tickets](#follow-up-tickets) is the build plan.
+**Status.** Decided, 2026-12-05. Inline files are built, in the 0.5 line; stored files, the calls for an app's cache, the quota, the file deletion and `NcFile` wait until after hardening. [Follow-up tickets](#follow-up-tickets) is the build plan.
 
 **At 0.1.** Not built. No release has a field for files, and rich text has no embeds; the [follow-up tickets](#follow-up-tickets) build them.
 

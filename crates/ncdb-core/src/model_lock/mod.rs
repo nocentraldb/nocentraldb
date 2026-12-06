@@ -239,6 +239,7 @@ pub struct Deprecation {
 ///         Kind::String | Kind::Int | Kind::Float | Kind::Boolean => false,
 ///         Kind::Choice(_) | Kind::Date | Kind::Timestamp | Kind::Set(_) => false,
 ///         Kind::Link(_) | Kind::Links(_) | Kind::Ref(_) | Kind::RichText => false,
+///         Kind::File { .. } => false,
 ///         Kind::Plugin { .. } => true,
 ///     }
 /// }
@@ -272,6 +273,14 @@ pub enum Kind {
     /// `ncdb/richText`, a shared document (RFC 0013, "The field in the
     /// schema and the lock"); its vocabulary is [`Field::vocabulary`].
     RichText,
+    /// `ncdb/file`, a file (RFC 0022, "Two building blocks"): with `inline`,
+    /// a file of at most 256 KiB whose bytes are the value; without it, a
+    /// stored file, which this core does not fold yet. The lock writes
+    /// `inline: true` only for an inline file, and `inline` never changes.
+    File {
+        /// The lock's key `inline`.
+        inline: bool,
+    },
     /// A plugin's field type: its id `<namespace>/<name>` and its options.
     Plugin {
         /// The type id.
@@ -331,12 +340,13 @@ impl Kind {
             Kind::Links(_) => "ncdb/links",
             Kind::Ref(_) => "ncdb/ref",
             Kind::RichText => "ncdb/richText",
+            Kind::File { .. } => "ncdb/file",
             Kind::Plugin { type_id, .. } => type_id,
         }
     }
 
     /// Whether the type is a basic value (string, int, float, boolean,
-    /// choice, day, point in time): the types that can be personal.
+    /// choice, day, point in time, file): the types that can be personal.
     pub fn is_basic(&self) -> bool {
         matches!(
             self,
@@ -347,13 +357,16 @@ impl Kind {
                 | Kind::Choice(_)
                 | Kind::Date
                 | Kind::Timestamp
+                | Kind::File { .. }
         )
     }
 
-    /// Whether an index can use the type: a basic value, a single link or
-    /// a reference.
+    /// Whether an index can use the type: a basic value other than a
+    /// file, a single link or a reference (RFC 0005, "Field types": a file
+    /// field cannot be indexed in v1).
     pub fn is_indexable(&self) -> bool {
-        self.is_basic() || matches!(self, Kind::Link(_) | Kind::Ref(_))
+        (self.is_basic() && !matches!(self, Kind::File { .. }))
+            || matches!(self, Kind::Link(_) | Kind::Ref(_))
     }
 
     /// The type as a person reads it: the id, and for a set its element's
@@ -361,6 +374,7 @@ impl Kind {
     pub fn describe(&self) -> String {
         match self {
             Kind::Set(element) => format!("ncdb/set of {}", element.type_id()), // notation
+            Kind::File { inline: true } => "ncdb/file, inline".to_owned(),      // notation
             other => other.type_id().to_owned(),
         }
     }

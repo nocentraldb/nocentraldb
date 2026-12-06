@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNotAnInlineFile",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "an inline file is a map of bytes, a byte string, and optionally name and type, each a text",
+  "when": "The bridge, on a request from the TypeScript SDK: a write into an nc.file({ inline: true }) field of a value that is neither such a map nor null."
+}

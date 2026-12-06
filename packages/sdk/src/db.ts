@@ -36,12 +36,17 @@ interface Elements<E> {
 /** What a reference field takes besides `{ space, id }` (RFC 0018, "One function, two cases"): an object the SDK read, of which it takes `$space` and `$id`, or a bare object id, which names the written object's own space. */
 type ReferenceForms = { readonly $space: Id; readonly $id: Id } | Id;
 
-/** What a write takes for a field that reads as `T`: the value, `null` to clear it, for a reference also `ReferenceForms`, or for a set or many links `nc.add` / `nc.remove`. */
+/** What a write takes for a field that reads as `T`: the value, `null` to clear it, for a reference also `ReferenceForms`, for an inline file `InlineFileWrite`, or for a set or many links `nc.add` / `nc.remove`. */
 type Write<T> = [T] extends [readonly (infer E)[] | undefined]
   ? Elements<E>
   : [T] extends [{ space: Id; id: Id } | undefined]
     ? Exclude<T, undefined> | ReferenceForms | null
-    : Exclude<T, undefined> | null;
+    : [T] extends [{ bytes: Uint8Array } | undefined]
+      ? InlineFileWrite | null
+      : Exclude<T, undefined> | null;
+
+/** What an inline file's field takes: its bytes, and its name and media type, which may be left out (RFC 0009, "Field operations per field type"). */
+type InlineFileWrite = { bytes: Uint8Array; name?: string; type?: string };
 
 /** The fields of the collection `C`, as its brand carries them. */
 type FieldsOf<C> = C extends { readonly "nc.collection": infer F } ? F : never;

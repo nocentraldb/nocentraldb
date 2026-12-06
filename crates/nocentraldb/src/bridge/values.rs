@@ -13,6 +13,7 @@ use ncdb_core::view::{Field as ModelField, Model};
 use super::{Failed, entries, invalid};
 use crate::date::{Date, Timestamp};
 use crate::id::{ObjectId, SpaceId};
+use crate::inline_file::InlineFile;
 use crate::object::Object;
 use crate::value::{Reference, Repr, Value as Field};
 
@@ -94,6 +95,12 @@ fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<F
             })),
             _,
         ) => return as_point(value),
+        (
+            Some(ModelField::Basic(BasicValue {
+                kind: Kind::InlineFile,
+            })),
+            _,
+        ) => return as_inline_file(value),
         _ => {}
     }
     let value = field(value)?;
@@ -183,6 +190,37 @@ fn as_point(value: &Value) -> Result<Field, Failed> {
     ))
 }
 
+/// The media type of an inline file whose app gives none (RFC 0022, "The
+/// inline file").
+const DEFAULT_MEDIA_TYPE: &str = "application/octet-stream";
+
+/// The inline file `{ bytes, name, type }` names, `type`
+/// "application/octet-stream" when left out (RFC 0022, "The inline file"),
+/// or the clear `null` asks for; any other value is `invalidValue`. Its
+/// size is checked where every write checks it, as `fileTooLarge`.
+fn as_inline_file(value: &Value) -> Result<Field, Failed> {
+    let not_one = || invalid(crate::texts::bridge::NOT_AN_INLINE_FILE);
+    let map = match value {
+        Value::Null => return Ok(Field::clear()),
+        Value::Map(map) => map,
+        _ => return Err(not_one()),
+    };
+    let (mut bytes, mut name, mut media_type) = (None, None, None);
+    for (key, value) in map {
+        match (key, value) {
+            (Key::Text(key), Value::Bytes(b)) if key == "bytes" => bytes = Some(b.clone()),
+            (Key::Text(key), Value::Text(n)) if key == "name" => name = Some(n.clone()),
+            (Key::Text(key), Value::Text(t)) if key == "type" => media_type = Some(t.clone()),
+            _ => return Err(not_one()),
+        }
+    }
+    Ok(Field(Repr::InlineFile(InlineFile {
+        bytes: bytes.ok_or_else(not_one)?,
+        name,
+        media_type: media_type.unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned()),
+    })))
+}
+
 /// A value to write, from its protocol form.
 fn field(value: &Value) -> Result<Field, Failed> {
     Ok(match value {
@@ -230,6 +268,17 @@ pub(super) fn value_of(field: &Field) -> Value {
             n if n >= 0 => Value::Unsigned(n.unsigned_abs()),
             n => Value::Negative((-1 - n).unsigned_abs()),
         },
+        Repr::InlineFile(file) => {
+            let mut read = vec![
+                ("bytes", Value::Bytes(file.bytes.clone())),
+                ("size", Value::Unsigned(file.size())),
+                ("type", Value::Text(file.media_type.clone())),
+            ];
+            if let Some(name) = &file.name {
+                read.push(("name", Value::Text(name.clone())));
+            }
+            entries(read)
+        }
         Repr::Id(id) => Value::Text(id.to_string()),
         Repr::Ref(reference) => entries([
             ("space", Value::Text(reference.space.to_string())),

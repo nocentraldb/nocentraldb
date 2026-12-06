@@ -7,7 +7,8 @@ import * as texts from "./texts.ts";
 
 /** A field's type, as the lock names it. */
 export type Spec =
-  | { kind: "basic"; type: string; options?: string[] }
+  | { kind: "basic"; type: string; options?: string[]; inline?: true }
+  | { kind: "storedFile" }
   | { kind: "set"; of: object }
   | {
       kind: "link";
@@ -174,9 +175,12 @@ const describeField = (
 const describeType = (path: string, spec: Spec): Record<string, unknown> => {
   switch (spec.kind) {
     case "basic":
+      if (spec.inline) return { type: spec.type, inline: true };
       return spec.options === undefined
         ? { type: spec.type }
         : { type: spec.type, options: spec.options };
+    case "storedFile":
+      throw new Error(texts.storedFileNotBuilt(path));
     case "link":
       return { type: spec.type, targets: spec.targets };
     case "richText":
@@ -191,7 +195,8 @@ const describeType = (path: string, spec: Spec): Record<string, unknown> => {
         element === undefined ||
         element.spec.kind !== "basic" ||
         element.spec.type === "ncdb/date" ||
-        element.spec.type === "ncdb/timestamp"
+        element.spec.type === "ncdb/timestamp" ||
+        element.spec.type === "ncdb/file"
       ) {
         throw new Error(texts.setElementNotBasic(path));
       }

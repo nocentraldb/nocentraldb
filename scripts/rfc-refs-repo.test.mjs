@@ -92,15 +92,15 @@ const mutants = {
   "GENESIS no longer holds a quoted sentence": [
     replace(
       "factory/GENESIS.md",
-      "Fine-grained rights come from many small spaces.",
-      "Rights come from spaces.",
+      "The SDK manages keys so developers never handle one.",
+      "The SDK manages keys.",
     ),
-    /the quote is not in factory\/GENESIS\.md: "Fine-grained rights/,
+    /the quote is not in factory\/GENESIS\.md: "The SDK manages keys so/,
   ],
   "a ticket id loses its prefix": [
     replace(
       SIDECAR,
-      '"The member is a device: an agent runs the Rust SDK or the MCP server" → ticket NOC-669',
+      '"The member is a device: an agent runs the Rust SDK or the MCP server" → ticket NOC-817',
       '"The member is a device: an agent runs the Rust SDK or the MCP server" → ticket 669',
     ),
     /unknown reference "ticket 669"|ticket 669 is not of the form NOC-<number>/,
