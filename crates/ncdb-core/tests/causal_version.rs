@@ -286,3 +286,18 @@ fn a_version_of_another_space_is_refused() {
         Err(Refused::AnotherSpace)
     );
 }
+
+#[test]
+fn a_dependency_on_a_control_change_the_copy_holds_is_no_gap() {
+    let entry = membership(FOUNDER, 1, 3, 0);
+    let first = change(1, 1, &[&entry], vec![set_title(A)]);
+    let second = change(1, 2, &[&first, &entry], vec![set_title(A)]);
+    let old = version(&copy(&[&entry, &first]), &[A]);
+    let m = copy(&[&entry, &first, &second]);
+    let new = version(&m, &[A]);
+    assert_eq!(compare(&m, &old, &new), Order::Before);
+    let left = change(2, 1, &[&entry], vec![set_title(A)]);
+    let m = copy(&[&entry, &first, &left]);
+    let only_left = version(&copy(&[&entry, &left]), &[A]);
+    assert_eq!(compare(&m, &old, &only_left), Order::Concurrent);
+}
