@@ -12,8 +12,9 @@ tasks:
     # Builds the tests with `cargo test --locked --target
     # wasm32-unknown-unknown --no-run` and runs every test binary that build
     # lists through wasm-bindgen-test-runner, in Node, which repo:wasm-runner
-    # installs at its pinned version. The script runs one binary per CPU at
-    # once; cargo would run them one after another (NOC-629).
+    # installs at its pinned version, one binary per CPU at once, where
+    # cargo would run them one after another (NOC-629). Then it runs the
+    # doc-tests, as `cargo test` does.
     command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project"
     deps: ["repo:wasm-runner"]
     env:

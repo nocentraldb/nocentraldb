@@ -9,9 +9,10 @@
 // binary it builds, and runs every one through the runner that
 // CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER names, as cargo would, in a pool
 // of WASM_TEST_JOBS (default: the number of CPUs). Each binary's output is
-// printed whole when it ends; the run fails when any binary fails, after all
-// have run, and names the ones that failed.
-import { spawn } from "node:child_process";
+// printed whole when it ends. Then it runs the doc-tests with `cargo test
+// --doc`, as `cargo test` does after the binaries. The run fails when any
+// binary or the doc-tests fail, after all have run, and names what failed.
+import { spawn, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,18 +83,27 @@ function capture(command, args, options = {}) {
   });
 }
 
-/** `cargo test --no-run` for wasm32: the build's stdout, or exits on failure. */
-function build(args) {
-  return new Promise((resolve) => {
-    const cargoArgs = [
-      "test",
-      "--locked",
-      "--target",
-      TARGET,
+/**
+ * The two cargo runs for the arguments `args`: `build` builds the test
+ * binaries and lists them as JSON; `doc` runs the doc-tests, which
+ * `cargo test` runs after the binaries and `--no-run` leaves out.
+ */
+export function cargoRuns(args) {
+  const common = ["test", "--locked", "--target", TARGET];
+  return {
+    build: [
+      ...common,
       "--no-run",
       "--message-format=json-render-diagnostics",
       ...args,
-    ];
+    ],
+    doc: [...common, "--doc", ...args],
+  };
+}
+
+/** Runs the build: its stdout, or exits as cargo did when it fails. */
+function build(cargoArgs) {
+  return new Promise((resolve) => {
     const child = spawn("cargo", cargoArgs, {
       stdio: ["ignore", "pipe", "inherit"],
     });
@@ -116,7 +126,8 @@ async function main() {
     console.error(`wasm-test: ${RUNNER_ENV} names no test runner`);
     process.exit(1);
   }
-  const binaries = testExecutables(await build(process.argv.slice(2)));
+  const runs = cargoRuns(process.argv.slice(2));
+  const binaries = testExecutables(await build(runs.build));
   if (binaries.length === 0) {
     console.error("wasm-test: the build listed no test binary");
     process.exit(1);
@@ -135,14 +146,22 @@ async function main() {
       );
     },
   });
-  if (failed.length > 0) {
-    console.error(
-      `\nwasm-test: ${failed.length} of ${binaries.length} test binaries failed:`,
-    );
-    for (const binary of failed) console.error(`  ${binary}`);
+  // The doc-tests run last, as in `cargo test`, with its output as it comes.
+  const doc = spawnSync("cargo", runs.doc, { stdio: "inherit" });
+  const docFailed = doc.status !== 0;
+  if (failed.length > 0 || docFailed) {
+    if (failed.length > 0) {
+      console.error(
+        `\nwasm-test: ${failed.length} of ${binaries.length} test binaries failed:`,
+      );
+      for (const binary of failed) console.error(`  ${binary}`);
+    }
+    if (docFailed) console.error("\nwasm-test: the doc-tests failed");
     process.exit(1);
   }
-  console.log(`\nwasm-test: all ${binaries.length} test binaries passed`);
+  console.log(
+    `\nwasm-test: all ${binaries.length} test binaries and the doc-tests passed`,
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
