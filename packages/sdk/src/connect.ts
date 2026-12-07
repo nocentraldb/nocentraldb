@@ -31,6 +31,7 @@ import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
 import { onNetworkReturned } from "./networkReturned.ts";
+import { checkInMemory, checkName } from "./openPlace.ts";
 import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
@@ -74,14 +75,10 @@ type Written = Awaited<ReturnType<Space["write"]>>;
 type SpaceEntry = Awaited<ReturnType<Db["spaces"]["list"]>>[number];
 type Id = string;
 
-/** The rule RFC 0006 sets for a browser database's name ("The browser"). */
-const NAME = /^[a-z0-9_-]{1,64}$/;
-
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 
 /** Opens the database in the worker the package ships, or, when another tab owns it, through that tab (NOC-177; RFC 0006, "The browser"). */
 export const connectWorker = async (options: OpenOptions): Promise<Db> => {
-  checkName(options.name);
   checkPlace(options);
   // Before the worker starts, so that no database opens with a model its
   // lock was not built from (NOC-323; RFC 0009, "Open and close").
@@ -112,17 +109,10 @@ export const connectWorker = async (options: OpenOptions): Promise<Db> => {
   });
 };
 
-const checkName = (name: string | undefined) => {
-  if (name !== undefined && !NAME.test(name)) {
-    throw new NcError("invalidValue", texts.NOT_ADATABASE_NAME);
-  }
-};
-
-/** Refuses `inMemory` with a `name`, which name two places (NOC-810). */
+/** Refuses what the options of `nc.open` say of where the database lives, before a core starts. */
 const checkPlace = (options: OpenOptions) => {
-  if (options.inMemory === true && options.name !== undefined) {
-    throw new NcError("invalidValue", texts.IN_MEMORY_WITH_NAME);
-  }
+  checkName(options.name);
+  checkInMemory(options);
 };
 
 /** What the lock says of the model's collections: each field's type. */
@@ -132,7 +122,6 @@ export const connect = async (
   options: OpenOptions,
 ): Promise<Db> => {
   try {
-    checkName(options.name);
     checkPlace(options);
   } catch (error) {
     core.terminate();
