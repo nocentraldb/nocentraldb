@@ -22,6 +22,7 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-core/src/membership/accounts.rs",
   "crates/ncdb-core/src/membership/body.rs",
   "crates/ncdb-core/src/membership/certificate.rs",
+  "crates/ncdb-core/src/membership/current.rs",
   "crates/ncdb-core/src/membership/genesis.rs",
   "crates/ncdb-core/src/membership/input.rs",
   "crates/ncdb-core/src/membership/key_chain.rs",
@@ -39,7 +40,11 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay-lambda/src/handler.rs",
   // The Rust SDK.
   "crates/nocentraldb/src/keys/",
+  "crates/nocentraldb/src/account/handle.rs",
+  "crates/nocentraldb/src/account/mod.rs",
   "crates/nocentraldb/src/account/renew.rs",
+  "crates/nocentraldb/src/options.rs",
+  "crates/nocentraldb/src/personal.rs",
   "crates/nocentraldb/src/db.rs",
   "crates/nocentraldb/src/erase.rs",
   "crates/nocentraldb/src/split.rs",
@@ -50,9 +55,13 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/mailbox/request.rs",
   "crates/nocentraldb/src/members/mod.rs",
   "crates/nocentraldb/src/members/statement.rs",
+  "crates/nocentraldb/src/members/batch.rs",
+  "crates/nocentraldb/src/members/change.rs",
+  "crates/nocentraldb/src/members/invitation.rs",
   "crates/nocentraldb/src/members/rotate.rs",
   "crates/nocentraldb/src/space.rs",
   "crates/nocentraldb/src/sync/session.rs",
+  "crates/nocentraldb/src/sync/acknowledge.rs",
   "crates/nocentraldb/src/sync/person_keys.rs",
 ];
 
@@ -77,6 +86,14 @@ export const CRYPTO_EXCEPTIONS = {
     "draws a random nonce for a rich-text client id lease; it keeps client ids apart, not a secret",
   "crates/ncdb-core/src/membership/mod.rs":
     "re-exports the membership functions; the files that define them are on the list",
+  "crates/ncdb-core/src/membership/resolve.rs":
+    "compares the public recovery keys that account key statements name, to order them; it holds no secret",
+  "crates/nocentraldb/src/admission.rs":
+    "reads the account's public recovery key as its identity, to show it in hex; it holds no secret",
+  "crates/nocentraldb/src/mailbox/scanned.rs":
+    "reads the account's public recovery key as the mailbox's identity; it holds no secret",
+  "crates/nocentraldb/src/lib.rs":
+    "re-exports the SDK's types, RecoveryCode among them; the files that define them are on the list",
   "crates/ncdb-core/src/texts/change.rs":
     "a text table; the word decrypt appears in a message, no code decrypts here",
   "crates/ncdb-relay/src/sqlite.rs":

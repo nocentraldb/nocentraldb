@@ -102,6 +102,7 @@
 /crates/ncdb-core/src/membership/accounts.rs @cabcookie
 /crates/ncdb-core/src/membership/body.rs @cabcookie
 /crates/ncdb-core/src/membership/certificate.rs @cabcookie
+/crates/ncdb-core/src/membership/current.rs @cabcookie
 /crates/ncdb-core/src/membership/genesis.rs @cabcookie
 /crates/ncdb-core/src/membership/input.rs @cabcookie
 /crates/ncdb-core/src/membership/key_chain.rs @cabcookie
@@ -117,7 +118,11 @@
 /crates/ncdb-relay/src/large.rs @cabcookie
 /crates/ncdb-relay-lambda/src/handler.rs @cabcookie
 /crates/nocentraldb/src/keys/ @cabcookie
+/crates/nocentraldb/src/account/handle.rs @cabcookie
+/crates/nocentraldb/src/account/mod.rs @cabcookie
 /crates/nocentraldb/src/account/renew.rs @cabcookie
+/crates/nocentraldb/src/options.rs @cabcookie
+/crates/nocentraldb/src/personal.rs @cabcookie
 /crates/nocentraldb/src/db.rs @cabcookie
 /crates/nocentraldb/src/erase.rs @cabcookie
 /crates/nocentraldb/src/split.rs @cabcookie
@@ -128,7 +133,11 @@
 /crates/nocentraldb/src/mailbox/request.rs @cabcookie
 /crates/nocentraldb/src/members/mod.rs @cabcookie
 /crates/nocentraldb/src/members/statement.rs @cabcookie
+/crates/nocentraldb/src/members/batch.rs @cabcookie
+/crates/nocentraldb/src/members/change.rs @cabcookie
+/crates/nocentraldb/src/members/invitation.rs @cabcookie
 /crates/nocentraldb/src/members/rotate.rs @cabcookie
 /crates/nocentraldb/src/space.rs @cabcookie
 /crates/nocentraldb/src/sync/session.rs @cabcookie
+/crates/nocentraldb/src/sync/acknowledge.rs @cabcookie
 /crates/nocentraldb/src/sync/person_keys.rs @cabcookie
