@@ -59,13 +59,24 @@ admission
 
 As text it is `ncdb-admit-1:` and unpadded base64url, like the invitation and the pairing answer ([RFC 0010, "The pairing answer"](0010-accounts.md#the-pairing-answer)).
 
+**Version 2 carries a file limit.** An admission that also limits the identity's stored file bytes ([Stored file bytes](#stored-file-bytes)) is version 2. It has the keys of version 1, and a key 6:
+
+```text
+admission, version 2
+├── 1 to 4         as in version 1
+├── 5 signature    64 bytes, by the admission key, over every other key
+└── 6 file bytes   optional: how many bytes of stored files the identity's spaces may hold
+```
+
+Its signature covers the canonical map of every key but 5, under the context string `"nocentraldb/relay-admission-2"`, so a signature of one version never verifies as the other's. As text it is `ncdb-admit-2:` and unpadded base64url. A relay accepts both versions. An issuer writes version 1 when it sets no file limit, so admissions and tools from before keep working. A relay that knows only version 1 refuses version 2, so an operator upgrades the relay before the app's backend issues admissions with a file limit.
+
 `docs/rfc/vectors/0015/` holds two admissions, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them.
 
 An admission need not prove that its presenter holds the identity: it admits only geneses whose certificate names that identity, so a stolen admission gives its thief nothing.
 
 ### How the relay takes it
 
-A member presents an admission with a new request, `admit`, after `auth`. The relay checks the signature against its configured keys, its own relay id and the time, and records the identity with `until`, `spaces`, the admission key and a count of the spaces created. A genesis is accepted when its certificate's identity is on the allowlist, or holds an admission that has not lapsed and whose count is below `spaces`. The count rises as an effect of the genesis append, exactly as a guest's one space is recorded ([RFC 0007, "The backend interface"](0007-relay.md#the-backend-interface)), so two devices of one account that push at once cannot exceed it. A later admission for the same identity replaces the earlier one: the app renews an admission, or raises its spaces, by issuing a new one.
+A member presents an admission with a new request, `admit`, after `auth`. The relay checks the signature against its configured keys, its own relay id and the time, and records the identity with `until`, `spaces`, in version 2 its `fileBytes`, the admission key and a count of the spaces created. A genesis is accepted when its certificate's identity is on the allowlist, or holds an admission that has not lapsed and whose count is below `spaces`. The count rises as an effect of the genesis append, exactly as a guest's one space is recorded ([RFC 0007, "The backend interface"](0007-relay.md#the-backend-interface)), so two devices of one account that push at once cannot exceed it. A later admission for the same identity replaces the earlier one: the app renews an admission, or raises its spaces, by issuing a new one.
 
 An admission gates only the creation of spaces. When it lapses, the identity's spaces keep working, and its devices keep reading and writing in every space they belong to.
 
@@ -112,7 +123,7 @@ Admission decides **who** may create spaces, not **how much** anybody writes. At
 
 Stored files, originals of up to 1 GiB each at the relay, cost storage for as long as they stay ([RFC 0022, "Cost and quota"](0022-files-and-images.md#cost-and-quota)). NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, **`fileBytes`**:
 
-- **Where the limit comes from.** The app's backend passes it in the identity's admission, beside its `spaces`, and the operator's configuration gives it where the admission names none: when both name a limit, the admission's wins. With neither, there is no limit. How the admission carries it, and the name of the operator's setting, wait for the owner (NOC-854).
+- **Where the limit comes from.** The app's backend passes it in the identity's admission, version 2, as key 6 beside its `spaces` ([The admission](#the-admission)), and the operator's configuration gives it where the admission names none: the environment variable `NCDB_FILE_BYTES`, in bytes, beside `NCDB_ADMISSION_KEYS`, on AWS and on a self-hosted relay alike. When both name a limit, the admission's wins. With neither, there is no limit.
 - **Usage.** The relay counts the stored bytes per identity and reports them to its operator, so an operator that serves several apps can compare their usage.
 - **Over the limit,** a member can still read, load and keep every file, and nothing is deleted because of the limit. Only new stored files are refused: a commit or a copy that would exceed the limit is refused with `file_quota` ([RFC 0007, "Stored files"](0007-relay.md#stored-files)), which the SDK reports as `fileQuota` in the space's status, and the file waits on its writer until the limit is raised. In a browser, a file above the cache limit is refused at `space.files.add` with `fileQuota`, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)).
 
@@ -249,6 +260,7 @@ It changes who may create a space in [RFC 0007](0007-relay.md#what-the-relay-che
 
 ## Decisions
 
+- **2026-12-07 · A file limit travels in admission version 2, `ncdb-admit-2`, and the operator's default is `NCDB_FILE_BYTES`.** ([decision](../../factory/decisions/2026-12-07-NOC-854-a-file-limit-travels-in-admission-version-2-ncdb-admit-2-and-the-operator-s-default-is-ncdb-file-bytes.md))
 - **2026-12-07 · An identity's stored file bytes are limited by `fileBytes`, from its admission or else the operator's configuration.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History

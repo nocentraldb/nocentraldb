@@ -322,7 +322,7 @@ Prices are those of [RFC 0007, "What it costs"](0007-relay.md#what-it-costs): S3
 
 The cost grows with the bytes written and the bytes loaded. A space of 100 members in which every device loads a video of 1 GiB pays about 9.6 USD to deliver it.
 
-**Quota.** NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, `fileBytes`. The app's backend passes the limit in the identity's admission token, beside its `spaces` ([RFC 0015](0015-relay-admission.md)), and the operator's configuration gives it where the admission names none: when both name a limit, the admission's wins. With neither, there is no limit.
+**Quota.** NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, `fileBytes`. The app's backend passes the limit in the identity's admission token, beside its `spaces` ([RFC 0015](0015-relay-admission.md)), as version 2 of the admission, `ncdb-admit-2` ([RFC 0015, "The admission"](0015-relay-admission.md#the-admission)), and the operator's configuration gives it where the admission names none, in `NCDB_FILE_BYTES`: when both name a limit, the admission's wins. With neither, there is no limit.
 
 - **Usage.** The relay counts the stored bytes per identity and reports them to its operator, so an operator that serves several apps can compare their usage.
 - **Over the limit,** a member can still read, load and keep every file, and nothing is deleted because of the limit. Only new stored files are refused: a commit or a copy that would exceed the limit is refused with `file_quota`, which the SDK reports as `fileQuota` in the space's status, and the file waits on its writer until the limit is raised or files are deleted; in a browser, a file above the cache limit is refused at `space.files.add` with `fileQuota`, and nothing is kept.
@@ -402,6 +402,7 @@ It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and i
 - **2026-12-07 · The browser's limit is `fileCacheLimit`, a file above it opens with `space.files.save`, and `keep` refuses it with `notCacheable`.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-browser-s-cache-limit-is-filecachelimit-a-file-above-it-is-saved-with-space-files-save-and-keep-refuses-it-with-notcacheable.md))
 - **2026-12-07 · A `file-upload` answer carries as many part URLs as fit into one message.** ([decision](../../factory/decisions/2026-12-07-NOC-850-a-file-upload-answer-carries-as-many-part-urls-as-fit-into-one-message-and-the-member-asks-again-for-the-rest.md))
 - **2026-12-07 · The decided RFCs describe stored files as this RFC and its spike give them.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
+- **2026-12-07 · A file limit travels in admission version 2, `ncdb-admit-2`, and the operator's default is `NCDB_FILE_BYTES`.** ([decision](../../factory/decisions/2026-12-07-NOC-854-a-file-limit-travels-in-admission-version-2-ncdb-admit-2-and-the-operator-s-default-is-ncdb-file-bytes.md))
 
 ## History
 
