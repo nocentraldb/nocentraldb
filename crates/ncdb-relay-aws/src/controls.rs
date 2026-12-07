@@ -150,8 +150,9 @@ pub async fn read_until(
     }
     let mut rows = pass.rows;
     for (from, to) in pass.gaps {
-        aws.probe.read_log();
-        for entry in log_range(aws, space, from, to, u32::MAX).await? {
+        let read = log_range(aws, space, from, to, u32::MAX).await?;
+        aws.probe.read_log(read.len());
+        for entry in read {
             let (position, frame) = (entry.position, Frame::Inline(entry.frame.clone()));
             rows.insert(position, (entry, frame));
         }
@@ -170,6 +171,7 @@ pub(crate) type RetryHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Se
 pub(crate) struct Probe {
     retries: AtomicU64,
     log_reads: AtomicU64,
+    log_entries: AtomicU64,
     hook: Mutex<Option<RetryHook>>,
 }
 
@@ -186,6 +188,10 @@ impl Probe {
         self.log_reads.load(Ordering::Relaxed)
     }
 
+    pub(crate) fn log_entries(&self) -> u64 {
+        self.log_entries.load(Ordering::Relaxed)
+    }
+
     async fn retried(&self) {
         self.retries.fetch_add(1, Ordering::Relaxed);
         let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -194,8 +200,10 @@ impl Probe {
         }
     }
 
-    fn read_log(&self) {
+    fn read_log(&self, entries: usize) {
         self.log_reads.fetch_add(1, Ordering::Relaxed);
+        self.log_entries
+            .fetch_add(entries as u64, Ordering::Relaxed);
     }
 }
 

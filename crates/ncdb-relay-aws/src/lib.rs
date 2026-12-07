@@ -275,6 +275,12 @@ impl AwsStore {
         self.aws.probe.log_reads()
     }
 
+    /// For tests: how many control entries those log ranges returned.
+    #[doc(hidden)]
+    pub fn log_entries_read(&self) -> u64 {
+        self.aws.probe.log_entries()
+    }
+
     /// One bounded run of the backfill of the control-only index
     /// (NOC-660): it continues where the last run stopped, gives the
     /// control items of `log` written before the index their

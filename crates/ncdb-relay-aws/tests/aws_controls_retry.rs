@@ -79,3 +79,46 @@ fn an_index_that_does_not_lag_is_read_once() {
     assert_eq!(store.index_retries(), 0);
     assert_eq!(store.log_range_reads(), 0);
 }
+
+/// Reads `(after, until]` as `Relay::keys` does: in chunks of 64 over the
+/// same `until`, each after the last position the one before returned,
+/// until a chunk returns fewer than 64.
+fn read_in_chunks(store: &ncdb_relay_aws::AwsStore, until: u64) -> Vec<u64> {
+    let mut read = Vec::new();
+    let mut after = 0;
+    loop {
+        let chunk = block_on(store.read_controls_until(space(1), after, until, 64)).unwrap();
+        read.extend(positions(&chunk));
+        if chunk.len() < 64 {
+            return read;
+        }
+        after = chunk.last().unwrap().position;
+    }
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator; see docs/aws-emulator.md"]
+fn a_long_lag_at_the_tail_costs_one_answer_one_second_read_and_each_log_position_once() {
+    // 150 control changes, every one of them missing from the index: more
+    // than two chunks of 64.
+    let aws = fresh();
+    let store = aws.connect();
+    let mut head = 0u64;
+    while head < 450 {
+        let next = head as u32 + 1;
+        block_on(store.append(space(1), head, entries(next, 30), vec![])).unwrap();
+        head += 30;
+    }
+    let controls: Vec<u64> = (1..=head).filter(|p| p % 3 == 1).collect();
+    assert_eq!(controls.len(), 150);
+    for &position in &controls {
+        hide(&aws, space(1), position);
+    }
+
+    let read = read_in_chunks(&store, head);
+
+    assert_eq!(read, controls, "every control change, once, in order");
+    assert_eq!(store.index_retries(), 1, "one second read of the index");
+    assert_eq!(store.log_range_reads(), 1, "one range of the log");
+    assert_eq!(store.log_entries_read(), 150, "no position read twice");
+}
