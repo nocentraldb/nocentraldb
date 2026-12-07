@@ -14,6 +14,7 @@ use ncdb_relay::store::{AdmissionRecord, Admitted, StoreError};
 
 use crate::Aws;
 use crate::item::{b, failed, get_id, get_n, n};
+use crate::schema::attr;
 
 /// The key of an identity's admission item in `spaces`: its 32 bytes and
 /// the byte `a`, 33 bytes, which no 16-byte space id, no 32-byte guest
@@ -29,15 +30,15 @@ pub async fn admit(aws: &Aws, identity: [u8; 32], admitted: Admitted) -> Result<
     aws.db
         .update_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(&admission_key(identity)))
+        .key(attr::SPACE, b(&admission_key(identity)))
         .update_expression(
             "SET #until = :until, #spaces = :spaces, #key = :key, \
              #created = if_not_exists(#created, :zero)",
         )
-        .expression_attribute_names("#until", "until")
-        .expression_attribute_names("#spaces", "spaces")
-        .expression_attribute_names("#key", "admission_key")
-        .expression_attribute_names("#created", "created")
+        .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#spaces", attr::SPACES)
+        .expression_attribute_names("#key", attr::ADMISSION_KEY)
+        .expression_attribute_names("#created", attr::CREATED)
         .expression_attribute_values(":until", n(admitted.until))
         .expression_attribute_values(":spaces", n(admitted.spaces))
         .expression_attribute_values(":key", b(&admitted.key))
@@ -57,7 +58,7 @@ pub async fn admission(
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(&admission_key(identity)))
+        .key(attr::SPACE, b(&admission_key(identity)))
         .consistent_read(true)
         .send()
         .await
@@ -65,10 +66,10 @@ pub async fn admission(
     out.item
         .map(|item| {
             Ok(AdmissionRecord {
-                until: get_n(&item, "spaces", "until")?,
-                spaces: get_n(&item, "spaces", "spaces")?,
-                key: get_id(&item, "spaces", "admission_key")?,
-                created: get_n(&item, "spaces", "created")?,
+                until: get_n(&item, "spaces", attr::UNTIL)?,
+                spaces: get_n(&item, "spaces", attr::SPACES)?,
+                key: get_id(&item, "spaces", attr::ADMISSION_KEY)?,
+                created: get_n(&item, "spaces", attr::CREATED)?,
             })
         })
         .transpose()
@@ -82,11 +83,11 @@ pub async fn admission(
 pub fn count(aws: &Aws, identity: [u8; 32]) -> Result<TransactWriteItem, StoreError> {
     let update = Update::builder()
         .table_name(&aws.names.spaces)
-        .key("space", b(&admission_key(identity)))
+        .key(attr::SPACE, b(&admission_key(identity)))
         .update_expression("ADD #created :one")
         .condition_expression("attribute_exists(#created) AND #created < #spaces")
-        .expression_attribute_names("#created", "created")
-        .expression_attribute_names("#spaces", "spaces")
+        .expression_attribute_names("#created", attr::CREATED)
+        .expression_attribute_names("#spaces", attr::SPACES)
         .expression_attribute_values(":one", n(1))
         .build()
         .map_err(|e| StoreError(format!("append: a transaction item: {e}")))?;

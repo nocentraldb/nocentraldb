@@ -23,6 +23,51 @@ use crate::Names;
 use crate::item::failed;
 use crate::keys::BY_MEMBER;
 
+/// The names of the attributes the backend writes and reads, in every
+/// table (RFC 0007, "Tables and keys"; RFC 0019, "In the backend"). They
+/// are part of the stored format: a rename here changes what an existing
+/// table holds, so every name lives here, in a file that changes only with
+/// the format (NOC-835).
+pub(crate) mod attr {
+    pub(crate) const ACCEPTED_AT: &str = "accepted_at";
+    pub(crate) const ADMISSION_KEY: &str = "admission_key";
+    pub(crate) const ANSWER: &str = "answer";
+    pub(crate) const AUTHOR: &str = "author";
+    pub(crate) const CHANGE: &str = "change";
+    pub(crate) const CREATED: &str = "created";
+    pub(crate) const CURRENT: &str = "current";
+    pub(crate) const EPOCH: &str = "epoch";
+    pub(crate) const EXPIRES_AT: &str = "expires_at";
+    pub(crate) const FRAME: &str = "frame";
+    pub(crate) const FRAME_KEY: &str = "frame_key";
+    pub(crate) const GENERATION: &str = "generation";
+    pub(crate) const GUEST_SPACE: &str = "guest_space";
+    pub(crate) const HEAD: &str = "head";
+    pub(crate) const ID: &str = "id";
+    pub(crate) const IDENTITY: &str = "identity";
+    pub(crate) const ITEM: &str = "item";
+    pub(crate) const KIND: &str = "kind";
+    pub(crate) const LAST_PASS_AT: &str = "last_pass_at";
+    pub(crate) const MEMBER: &str = "member";
+    pub(crate) const NUMBER: &str = "number";
+    pub(crate) const OPEN: &str = "open";
+    pub(crate) const POSITION: &str = "position";
+    pub(crate) const RECORD: &str = "record";
+    pub(crate) const SEALED: &str = "sealed";
+    pub(crate) const SIGNATURE: &str = "signature";
+    pub(crate) const SIZE: &str = "size";
+    pub(crate) const SPACE: &str = "space";
+    pub(crate) const SPACES: &str = "spaces";
+    pub(crate) const START_AFTER: &str = "start_after";
+    pub(crate) const STATE: &str = "state";
+    pub(crate) const STATEMENT: &str = "statement";
+    pub(crate) const TTL: &str = "ttl";
+    pub(crate) const UNTIL: &str = "until";
+    pub(crate) const VERSION: &str = "version";
+    pub(crate) const WRAPPED: &str = "wrapped";
+    pub(crate) const WRITER: &str = "writer";
+}
+
 /// A key attribute: its name, whether it is binary or a number, and
 /// whether it is the partition or the sort key.
 type Key = (&'static str, ScalarAttributeType, KeyType);
@@ -38,27 +83,27 @@ fn tables(names: &Names) -> Vec<(&str, Vec<Key>)> {
         (
             &names.log,
             vec![
-                binary("space", Hash),
-                ("position", ScalarAttributeType::N, Range),
+                binary(attr::SPACE, Hash),
+                (attr::POSITION, ScalarAttributeType::N, Range),
             ],
         ),
         (
             &names.changes,
-            vec![binary("space", Hash), binary("change", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::CHANGE, Range)],
         ),
-        (&names.spaces, vec![binary("space", Hash)]),
+        (&names.spaces, vec![binary(attr::SPACE, Hash)]),
         (
             &names.members,
-            vec![binary("space", Hash), binary("member", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::MEMBER, Range)],
         ),
         (
             &names.person_keys,
-            vec![binary("space", Hash), binary("id", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::ID, Range)],
         ),
-        (&names.uploads, vec![binary("id", Hash)]),
+        (&names.uploads, vec![binary(attr::ID, Hash)]),
         (
             &names.pairing,
-            vec![binary("identity", Hash), binary("item", Range)],
+            vec![binary(attr::IDENTITY, Hash), binary(attr::ITEM, Range)],
         ),
     ]
 }
@@ -109,7 +154,7 @@ pub async fn create(
             .table_name(table)
             .time_to_live_specification(
                 TimeToLiveSpecification::builder()
-                    .attribute_name("ttl")
+                    .attribute_name(attr::TTL)
                     .enabled(true)
                     .build()
                     .map_err(built)?,
@@ -128,14 +173,14 @@ fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
         .index_name(BY_MEMBER)
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name("member")
+                .attribute_name(attr::MEMBER)
                 .key_type(KeyType::Hash)
                 .build()
                 .map_err(built)?,
         )
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name("space")
+                .attribute_name(attr::SPACE)
                 .key_type(KeyType::Range)
                 .build()
                 .map_err(built)?,
@@ -143,7 +188,7 @@ fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
         .projection(
             Projection::builder()
                 .projection_type(ProjectionType::Include)
-                .non_key_attributes("current")
+                .non_key_attributes(attr::CURRENT)
                 .build(),
         )
         .build()
