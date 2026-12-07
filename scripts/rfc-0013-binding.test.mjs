@@ -17,7 +17,7 @@
 // what they replace; whether the design is right is the owner's review.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertRecord, decisionEntries } from "./lib/rfc-record.mjs";
+import { assertRecord, generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0013-rich-text.md";
@@ -26,16 +26,20 @@ const binding = () => section(read(RFC), "an-editor-the-binding");
 test("History and Decisions record the change after publication", () => {
   const rfc = read(RFC);
   assertRecord(rfc, "0013");
-  const entries = decisionEntries(rfc).filter((e) => e.includes("NOC-467"));
-  assert.equal(entries.length, 3, entries.join("\n"));
-  for (const entry of entries) {
-    assert.match(entry, /^- \*\*2026-11-22 · /);
-    assert.doesNotMatch(
-      entry,
-      /\bCarsten\b/,
-      "the decision log says who decided",
+  const history = generatedHistory("0013");
+  for (const file of [
+    "2026-11-22-NOC-467-the-rich-text-binding-holds-a-write-during-an-ime-composition-for-at-most-2-s.md",
+    "2026-11-22-NOC-467-the-rich-text-binding-keeps-one-undomanager-across-editor-rebuilds.md",
+    "2026-11-22-NOC-467-the-rich-text-guard-reloads-once-then-the-field-is-read-only-and-an-editor-without-the-content-check-is-refused.md",
+  ]) {
+    assert.ok(
+      history.some(
+        (l) =>
+          l.startsWith("- 2026-11-22 · NOC-467 · ") &&
+          l.endsWith(`factory/decisions/${file}`),
+      ),
+      `${file} is not a current entry of RFC 0013's generated History`,
     );
-    assert.match(entry, /factory\/decisions\/2026-11-22-NOC-467-/);
   }
 });
 

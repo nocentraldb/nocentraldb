@@ -1,23 +1,23 @@
 // The record of an RFC's later changes (scripts/lib/rfc-record.mjs, NOC-362,
-// NOC-517): History is generated from the decision log, so the RFC's own
-// History section holds only the pointer to `pnpm decisions --rfc NNNN`; a
-// Decisions section stands directly before History, and each entry is dated,
-// says what changed and links its decision file, or names its ticket where
-// the decision has no entry in the log. An entry names nobody who decided:
-// the decision log records that (Carsten, 2026-11-23, NOC-454 B). These
-// tests feed the helper small RFCs, so a helper that lets a wrong record
-// through fails here.
+// NOC-517, NOC-709): History is generated from the decision log, so the
+// RFC's own History section holds only the pointer to `pnpm decisions --rfc
+// NNNN`, and an RFC keeps no Decisions section: the generated list holds its
+// decisions (Carsten, 2026-12-01, NOC-709, option 1). RFC 0010 keeps its
+// section until its follow-up, in the form it had: each entry dated, linking
+// its decision file or naming its ticket, and naming nobody who decided
+// (Carsten, 2026-11-23, NOC-454 B). These tests feed the helper small RFCs,
+// so a helper that lets a wrong record through fails here.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   assertRecord,
-  decisionEntries,
   generatedHistory,
   historyPointer,
+  KEEPS_DECISIONS,
 } from "./lib/rfc-record.mjs";
-import { read, root } from "./lib/rfc-text.mjs";
+import { read, root, section } from "./lib/rfc-text.mjs";
 
 const FILE =
   "2026-11-10-NOC-100-rfcs-are-rewritten-as-complete-texts-without-amendments.md";
@@ -52,15 +52,32 @@ test("a History that holds the pointer alone holds", () => {
   assertRecord(rfc({}), "9999");
 });
 
-test("a History that holds the pointer and a Decisions entry hold", () => {
+test("a Decisions section is refused: the generated list holds the decisions", () => {
+  assert.throws(
+    () =>
+      assertRecord(
+        rfc({
+          decisions: [
+            `- **2026-11-12 · Personal values are sealed under a subkey.** ([decision](../../factory/decisions/${FILE}))`,
+          ],
+        }),
+        "9999",
+      ),
+    /keeps no Decisions section/,
+  );
+});
+
+test("RFC 0010 alone keeps its Decisions section until its follow-up", () => {
+  assert.equal(KEEPS_DECISIONS, "0010");
   assertRecord(
     rfc({
       decisions: [
         `- **2026-11-12 · Personal values are sealed under a subkey.** ([decision](../../factory/decisions/${FILE}))`,
         "- **2026-11-13 · A ticket's decision.** (NOC-298)",
       ],
+      history: [historyPointer("0010")],
     }),
-    "9999",
+    "0010",
   );
 });
 
@@ -85,14 +102,15 @@ test("a pointer to another RFC's History is refused", () => {
   );
 });
 
-test("Decisions stands directly before History", () => {
+test("RFC 0010's Decisions stands directly before History", () => {
   const text = rfc({
     decisions: ["- **2026-11-12 · A decision.** (NOC-1)"],
+    history: [historyPointer("0010")],
   }).replace("## History", "## Something between\n\nText.\n\n## History");
-  assert.throws(() => assertRecord(text, "9999"));
+  assert.throws(() => assertRecord(text, "0010"), /directly before History/);
 });
 
-test("an entry is dated and names its source, and names nobody who decided", () => {
+test("an entry of RFC 0010's Decisions is dated and names its source, and names nobody who decided", () => {
   for (const entry of [
     "- A decision without a date (NOC-1).",
     "- **2026-11-12 · A decision.** No source.",
@@ -102,7 +120,11 @@ test("an entry is dated and names its source, and names nobody who decided", () 
     `- **2026-11-12 · A decision.** (pm, 2026-11-22, NOC-379, recording the coding agent's call on NOC-57 as shipped in #215; [decision](../../factory/decisions/${FILE}))`,
   ]) {
     assert.throws(
-      () => assertRecord(rfc({ decisions: [entry] }), "9999"),
+      () =>
+        assertRecord(
+          rfc({ decisions: [entry], history: [historyPointer("0010")] }),
+          "0010",
+        ),
       undefined,
       entry,
     );
@@ -123,18 +145,15 @@ for (const file of readdirSync(join(root, "docs/rfc")).filter((f) =>
   });
 }
 
-// Every decision an RFC's Decisions section links names the RFC in its
+// Every decision RFC 0010's Decisions section links names the RFC in its
 // topics, so it stands in the RFC's generated History.
 for (const file of readdirSync(join(root, "docs/rfc")).filter((f) =>
-  /^\d{4}-.*\.md$/.test(f),
+  f.startsWith(`${KEEPS_DECISIONS}-`),
 )) {
   const number = file.slice(0, 4);
   test(`each decision RFC ${number}'s Decisions link stands in its generated History`, () => {
     const listed = generatedHistory(number).join("\n");
-    const text = read(`docs/rfc/${file}`);
-    const decisions = text.includes("\n## Decisions\n")
-      ? decisionEntries(text).join("\n")
-      : "";
+    const decisions = section(read(`docs/rfc/${file}`), "decisions");
     const linked = [
       ...decisions.matchAll(
         /\]\(\.\.\/\.\.\/factory\/decisions\/([^)#\s]+)\)/g,

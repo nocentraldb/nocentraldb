@@ -14,6 +14,12 @@ import { join } from "node:path";
 import { history, readDecisions } from "../decisions.mjs";
 import { headings, root, section, slug } from "./rfc-text.mjs";
 
+/**
+ * The one RFC that keeps its Decisions section until its follow-up (NOC-709):
+ * an open pull request changes it.
+ */
+export const KEEPS_DECISIONS = "0010";
+
 /** A Decisions entry: a bold dated title that says what changed, then its source. */
 export const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2}) · \S.*\*\*/;
 

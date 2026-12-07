@@ -3,12 +3,12 @@
 // pin each place the ticket names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionEntries } from "./lib/rfc-record.mjs";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const rfc0016 = () => read("docs/rfc/0016-moving-an-object.md");
 
-test("RFC 0016's move is operation 6, and its Decisions record the correction", () => {
+test("RFC 0016's move is operation 6, and its generated History records the correction", () => {
   const formats = section(rfc0016(), "formats");
   assert.match(formats, /\*\*Move, operation 6\*\*/);
   assert.match(formats, /4: 6, 5: \{1: destination, 2: replaces\}/);
@@ -17,11 +17,11 @@ test("RFC 0016's move is operation 6, and its Decisions record the correction", 
     /numbers 0, 4 and 6 belong to the object, and 5 is rich text/,
   );
   assert.doesNotMatch(rfc0016(), /operation 5\b/);
-  const entry = decisionEntries(rfc0016()).find((e) => /operation 6/.test(e));
-  assert.ok(entry, "no Decisions entry records operation 6");
-  assert.match(
-    entry,
-    /0, 4 and 6 belong to the object, and 5 is the rich-text update/,
+  assert.ok(
+    generatedHistory("0016").includes(
+      "- 2026-11-23 · NOC-474 · The move is operation 6, because rich text holds 5 · factory/decisions/2026-11-23-NOC-474-the-move-is-operation-6-because-rich-text-holds-5.md",
+    ),
+    "no current entry of the generated History records operation 6",
   );
 });
 
