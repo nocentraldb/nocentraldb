@@ -25,6 +25,11 @@
 // test-change check runs on HEAD^1..HEAD and reads the trailers from the PR's
 // own commits. scripts/changes-workflow-merge-queue.test.mjs runs these steps
 // against a fixture queue commit.
+// The format check (NOC-835) runs right before the test-change check, after
+// a failed step too: a pull request that changes a format file without the
+// label `format`, or carries it without one, fails. The labels come from
+// the event, and in the merge queue from the PR step, which reads them
+// through the API it already reads.
 //
 // The workflow is parsed with the `yaml` package and checked by structure.
 // Every check is also run against mutants of the file and must reject each
@@ -70,6 +75,8 @@ const semverNoticeStep = (ctx) =>
 const prStep = (ctx) => at(ctx, (step) => step.id === "pr");
 const testChangesStep = (ctx) =>
   at(ctx, (step) => String(step.run).includes("check-test-changes.mjs"));
+const formatStep = (ctx) =>
+  at(ctx, (step) => String(step.run).includes("check-format-files.mjs"));
 const toolchainStep = (ctx) =>
   at(ctx, (step) => step.run === "rustup toolchain install --no-self-update");
 
@@ -130,8 +137,19 @@ echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
 skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
 echo "skip=$skip" >> "$GITHUB_OUTPUT"
 gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '[.labels[].name] | join(",")')
+echo "labels=$labels" >> "$GITHUB_OUTPUT"
 `,
 };
+// The format check (NOC-835): the pull request's labels, from the event on
+// a pull request and from the PR step in the merge queue.
+const FORMAT_ENV = {
+  LABELS: gh(
+    "join(github.event.pull_request.labels.*.name, ',') || steps.pr.outputs.labels",
+  ),
+};
+const FORMAT_RUN =
+  'node scripts/check-format-files.mjs --base HEAD^1 --head HEAD --labels "$LABELS"';
 const TEST_CHANGES_ENV = {
   BASE: gh("github.event.pull_request.base.sha || 'HEAD^1'"),
   HEAD: gh("github.event.pull_request.head.sha || 'HEAD'"),
@@ -544,6 +562,43 @@ const checks = [
         const step = list.items.splice(testChangesStep(ctx), 1)[0];
         list.items.splice(fragmentsStep(ctx), 0, step);
       },
+    },
+  },
+  {
+    name: "runs the format check right before the test-change check, on HEAD^1..HEAD with the PR's labels, after a failed step too",
+    check: (ctx) => {
+      const index = formatStep(ctx);
+      const step = steps(ctx)[index];
+      assert.equal(index, testChangesStep(ctx) - 1, "it is not right before");
+      assert.deepEqual(step.env, FORMAT_ENV);
+      assert.equal(step.run, FORMAT_RUN);
+      assert.equal(step.if, gh("!cancelled()"));
+      assert.equal(step["continue-on-error"], undefined);
+    },
+    mutants: {
+      "drops --labels": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, formatStep(ctx), "run"],
+          FORMAT_RUN.replace(' --labels "$LABELS"', ""),
+        ),
+      "never reads the labels in the queue": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, formatStep(ctx), "env", "LABELS"],
+          gh("join(github.event.pull_request.labels.*.name, ',')"),
+        ),
+      "compares with the event's base": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, formatStep(ctx), "run"],
+          FORMAT_RUN.replace(
+            "HEAD^1",
+            "${{ github.event.pull_request.base.sha }}",
+          ),
+        ),
+      "may fail without failing the job": (ctx) =>
+        ctx.doc.setIn([...STEPS, formatStep(ctx), "continue-on-error"], true),
+      "runs only when every step before it passed": (ctx) =>
+        ctx.doc.deleteIn([...STEPS, formatStep(ctx), "if"]),
+      "is gone": (ctx) => ctx.doc.deleteIn([...STEPS, formatStep(ctx)]),
     },
   },
   {

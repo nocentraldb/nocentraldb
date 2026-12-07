@@ -33,6 +33,10 @@ const fragmentsStep = step(
   (s) => String(s.run).includes("check-fragments.mjs"),
   "required-fragment",
 );
+const formatStep = step(
+  (s) => String(s.run).includes("check-format-files.mjs"),
+  "format",
+);
 const testChangesStep = step(
   (s) => String(s.run).includes("check-test-changes.mjs"),
   "test-change",
@@ -105,6 +109,8 @@ const expressions = (fixture, outputs = {}) => ({
   "${{ github.event.pull_request.head.sha || 'HEAD' }}": "HEAD",
   "${{ github.event.pull_request.head.sha || steps.pr.outputs.head }}":
     outputs.head ?? "",
+  "${{ join(github.event.pull_request.labels.*.name, ',') || steps.pr.outputs.labels }}":
+    outputs.labels ?? "",
 });
 
 /** Runs the PR, baseline, API, fragment and test-change steps in order. */
@@ -134,6 +140,7 @@ const runQueue = (t, fixture, labels = []) => {
       testChangesStep,
       expressions(fixture, outputs),
     ),
+    format: runStep(t, repo, formatStep, expressions(fixture, outputs)),
   };
 };
 
@@ -142,8 +149,12 @@ test("the PR step finds the pull request's head and its label from the queue's b
     commits: [{ message: "NOC-1: docs", files: { "docs/a.md": "a\n" } }],
     main: MAIN_BREAKS,
   });
-  const found = runQueue(t, fixture, ["skip-changes"]);
-  assert.deepEqual(found.pr, { head: fixture.head, skip: "true" });
+  const found = runQueue(t, fixture, ["skip-changes", "ci"]);
+  assert.deepEqual(found.pr, {
+    head: fixture.head,
+    skip: "true",
+    labels: "skip-changes,ci",
+  });
   assert.equal(runQueue(t, fixture, ["other"]).pr.skip, "false");
 });
 
@@ -257,4 +268,23 @@ test("the PR step fails on a branch that names no pull request", (t) => {
   };
   const pr = runStep(t, fixture.repo, prStep, values, fakeGh(t, []));
   assert.notEqual(pr.status, 0);
+});
+
+test("a format change in the queue fails without the label format, and passes with it (NOC-835)", (t) => {
+  const fixture = mergeGroup(t, {
+    commits: [
+      {
+        message: "NOC-1: a table",
+        files: {
+          "crates/ncdb-relay/src/sqlite/schema.rs": "CREATE TABLE t (a);\n",
+        },
+      },
+    ],
+    main: MAIN_BREAKS,
+  });
+  const without = runQueue(t, fixture, ["skip-changes"]).format;
+  assert.equal(without.status, 1, without.stdout);
+  assert.match(without.stderr, /sqlite\/schema\.rs/);
+  const labelled = runQueue(t, fixture, ["skip-changes", "format"]).format;
+  assert.equal(labelled.status, 0, labelled.stderr);
 });
