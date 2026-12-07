@@ -8,7 +8,7 @@ It builds on [RFC 0001](0001-nocentraldb.md) and on [RFC 0002](0002-change-and-l
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the genesis, the roles, every control change and the rules that fold them, provisional erasure and the erasure decision, in the core, the relay and both SDKs. Not built: the SDK's reports to an admin who removes a member with changes it has not seen, of the members a removed admin added, of a revoked member's fork, of a generation-id collision, and of a wrong key envelope or key chain entry. The core finds a wrong key envelope; the SDK does not show it yet. The file deletion and its decision, entry types 11 and 12, are not built: they come after the rest of stored files, before files need deleting ([RFC 0022, "Follow-up tickets"](0022-files-and-images.md#follow-up-tickets)).
+**At 0.1.** Partly built. Built: the genesis, the roles, every control change and the rules that fold them, provisional erasure and the erasure decision, in the core, the relay and both SDKs. Not built: the SDK's reports to an admin who removes a member with changes it has not seen, of the members a removed admin added, of a revoked member's fork, of a generation-id collision, and of a wrong key envelope or key chain entry. The core finds a wrong key envelope; the SDK does not show it yet.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0008: Membership, roles and the first change of a space](https://github.com/nocentraldb/nocentraldb/discussions/148), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -117,9 +117,6 @@ Rights are per space. Every member of a space holds its keys and a full copy (RF
 | Rotate the space key: write key chain entries and key envelopes | | | yes |
 | Sign off an erasure, through its account | | only when the performer's account is the only admin account | yes |
 | Finalize or take back a provisional erasure | | | only an admin of the performer's account |
-| Perform a file deletion: write it | | yes | yes |
-| Sign off a file deletion, through its account | | only when the performer's account is the only admin account | yes |
-| Finalize or take back a provisional file deletion | | | only an admin of the performer's account |
 
 - **Who may write what is checked per change**, by members and the relay alike. Each control change type needs one right (see [The control bodies](#the-control-bodies)). A sealed change needs the right to write sealed changes.
 - **The sign-off of an erasure** comes from an account, not a member (RFC 0003). The account must hold an admin member in the space, in the state of the shred entry's causal past. It must not be the account of the member that performs the erasure. One exception (2026-11-11, NOC-228): when exactly one account holds an admin member in that state, and it is the performer's account, another account that holds a writer member there may sign off; readers may not. A team whose one admin performs the erasure can then still erase, with a second person's sign-off, and a reader still signs off none. A space whose members all belong to one account has no second account. There the performer's own account may sign off its erasure, on one condition: the erasure is provisional for 7 days and can be taken back until then (2026-11-11, NOC-228, NOC-230; see [A provisional erasure in a space with one account](#a-provisional-erasure-in-a-space-with-one-account)). An erasure cannot be undone, and a reader's account should not approve one, so any account with a member in the space, other than the performer's, was not taken. "Account" here means the account's identity, its recovery key, which the account key statement in a certificate names ([RFC 0010, "The account's identity"](0010-accounts.md#the-accounts-identity)). The fold compares accounts so that a statement can only block a sign-off, never enable one (2026-11-11, NOC-201): the sign-off's account key and the performer's are one account when they are equal, or when any certificate in the shred's causal past, of a current or a former member, the performer's included, attaches the same recovery key to each. Key 6 sits outside the certificate's signature, so whoever writes an add can attach a statement; comparing by recovery key alone was not taken, because a statement attached to a second certificate of the performer's own account key would then make that account "another account", able to sign off its own erasure, and an erasure cannot be undone. Waiting for the statement entry that carries a newer account key statement into a space (NOC-187) was not taken either. Until that entry exists, a person's account keys before and after a recovery count as two accounts unless a certificate in the space attaches the same recovery key to both; that is no weaker than comparing account keys.
@@ -162,10 +159,6 @@ Key 3 means what payload key 3 means in RFC 0002: the author's heads when it wro
 | 6 | Acknowledgement | reader |
 | 7 | Account key statement entry | reader (2026-11-11, NOC-187) |
 | 8 | Erasure decision | admin, of the provisional shred's performer's account (2026-11-11, NOC-230) |
-| 11 | File deletion | writer, plus an admin account's sign-off ([RFC 0022, "A file deletion"](0022-files-and-images.md#a-file-deletion)) |
-| 12 | File deletion decision | admin, of the provisional file deletion's performer's account |
-
-Entry types 9 and 10 are left to the draft RFC 0014, which is parked.
 
 Other entry types are reserved. A member that meets one keeps the change, parked, as RFC 0002 does for every [change it does not understand](0002-change-and-log-format.md#versioning-old-clients-keep-what-they-do-not-understand). Keys 8 to 63 of a body are "must understand", keys from 64 up "may ignore", as in RFC 0002's maps.
 
@@ -376,32 +369,6 @@ a40108038158205d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d
 ```
 
 **Test vectors.** `crates/ncdb-core/tests/vectors/membership/generate.py` writes the bodies above with independent libraries (cbor2 in canonical mode and cryptography's Ed25519), beside the vectors of the genesis and the membership entries: `statement-2.hex`, `statement-entry.body.hex`, `erasure-decision-finalize.body.hex` and `erasure-decision-take-back.body.hex`. The add before them is the vector `add`, whose change id is `087b89e7…dcc581a`; the recovery key is the vectors' `recovery-public`.
-
-### File deletion
-
-```text
-file deletion (entry type 11)
-├── 8  file ids           array of 32-byte file ids, sorted by bytes, no id twice, at least one
-└── 9  sign-off           an account sign-off, as RFC 0003 gives it for a shred, over the
-                          context "nocentraldb/file-deletion-sign-off", the space id, the
-                          SHA-256 of the canonical CBOR of key 8, and the performer's member id
-```
-
-It deletes stored files from the space's file store ([RFC 0022, "A file deletion"](0022-files-and-images.md#a-file-deletion)). It cannot be undone, so it follows the shred's rules: a writer performs it, and its sign-off is valid by the rules of a shred's ([Shred entry](#shred-entry)), in the state of the deletion's causal past: a second account that holds an admin member, or, when the only admin account is the performer's, a second account that holds a writer member; in a space whose members all belong to one account, that account signs it off itself and the deletion is **provisional** for 7 days, and can be taken back until a file deletion decision finalizes it, as [A provisional erasure in a space with one account](#a-provisional-erasure-in-a-space-with-one-account) does for a shred.
-
-- **On a member.** From an accepted file deletion on, each file it names reads `deleted`. Once the deletion is final, each member deletes the sealed file from its store.
-- **At the relay.** The relay checks the entry, appends it, and deletes the files from its store once the deletion is final; it answers `file_deleted` for them from then on and refuses to store them again ([RFC 0007, "Stored files"](0007-relay.md#stored-files)). A provisional deletion holds the files until the relay accepts the finalizing decision, no sooner than 7 days after the deletion, as for an erasure.
-- **A deletion of a file the store never held** is valid: the file may still be waiting at its writer, which then never uploads it.
-
-### File deletion decision
-
-```text
-file deletion decision (entry type 12)
-├── 8  deletion           change id of the provisional file deletion
-└── 9  final              bool: true finalizes the deletion, false takes it back
-```
-
-It ends a provisional file deletion, either way, as an [erasure decision](#erasure-decision) ends a provisional shred. Its author must be an admin, in the state of the entry's causal past, of the account that performed the deletion, and the deletion must be provisional and in the causal past.
 
 ### What this RFC uses from RFC 0003
 
@@ -659,7 +626,6 @@ The relay holds no key. It does hold every accepted control change of a space, a
 - **The uploader** must be a current member (RFC 0007).
 - **A person-key record** needs its person-key entry. It replaces the stored record when its generation is the stored record's generation or descends from it, because generation ids that carry a tag have no "newer" ([RFC 0007, "Keys and the person-key store"](0007-relay.md#keys-and-the-person-key-store)).
 - **A shred's record deletion** happens as soon as the relay accepts the shred entry, by the same rule as on a member (see [A shred is final when accepted](#a-shred-is-final-when-accepted)). For a provisional shred, it happens once the relay accepts the erasure decision that finalizes it.
-- **A file deletion's files** are deleted from the relay's file store once it is final; a provisional one, once the relay accepts the file deletion decision that finalizes it, no sooner than 7 days after the deletion ([File deletion](#file-deletion)).
 - **A finalize that comes too early** is refused with `too_early` when it arrives less than 7 days, by the relay's clock, after the relay accepted its provisional shred. The relay keeps that time per provisional shred ([RFC 0007, "What the relay checks"](0007-relay.md#what-the-relay-checks); 2026-11-11, NOC-230). This is the one check the members cannot repeat, since they share no clock. The members still decide whether the erasure is final; the gate only delays what the relay accepts.
 
 Where the relay and the members can disagree, and who decides:
@@ -682,7 +648,6 @@ The relay decides nothing the members cannot check. It can refuse a change the m
 - **Accounts across spaces.** The account key and its statement in each member certificate, so which devices and agents belong to one person or organisation, in every space the relay serves.
 - **The sub-agent tree.** Which member is a sub-agent of which parent, from the certificates.
 - **Erasure sign-offs.** Which accounts sign off erasures, and in which spaces; which erasures were provisional, and when each was taken back or finalized.
-- **File deletions.** Which stored files each file deletion removed, who performed it and which account signed it off.
 - **Account key changes.** From account key statement entries, when an account changed its account key, which RFC 0010 already lists.
 - **The generation graph.** When concurrent rotations happened, and which merge rotations followed.
 
@@ -760,7 +725,6 @@ It is used by [RFC 0007](0007-relay.md), the relay, which applies the membership
 - **2026-11-12 · The first shred that is not taken back takes effect.** ([decision](../../factory/decisions/2026-11-12-NOC-258-the-first-shred-not-taken-back-takes-effect.md))
 - **2026-11-20 · A member reads a generation with the key its control change confirms.** ([decision](../../factory/decisions/2026-11-20-NOC-389-a-member-reads-a-generation-with-the-key-its-control-change-confirms.md))
 - **2026-11-20 · A shred over a gap in its causal past is waiting, and the SDK lists it with the state `waiting`.** (NOC-392)
-- **2026-12-07 · A file deletion is entry type 11, signed off like a shred, and its decision entry type 12.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 

@@ -197,7 +197,7 @@ A stored file is a file of up to 1 GiB whose bytes sit in the space's file store
 
 A personal stored file is a personal value: argument 1 is the sealed value, whose plaintext is the reference's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
 
-**Replacing the value keeps the file.** The file stays in the space's file store when a later write replaces its reference, when the write that set it loses a conflict, and when its object is deleted; only a file deletion, an account's deletion or an erasure removes it ([RFC 0022, "Deleting a file"](0022-files-and-images.md#deleting-a-file)).
+**Replacing the value keeps the file.** The file stays in the space's file store when a later write replaces its reference, when the write that set it loses a conflict, and when its object is deleted. Deleting stored files is deferred (RFC 0022, step 6).
 
 ## Sets
 

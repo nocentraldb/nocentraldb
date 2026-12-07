@@ -14,7 +14,7 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operations carry a
 
 **At 0.1.** Not built. Release 0.1 has no rich text: `nc.richText` stays reserved, and nothing of this design is built.
 
-**Out of scope.** Presence and live cursors (Yjs's awareness), which need a channel for messages that are not changes, and a later RFC of their own. Comments and suggestions on a passage. Embeds other than a file's, which [RFC 0022](0022-files-and-images.md) adds ([Files](#files)). Full-text search, which GENESIS.md gives up for local reads. Compaction of a document's history, which belongs to the compaction RFC. Personal rich text ([Erasure](#rfc-0008-and-rfc-0005-erasure)). Plugin field types, which [RFC 0011](0011-plugin-field-types.md) covers; rich text is a built-in type.
+**Out of scope.** Presence and live cursors (Yjs's awareness), which need a channel for messages that are not changes, and a later RFC of their own. Comments and suggestions on a passage. Embeds other than an image, which [RFC 0022](0022-files-and-images.md) adds ([Files](#files)). Full-text search, which GENESIS.md gives up for local reads. Compaction of a document's history, which belongs to the compaction RFC. Personal rich text ([Erasure](#rfc-0008-and-rfc-0005-erasure)). Plugin field types, which [RFC 0011](0011-plugin-field-types.md) covers; rich text is a built-in type.
 
 ## Summary
 
@@ -302,9 +302,9 @@ A mention of a person should store only a reference to the person's object, neve
 
 ### Files
 
-An image or another file in a document is an **embed**: an inline node named `ncFile` with the attributes `space`, `id` and `field`, which name an object and its file field, and `alt`, the image's text for a reader who cannot see it ([RFC 0022, "How rich text shows a file"](0022-files-and-images.md#how-rich-text-shows-a-file)). It holds no file reference and no key. The editor shows the file by reading the object from the member's copy, as a mention shows a person's name. The SDK's TipTap extension `NcFile` does that through the app's `render` function, which can show an inline preview from another field of the object at once and the original once it is local. Pasting or dropping a file into the editor calls the app's `place` function, which creates the object in the collection the app chose, with whatever preview the app makes, and returns it, so the app decides where the file lives and who can see it.
+An image in a rich-text document is an **embed**: an inline node named `ncFile` with the attributes `space`, `id` and `field`, which name an object and its file field, and `alt`, the image's text for a reader who cannot see it ([RFC 0022, "How rich text shows a file"](0022-files-and-images.md#how-rich-text-shows-a-file)). It holds no file reference and no key. The editor shows the file by reading the object from the member's copy, as a mention shows a person's name. The SDK's TipTap extension `NcFile` does that through the app's `render` function, which can show an inline preview from another field of the object at once and the original once it is local. Pasting or dropping a file into the editor calls the app's `place` function, which creates the object in the collection the app chose, with whatever preview the app makes, and returns it, so the app decides where the file lives and who can see it.
 
-In Markdown an embed reads `![alt](ncdb:<space id>/<object id>/<field>)`, beside the mention's `[@](ncdb:<space id>/<object id>)`. The file's key, its erasure and its deletion belong to the file field, and the document only points to it: deleting the image from the document never lets the file go, and the key never sits in the Yjs document, its Markdown or its history.
+In Markdown an embed reads `![alt](ncdb:<space id>/<object id>/<field>)`, beside the mention's `[@](ncdb:<space id>/<object id>)`. The file's key and its erasure belong to the file field, and the document only points to it: deleting the image from the document never lets the file go, and the key never sits in the Yjs document, its Markdown or its history.
 ## Writing
 
 There are three ways to write a rich-text field, and none of them overwrites the document whole (GENESIS.md: "Rich text takes focused edits, never a whole rewrite").
@@ -586,7 +586,7 @@ Step 7c of the build plan writes these into the decided texts ([How a decided RF
 - **The vocabulary binds the binding, not the core.** A writer that does not go through the binding, such as a modified client or an agent's tool of its own, can write a node the vocabulary does not declare, and every member folds it; the binding reports the field as not fully shown. The vocabulary names nodes and marks, not their attributes.
 - **An older `ncdb model build` drops the vocabulary.** It ignores the key it does not know, so a build with an older `ncdb` and an older SDK writes a lock without it. The current `ncdb model check` and the check on the device refuse that lock as a removal, so nothing is folded differently, but the app does not open its database until the lock is built again with the current `ncdb`.
 - **A rejected change's attribute value** leaves the attribute unset, not restored ([Un-folding a rejected change](#un-folding-a-rejected-change)).
-- **No embeds but files**, and no comments or suggestions.
+- **No embeds but images**, and no comments or suggestions.
 - **A moved or copied document starts again in its new space.** Its items there name the member that moved or copied it, and an update written in the old space after a move is not carried over by the SDK ([Moving and copying the object](#moving-and-copying-the-object)).
 - **No Yjs 14.** Rule 1 is Yjs 13's integration; a later Yjs whose integration differs is a new rule.
 
@@ -705,7 +705,7 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operation map carr
 - **2026-11-29 · Rust's `RichText` reads return `&str`, `&Data` and `&[Reference]`, and `RichText::from_markdown` returns a write `Value`.** ([decision](../../factory/decisions/2026-11-29-NOC-588-rust-richtext-reads-return-borrowed-values-and-from-markdown-returns-a-write-value.md))
 - **2026-11-29 · A first document into a field with content is refused with `richTextNotEmpty`, `ErrorCode::RichTextNotEmpty` in Rust.** ([decision](../../factory/decisions/2026-11-29-NOC-588-a-first-document-into-a-field-with-content-is-refused-with-richtextnotempty.md))
 - **2026-11-29 · An app brings Yjs documents in through Markdown only, with `fromMarkdown`; the SDK takes no Yjs update as a first document.** ([decision](../../factory/decisions/2026-11-29-NOC-530-an-app-brings-yjs-documents-into-rich-text-through-markdown-only.md))
-- **2026-12-07 · An image or file in rich text is an `ncFile` embed that names an object and its file field, read and written in Markdown as an `ncdb:` image.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
+- **2026-12-07 · An image in rich text is an `ncFile` embed that names an object and its file field, read and written in Markdown as an `ncdb:` image.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 

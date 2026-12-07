@@ -642,21 +642,20 @@ if (file.state === "remote") await space.files.keep(row.original);
 - **The cache limit in a browser.** A browser keeps no stored file above `nc.open({ fileCacheLimit })`, in bytes: 104,857,600, 100 MiB, unless the app sets another. The option applies in a browser only; natively, and in a Tauri app, a member keeps any file as above. In a browser:
   - **`add` of a file above the limit** seals it from the `Blob` the app passes, chunk by chunk, and uploads each part as it goes, without writing a sealed copy into the browser's storage, so the browser's quota does not limit it. It finishes the upload and its commit before it returns the file, which then reads `remote` on this device. A broken connection resumes within the call. Offline, it is refused with `unavailable`; a commit the relay refuses for the quota throws `fileQuota`, since no sealed copy is left to upload later, and nothing is returned to write. A reload or a closed tab ends the upload; the next `add` starts again from the beginning, and the relay drops the parts already uploaded when the unfinished upload expires ([RFC 0022, "At the relay"](0022-files-and-images.md#at-the-relay)).
   - **`keep` of a file above the limit** is refused with `notCacheable`; `files: "all"` skips such files and refuses nothing. The app opens such a file online with `save`, as a normal download, and shows offline that it needs a connection.
-- **`space.files.delete(files)`** asks for a file deletion, a control change that needs a sign-off as an erasure does ([RFC 0022, "A file deletion"](0022-files-and-images.md#a-file-deletion)). It is built after the rest of this section; until it is, a stored file stays in the store until its account's data is deleted.
+- Deleting stored files is deferred (RFC 0022, step 6).
 
 **The states** of a stored file, as `open` gives them ([RFC 0022, "What a member sees before the bytes arrive"](0022-files-and-images.md#what-a-member-sees-before-the-bytes-arrive)):
 
 | State | Meaning |
 | --- | --- |
 | `here` | The file is local. `bytes()`, `blob()` and `stream()` open it. |
-| `remote` | The relay holds it and this member does not. `keep` loads it. |
+| `remote` | The relay holds it and this member does not. `keep` loads it, except a file above the cache limit in a browser, which `keep` refuses with `notCacheable`. |
 | `fetching` | The member is loading it, with the bytes so far. |
 | `waiting` | The relay does not hold it yet: its writer has not uploaded it, is offline, or was refused. |
-| `deleted` | A file deletion in the space's log names it. |
 | `erased` | Its reference is a personal value whose person was erased. |
 | `damaged` | The bytes do not match the id, a chunk fails to open, or the relay answers `file_mismatch`. It names the member whose change carried the reference. |
 
-`deleted`, `erased` and the reference are shared state, the same on every member that holds the same changes; `here`, `remote`, `fetching`, `waiting` and `damaged` are local information, which a member shows and never folds into the state.
+`erased` and the reference are shared state, the same on every member that holds the same changes; `here`, `remote`, `fetching`, `waiting` and `damaged` are local information, which a member shows and never folds into the state.
 
 ## Sync and status
 
@@ -731,7 +730,7 @@ The SDK throws one error class, `nc.Error`, with a string `code`, the ids it con
 | `invalidValue`, `deprecated`, `noPerson` | writes, queries; `invalidValue` also `nc.open`, `Db::open`, `members.remove` and `space.compare` | See [Field operations per field type](#field-operations-per-field-type) and [Personal fields](#personal-fields). A query is `invalidValue` when it fixes another number of equality values than its index declares, asks for a page size of 0 or above the maximum, or uses an index of the other scope: `space.find` on an index without `scope: "space"`, or `db.find` on one with it. Opening is `invalidValue` when it names neither a path nor memory to keep the database in ([Open and close](#open-and-close)), or when it brings a recovery code to a database that holds an account, or to one waiting to be paired that already holds spaces: a recovery code recovers an account onto a new database or onto one waiting to be paired, and the refused database stays untouched ([RFC 0010, "The recovery code"](0010-accounts.md#the-recovery-code)). `space.compare` is `invalidValue` for a version of another space or a text that is no version ([The causal version of objects](#the-causal-version-of-objects)). `members.remove` of the member itself is `invalidValue`: a member that leaves must not know the next key, while `remove` always rotates, so leaving is `space.leave()` (NOC-169). |
 | `tooLarge` | writes | One operation of the write, or the operations of one object together, do not fit into one change under the relay's change limit of 16 MiB; names the object, the size and the limit. A larger write of many objects is split instead ([One write, one change](#one-write-one-change); 2026-11-23, NOC-431). |
 | `fileQuota` | `space.files.add` of a file above the cache limit in a browser | The relay refused the file's commit for the quota ([RFC 0015, "Stored file bytes"](0015-relay-admission.md#stored-file-bytes)). Any other file waits on its writer instead, and `space.status` reports `fileQuota` ([Files](#files)). |
-| `notCacheable` | `space.files.keep` in a browser | The file is above the cache limit, `fileCacheLimit`; names the limit. The app opens it with `space.files.save` ([Files](#files)). |
+| `notCacheable` | `space.files.keep` in a browser | The file is above the cache limit, `fileCacheLimit`. The app opens it with `space.files.save` ([Files](#files)). |
 | `unavailable` | `space.files.add` of a file above the cache limit in a browser, `space.files.save` | The relay cannot be reached, and the call needs it: a file above the cache limit is uploaded within `add`, and a file that is not local is downloaded by `save`. |
 | `fileTooLarge` | writes, `space.files.add` | An inline file is above 256 KiB, or a stored file above 1 GiB; names the limit. Nothing of the write is written, and `add` seals nothing ([RFC 0022, "The inline file"](0022-files-and-images.md#the-inline-file); [Files](#files)). |
 | `unknownType` | writes | The field's plugin type is not registered in this member's core under the rule the lock names, as in every TypeScript member in v1; names the type id and the rule (2026-11-12, NOC-232; [RFC 0011, "A type that is not registered"](0011-plugin-field-types.md#a-type-that-is-not-registered)). |
@@ -905,13 +904,12 @@ Every public name this RFC defines or uses, in one place, each with the RFC it b
 | --- | --- | --- |
 | `space.files.add` | Seals a stored file and returns it for a `write`; options `name`, `type` | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `space.files.open`, `space.files.subscribe` | A stored file's state and, once local, its bytes through `bytes()`, `blob()` and `stream()`; following the state | [RFC 0022, "What a member sees before the bytes arrive"](0022-files-and-images.md#what-a-member-sees-before-the-bytes-arrive) |
-| `"here"`, `"remote"`, `"fetching"`, `"waiting"`, `"deleted"`, `"erased"`, `"damaged"` | The states of a stored file | [RFC 0022, "What a member sees before the bytes arrive"](0022-files-and-images.md#what-a-member-sees-before-the-bytes-arrive) |
+| `"here"`, `"remote"`, `"fetching"`, `"waiting"`, `"erased"`, `"damaged"` | The states of a stored file | [RFC 0022, "What a member sees before the bytes arrive"](0022-files-and-images.md#what-a-member-sees-before-the-bytes-arrive) |
 | `space.files.keep`, `space.files.release` | Keeps a local copy of a stored file, or lets it go | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `space.files.info`, `db.files.localSize`, `db.files.subscribe` | What the app's cache needs: a file's size, whether it is local and when it was last opened; the bytes local on this device; each load that finishes or fails | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `space.files.save` | Decrypts a stored file into a sink: a `WritableStream`, in Rust a writer | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `fileCacheLimit` | The option of `nc.open` that sets the largest stored file this device keeps, in bytes; 100 MiB in a browser by default | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `notCacheable`, `unavailable` | Errors of `keep` above the cache limit in a browser, and of a call that needs the relay while it cannot be reached | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
-| `space.files.delete` | Asks for a file deletion | [RFC 0022, "A file deletion"](0022-files-and-images.md#a-file-deletion) |
 | `files: "all"` | The option of `nc.open` that keeps every stored file local | [RFC 0022, "On a member"](0022-files-and-images.md#on-a-member) |
 | `fileQuota` | What `space.status` reports when the relay refused an upload for the quota | [RFC 0022, "Cost and quota"](0022-files-and-images.md#cost-and-quota) |
 
