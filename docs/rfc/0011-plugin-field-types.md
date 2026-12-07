@@ -198,12 +198,6 @@ Each change is written into that text in this pull request, where it belongs, wi
 
 It builds on [RFC 0001](0001-nocentraldb.md), which lets developers add field types as plugins ([The design in one page](0001-nocentraldb.md#the-design-in-one-page)); on [RFC 0002](0002-change-and-log-format.md), whose operation map carries a plugin's operations; on RFC 0004 and RFC 0005, above; on [RFC 0006](0006-local-view.md), which keeps each field's merge state as bytes the field type encodes ([Where the view lives](0006-local-view.md#where-the-view-lives)); and on [RFC 0009](0009-sdk-api.md), whose writes to a plugin field are "what the plugin's write function returns" ([Field operations per field type](0009-sdk-api.md#field-operations-per-field-type)).
 
-## Decisions
-
-- **2026-11-15 · An ad-hoc copy leaves a plugin field unset and counts it.** ([decision](../../factory/decisions/2026-11-15-NOC-318-an-ad-hoc-copy-leaves-plugin-fields-unset-and-counts-what-it-left-out.md))
-- **2026-11-20 · `ncdb-harness` is published to crates.io after 0.1.** ([decision](../../factory/decisions/2026-11-20-NOC-362-ncdb-harness-stays-unpublished-until-after-0-1.md))
-- **2026-11-27 · A rich-text field's vocabulary is the one configuration that may grow; a plugin's `config` stays fixed.** ([decision](../../factory/decisions/2026-11-27-NOC-553-a-rich-text-field-declares-its-vocabulary-in-the-schema-and-the-lock-which-may-only-grow.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0011` lists each decision whose topics name `rfc-0011`, with its date and its file.

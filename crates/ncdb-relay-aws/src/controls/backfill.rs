@@ -27,8 +27,9 @@ use ncdb_core::change::Kind;
 use ncdb_core::ids::SpaceId;
 use ncdb_relay::store::{Position, StoreError};
 
-use crate::controls::{CONTROLS_INDEX, COUNT, NUMBER, SORT_KEY, number};
+use crate::controls::{CONTROLS_INDEX, number};
 use crate::item::{ATTEMPTS, Item, b, failed, get_bool, n};
+use crate::schema::attr;
 use crate::sweep::SweepBudget;
 use crate::{Aws, INDEX_ITEM};
 
@@ -81,7 +82,7 @@ async fn load(aws: &Aws) -> Result<Cursor, StoreError> {
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(INDEX_ITEM))
+        .key(attr::SPACE, b(INDEX_ITEM))
         .consistent_read(true)
         .send()
         .await
@@ -90,20 +91,20 @@ async fn load(aws: &Aws) -> Result<Cursor, StoreError> {
         return Ok(Cursor::default());
     };
     let start = item
-        .get("start_space")
-        .map(|space| HashMap::from([("space".to_owned(), space.clone())]));
-    let walk = match item.get("at_space") {
+        .get(attr::START_SPACE)
+        .map(|space| HashMap::from([(attr::SPACE.to_owned(), space.clone())]));
+    let walk = match item.get(attr::AT_SPACE) {
         Some(AttributeValue::B(bytes)) => {
             <[u8; 16]>::try_from(bytes.as_ref()).ok().map(|space| Walk {
                 space: SpaceId(space),
-                position: number(&item, "at_position").unwrap_or(0),
-                number: number(&item, "at_number").unwrap_or(0),
+                position: number(&item, attr::AT_POSITION).unwrap_or(0),
+                number: number(&item, attr::AT_NUMBER).unwrap_or(0),
             })
         }
         _ => None,
     };
     Ok(Cursor {
-        done: get_bool(&item, "done"),
+        done: get_bool(&item, attr::DONE),
         start,
         walk,
     })
@@ -121,16 +122,20 @@ async fn save_in(
     let mut put = db
         .put_item()
         .table_name(spaces)
-        .item("space", b(INDEX_ITEM))
-        .item("done", AttributeValue::Bool(cursor.done));
-    if let Some(value) = cursor.start.as_ref().and_then(|start| start.get("space")) {
-        put = put.item("start_space", value.clone());
+        .item(attr::SPACE, b(INDEX_ITEM))
+        .item(attr::DONE, AttributeValue::Bool(cursor.done));
+    if let Some(value) = cursor
+        .start
+        .as_ref()
+        .and_then(|start| start.get(attr::SPACE))
+    {
+        put = put.item(attr::START_SPACE, value.clone());
     }
     if let Some(walk) = &cursor.walk {
         put = put
-            .item("at_space", b(&walk.space.0))
-            .item("at_position", n(walk.position))
-            .item("at_number", n(walk.number));
+            .item(attr::AT_SPACE, b(&walk.space.0))
+            .item(attr::AT_POSITION, n(walk.position))
+            .item(attr::AT_NUMBER, n(walk.number));
     }
     put.send()
         .await
@@ -229,9 +234,9 @@ pub async fn run(aws: &Aws, budget: SweepBudget) -> Result<IndexRun, StoreError>
             .scan()
             .table_name(&aws.names.spaces)
             .filter_expression("attribute_exists(#head)")
-            .expression_attribute_names("#head", "head")
+            .expression_attribute_names("#head", attr::HEAD)
             .projection_expression("#space")
-            .expression_attribute_names("#space", "space")
+            .expression_attribute_names("#space", attr::SPACE)
             .limit(SCAN_PAGE)
             .set_exclusive_start_key(start.clone())
             .send()
@@ -286,7 +291,7 @@ pub(crate) struct Walk {
 /// item or an account's: a space id has 16 bytes, which no other key of
 /// the table has (RFC 0007, "Tables and keys").
 fn space_of(item: &Item) -> Option<SpaceId> {
-    match item.get("space") {
+    match item.get(attr::SPACE) {
         Some(AttributeValue::B(bytes)) => <[u8; 16]>::try_from(bytes.as_ref()).ok().map(SpaceId),
         _ => None,
     }
@@ -313,10 +318,10 @@ async fn number_space(
         let Some(item) = head_item(aws, walk.space).await? else {
             return Ok(None);
         };
-        if walk.position == 0 && number(&item, COUNT).is_some() {
+        if walk.position == 0 && number(&item, attr::CONTROLS).is_some() {
             return Ok(None);
         }
-        let head = match number(&item, "head") {
+        let head = match number(&item, attr::HEAD) {
             Some(head) => head,
             None => return Ok(None),
         };
@@ -358,7 +363,7 @@ pub(crate) async fn head_item(aws: &Aws, space: SpaceId) -> Result<Option<Item>,
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(&space.0))
+        .key(attr::SPACE, b(&space.0))
         .consistent_read(true)
         .send()
         .await
@@ -381,9 +386,9 @@ async fn control_keys(
         .key_condition_expression("#space = :space AND #position BETWEEN :from AND :until")
         .filter_expression("#kind = :control")
         .projection_expression("#position")
-        .expression_attribute_names("#space", "space")
-        .expression_attribute_names("#position", "position")
-        .expression_attribute_names("#kind", "kind")
+        .expression_attribute_names("#space", attr::SPACE)
+        .expression_attribute_names("#position", attr::POSITION)
+        .expression_attribute_names("#kind", attr::KIND)
         .expression_attribute_values(":space", b(&space.0))
         .expression_attribute_values(":from", n(after.saturating_add(1)))
         .expression_attribute_values(":until", n(until))
@@ -395,7 +400,7 @@ async fn control_keys(
         .map_err(failed("read the log's control items"))?;
     let mut keys = Vec::new();
     for item in out.items() {
-        if let Some(position) = number(item, "position") {
+        if let Some(position) = number(item, attr::POSITION) {
             keys.push(position);
         }
     }
@@ -404,7 +409,7 @@ async fn control_keys(
     let looked = out
         .last_evaluated_key
         .as_ref()
-        .and_then(|key| number(key, "position"));
+        .and_then(|key| number(key, attr::POSITION));
     Ok(Page { keys, looked })
 }
 
@@ -430,13 +435,13 @@ async fn number_item(
     aws.db
         .update_item()
         .table_name(&aws.names.log)
-        .key("space", b(&space.0))
-        .key("position", n(position))
+        .key(attr::SPACE, b(&space.0))
+        .key(attr::POSITION, n(position))
         .update_expression("SET #sort = #position, #number = :number")
         .condition_expression("attribute_exists(#position)")
-        .expression_attribute_names("#sort", SORT_KEY)
-        .expression_attribute_names("#position", "position")
-        .expression_attribute_names("#number", NUMBER)
+        .expression_attribute_names("#sort", attr::CONTROL_POSITION)
+        .expression_attribute_names("#position", attr::POSITION)
+        .expression_attribute_names("#number", attr::CONTROL_NUMBER)
         .expression_attribute_values(":number", n(number))
         .send()
         .await
@@ -456,11 +461,11 @@ async fn write_count(
         .db
         .update_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(&space.0))
+        .key(attr::SPACE, b(&space.0))
         .update_expression("SET #controls = :count")
         .condition_expression("#head = :head AND attribute_not_exists(#controls)")
-        .expression_attribute_names("#head", "head")
-        .expression_attribute_names("#controls", COUNT)
+        .expression_attribute_names("#head", attr::HEAD)
+        .expression_attribute_names("#controls", attr::CONTROLS)
         .expression_attribute_values(":head", n(head))
         .expression_attribute_values(":count", n(count))
         .send()

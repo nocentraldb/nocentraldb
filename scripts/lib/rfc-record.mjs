@@ -1,11 +1,12 @@
 // The record of a decided RFC's later changes, as docs/rfc/README.md ("How a
 // decided RFC changes") and the owner's decision of 2026-11-10 ask for it
 // (factory/decisions/2026-11-10-NOC-100-rfcs-are-rewritten-as-complete-texts-without-amendments.md):
-// a change is written into the text, and a decision made after publication
-// is kept in short form under "Decisions". "History" is generated from the
+// a change is written into the text. "History" is generated from the
 // decision log (NOC-517): the RFC's own section holds only the pointer to
 // `pnpm decisions --rfc NNNN`, which lists each decision whose topics name
-// `rfc-NNNN`, so two pull requests never edit the same History line.
+// `rfc-NNNN`, so two pull requests never edit the same History line. The
+// same list holds the RFC's decisions, so an RFC keeps no "Decisions"
+// section (Carsten, 2026-12-01, NOC-709, option 1).
 //
 // Every RFC's own test calls `assertRecord`.
 import assert from "node:assert/strict";
@@ -14,8 +15,14 @@ import { join } from "node:path";
 import { history, readDecisions } from "../decisions.mjs";
 import { headings, root, section, slug } from "./rfc-text.mjs";
 
-/** A Decisions entry: a bold dated title that says what changed, then its source. */
-export const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2}) · \S.*\*\*/;
+/**
+ * The one RFC that keeps its Decisions section until its follow-up (NOC-709):
+ * an open pull request changes it.
+ */
+export const KEEPS_DECISIONS = "0010";
+
+/** A Decisions entry of RFC 0010: a bold dated title that says what changed, then its source. */
+const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2}) · \S.*\*\*/;
 
 /** The whole text of an RFC's History section: the pointer to the generated History. */
 export const historyPointer = (rfc) =>
@@ -37,7 +44,7 @@ export const generatedHistory = (rfc) =>
     .filter(Boolean);
 
 /** The top-level entries of the Decisions section, each with its continuation lines. */
-export const decisionEntries = (markdown) => {
+const decisionEntries = (markdown) => {
   const entries = [];
   for (const line of section(markdown, "decisions").split("\n")) {
     if (line.startsWith("- ")) entries.push(line);
@@ -48,18 +55,24 @@ export const decisionEntries = (markdown) => {
 };
 
 /**
- * Asserts the Decisions section's place and form. It stands directly before
- * History; each
- * entry is dated and names its source: a decision file of the log, which must
- * exist, or the ticket. An entry names nobody who decided: the decision log
- * records that (Carsten, 2026-11-23, NOC-454 B).
+ * Asserts that RFC `rfc` keeps no Decisions section: its generated History
+ * lists its decisions. RFC 0010 keeps its section until its follow-up, in
+ * the form it had: it stands directly before History; each entry is dated
+ * and names its source, a decision file of the log, which must exist, or
+ * the ticket. An entry names nobody who decided: the decision log records
+ * that (Carsten, 2026-11-23, NOC-454 B).
  */
-export const assertDecisions = (markdown) => {
+const assertDecisions = (markdown, rfc) => {
   const h2 = headings(markdown)
     .filter((h) => !h.startsWith("#"))
     .filter((h) => markdown.includes(`\n## ${h}\n`))
     .map(slug);
   if (!h2.includes("decisions")) return;
+  assert.equal(
+    rfc,
+    KEEPS_DECISIONS,
+    `RFC ${rfc} keeps no Decisions section: \`pnpm decisions --rfc ${rfc}\` lists its decisions from the decision log`,
+  );
   assert.equal(
     h2[h2.indexOf("decisions") + 1],
     "history",
@@ -95,8 +108,8 @@ export const assertDecisions = (markdown) => {
   }
 };
 
-/** Asserts the whole record of RFC `rfc`: History, and Decisions where there is one. */
+/** Asserts the whole record of RFC `rfc`: History, and no Decisions section but RFC 0010's. */
 export const assertRecord = (markdown, rfc) => {
   assertHistory(markdown, rfc);
-  assertDecisions(markdown);
+  assertDecisions(markdown, rfc);
 };

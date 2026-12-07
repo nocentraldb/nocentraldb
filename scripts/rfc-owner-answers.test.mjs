@@ -6,6 +6,7 @@
 // a former member's own change pushed again is answered `duplicate`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const rfc = (n) =>
@@ -45,20 +46,40 @@ test("2: ncdb-harness is published after 0.1", () => {
 });
 
 test("3: 0.1's Db::erase is an interim call the work-order RFC replaces", () => {
-  for (const n of ["0001", "0003", "0009"]) {
+  for (const n of ["0001", "0003"]) {
     assert.match(
       rfc(n),
       /`Db::erase`[^.]*interim call[^.]*work-order RFC will replace/,
       `RFC ${n}`,
     );
   }
+  for (const n of ["0001", "0003", "0009"]) {
+    assert.ok(
+      generatedHistory(n).some((l) =>
+        l.includes(
+          "factory/decisions/2026-11-20-NOC-362-erasure-is-a-work-order-0-1-s-db-erase-is-an-interim-call.md",
+        ),
+      ),
+      `RFC ${n}'s generated History lists the interim Db::erase`,
+    );
+  }
   assert.doesNotMatch(rfc("0009"), /may wrap/);
 });
 
-test("4: RFC 0003 keeps its two notices, marked later", () => {
+test("4: RFC 0003's notice of invitations comes later; moving data returns objectMoved", () => {
+  assert.match(rfc("0003"), /The notice of invitations comes later/);
   assert.match(
     rfc("0003"),
-    /notices of moving data between spaces and of invitations come later/,
+    /Moving data between spaces returns the notice `objectMoved`/,
+  );
+  const history = generatedHistory("0003").join("\n");
+  assert.match(
+    history,
+    /2026-11-20-NOC-362-the-notice-of-invitations-comes-later-with-the-call-that-returns-it\.md/,
+  );
+  assert.match(
+    history,
+    /2026-11-22-NOC-447-a-moved-object-s-trace-shows-no-fields\.md/,
   );
 });
 

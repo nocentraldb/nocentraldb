@@ -403,13 +403,6 @@ These tickets build the design. None is scheduled yet:
 
 It builds a member on the Rust SDK of [RFC 0009](0009-sdk-api.md) and pairs it as an agent of [RFC 0010](0010-accounts.md); it adds declared tools to the schema and the lock of [RFC 0005](0005-schema-and-model-lock.md), which the follow-up ticket writes into RFC 0005's text; it reads the view of [RFC 0006](0006-local-view.md) and syncs through the relay of [RFC 0007](0007-relay.md) as any member does; it keeps the keys as [RFC 0003](0003-keys-and-cryptography.md) keeps them; and it exposes the anchored edits of [RFC 0013](0013-rich-text.md).
 
-## Decisions
-
-- **2026-11-24 · Declared tools live in `model.lock.json` under `tools`, and a lock that declares tools has `format` 2.** ([decision](../../factory/decisions/2026-11-24-NOC-504-declared-tools-live-in-the-lock-under-tools-with-lock-format-2.md))
-- **2026-11-24 · The schema declares tools with `nc.tools`, `nc.tool.*`, `nc.param.*` and `nc.op.*`, and a lock with bad tools is refused with `toolsRefused`.** ([decision](../../factory/decisions/2026-11-24-NOC-504-the-schema-declares-tools-with-nc-tool-nc-param-and-nc-op.md))
-- **2026-11-24 · A declared tool's name is its key in `nc.tools`, as the app writes it.** ([decision](../../factory/decisions/2026-11-24-NOC-504-a-declared-tool-s-name-is-its-key-as-the-app-writes-it.md))
-- **2026-11-24 · The generic tools wait behind `--generic-tools`, and `list_spaces` is always listed.** ([decision](../../factory/decisions/2026-11-24-NOC-504-generic-tools-wait-behind-generic-tools-and-list-spaces-is-always-listed.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0017` lists each decision whose topics name `rfc-0017`, with its date and its file.
