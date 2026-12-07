@@ -357,16 +357,16 @@ fn head_update(
         Some(Count::Unnumbered) => update
             .update_expression("SET #head = :new")
             .condition_expression(format!("{head} AND attribute_not_exists(#controls)"))
-            .expression_attribute_names("#controls", controls::COUNT),
+            .expression_attribute_names("#controls", attr::CONTROLS),
         Some(Count::New) => update
             .update_expression("SET #head = :new, #controls = :count")
             .condition_expression(format!("{head} AND attribute_not_exists(#controls)"))
-            .expression_attribute_names("#controls", controls::COUNT)
+            .expression_attribute_names("#controls", attr::CONTROLS)
             .expression_attribute_values(":count", n(controls)),
         Some(Count::Counted(held)) => update
             .update_expression("SET #head = :new, #controls = :count")
             .condition_expression(format!("{head} AND #controls = :held"))
-            .expression_attribute_names("#controls", controls::COUNT)
+            .expression_attribute_names("#controls", attr::CONTROLS)
             .expression_attribute_values(":held", n(held))
             .expression_attribute_values(":count", n(held + controls)),
     };
@@ -408,10 +408,10 @@ fn log_puts(
             .condition_expression("attribute_not_exists(#position)")
             .expression_attribute_names("#position", attr::POSITION);
         if entry.kind == Kind::CONTROL {
-            log = log.item(controls::SORT_KEY, n(position));
+            log = log.item(attr::CONTROL_POSITION, n(position));
             if let Some(held) = number.as_mut() {
                 *held += 1;
-                log = log.item(controls::NUMBER, n(*held));
+                log = log.item(attr::CONTROL_NUMBER, n(*held));
             }
         }
         log = if entry.frame.len() > INLINE_LIMIT {

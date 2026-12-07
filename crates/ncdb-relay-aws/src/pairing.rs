@@ -103,9 +103,9 @@ fn pairing(item: &Item) -> Result<Pairing, StoreError> {
         id: RequestId(get_id(item, TABLE, attr::ID)?),
         identity: get_id(item, TABLE, attr::IDENTITY)?,
         member: MemberId(get_id(item, TABLE, attr::MEMBER)?),
-        posted_at: get_n(item, TABLE, "posted_at")?,
+        posted_at: get_n(item, TABLE, attr::POSTED_AT)?,
         until: get_n(item, TABLE, attr::UNTIL)?,
-        wait: get_bool(item, "wait"),
+        wait: get_bool(item, attr::WAIT),
         sealed: item
             .contains_key(attr::SEALED)
             .then(|| get_b(item, TABLE, attr::SEALED))
@@ -131,7 +131,7 @@ async fn stored(
 async fn owner(aws: &Aws, id: RequestId) -> Result<Option<[u8; 32]>, StoreError> {
     get(aws, &id.0, ID)
         .await?
-        .map(|item| get_id(&item, TABLE, "owner"))
+        .map(|item| get_id(&item, TABLE, attr::OWNER))
         .transpose()
 }
 
@@ -367,10 +367,10 @@ fn put_pairing(aws: &Aws, new: &NewPairing) -> Result<TransactWriteItem, StoreEr
         (attr::ITEM.to_owned(), b(&pairing_key(new.id))),
         (attr::ID.to_owned(), b(&new.id.0)),
         (attr::MEMBER.to_owned(), b(&new.member.0)),
-        ("posted_at".to_owned(), n(new.posted_at)),
+        (attr::POSTED_AT.to_owned(), n(new.posted_at)),
         (attr::UNTIL.to_owned(), n(new.until)),
         (
-            "wait".to_owned(),
+            attr::WAIT.to_owned(),
             AttributeValue::Bool(new.sealed.is_none()),
         ),
         (attr::STATE.to_owned(), n(OPEN)),
@@ -388,7 +388,7 @@ fn put_id(aws: &Aws, new: &NewPairing) -> Result<TransactWriteItem, StoreError> 
         Item::from([
             (attr::IDENTITY.to_owned(), b(&new.id.0)),
             (attr::ITEM.to_owned(), b(ID)),
-            ("owner".to_owned(), b(&new.identity)),
+            (attr::OWNER.to_owned(), b(&new.identity)),
             (attr::TTL.to_owned(), ttl(new.until)),
         ]),
     )

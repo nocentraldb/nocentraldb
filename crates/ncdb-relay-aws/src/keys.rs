@@ -19,11 +19,8 @@ use ncdb_relay::store::{
 
 use crate::append::TRANSACTION_ITEMS;
 use crate::item::{self, ATTEMPTS, b, failed, get_b, get_bool, get_id, get_n, n};
-use crate::schema::attr;
+use crate::schema::{attr, index};
 use crate::{Aws, EPOCH_ITEM};
-
-/// The name of the global secondary index of `members` on member id.
-pub const BY_MEMBER: &str = "by_member";
 
 pub async fn member(
     aws: &Aws,
@@ -57,7 +54,7 @@ pub async fn members_of(aws: &Aws, member: MemberId) -> Result<Vec<SpaceId>, Sto
         .db
         .query()
         .table_name(&aws.names.members)
-        .index_name(BY_MEMBER)
+        .index_name(index::BY_MEMBER)
         .key_condition_expression("#member = :member")
         .filter_expression("#current = :yes")
         .expression_attribute_names("#member", attr::MEMBER)

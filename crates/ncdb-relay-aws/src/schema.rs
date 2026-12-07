@@ -21,9 +21,8 @@ use aws_sdk_s3::types::{
 use ncdb_relay::store::StoreError;
 
 use crate::Names;
-use crate::controls::{self, CONTROLS_INDEX};
+use crate::controls;
 use crate::item::failed;
-use crate::keys::BY_MEMBER;
 
 /// The names of the attributes the backend writes and reads, in every
 /// table (RFC 0007, "Tables and keys"; RFC 0019, "In the backend"). They
@@ -34,10 +33,24 @@ pub(crate) mod attr {
     pub(crate) const ACCEPTED_AT: &str = "accepted_at";
     pub(crate) const ADMISSION_KEY: &str = "admission_key";
     pub(crate) const ANSWER: &str = "answer";
+    pub(crate) const AT_NUMBER: &str = "at_number";
+    pub(crate) const AT_POSITION: &str = "at_position";
+    pub(crate) const AT_SPACE: &str = "at_space";
     pub(crate) const AUTHOR: &str = "author";
     pub(crate) const CHANGE: &str = "change";
+    /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
+    /// Q1). A `keys` read tells from the numbers it gets whether the index
+    /// lags behind the log.
+    pub(crate) const CONTROL_NUMBER: &str = "control_number";
+    /// The position of a control item, which only a control item carries:
+    /// the sort key of [`super::index::CONTROLS`].
+    pub(crate) const CONTROL_POSITION: &str = "control_position";
+    /// The count of a space's control changes on its head item, so that a
+    /// read knows how many the log holds (NOC-833 Q1).
+    pub(crate) const CONTROLS: &str = "controls";
     pub(crate) const CREATED: &str = "created";
     pub(crate) const CURRENT: &str = "current";
+    pub(crate) const DONE: &str = "done";
     pub(crate) const EPOCH: &str = "epoch";
     pub(crate) const EXPIRES_AT: &str = "expires_at";
     pub(crate) const FRAME: &str = "frame";
@@ -53,7 +66,9 @@ pub(crate) mod attr {
     pub(crate) const MEMBER: &str = "member";
     pub(crate) const NUMBER: &str = "number";
     pub(crate) const OPEN: &str = "open";
+    pub(crate) const OWNER: &str = "owner";
     pub(crate) const POSITION: &str = "position";
+    pub(crate) const POSTED_AT: &str = "posted_at";
     pub(crate) const RECORD: &str = "record";
     pub(crate) const SEALED: &str = "sealed";
     pub(crate) const SIGNATURE: &str = "signature";
@@ -61,13 +76,24 @@ pub(crate) mod attr {
     pub(crate) const SPACE: &str = "space";
     pub(crate) const SPACES: &str = "spaces";
     pub(crate) const START_AFTER: &str = "start_after";
+    pub(crate) const START_SPACE: &str = "start_space";
     pub(crate) const STATE: &str = "state";
     pub(crate) const STATEMENT: &str = "statement";
     pub(crate) const TTL: &str = "ttl";
     pub(crate) const UNTIL: &str = "until";
     pub(crate) const VERSION: &str = "version";
+    pub(crate) const WAIT: &str = "wait";
     pub(crate) const WRAPPED: &str = "wrapped";
     pub(crate) const WRITER: &str = "writer";
+}
+
+/// The names of the global secondary indexes, part of the stored format
+/// as much as the attributes are.
+pub(crate) mod index {
+    /// The index of `members` on member id.
+    pub(crate) const BY_MEMBER: &str = "by_member";
+    /// The control-only index of `log` (NOC-660).
+    pub const CONTROLS: &str = "controls";
 }
 
 /// A key attribute: its name, whether it is binary or a number, and
@@ -150,7 +176,7 @@ pub async fn create(
             create = create
                 .attribute_definitions(
                     AttributeDefinition::builder()
-                        .attribute_name(controls::SORT_KEY)
+                        .attribute_name(attr::CONTROL_POSITION)
                         .attribute_type(ScalarAttributeType::N)
                         .build()
                         .map_err(built)?,
@@ -185,7 +211,7 @@ pub async fn create(
 /// the member is current.
 fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
     GlobalSecondaryIndex::builder()
-        .index_name(BY_MEMBER)
+        .index_name(index::BY_MEMBER)
         .key_schema(
             KeySchemaElement::builder()
                 .attribute_name(attr::MEMBER)
@@ -215,17 +241,17 @@ fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
 /// attribute, so that `keys` reads the frames from the index itself.
 fn controls_index() -> Result<GlobalSecondaryIndex, StoreError> {
     GlobalSecondaryIndex::builder()
-        .index_name(CONTROLS_INDEX)
+        .index_name(index::CONTROLS)
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name("space")
+                .attribute_name(attr::SPACE)
                 .key_type(KeyType::Hash)
                 .build()
                 .map_err(built)?,
         )
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name(controls::SORT_KEY)
+                .attribute_name(attr::CONTROL_POSITION)
                 .key_type(KeyType::Range)
                 .build()
                 .map_err(built)?,
