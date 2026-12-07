@@ -308,7 +308,11 @@ pub trait RelayStore: Send + Sync {
     /// `until`: the log's range `(after, until]` bounds what one call reads,
     /// whatever share of it is control entries, so that one answer to
     /// `keys` stays within its time limits (RFC 0007, "Keys and the
-    /// person-key store").
+    /// person-key store"). Only `keys` reads it, and a backend may serve it
+    /// from an index of the control entries that lags behind the log for a
+    /// moment, as DynamoDB's does (RFC 0007, "Joining a space"): it may then
+    /// leave out an entry an append has just written. Nothing the core
+    /// checks rests on it.
     fn read_controls_until(
         &self,
         space: SpaceId,

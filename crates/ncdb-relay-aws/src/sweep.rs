@@ -24,7 +24,8 @@ use crate::{Aws, SWEEP_ITEM, append};
 pub const PASS_EVERY: u64 = 23 * 60 * 60 * 1000;
 
 /// When a run stops: at a deadline, after a number of visited objects, or
-/// whichever comes first.
+/// whichever comes first. The backfill of the control-only index
+/// (NOC-660) runs on the same budget, counting the control items it visits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SweepBudget {
     deadline: Option<Instant>,
@@ -48,7 +49,7 @@ impl SweepBudget {
         }
     }
 
-    fn spent(&self, visited: u32) -> bool {
+    pub(crate) fn spent(&self, visited: u32) -> bool {
         self.visits.is_some_and(|max| visited >= max)
             || self.deadline.is_some_and(|at| Instant::now() >= at)
     }

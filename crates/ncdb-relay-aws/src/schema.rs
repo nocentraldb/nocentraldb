@@ -1,6 +1,7 @@
 //! The backend's tables and bucket, as RFC 0007 lays them out ("Tables and
 //! keys", "How large changes go to S3"): every table on demand, binary ids
-//! and numeric positions, the index of `members` on member id, a TTL on
+//! and numeric positions, the index of `members` on member id, the
+//! control-only index of `log` (NOC-660), marked as needing no backfill, a TTL on
 //! uploads and on the pairing mailbox (RFC 0019, "In the backend"), and
 //! the lifecycle rule that deletes uploads after a
 //! day. [`create`] makes them, for the tests and for a relay on one
@@ -20,6 +21,7 @@ use aws_sdk_s3::types::{
 use ncdb_relay::store::StoreError;
 
 use crate::Names;
+use crate::controls::{self, CONTROLS_INDEX};
 use crate::item::failed;
 use crate::keys::BY_MEMBER;
 
@@ -99,11 +101,24 @@ pub async fn create(
         if table == names.members {
             create = create.global_secondary_indexes(by_member()?);
         }
+        if table == names.log {
+            create = create
+                .attribute_definitions(
+                    AttributeDefinition::builder()
+                        .attribute_name(controls::SORT_KEY)
+                        .attribute_type(ScalarAttributeType::N)
+                        .build()
+                        .map_err(built)?,
+                )
+                .global_secondary_indexes(controls_index()?);
+        }
         create.send().await.map_err(failed("create a table"))?;
     }
     for table in tables(names).into_iter().map(|(table, _)| table) {
         active(db, table).await?;
     }
+    // The log is new and empty: nothing is left to backfill.
+    controls::mark_done(db, &names.spaces).await?;
     for table in [&names.uploads, &names.pairing] {
         db.update_time_to_live()
             .table_name(table)
@@ -144,6 +159,35 @@ fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
             Projection::builder()
                 .projection_type(ProjectionType::Include)
                 .non_key_attributes("current")
+                .build(),
+        )
+        .build()
+        .map_err(built)
+}
+
+/// The control-only index of `log` (NOC-660): on space id, sorted by
+/// `control_position`, which only a control item carries, with every
+/// attribute, so that `keys` reads the frames from the index itself.
+fn controls_index() -> Result<GlobalSecondaryIndex, StoreError> {
+    GlobalSecondaryIndex::builder()
+        .index_name(CONTROLS_INDEX)
+        .key_schema(
+            KeySchemaElement::builder()
+                .attribute_name("space")
+                .key_type(KeyType::Hash)
+                .build()
+                .map_err(built)?,
+        )
+        .key_schema(
+            KeySchemaElement::builder()
+                .attribute_name(controls::SORT_KEY)
+                .key_type(KeyType::Range)
+                .build()
+                .map_err(built)?,
+        )
+        .projection(
+            Projection::builder()
+                .projection_type(ProjectionType::All)
                 .build(),
         )
         .build()

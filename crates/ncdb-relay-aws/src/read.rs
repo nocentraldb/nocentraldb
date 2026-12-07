@@ -26,14 +26,14 @@ pub enum Filter {
 }
 
 /// Where an entry's frame is.
-enum Frame {
+pub(crate) enum Frame {
     Inline(Vec<u8>),
     S3(String),
 }
 
 /// An entry as its `log` item holds it: every field, and where its frame
 /// is.
-fn row(item: &Item) -> Result<(Entry, u64, Frame), StoreError> {
+pub(crate) fn row(item: &Item) -> Result<(Entry, u64, Frame), StoreError> {
     let entry = Entry {
         position: get_n(item, "log", "position")?,
         change: ChangeId(get_id(item, "log", "change")?),
@@ -112,6 +112,15 @@ pub async fn read(
             _ => break,
         }
     }
+    with_frames(aws, rows).await
+}
+
+/// The entries of `rows`, each with its frame, loaded from S3 where its
+/// item holds only the key.
+pub(crate) async fn with_frames(
+    aws: &Aws,
+    rows: Vec<(Entry, Frame)>,
+) -> Result<Vec<Entry>, StoreError> {
     let mut entries = Vec::with_capacity(rows.len());
     for (mut entry, frame) in rows {
         entry.frame = match frame {

@@ -73,6 +73,7 @@ mod browser;
 #[cfg(any(test, feature = "bridge"))]
 #[doc(hidden)]
 pub mod bridge;
+mod causal;
 mod changes;
 mod clock;
 mod date;
@@ -139,6 +140,7 @@ mod view_report;
 
 pub use account::{AccountOrigin, Removed};
 pub use ad_hoc::{AdHoc, AdHocCreated};
+pub use causal::{Order, Version};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
@@ -170,6 +172,8 @@ pub struct HowItWorks;
 
 #[cfg(test)]
 mod agent_tests;
+#[cfg(test)]
+mod causal_tests;
 #[cfg(test)]
 mod clear_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
