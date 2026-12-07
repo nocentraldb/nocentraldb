@@ -33,7 +33,9 @@ const MARKER = new RegExp(
     // Key types and the crates that make, derive or hold keys.
     String.raw`\b(hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|argon2|Argon2|pbkdf2|SigningKey|VerifyingKey|StaticSecret|SecretKey|PersonKey|SecretStore|Zeroizing|zeroize)\b`,
     // Where keys are kept, made and deleted.
-    String.raw`\bkeys::browser\b|\b(load_or_create|secure_delete)\b`,
+    String.raw`\bkeys::(browser|store)\b|\b(load_or_create|secure_delete|key_file)\b`,
+    // Recovery and admission.
+    String.raw`\b(recovery_code|admission_keys)\b|\brecover\(`,
     // Person keys, personal values, answers, admissions and shreds.
     String.raw`\bpersonal::(open|seal)\b|\b(seal_answer|open_personal|admits|delete_person_keys|put_person_keys|shred)\b`,
     // Key derivation and generation.
@@ -98,6 +100,13 @@ test("the files the design review of #686 named are on the list", () => {
     "crates/nocentraldb/src/encode.rs",
     "crates/nocentraldb/src/tx.rs",
     "crates/nocentraldb/src/object.rs",
+    // Round 6.
+    "crates/ncdb-relay-lambda/src/settings.rs",
+    "crates/ncdb-relay-lambda/src/main.rs",
+    "crates/nocentraldb/src/bridge/native.rs",
+    "crates/nocentraldb/src/bridge/account.rs",
+    "crates/nocentraldb/src/bridge/mod.rs",
+    "crates/ncdb-relay-aws/src/pairing.rs",
   ]) {
     assert.ok(reserved(path), `${path} is not on the list`);
   }
