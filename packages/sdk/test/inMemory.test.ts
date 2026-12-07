@@ -43,7 +43,10 @@ vi.mock("../src/tabs.ts", async (original) => ({
 const recorded = vi.fn();
 vi.mock("../src/markers.ts", () => ({
   browserMarkers: () => ({
-    recorded: async () => (recorded(), false),
+    recorded: async () => {
+      recorded();
+      return false;
+    },
     present: async () => false,
     record: async () => recorded(),
   }),
