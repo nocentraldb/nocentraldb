@@ -227,16 +227,25 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 - **A revert past the control-only index.** A revert of the change that brought the index `controls` (section 5) removes the index from `ncdb-prod-log`, and the function it deploys appends control changes that carry neither `control_position` nor a control number. Those appends do not raise the spaces' counts either, so a count left from before would be short of the log. **Before the change comes back,** delete the backfill's item and every space's count, so that the backfill numbers every space again:
 
   ```sh
-  aws dynamodb delete-item --table-name ncdb-prod-spaces --key '{"space":{"B":"aW5kZXg="}}'
-  aws dynamodb scan --table-name ncdb-prod-spaces --projection-expression space \
-    --filter-expression "attribute_exists(controls)" --output json \
-    | jq -c '.Items[]' | while read -r key; do
-      aws dynamodb update-item --table-name ncdb-prod-spaces --key "$key" \
-        --update-expression "REMOVE controls"
-    done
+  (
+    set -euo pipefail
+    table=ncdb-prod-spaces
+    aws dynamodb delete-item --table-name "$table" --key '{"space":{"B":"aW5kZXg="}}'
+    aws dynamodb scan --table-name "$table" --output json \
+      --projection-expression '#s' --filter-expression 'attribute_exists(#c)' \
+      --expression-attribute-names '{"#s":"space","#c":"controls"}' \
+      | jq -c '.Items[]' | while read -r key; do
+        aws dynamodb update-item --table-name "$table" --key "$key" \
+          --update-expression 'REMOVE #c' --expression-attribute-names '{"#c":"controls"}'
+      done
+    left=$(aws dynamodb scan --table-name "$table" --select COUNT --query Count --output text \
+      --filter-expression 'attribute_exists(#c)' --expression-attribute-names '{"#c":"controls"}')
+    if [ "$left" != 0 ]; then echo "spaces that still hold a count: $left" >&2; exit 1; fi
+    echo "the backfill's item and every count are gone"
+  )
   ```
 
-  (`aW5kZXg=` is the base64 of the 5 bytes `index`.) A space with no count is read from the log, as before the index, so members see correct answers throughout. Then follow section 5 again.
+  It runs in a subshell that stops at the first command that fails and says so, and it ends by checking that no space still holds a count. `aW5kZXg=` is the base64 of the 5 bytes `index`. A space with no count is read from the log, as before the index, so members see correct answers throughout. Then follow section 5 again.
 
 ## 5. Backfill the control-only index, once
 
