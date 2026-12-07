@@ -2,10 +2,11 @@
 // (NOC-629). Cargo runs them one after another, and each pays about 3 s of
 // runner and Node start-up before its first test, so the task took about
 // 10 minutes on a warm target. These tests check the two parts of the
-// script: which binaries a build lists, and how the pool runs them.
+// script: what it asks cargo for, which binaries a build lists, and how
+// the pool runs them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runAll, testExecutables } from "./wasm-test.mjs";
+import { cargoRuns, runAll, testExecutables } from "./wasm-test.mjs";
 
 const artifact = (name, test, executable) =>
   JSON.stringify({
@@ -64,4 +65,20 @@ test("runAll runs the rest when one binary fails, and names the failures", async
   assert.deepEqual(failed, ["b"]);
   assert.deepEqual([...ran].sort(), ["a", "b", "c"]);
   assert.equal(reports.length, 3);
+});
+
+// `cargo test` also runs the crate's doc-tests (ncdb-core has two, both
+// compile-fail examples), which `--no-run` does not build; the script runs
+// them with `cargo test --doc` and the same arguments.
+test("cargoRuns builds the test binaries and runs the doc-tests, for wasm32", () => {
+  const { build, doc } = cargoRuns(["-p", "ncdb-core"]);
+  const common = ["test", "--locked", "--target", "wasm32-unknown-unknown"];
+  assert.deepEqual(build, [
+    ...common,
+    "--no-run",
+    "--message-format=json-render-diagnostics",
+    "-p",
+    "ncdb-core",
+  ]);
+  assert.deepEqual(doc, [...common, "--doc", "-p", "ncdb-core"]);
 });
