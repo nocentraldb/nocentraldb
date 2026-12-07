@@ -99,7 +99,7 @@ The decision log holds the decisions that change a contract. It is a folder (pat
 
 A decision belongs in the log when it changes one of these:
 
-- an RFC, including the why behind its Decisions entries, and an owner decision that an RFC, the glossary or another doc relies on;
+- an RFC, including the why behind its decisions, which `pnpm decisions --rfc NNNN` lists, and an owner decision that an RFC, the glossary or another doc relies on;
 - a public API or a public name: what developers or other members see;
 - a format: on the wire, on disk, of keys;
 - the factory: how it works, and a convention that code or texts across the repository follow.
