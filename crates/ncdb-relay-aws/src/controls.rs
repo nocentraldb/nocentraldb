@@ -31,26 +31,14 @@ use ncdb_relay::store::{Entry, Position, StoreError};
 use crate::Aws;
 use crate::item::{Item, b, failed, n};
 use crate::read::{self, Frame, row, with_frames};
+use crate::schema::attr;
 
 mod backfill;
 pub use backfill::{IndexOutcome, IndexRun, mark_done, run};
 pub(crate) use backfill::{head_item, indexed};
 
 /// The name of `log`'s control-only index.
-pub const CONTROLS_INDEX: &str = "controls";
-
-/// The attribute that only a control item carries, its position: the sort
-/// key of [`CONTROLS_INDEX`].
-pub(crate) const SORT_KEY: &str = "control_position";
-
-/// The attribute that holds a control item's dense control number, 1, 2,
-/// 3 … per space (NOC-833 Q1). A `keys` read tells from the numbers it
-/// gets whether the index lags behind the log.
-pub(crate) const NUMBER: &str = "control_number";
-
-/// The attribute of a space's head item that counts its control changes,
-/// so that a read knows how many the log holds (NOC-833 Q1).
-pub(crate) const COUNT: &str = "controls";
+pub use crate::schema::index::CONTROLS as CONTROLS_INDEX;
 
 /// A space's control count as an append found it, which decides the
 /// numbers the append gives.
@@ -83,11 +71,11 @@ pub(crate) async fn count(
 ) -> Result<Option<Count>, StoreError> {
     let Some(item) = head_item(aws, space)
         .await?
-        .filter(|i| i.contains_key("head"))
+        .filter(|i| i.contains_key(attr::HEAD))
     else {
         return Ok(Some(Count::New));
     };
-    Ok(Some(match number(&item, COUNT) {
+    Ok(Some(match number(&item, attr::CONTROLS) {
         Some(count) => Count::Counted(count),
         // A space of a log written before the numbers, which the backfill
         // has not numbered yet. It numbers the whole space in log order,
@@ -466,12 +454,15 @@ async fn head_count(aws: &Aws, space: SpaceId) -> Result<Option<u64>, StoreError
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(&space.0))
+        .key(attr::SPACE, b(&space.0))
         .consistent_read(true)
         .send()
         .await
         .map_err(failed("read a control count"))?;
-    Ok(out.item.as_ref().and_then(|item| number(item, COUNT)))
+    Ok(out
+        .item
+        .as_ref()
+        .and_then(|item| number(item, attr::CONTROLS)))
 }
 
 /// The control entries of `(after, until]` the index holds, in position
@@ -497,7 +488,7 @@ async fn index_range(
             .map_err(failed("read the control-only index"))?;
         for item in out.items() {
             let (entry, _, frame) = row(item)?;
-            rows.push((entry, frame, number(item, NUMBER)));
+            rows.push((entry, frame, number(item, attr::CONTROL_NUMBER)));
         }
         match out.last_evaluated_key {
             Some(key) if !key.is_empty() => start = Some(key),
@@ -522,7 +513,10 @@ async fn next_number(
         .send()
         .await
         .map_err(failed("read the control-only index"))?;
-    Ok(out.items().first().and_then(|item| number(item, NUMBER)))
+    Ok(out
+        .items()
+        .first()
+        .and_then(|item| number(item, attr::CONTROL_NUMBER)))
 }
 
 /// The control number of the last control change of `space` at or before
@@ -543,7 +537,10 @@ async fn number_before(
         .send()
         .await
         .map_err(failed("read the control-only index"))?;
-    Ok(out.items().first().and_then(|item| number(item, NUMBER)))
+    Ok(out
+        .items()
+        .first()
+        .and_then(|item| number(item, attr::CONTROL_NUMBER)))
 }
 
 /// A query on the control-only index of `space`.
@@ -555,7 +552,7 @@ fn query(
         .query()
         .table_name(&aws.names.log)
         .index_name(CONTROLS_INDEX)
-        .expression_attribute_names("#space", "space")
-        .expression_attribute_names("#sort", SORT_KEY)
+        .expression_attribute_names("#space", attr::SPACE)
+        .expression_attribute_names("#sort", attr::CONTROL_POSITION)
         .expression_attribute_values(":space", b(&space.0))
 }
