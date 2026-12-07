@@ -18,12 +18,13 @@ use std::collections::HashSet;
 use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
 use aws_sdk_dynamodb::types::{Put, TransactWriteItem, Update};
 use aws_sdk_s3::primitives::ByteStream;
+use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, SpaceId};
 use ncdb_relay::store::{AppendOutcome, Effect, MemberRecord, NewEntry, Position, StoreError};
 
 use crate::admission;
 use crate::item::{self, ATTEMPTS, b, failed, get_n, n};
-use crate::{Aws, INLINE_LIMIT, frame_key, statement};
+use crate::{Aws, INLINE_LIMIT, controls, frame_key, statement};
 
 /// The most items DynamoDB takes in one transaction.
 pub const TRANSACTION_ITEMS: usize = 100;
@@ -340,6 +341,12 @@ fn transaction(
             .item("size", n(entry.frame.len() as u64))
             .condition_expression("attribute_not_exists(#position)")
             .expression_attribute_names("#position", "position");
+        // A control item carries its position a second time, as the sort
+        // key of the control-only index (NOC-660); a sealed item does not,
+        // so the index holds the control items alone.
+        if entry.kind == Kind::CONTROL {
+            log = log.item(controls::SORT_KEY, n(position));
+        }
         log = if entry.frame.len() > INLINE_LIMIT {
             let key = frame_key(space, entry.change);
             log.item("frame_key", aws_sdk_dynamodb::types::AttributeValue::S(key))
