@@ -135,7 +135,7 @@ jobs:
           export AWS_SHARED_CREDENTIALS_FILE=~/.aws/emulator/9297/emulator_credentials
           export AWS_CONFIG_FILE=~/.aws/emulator/9297/config
           export SSL_CERT_FILE=~/.aws/emulator/9297/ca.pem
-          cargo test --locked --no-fail-fast -p ncdb-relay-aws --test conformance --test aws_backend --test presigned_upload -- --ignored
+          cargo test --locked --no-fail-fast -p ncdb-relay-aws --test conformance --test aws_backend --test aws_controls --test presigned_upload -- --ignored
 
       - name: Run the Lambda crate's tests against DynamoDB
         env:
