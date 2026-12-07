@@ -192,6 +192,7 @@ test("the pull request template has its sections, in order", () => {
     .split("\n")
     .filter((line) => line.startsWith("## "));
   assert.deepEqual(headings, [
+    "## Format change",
     "## Summary",
     "## How it is implemented",
     "## How it was tested",
@@ -201,6 +202,24 @@ test("the pull request template has its sections, in order", () => {
   const text = read(PR_TEMPLATE);
   assert.ok(!/\bnobody\b/i.test(text), "no 'nobody answers review' option");
   assert.match(text, /Follow-up:/);
+});
+
+test("the pull request template opens with the before/after box of a format change (NOC-835)", () => {
+  const text = read(PR_TEMPLATE);
+  const box = text.slice(
+    text.indexOf("## Format change"),
+    text.indexOf("## Summary"),
+  );
+  assert.match(box, /No format change\./);
+  assert.match(box, /label `format`/);
+  for (const line of [
+    "> **Today:**",
+    "> **Afterwards:**",
+    "> **Old data and old clients:**",
+    "> **Rollback:**",
+  ]) {
+    assert.ok(box.includes(line), `the box has the line ${line}`);
+  }
 });
 
 /** The text under one `## ` heading of the pull request template. */
@@ -465,4 +484,23 @@ test("a decided-design PR may build a safe subset, and a departure goes to the o
   assert.match(policy, /safe subset/);
   assert.match(coder, /never decide a departure/i);
   assert.match(pm, /needs-owner ticket/);
+});
+
+test("a format change stands out, and pm merges the rest of the core (NOC-835)", () => {
+  const policy = read(".github/AI_POLICY.md");
+  assert.match(policy, /fifth exception: the core without a format change/i);
+  assert.match(policy, /label `format`/);
+  const config = read("factory/CONFIG.md");
+  assert.match(config, /label `format`/);
+  assert.match(config, /NOC-835/);
+  assert.match(config, /scripts\/lib\/format-files\.mjs/);
+  const pm = read("factory/roles/pm.md");
+  assert.match(pm, /label `format`/);
+  assert.match(pm, /core without a format change/);
+  const coder = read("factory/roles/coder.md");
+  assert.match(coder, /label `format`/);
+  assert.match(coder, /repo:format-changes/);
+  const coordinator = read("factory/roles/coordinator.md");
+  assert.match(coordinator, /FORMAT/);
+  assert.match(coordinator, /keine Formatänderung/);
 });
