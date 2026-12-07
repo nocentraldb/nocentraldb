@@ -1,10 +1,12 @@
 // The files that define a storage or wire format (NOC-835): the SQLite
-// schemas and migrations on the device and the relay, the DynamoDB tables and
-// indexes, the frame and message encoders and decoders, and the versions of
-// these formats. A pull request that changes one carries the label `format`
-// (check-format-files.mjs), and `.github/CODEOWNERS` owns the ones in the
-// deployed crates (scripts/relay-deploy-workflow.test.mjs keeps the two
-// equal).
+// schemas and migrations on the device and the relay, the DynamoDB tables,
+// indexes and attribute names, the frame and message encoders and decoders,
+// the key record on the device, and the versions of these formats. A pull
+// request that changes one carries the label `format`
+// (check-format-files.mjs), and `.github/CODEOWNERS` owns every file in
+// FORMAT_FILES (scripts/relay-deploy-workflow.test.mjs keeps the two equal).
+// The relay's DynamoDB attribute names live in
+// crates/ncdb-relay-aws/src/schema.rs, so that a rename shows there.
 //
 // FORMAT_FILES holds the files that define a format and little else: any
 // changed line counts. LINE_RULES holds files that define a format beside
@@ -49,6 +51,11 @@ export const FORMAT_FILES = [
   "crates/ncdb-relay/src/record.rs",
   "crates/nocentraldb/src/sync/wire.rs",
   "crates/nocentraldb/src/sync/wire/pairing.rs",
+  // The key record on the device: its encoding, sealed in the browser, and
+  // the IndexedDB database that keeps it there.
+  "crates/nocentraldb/src/keys/mod.rs",
+  "crates/nocentraldb/src/keys/browser/mod.rs",
+  "crates/nocentraldb/src/keys/browser/indexeddb.rs",
 ];
 
 /** Files where only a changed line that `line` matches is a format change. */
