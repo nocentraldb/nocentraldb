@@ -303,6 +303,20 @@ tasks:
     inputs:
       - "/moon.yml"
       - "/rust-toolchain.toml"
+  nested-locks:
+    # NOC-677: every Cargo workspace nested in the repository with its own
+    # Cargo.lock (the Tauri test app, the first-sync benchmark) keeps that
+    # lock current: `cargo metadata --locked` on each tracked Cargo.lock but
+    # the root one. Such a lock names root crates by path, so a root
+    # dependency change can leave it stale, and only its own workflow would
+    # notice, after the merge. It needs the network on a cold cargo registry.
+    command: "node scripts/check-nested-locks.mjs"
+    deps: ["~:rust-toolchain"]
+    inputs:
+      - "/**/Cargo.toml"
+      - "/**/Cargo.lock"
+      - "/rust-toolchain.toml"
+      - "/scripts/check-nested-locks.mjs"
   advisories:
     # NOC-544: `cargo deny check advisories` against the RustSec database,
     # with the root deny.toml (unmaintained = "all", dated exceptions that
@@ -493,5 +507,6 @@ tasks:
       - "~:texts"
       - "~:version"
       - "~:api-report"
+      - "~:nested-locks"
       - "~:advisories"
       - "~:site"

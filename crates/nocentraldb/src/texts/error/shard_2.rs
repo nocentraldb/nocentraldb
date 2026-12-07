@@ -3,6 +3,12 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `versionOfAnotherSpace` (invalidValue): Space::compare given a version that
+/// another space gave.
+pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl std::fmt::Display) -> String {
+    format!("a version of space {space} does not compare in space {this}; compare versions in the space that gave them")
+}
+
 /// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
 /// nc.richText.edit or RichTextEdit, written into another field or object than
 /// the one its version was read from (NOC-464).

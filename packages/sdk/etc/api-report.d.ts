@@ -70,6 +70,13 @@ export declare const edit: (version: RichTextVersion, edits: readonly AnchoredEd
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
 export declare const readRichTextOf: (ask: Ask, space: string, nameOf: (collection: object) => string, supported: () => boolean) => (collection: object, id: string, field: string) => Promise<RichTextReading>;
 export {};
+// file: causal.d.ts
+import type { Space } from "./db.ts";
+type Id = string;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export type Version = string;
+export declare const causalOf: (ask: Ask, space: Id) => Pick<Space, "version" | "compare">;
+export {};
 // file: db.d.ts
 import type { RecoveryCode } from "./account.ts";
 import type { RichTextReading } from "./anchored.ts";
@@ -169,6 +176,8 @@ export interface Space {
         list(): Promise<ErasureEntry[]>;
         takeBack(shred: string): Promise<import("./members.ts").Notice>;
     };
+    version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
+    compare(a: import("./causal.ts").Version, b: import("./causal.ts").Version): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
     readonly status: {
         current(): SpaceStatus;
         subscribe(listener: (status: SpaceStatus) => void): Stop;
@@ -448,6 +457,7 @@ export declare class NcError extends Error {
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
 export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
+export type { Version } from "./causal.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";

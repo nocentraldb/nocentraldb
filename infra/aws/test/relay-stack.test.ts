@@ -140,6 +140,27 @@ describe("the tables", () => {
     });
   });
 
+  test("log: the control-only index on space, sorted by control_position, with every attribute", () => {
+    // NOC-660: only a control item carries control_position, so the index
+    // holds the control items alone, and `keys` reads them from it.
+    template.hasResourceProperties("AWS::DynamoDB::GlobalTable", {
+      TableName: "ncdb-prod-log",
+      AttributeDefinitions: Match.arrayWith([
+        { AttributeName: "control_position", AttributeType: "N" },
+      ]),
+      GlobalSecondaryIndexes: [
+        {
+          IndexName: "controls",
+          KeySchema: [
+            { AttributeName: "space", KeyType: "HASH" },
+            { AttributeName: "control_position", KeyType: "RANGE" },
+          ],
+          Projection: { ProjectionType: "ALL" },
+        },
+      ],
+    });
+  });
+
   test("connections: the indexes by space, by member and by mailbox", () => {
     template.hasResourceProperties("AWS::DynamoDB::GlobalTable", {
       TableName: "ncdb-prod-connections",

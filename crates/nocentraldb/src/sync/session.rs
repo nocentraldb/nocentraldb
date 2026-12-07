@@ -422,8 +422,8 @@ impl<T: Transport> Session<'_, T> {
         if self.uploads.waiting(space, Instant::now()) {
             return Ok(());
         }
-        let through = with(self.db, |inner| pages::through(inner, space))?.map_err(|_| lost())?;
-        let mut after = 0;
+        let pages::Bounds { mut after, through } =
+            with(self.db, |inner| pages::bounds(inner, space))?.map_err(|_| lost())?;
         loop {
             let page = with(self.db, |inner| pages::next(inner, space, after, through))?
                 .map_err(|_| lost())?;

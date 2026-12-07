@@ -140,6 +140,17 @@ export class Relay extends Construct {
       table("uploads", binary("id"), undefined, "ttl"),
       table("pairing", binary("identity"), binary("item"), "ttl"),
     ];
+    // NOC-660: the control-only index. Only a control item carries
+    // control_position, so the index holds the control items alone, with
+    // every attribute, and `keys` reads them without reading the sealed
+    // ones. A log written before it is backfilled by invoking the function
+    // with {"ncdb-relay":"index-controls"} (docs/relay-deploy.md).
+    tables[0]?.addGlobalSecondaryIndex({
+      indexName: "controls",
+      partitionKey: binary("space"),
+      sortKey: { name: "control_position", type: AttributeType.NUMBER },
+      projectionType: ProjectionType.ALL,
+    });
     const members = tables[3];
     members?.addGlobalSecondaryIndex({
       indexName: "by_member",
