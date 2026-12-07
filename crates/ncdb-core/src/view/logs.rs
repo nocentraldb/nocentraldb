@@ -24,7 +24,8 @@ impl View {
     /// member's next change in the space takes from it (NOC-138). The view
     /// reads each change's state back from the `log` table without opening
     /// it, so after the view opens, the first read opens each folded
-    /// sealed change once with `checks`; see [`Log::tips`].
+    /// sealed change once with `checks`, in one pass that keeps only what
+    /// the next change takes (NOC-820); see [`Log::tips`].
     pub fn tips(&mut self, space: SpaceId, checks: &impl Checks) -> Option<&Tips> {
         let mut frames = StoredFrames::new(&self.conn);
         Some(self.logs.get_mut(&space)?.tips(checks, &mut frames))

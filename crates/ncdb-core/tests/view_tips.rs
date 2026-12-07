@@ -72,7 +72,10 @@ fn folded_sealed(view: &View) -> usize {
 
 /// Reads the tips of the reopened `view` twice, then receives the pool's
 /// last change: the first read opens each folded sealed change once, the
-/// second none, and each equals a full recount.
+/// second none, and each equals a full recount. The last change, Erin's
+/// removal of Bob, un-folds Bob's change, which the view read back without
+/// keeping its dependencies (NOC-820): the next read counts once more,
+/// opening each folded sealed change once, and the one after it none.
 fn assert_rebuilt_once(mut view: View) {
     let space = pool().space;
     let mut checks = Counting::new();
@@ -97,6 +100,8 @@ fn assert_rebuilt_once(mut view: View) {
     view.receive(last.bytes(), &mut checks).unwrap();
     checks.take_opened();
     let after = of(view.tips(space, &checks).unwrap());
+    assert_eq!(checks.take_opened(), folded_sealed(&view));
+    assert_eq!(of(view.tips(space, &checks).unwrap()), after);
     assert_eq!(checks.take_opened(), 0);
     assert_eq!(
         after,
