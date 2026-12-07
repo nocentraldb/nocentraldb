@@ -65,12 +65,12 @@ As text it is `ncdb-admit-1:` and unpadded base64url, like the invitation and th
 admission, version 2
 ├── 1 to 4         as in version 1
 ├── 5 signature    64 bytes, by the admission key, over every other key
-└── 6 file bytes   optional: how many bytes of stored files the identity's spaces may hold
+└── 6 file bytes   how many bytes of stored files the identity's spaces may hold; required
 ```
 
-Its signature covers the canonical map of every key but 5, under the context string `"nocentraldb/relay-admission-2"`, so a signature of one version never verifies as the other's. As text it is `ncdb-admit-2:` and unpadded base64url. A relay accepts both versions. An issuer writes version 1 when it sets no file limit, so admissions and tools from before keep working. A relay that knows only version 1 refuses version 2, so an operator upgrades the relay before the app's backend issues admissions with a file limit.
+Its signature covers the canonical map of every key but 5, under the context string `"nocentraldb/relay-admission-2"`, so a signature of one version never verifies as the other's. As text it is `ncdb-admit-2:` and unpadded base64url. A relay accepts both versions. An issuer writes version 1 when it sets no file limit, so admissions and tools from before keep working, and no limit has one encoding: a version 2 without key 6 is refused with `malformed`, as any bytes that are not an admission's canonical map are. A relay that knows only version 1 refuses version 2, so an operator upgrades the relay before the app's backend issues admissions with a file limit.
 
-`docs/rfc/vectors/0015/` holds two admissions, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them.
+`docs/rfc/vectors/0015/` holds two admissions of version 1, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them. Beside them, `generate_v2.py` writes one admission of version 2, `admission-2`, with its inputs and hash in `fields-2.txt`; the core checks it once version 2 is built.
 
 An admission need not prove that its presenter holds the identity: it admits only geneses whose certificate names that identity, so a stolen admission gives its thief nothing.
 
@@ -123,7 +123,7 @@ Admission decides **who** may create spaces, not **how much** anybody writes. At
 
 Stored files, originals of up to 1 GiB each at the relay, cost storage for as long as they stay ([RFC 0022, "Cost and quota"](0022-files-and-images.md#cost-and-quota)). NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, **`fileBytes`**:
 
-- **Where the limit comes from.** The app's backend passes it in the identity's admission, version 2, as key 6 beside its `spaces` ([The admission](#the-admission)), and the operator's configuration gives it where the admission names none: the environment variable `NCDB_FILE_BYTES`, in bytes, beside `NCDB_ADMISSION_KEYS`, on AWS and on a self-hosted relay alike. When both name a limit, the admission's wins. With neither, there is no limit.
+- **Where the limit comes from.** The app's backend passes it in the identity's admission, version 2, as key 6 beside its `spaces` ([The admission](#the-admission)), and the operator's configuration gives it where the admission names none: the environment variable `NCDB_FILE_BYTES`, in bytes, beside `NCDB_ADMISSION_KEYS`; the AWS relay's configuration uses the same name. A self-hosted `ncdb-relay` has no setting for it yet. When both name a limit, the admission's wins. With neither, there is no limit.
 - **Usage.** The relay counts the stored bytes per identity and reports them to its operator, so an operator that serves several apps can compare their usage.
 - **Over the limit,** a member can still read, load and keep every file, and nothing is deleted because of the limit. Only new stored files are refused: a commit or a copy that would exceed the limit is refused with `file_quota` ([RFC 0007, "Stored files"](0007-relay.md#stored-files)), which the SDK reports as `fileQuota` in the space's status, and the file waits on its writer until the limit is raised. In a browser, a file above the cache limit is refused at `space.files.add` with `fileQuota`, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)).
 
@@ -261,6 +261,7 @@ It changes who may create a space in [RFC 0007](0007-relay.md#what-the-relay-che
 ## Decisions
 
 - **2026-12-07 · A file limit travels in admission version 2, `ncdb-admit-2`, and the operator's default is `NCDB_FILE_BYTES`.** ([decision](../../factory/decisions/2026-12-07-NOC-854-a-file-limit-travels-in-admission-version-2-ncdb-admit-2-and-the-operator-s-default-is-ncdb-file-bytes.md))
+- **2026-12-07 · Admission version 2 puts the file limit in a required key 6 and signs under its own context string.** ([decision](../../factory/decisions/2026-12-07-NOC-850-admission-version-2-puts-the-file-limit-in-a-required-key-6-and-signs-under-its-own-context-string.md))
 - **2026-12-07 · An identity's stored file bytes are limited by `fileBytes`, from its admission or else the operator's configuration.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
