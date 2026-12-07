@@ -117,16 +117,20 @@ const load = async (page) => {
     /**
      * Writes `count` tasks into `space`, one to a write, and waits until
      * the relay holds them. Gives the writes a second over the first and
-     * the last `timed` of them, as [count, rate] pairs.
+     * the last `timed` of them, as [count, rate] pairs, and how long each
+     * of the first `timed` writes took, in milliseconds (NOC-855).
      */
     window.writeTasks = async (db, space, count, timed = 1000) => {
       const head = Math.min(timed, count);
       const tail = Math.min(timed, count - head);
       const times = [];
+      const each = [];
       for (let i = 0; i < count; i++) {
         if (i === 0 || i === head || i === count - tail)
           times.push([i, performance.now()]);
+        const start = performance.now();
         await space.create(window.model.tasks, window.task(i));
+        if (i < head) each.push(performance.now() - start);
       }
       times.push([count, performance.now()]);
       const rate = (from, to) => {
@@ -143,7 +147,7 @@ const load = async (page) => {
         const status = db.sync.current();
         if (status.refused > 0) throw new Error("the relay refused a change");
         if (status.connection === "connected" && status.unconfirmed === 0) {
-          return rates;
+          return [...rates, each];
         }
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -157,6 +161,19 @@ const coreMemory = (page) =>
     .workers()
     .find((w) => w.url().endsWith("/worker.js"))
     .evaluate(() => self.coreMemory.buffer.byteLength);
+
+/** The writes after open in windows (NOC-855): the first on its own, then each 100. */
+const printWindows = (each) => {
+  console.log(`the first write after open took ${each[0].toFixed(0)} ms`);
+  for (let from = 1; from < each.length; from += 100) {
+    const window = each.slice(from, from + 100);
+    const took = window.reduce((sum, ms) => sum + ms, 0);
+    const to = from + window.length;
+    console.log(
+      `  writes ${String(from).padStart(4)}..${String(to).padEnd(4)} ${((window.length * 1000) / took).toFixed(1).padStart(7)}/s   slowest ${Math.max(...window).toFixed(1)} ms`,
+    );
+  }
+};
 
 const mib = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 const perChange = (bytes, base) =>
@@ -215,7 +232,7 @@ try {
     { lock, url: relay.url, space },
   );
   const synced = await coreMemory(page);
-  const [moreRate] = await page.evaluate(
+  const [moreRate, , each] = await page.evaluate(
     (more) => window.writeTasks(window.db, window.space, more, more),
     more,
   );
@@ -239,6 +256,7 @@ try {
   );
   if (moreRate !== undefined) {
     console.log(`writes a second, the ${perSecond(moreRate)}`);
+    printWindows(each);
   }
 } finally {
   await browser.close();
