@@ -70,14 +70,14 @@ test("ncdb-core's gates run the crate's tests under the pinned wasm runner", () 
   const tasks = core();
   const testWasm = tasks["test-wasm"];
   assert.ok(testWasm, "crates/ncdb-core/moon.yml has no test-wasm");
+  // scripts/wasm-test.mjs builds the tests with `cargo test --locked
+  // --target wasm32 --no-run` and runs every test binary that build lists,
+  // in parallel (NOC-629).
   assert.deepEqual(argv(testWasm.command), [
-    "cargo",
-    "test",
-    "--locked",
+    "node",
+    "$workspaceRoot/scripts/wasm-test.mjs",
     "-p",
     "$project",
-    "--target",
-    WASM,
   ]);
   assert.ok(tasks.gates?.deps?.includes("~:test-wasm"), "not in :gates");
 
