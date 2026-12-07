@@ -30,6 +30,11 @@ export const FORMAT_FILES = [
   "infra/aws/src/relay.ts",
   "crates/ncdb-relay-aws/src/schema.rs",
   "crates/ncdb-relay-lambda/src/dynamo.rs",
+  // On AWS: each message as base64 in a text frame, and a large change's
+  // frame in S3 under its upload's key; the server's URLs for large changes.
+  "crates/ncdb-relay-lambda/src/event.rs",
+  "crates/ncdb-relay-lambda/src/s3.rs",
+  "crates/ncdb-relay-server/src/http.rs",
   // Frame and message encoders and decoders.
   "crates/ncdb-core/src/change.rs",
   "crates/ncdb-core/src/change/fields.rs",
@@ -57,6 +62,10 @@ export const FORMAT_FILES = [
   "crates/ncdb-core/src/membership/person_key_wrap.rs",
   "crates/ncdb-core/src/personal.rs",
   "crates/ncdb-core/src/recovery.rs",
+  "crates/ncdb-core/src/recovery/bip39-english.txt",
+  // A fingerprint shown as words, which two devices show and compare.
+  "crates/ncdb-core/src/fingerprint_words.rs",
+  "crates/ncdb-core/src/fingerprint_words/",
   // model.lock.json, with its own format number.
   "crates/ncdb-core/src/model_lock/",
   "crates/ncdb-plugin/src/cbor.rs",
