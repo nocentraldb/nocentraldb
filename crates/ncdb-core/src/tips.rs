@@ -357,4 +357,35 @@ mod tests {
         assert!(tips.needs_recount());
         assert!(tips.unread().is_empty());
     }
+
+    /// The recount due after an open counts the changes the tips did not
+    /// keep: its heads and clock are the tips'. A change read back from
+    /// storage after that recount is kept and read on its own, with no
+    /// recount (NOC-837).
+    #[test]
+    fn the_recount_counts_what_was_not_kept_and_later_reads_are_kept_again() {
+        let mut tips = Tips::default();
+        tips.folded_sealed(id(1), None);
+        tips.folded_sealed(id(2), None);
+        let clock = Hlc::default();
+        tips.recount(Recount {
+            heads: BTreeSet::from([id(2)]),
+            floor: clock,
+            ..Recount::default()
+        });
+        assert!(!tips.needs_recount());
+        assert_eq!(tips.heads(), &BTreeSet::from([id(2)]));
+        assert_eq!(tips.seen(), clock);
+
+        tips.folded_sealed(id(3), None);
+        assert!(!tips.needs_recount());
+        assert_eq!(tips.unread(), &BTreeSet::from([id(3)]));
+        let opened = Opened {
+            dependencies: BTreeSet::from([id(2)]),
+            clock,
+        };
+        tips.read(id(3), opened);
+        assert!(tips.unread().is_empty());
+        assert_eq!(tips.heads(), &BTreeSet::from([id(3)]));
+    }
 }
