@@ -720,12 +720,12 @@ export declare function index<const K extends readonly (string | {
     scope?: "space";
 }): Index<Names<K>, N>;
 export { pairingAnswer } from "./account.ts";
-export { verifyAccountSignature } from "./signature.ts";
 export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
+export { verifyAccountSignature } from "./signature.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = string;
 // file: references.d.ts
