@@ -76,4 +76,56 @@ export const LINE_RULES = [
 ];
 
 /** Whether any change to `path` is a format change. */
-export const matches = (_path) => false;
+export const matches = (path) => FORMAT_FILES.includes(path);
+
+/** The rules that look at the changed lines of `path`. */
+const rulesFor = (path) => LINE_RULES.filter((r) => r.paths.includes(path));
+
+/**
+ * The files of a unified diff (`git diff --no-renames`), each with its
+ * changed lines, added and removed alike. A deleted file is named by its old
+ * path, every other by its new one.
+ */
+export function parseDiff(text) {
+  const files = [];
+  let file = null;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      file = { path: null, lines: [] };
+      files.push(file);
+    } else if (!file) {
+      continue;
+    } else if (line.startsWith("--- ") || line.startsWith("+++ ")) {
+      const name = line.slice(4).replace(/\t.*$/, "");
+      if (name !== "/dev/null") file.path = name.replace(/^[ab]\//, "");
+    } else if (line.startsWith("Binary files ")) {
+      // A binary file has no lines; its path is in the header.
+      file.path ??= line.match(/ b\/(.*) differ$/)?.[1] ?? null;
+    } else if (
+      (line.startsWith("+") || line.startsWith("-")) &&
+      file.path !== null
+    ) {
+      file.lines.push(line.slice(1));
+    }
+  }
+  // A file that only changes its mode has no ---/+++ lines.
+  return files.filter((f) => f.path !== null);
+}
+
+/** The format changes of a unified diff, as `{ path, why }`. */
+export function formatChanges(diff) {
+  const out = [];
+  for (const { path, lines } of parseDiff(diff)) {
+    if (matches(path)) {
+      out.push({ path, why: "a file that defines a format" });
+      continue;
+    }
+    for (const rule of rulesFor(path)) {
+      if (lines.some((line) => rule.line.test(line))) {
+        out.push({ path, why: rule.why });
+        break;
+      }
+    }
+  }
+  return out;
+}
