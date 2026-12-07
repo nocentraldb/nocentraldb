@@ -9,9 +9,13 @@
 //   `cdk diff` before `cdk deploy`; the deployment's values reach the shell
 //   as variables, never spliced into a command.
 // - Every action is pinned by SHA.
-// - A change only to the test directories of the deployed crates neither
-//   starts a deploy run nor needs the owner's review: they are not part of
-//   the deployed build (Carsten, 2026-11-20, NOC-403).
+// - A change only to the test directories of the deployed crates starts no
+//   deploy run: they are not part of the deployed build (Carsten,
+//   2026-11-20, NOC-403).
+// - CODEOWNERS owns the deploy's paths outside the deployed crates and, in
+//   the crates, only the files that define a storage or wire format
+//   (scripts/lib/format-files.mjs; Carsten, 2026-12-07, NOC-835). Every
+//   deploy still waits for the owner in the environment `aws-prod`.
 //
 // Each check also rejects its mutants (scripts/lib/workflow-checks.mjs).
 import assert from "node:assert/strict";
@@ -20,6 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { parse } from "yaml";
+import { FORMAT_FILES } from "./lib/format-files.mjs";
 import { runWorkflowChecks } from "./lib/workflow-checks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -226,7 +231,7 @@ runWorkflowChecks({
       },
     },
     {
-      name: "the owner must approve every change that is deployed: CODEOWNERS owns exactly the deploy's paths",
+      name: "the owner must approve every format change and every deployed path outside the crates: CODEOWNERS owns exactly those",
       check: (ctx) => {
         assert.ok(ctx.codeowners, `${CODEOWNERS} is missing`);
         const on = workflow(ctx).on ?? {};
@@ -236,43 +241,30 @@ runWorkflowChecks({
           "the push and pull request paths differ",
         );
         const entries = owned(ctx.codeowners);
-        const ownedEntries = entries.filter(([, owners]) => owners.length > 0);
-        for (const [pattern, owners] of ownedEntries) {
+        for (const [pattern, owners] of entries) {
           assert.deepEqual(
             owners,
             [OWNER],
             `${pattern} is not the owner's alone`,
           );
         }
+        // Outside the deployed crates, every path the deploy is built
+        // from; inside them, the format files alone (NOC-835).
+        const inCrate = (path) =>
+          DEPLOYED_CRATES.some((dir) => path.startsWith(`${dir}/`));
         assert.deepEqual(
-          ownedEntries.map(([pattern]) => pattern).sort(),
-          [...positive(on.push.paths).map(asOwned), `/${CODEOWNERS}`].sort(),
+          entries.map(([pattern]) => pattern).sort(),
+          [
+            ...positive(on.push.paths)
+              .filter((p) => !inCrate(p))
+              .map(asOwned),
+            ...FORMAT_FILES.map((file) => `/${file}`),
+            `/${CODEOWNERS}`,
+          ].sort(),
         );
-        // CODEOWNERS takes the last pattern that matches, and a pattern
-        // without an owner leaves its path unowned: each excluded path is
-        // unowned by a line after the line that owns its parent.
-        const unowned = entries
-          .map(([pattern, owners], line) => ({ pattern, owners, line }))
-          .filter(({ owners }) => owners.length === 0);
-        assert.deepEqual(
-          unowned.map(({ pattern }) => pattern).sort(),
-          negated(on.push.paths).map(asOwned).sort(),
-          "CODEOWNERS leaves unowned exactly what the deploy excludes",
-        );
-        for (const { pattern, line } of unowned) {
-          const parent = entries.findIndex(
-            ([p, owners]) =>
-              owners.length > 0 && p !== pattern && pattern.startsWith(p),
-          );
-          assert.ok(parent >= 0, `${pattern} lies in no owned path`);
-          assert.ok(
-            line > parent,
-            `${pattern} comes before ${entries[parent][0]}`,
-          );
-        }
       },
       mutants: {
-        "a deployed path without an owner": (ctx) => {
+        "a format file without an owner": (ctx) => {
           ctx.codeowners = ctx.codeowners
             .split("\n")
             .filter((l) => !l.startsWith("/crates/ncdb-relay-aws/"))
@@ -290,37 +282,24 @@ runWorkflowChecks({
             "/infra/aws/ @cabcookie @someone-else",
           );
         },
+        "the infrastructure owned no more": (ctx) => {
+          ctx.codeowners = ctx.codeowners
+            .split("\n")
+            .filter((l) => !l.startsWith("/infra/aws/"))
+            .join("\n");
+        },
+        "a deployed crate owned whole again": (ctx) => {
+          ctx.codeowners += "\n/crates/ncdb-core/ @cabcookie\n";
+        },
+        "a path left without an owner": (ctx) => {
+          ctx.codeowners += "\n/crates/ncdb-core/tests/\n";
+        },
         "a trigger the owner does not own": (ctx) => {
           ctx.workflow.on.push.paths.push("crates/ncdb/**");
           ctx.workflow.on.pull_request.paths.push("crates/ncdb/**");
         },
         "pull requests watch other paths": (ctx) => {
           ctx.workflow.on.pull_request.paths.pop();
-        },
-        "a test directory still owned": (ctx) => {
-          ctx.codeowners = ctx.codeowners
-            .split("\n")
-            .filter((l) => l.trim() !== "/crates/ncdb-core/tests/")
-            .join("\n");
-        },
-        "a test directory unowned before its crate is owned": (ctx) => {
-          const lines = ctx.codeowners.split("\n");
-          const test = lines.findIndex(
-            (l) => l.trim() === "/crates/ncdb-relay/tests/",
-          );
-          const [line] = lines.splice(test, 1);
-          lines.unshift(line);
-          ctx.codeowners = lines.join("\n");
-        },
-        "a deployed source directory unowned": (ctx) => {
-          ctx.codeowners += "\n/crates/ncdb-core/src/\n";
-        },
-        "a test directory unowned that the deploy still watches": (ctx) => {
-          for (const trigger of ["push", "pull_request"]) {
-            ctx.workflow.on[trigger].paths = ctx.workflow.on[
-              trigger
-            ].paths.filter((p) => p !== "!crates/ncdb-plugin/tests/**");
-          }
         },
       },
     },
