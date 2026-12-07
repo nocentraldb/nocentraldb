@@ -77,10 +77,11 @@ const diffOf = (base, head) =>
   ]);
 
 const HOW = `The pull request changes a storage or wire format (above), so it needs
-the label \`${LABEL}\`. CI sets it; a pull request that holds it carries only the
-format change, its migration and its tests, opens its body with the
-before/after box of the pull request template, and waits for the owner
-(factory/CONFIG.md, "Merge rule").`;
+the label \`${LABEL}\`. CI sets it (format-label.yml); if it has done so since
+this check started, re-run the check. A pull request that holds the label
+carries only the format change, its migration and its tests, opens its body
+with the before/after box of the pull request template, and waits for the
+owner (factory/CONFIG.md, "Merge rule").`;
 
 export function main(argv) {
   const args = parseArgs(argv);
@@ -115,7 +116,7 @@ export function main(argv) {
   if (changes.length === 0) {
     if (labelled) {
       console.error(
-        `${NAME}: the pull request carries the label \`${LABEL}\` but changes no format; CI removes the label`,
+        `${NAME}: the pull request carries the label \`${LABEL}\` but changes no format; CI removes the label (format-label.yml), and a re-run of this check then passes`,
       );
       return 1;
     }
