@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse as parseToml } from "smol-toml";
 import { parse } from "yaml";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,12 +73,14 @@ test("ncdb-core's gates run the crate's tests under the pinned wasm runner", () 
   assert.ok(testWasm, "crates/ncdb-core/moon.yml has no test-wasm");
   // scripts/wasm-test.mjs builds the tests with `cargo test --locked
   // --target wasm32 --no-run` and runs every test binary that build lists,
-  // in parallel (NOC-629).
+  // in parallel, in the profile wasm-test (NOC-629).
   assert.deepEqual(argv(testWasm.command), [
     "node",
     "$workspaceRoot/scripts/wasm-test.mjs",
     "-p",
     "$project",
+    "--profile",
+    "wasm-test",
   ]);
   assert.ok(tasks.gates?.deps?.includes("~:test-wasm"), "not in :gates");
 
@@ -168,4 +171,14 @@ pub fn mode(path: &str) -> u32 {
   const wasm = cargo(command);
   assert.notEqual(wasm.status, 0, "the wasm build accepted std::os::unix");
   assert.match(wasm.stderr, /could not find `unix` in `os`/);
+});
+
+// Each wasm test binary of the dev profile carries about 30 MB of line
+// tables, which the runner reads and rewrites before the first test runs.
+// The profile wasm-test is dev without debug info (NOC-629): a binary of
+// about 5 MB that starts in less than half the time. Panics still name
+// file and line, which the binary holds without debug info.
+test("the wasm tests build in a profile without debug info that inherits dev", () => {
+  const profile = parseToml(read("Cargo.toml")).profile?.["wasm-test"];
+  assert.deepEqual(profile, { inherits: "dev", debug: 0 });
 });
