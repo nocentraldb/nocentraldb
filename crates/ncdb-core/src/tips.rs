@@ -19,9 +19,9 @@
 //! highest clock, and the changes depended on that the pass did not read
 //! (NOC-820). Until that pass the tips keep nothing for such a change,
 //! only that the pass is due (NOC-837), and after it no node for every
-//! change of the log, only for the changes folded since. A change that pass read is
-//! un-folded rarely, by a revocation; its dependencies were not kept, so
-//! the next read of the tips counts them again.
+//! change of the log, only for the changes folded since. A change that
+//! pass read is un-folded rarely, by a revocation; its dependencies were
+//! not kept, so the next read of the tips counts them again.
 //!
 //! The tips equal what a full recount of the log gives: the heads are the
 //! folded changes no other folded change depends on, a change the log
@@ -333,6 +333,11 @@ impl Tips {
 
 #[cfg(test)]
 mod tests {
+    // On wasm32, wasm-bindgen-test runs only #[wasm_bindgen_test] functions;
+    // this routes #[test] there, so every test runs on both targets (NOC-10).
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
     use super::*;
 
     fn id(n: u32) -> ChangeId {
