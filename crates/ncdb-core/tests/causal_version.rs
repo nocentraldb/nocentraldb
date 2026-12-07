@@ -437,3 +437,24 @@ fn equal_versions_that_name_a_parked_change_answer_unknown() {
         Order::Equal
     );
 }
+
+#[test]
+fn a_walk_follows_the_dependencies_a_control_change_names() {
+    use ncdb_core::membership::{ControlBody, Entry};
+
+    let first = change(1, 1, &[], vec![set_title(A)]);
+    let body = ControlBody::new(
+        [id(&first)].into(),
+        Entry::Other {
+            entry_type: 6,
+            fields: Default::default(),
+        },
+    );
+    let control = frame(control_header(FOUNDER, 1, body.encode()), GOOD);
+    let last = change(1, 2, &[&control], vec![set_title(A)]);
+    let m = copy(&[&first, &control, &last]);
+    let old = version(&copy(&[&first]), &[A]);
+    let new = version(&m, &[A]);
+    assert_eq!(changes(&new), vec![id(&last)]);
+    assert_eq!(compare(&m, &old, &new), Order::Before);
+}
