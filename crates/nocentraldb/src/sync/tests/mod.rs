@@ -65,6 +65,7 @@ mod push_pages;
 mod reconnect;
 mod recover_waiting;
 mod refusals;
+mod relay_lost;
 mod relay_bound;
 mod relay_token;
 mod relay_url;
