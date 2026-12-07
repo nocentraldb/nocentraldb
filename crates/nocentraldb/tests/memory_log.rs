@@ -142,3 +142,50 @@ fn a_reopened_space_keeps_little_per_change() {
     );
     drop(db);
 }
+
+/// What the first write into a space of `changes` one-record changes keeps
+/// on the heap, once the database and the space are open again: the open
+/// is not counted, the write is.
+fn first_write_after_reopen(changes: u64) -> usize {
+    let dir = TempDir::new("memory-first-write");
+    let options = || {
+        OpenOptions::new(LOCK)
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let space = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        for i in 0..changes {
+            now(space.write(|tx| tx.create("tasks", fields(i)).map(drop))).unwrap();
+        }
+        space.id()
+    };
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space)).unwrap();
+    let ((), held) = peak::peak(|| {
+        now(space.write(|tx| tx.create("tasks", fields(changes)).map(drop))).unwrap();
+    });
+    held.kept
+}
+
+/// How much more the first write after a reopen may keep in a space of
+/// 2,000 changes than in one of 500: room for what a write keeps anyway,
+/// far below the 1,500 changes' worth a write that keeps something for
+/// every change of the log would add.
+const FIRST_WRITE_SLACK: usize = 16 * 1024;
+
+/// The first write after a reopen keeps about as much in a long log as in
+/// a short one: it does not keep something for every change of the log
+/// (NOC-820).
+#[test]
+fn the_first_write_after_a_reopen_keeps_no_more_in_a_longer_log() {
+    let short = first_write_after_reopen(500);
+    let long = first_write_after_reopen(2_000);
+
+    assert!(
+        long <= short + FIRST_WRITE_SLACK,
+        "the first write after a reopen kept {short} bytes in a space of 500 changes \
+         and {long} in one of 2,000"
+    );
+}

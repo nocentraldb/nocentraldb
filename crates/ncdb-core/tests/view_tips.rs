@@ -23,6 +23,8 @@ use ncdb_core::ids::SpaceId;
 use ncdb_core::log::State;
 use ncdb_core::model_lock::ModelLock;
 use ncdb_core::view::View;
+use proptest::collection::vec;
+use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 
 use tips::{Counting, of, pool, recount};
 use view_support::{RANK, TASK, TempDb, lock};
@@ -70,7 +72,10 @@ fn folded_sealed(view: &View) -> usize {
 
 /// Reads the tips of the reopened `view` twice, then receives the pool's
 /// last change: the first read opens each folded sealed change once, the
-/// second none, and each equals a full recount.
+/// second none, and each equals a full recount. The last change, Erin's
+/// removal of Bob, un-folds Bob's change, which the view read back without
+/// keeping its dependencies (NOC-820): the next read counts once more,
+/// opening each folded sealed change once, and the one after it none.
 fn assert_rebuilt_once(mut view: View) {
     let space = pool().space;
     let mut checks = Counting::new();
@@ -95,6 +100,8 @@ fn assert_rebuilt_once(mut view: View) {
     view.receive(last.bytes(), &mut checks).unwrap();
     checks.take_opened();
     let after = of(view.tips(space, &checks).unwrap());
+    assert_eq!(checks.take_opened(), folded_sealed(&view));
+    assert_eq!(of(view.tips(space, &checks).unwrap()), after);
     assert_eq!(checks.take_opened(), 0);
     assert_eq!(
         after,
@@ -116,6 +123,102 @@ fn a_view_folded_again_for_a_changed_lock_opens_each_folded_change_once_for_its_
     written(&db, &older());
 
     assert_rebuilt_once(View::open_with(&db.0, &lock(), carols).unwrap());
+}
+
+/// Carol's checks for the reopened `view`, which hold every control change
+/// its log folded, as the member's checks do when its database opens.
+fn reopened_checks(view: &View) -> Counting {
+    let mut checks = Counting::new();
+    let Some(log) = view.log(pool().space) else {
+        return checks;
+    };
+    for (change, state) in log.controls() {
+        if matches!(state, Some(State::Folded { .. })) {
+            ncdb_core::receive::Checks::add_control(&mut checks, change);
+        }
+    }
+    checks
+}
+
+/// The pool's changes in `order`: the first `before` of them received by
+/// Carol's view, which is then opened again and reads its tips, the rest
+/// received after that. After the reopen and after every later change, the
+/// tips equal a full recount. Says whether a later change un-folded a
+/// sealed change the reopened view read back from its log table.
+fn reopened_then_received(order: &[usize], before: usize) -> bool {
+    let (space, changes) = (pool().space, &pool().changes);
+    let db = TempDb::new("tips-reopen-any-order");
+    let before = before.min(order.len());
+    {
+        let mut view = View::open_with(&db.0, &lock(), carols).unwrap();
+        let mut checks = Counting::new();
+        for i in &order[..before] {
+            view.receive(changes[*i].bytes(), &mut checks).unwrap();
+        }
+    }
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut checks = reopened_checks(&view);
+    let read_back: Vec<_> = pool()
+        .sealed
+        .iter()
+        .map(|change| change.id())
+        .filter(|id| matches!(view.state(space, *id), Some(State::Folded { .. })))
+        .collect();
+    let assert_tips = |view: &mut View, checks: &Counting| {
+        let Some(tips) = view.tips(space, checks) else {
+            return;
+        };
+        let tips = of(tips);
+        let expected = recount(view.log(space).unwrap(), checks, &mut view.stored_frames());
+        assert_eq!(tips, expected);
+    };
+    assert_tips(&mut view, &checks);
+    for i in &order[before..] {
+        view.receive(changes[*i].bytes(), &mut checks).unwrap();
+        assert_tips(&mut view, &checks);
+    }
+    read_back
+        .iter()
+        .any(|id| !matches!(view.state(space, *id), Some(State::Folded { .. })))
+}
+
+#[test]
+fn a_reopened_views_tips_equal_a_full_recount_after_every_later_change_in_any_order() {
+    let changes = &pool().changes;
+    let mut bytes = [0u8; 32];
+    bytes[..8].copy_from_slice(&820u64.to_le_bytes());
+    let config = Config {
+        cases: 64,
+        failure_persistence: None,
+        ..Config::default()
+    };
+    let mut runner =
+        TestRunner::new_with_rng(config, TestRng::from_seed(RngAlgorithm::ChaCha, &bytes));
+    let order = vec(0..changes.len(), 0..=2 * changes.len());
+    runner
+        .run(&(order, 0..=2 * changes.len()), |(order, before)| {
+            reopened_then_received(&order, before);
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Every change but the revocations before the reopen, then each
+/// revocation: they un-fold sealed changes the view read back from its log
+/// table, and the tips follow.
+#[test]
+fn a_reopened_views_tips_follow_revocations_that_un_fold_changes_it_read_back() {
+    let pool = pool();
+    let order: Vec<usize> = (0..pool.changes.len())
+        .filter(|i| !pool.revocations.contains(&pool.changes[*i]))
+        .chain((0..pool.changes.len()).filter(|i| pool.revocations.contains(&pool.changes[*i])))
+        .collect();
+    let before = pool.changes.len() - pool.revocations.len();
+
+    assert!(
+        reopened_then_received(&order, before),
+        "a revocation un-folded a change read back"
+    );
 }
 
 #[test]
