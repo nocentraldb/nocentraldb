@@ -154,7 +154,10 @@ test("a pull request without a format change passes without the label and fails 
   assert.match(without.out, /no format change/);
   const labelled = pr({ "docs/a.md": "a\n" }, { "docs/a.md": "b\n" }, "format");
   assert.equal(labelled.status, 1, labelled.out);
-  assert.match(labelled.out, /carries the label `format` but changes no format/);
+  assert.match(
+    labelled.out,
+    /carries the label `format` but changes no format/,
+  );
 });
 
 test("--needs-label prints whether the pull request needs the label", () => {

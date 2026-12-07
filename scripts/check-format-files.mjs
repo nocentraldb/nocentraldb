@@ -16,10 +16,11 @@
 //
 // --needs-label prints `true` or `false` and exits 0. --labels, the pull
 // request's labels as CI reads them, fails a pull request with a format
-// change and without the label `format`. Without either, the check lists the
-// format changes and passes: locally there is no label to read.
+// change and without the label `format`, and one with the label and no
+// format change. Without either, the check lists the format changes and
+// passes: locally there is no label to read.
 //
-// Exit 0 when it passes, 1 when a format change lacks the label (a git
+// Exit 0 when it passes, 1 when the label and the changes disagree (a git
 // error is a failure too, never a pass), 2 on a usage error.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -107,14 +108,20 @@ export function main(argv) {
     console.log(changes.length > 0 ? "true" : "false");
     return 0;
   }
-  if (changes.length === 0) {
-    console.log(`${NAME}: no format change`);
-    return 0;
-  }
   const labelled = args.labels
     ?.split(",")
     .map((l) => l.trim())
     .includes(LABEL);
+  if (changes.length === 0) {
+    if (labelled) {
+      console.error(
+        `${NAME}: the pull request carries the label \`${LABEL}\` but changes no format; CI removes the label`,
+      );
+      return 1;
+    }
+    console.log(`${NAME}: no format change`);
+    return 0;
+  }
   const fails = args.labels !== undefined && !labelled;
   const print = fails ? console.error : console.log;
   for (const { path, why } of changes) print(`${NAME}: ${path}: ${why}`);
