@@ -1,8 +1,9 @@
 # The owner approves every change to a storage or wire format, and every
 # change to what is deployed to AWS outside the core (Carsten, 2026-12-07,
 # NOC-835; NOC-272 before it): the paths .github/workflows/relay-deploy.yml
-# builds and deploys from, but in the deployed crates only the files that
-# define a format, as scripts/lib/format-files.mjs lists them. A pull request
+# builds and deploys from, but in the core crates (ncdb-core, ncdb-plugin, the
+# ncdb-relay crates and the Rust SDK nocentraldb) only the files that define
+# a format, as scripts/lib/format-files.mjs lists them. A pull request
 # that changes such a file, or a line of SQL DDL or a format version
 # elsewhere in that list, carries the label `format` and waits for the owner
 # (factory/CONFIG.md, "Merge rule"). Every deploy still waits for the owner in
@@ -52,3 +53,6 @@
 /crates/ncdb-relay/src/record.rs @cabcookie
 /crates/nocentraldb/src/sync/wire.rs @cabcookie
 /crates/nocentraldb/src/sync/wire/pairing.rs @cabcookie
+/crates/nocentraldb/src/keys/mod.rs @cabcookie
+/crates/nocentraldb/src/keys/browser/mod.rs @cabcookie
+/crates/nocentraldb/src/keys/browser/indexeddb.rs @cabcookie
