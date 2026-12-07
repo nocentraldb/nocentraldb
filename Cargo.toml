@@ -32,10 +32,12 @@ ncdb-relay-lambda = { path = "crates/ncdb-relay-lambda" }
 ncdb-relay-aws = { path = "crates/ncdb-relay-aws" }
 nocentraldb = { path = "crates/nocentraldb", version = "=0.5.0" }
 
-# Debug and test builds keep only line tables, not full debug info: panics
-# and backtraces still name file and line, and a full `pnpm gates`, which
-# builds every crate natively and for wasm32, fits an agent container's disk
-# (NOC-279). Full debug info filled more than 27 GiB and ran out of space.
+# Debug and test builds keep only line tables, not full debug info, so panics
+# and backtraces still name file and line (NOC-279). A full `pnpm gates`,
+# which builds every crate natively and for wasm32, still grows `target/` to
+# about 56 GiB with this profile. A cloud session's start therefore writes a
+# cargo config with incremental compilation and debug info off, which keeps
+# it near 15.2 GiB (NOC-838; docs/repository.md, "Disk space").
 [profile.dev]
 debug = "line-tables-only"
 

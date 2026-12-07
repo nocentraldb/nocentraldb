@@ -94,3 +94,17 @@ test("coder.md says to run pnpm install once when a test misses a module", () =>
   assert.match(start, /`pnpm install`/);
   assert.match(start, /missing module/);
 });
+
+test("coder.md names the cargo config the session start writes in a cloud session", () => {
+  const coder = read("factory/roles/coder.md");
+  const start = coder.split("## Before anything else")[1].split("\n## ")[0];
+  assert.match(start, /~\/\.cargo\/config\.toml/);
+  assert.match(start, /`incremental = false`/);
+  assert.match(start, /`debug = 0`/);
+});
+
+test("coder.md says the session start fetches origin/main", () => {
+  const coder = read("factory/roles/coder.md");
+  const start = coder.split("## Before anything else")[1].split("\n## ")[0];
+  assert.match(start, /`git fetch origin main`/);
+});
