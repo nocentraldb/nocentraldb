@@ -81,7 +81,7 @@ The gate rejects a code or test file past the limit in CONFIG.md (`repo:file-siz
 
 A PR that fails this goes back, however good the code is. Send findings back to the coding session; when it passes, put it in the next bundle for the owner. Mark it ready as CONFIG.md says, once nothing in it is still open; never merge it before the merge rule in CONFIG.md is met.
 
-Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). A format PR comes first, marked FORMAT, with its before/after box; every other PR says "no format change" (NOC-835). The daily note's "Approvals waiting for the owner" is one such list.
+Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). A format PR is marked FORMAT, with its before/after box; every other PR says "no format change" (NOC-835). The daily note's "Approvals waiting for the owner" is one such list.
 
 An RFC PR in the bundle comes with a spot check of its design reviewer: three rows of the reviewer's last report, picked at random by their numbers (for example with `shuf -i 1-<rows> -n 3`), never chosen. Each shows the statement, the reference's own words and the reviewer's verdict, so the owner can judge in a few minutes whether the reviewer reads the references right (owner, 2026-11-30, NOC-524).
 
@@ -107,7 +107,7 @@ A PR that carries out a decision may be merged without the owner (owner, 2026-11
 
 Then name the exception and its sources in a comment on the PR, merge, and list it under "Merged without the owner" with its sources.
 
-A PR that changes the core without a format change may be merged without the owner (Carsten, 2026-12-07, NOC-835). The core is `crates/ncdb-core`, `crates/ncdb-plugin`, `crates/ncdb-relay`, `crates/ncdb-relay-server`, `crates/ncdb-relay-aws`, `crates/ncdb-relay-lambda` and the Rust SDK `crates/nocentraldb`. Check, besides the checks on every PR above, that:
+A PR that changes the core without a format change may be merged without the owner (Carsten, 2026-12-07, NOC-835). The core is the five crates the relay is deployed from: `crates/ncdb-core`, `crates/ncdb-plugin`, `crates/ncdb-relay`, `crates/ncdb-relay-aws` and `crates/ncdb-relay-lambda`. Check, besides the checks on every PR above, that:
 
 - It does not carry the label `format`, and the `changes` check that reads the label is green on its head.
 - Its checks are green, and each behaviour it adds or fixes has a test whose commit comes before the code that makes it pass, and that you saw fail in your spot check.
