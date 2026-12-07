@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "check-nested-locks.mjs");
@@ -101,4 +102,26 @@ test("leaves the root Cargo.lock to the other gates", (t) => {
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /^Cargo\.lock/m);
+});
+
+test("the gate runs the check, on the pinned toolchain, whenever a lock or manifest changes", () => {
+  const { tasks } = parse(readFileSync(join(here, "..", "moon.yml"), "utf8"));
+  const task = tasks["nested-locks"];
+  assert.ok(task, "moon.yml has no task nested-locks");
+  assert.equal(task.command, "node scripts/check-nested-locks.mjs");
+  assert.ok(
+    tasks.gates.deps.includes("~:nested-locks"),
+    "gates does not run it",
+  );
+  assert.ok(
+    task.deps.includes("~:rust-toolchain"),
+    "it does not wait for the toolchain",
+  );
+  for (const input of [
+    "/**/Cargo.toml",
+    "/**/Cargo.lock",
+    "/scripts/check-nested-locks.mjs",
+  ]) {
+    assert.ok(task.inputs.includes(input), `${input} is no input`);
+  }
 });
