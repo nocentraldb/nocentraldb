@@ -10,6 +10,8 @@
 // relay holds every change (a first sync); and after `--more` more tasks,
 // one to a write, which the relay holds too. WebAssembly memory never
 // shrinks, so each number is the most the core held up to that step.
+// It also reports how many writes a second the tab made: over the first
+// and the last thousand of `--changes`, and over the `--more` (NOC-824).
 //
 // As measure-open.mjs does, it serves a copy of the package whose worker.js
 // keeps the core's WebAssembly memory where Playwright can read it; the
@@ -112,16 +114,36 @@ const load = async (page) => {
       urgent: i % 10 === 0,
       tags: nc.add("imported", i % 2 === 0 ? "even" : "odd"),
     });
-    /** Writes `count` tasks into `space`, one to a write, and waits until the relay holds them. */
-    window.writeTasks = async (db, space, count) => {
+    /**
+     * Writes `count` tasks into `space`, one to a write, and waits until
+     * the relay holds them. Gives the writes a second over the first and
+     * the last `timed` of them, as [count, rate] pairs.
+     */
+    window.writeTasks = async (db, space, count, timed = 1000) => {
+      const head = Math.min(timed, count);
+      const tail = Math.min(timed, count - head);
+      const times = [];
       for (let i = 0; i < count; i++) {
+        if (i === 0 || i === head || i === count - tail)
+          times.push([i, performance.now()]);
         await space.create(window.model.tasks, window.task(i));
       }
+      times.push([count, performance.now()]);
+      const rate = (from, to) => {
+        const [a, ta] = times.find(([i]) => i === from);
+        const [b, tb] = times.find(([i]) => i === to);
+        return [b - a, ((b - a) * 1000) / (tb - ta)];
+      };
+      const first = count === 0 ? [] : [rate(0, head)];
+      const rates =
+        tail === 0
+          ? [first[0], first[0]]
+          : [first[0], rate(count - tail, count)];
       for (;;) {
         const status = db.sync.current();
         if (status.refused > 0) throw new Error("the relay refused a change");
         if (status.connection === "connected" && status.unconfirmed === 0) {
-          return;
+          return rates;
         }
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -152,14 +174,14 @@ try {
   }, lock);
   relay = await startRelay(["--allow-invitation", invitation]);
   const start = Date.now();
-  const space = await page.evaluate(
+  const [space, [first, last]] = await page.evaluate(
     async ({ lock, url, changes }) => {
       const { nc, model } = window;
       const db = await nc.open({ model, lock, name: "measured", relay: url });
       const space = await db.spaces.create();
-      await window.writeTasks(db, space, changes);
+      const rates = await window.writeTasks(db, space, changes);
       await db.close();
-      return space.id;
+      return [space.id, rates];
     },
     { lock, url: relay.url, changes },
   );
@@ -193,8 +215,8 @@ try {
     { lock, url: relay.url, space },
   );
   const synced = await coreMemory(page);
-  await page.evaluate(
-    (more) => window.writeTasks(window.db, window.space, more),
+  const [moreRate] = await page.evaluate(
+    (more) => window.writeTasks(window.db, window.space, more, more),
     more,
   );
   const after = await coreMemory(page);
@@ -202,6 +224,9 @@ try {
   const on = values.device === undefined ? "" : `, ${values.device} profile`;
   console.log(`${engine}${on}, ${changes} changes of one task each`);
   console.log(`written and held by the relay in:  ${written.toFixed(0)} s`);
+  const perSecond = ([n, r]) => `${n}: ${r.toFixed(1)}/s`;
+  console.log(`writes a second, the first ${perSecond(first)}`);
+  console.log(`writes a second, the last ${perSecond(last)}`);
   console.log(`core memory, an empty database:    ${mib(base)}`);
   console.log(
     `after open:                         ${mib(opened)} (${perChange(opened, base)})`,
@@ -212,6 +237,9 @@ try {
   console.log(
     `after ${more} more writes:${" ".repeat(Math.max(1, 15 - String(more).length))}${mib(after)}`,
   );
+  if (moreRate !== undefined) {
+    console.log(`writes a second, the ${perSecond(moreRate)}`);
+  }
 } finally {
   await browser.close();
   await server.close();

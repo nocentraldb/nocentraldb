@@ -1,9 +1,11 @@
 // Each RFC from 0002 on keeps its opening short and lists how it relates to
-// the other RFCs in a section at the end, before its Decisions and History
-// (Carsten, 2026-11-20, NOC-362).
+// the other RFCs in a section at the end, before its History (Carsten,
+// 2026-11-20, NOC-362). An RFC keeps no Decisions section (NOC-709), except
+// RFC 0010 until its follow-up.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { test } from "node:test";
+import { KEEPS_DECISIONS } from "./lib/rfc-record.mjs";
 import { read } from "./lib/rfc-text.mjs";
 
 const rfcs = readdirSync("docs/rfc")
@@ -23,8 +25,11 @@ for (const path of rfcs) {
     const found = h2(read(path));
     const at = found.indexOf("How this RFC relates to the others");
     assert.ok(at >= 0, "no section How this RFC relates to the others");
+    const next = path.startsWith(`docs/rfc/${KEEPS_DECISIONS}-`)
+      ? ["Decisions", "History"]
+      : ["History"];
     assert.ok(
-      ["Decisions", "History"].includes(found[at + 1]),
+      next.includes(found[at + 1]),
       `it is followed by ${found[at + 1]}`,
     );
   });

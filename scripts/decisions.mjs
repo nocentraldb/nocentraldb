@@ -5,7 +5,8 @@
 // prints it (`pnpm decisions`), and checks it for the gate
 // (`node scripts/decisions.mjs --check`, the task repo:decisions). An RFC's
 // History is generated from it (NOC-517): `pnpm decisions --rfc 0009` prints
-// one line per decision whose topics name `rfc-0009`. The log takes decisions
+// one line per decision whose topics name `rfc-0009`. It is the RFC's list of
+// decisions as well, so an RFC keeps no "Decisions" section (NOC-709). The log takes decisions
 // that change a contract (NOC-717); the implementation-level entries written
 // before carry the topic `impl`, which the default reading leaves out.
 
@@ -33,7 +34,7 @@ unless --all, --ticket or --topic asks for it.
   --ticket <id>     only decisions about this ticket, e.g. NOC-22, superseded ones marked
   --topic <tag>     only decisions with this topic, e.g. crypto, superseded ones marked
   --since <date>    only decisions made on or after this date
-  --rfc <NNNN>      the History of RFC NNNN: one line per decision whose topics name rfc-NNNN,
+  --rfc <NNNN>      the History of RFC NNNN, its list of decisions: one line per decision whose topics name rfc-NNNN,
                     with its date, ticket, title and file, superseded ones marked
   --check           check every file in the folder (the gate) and print nothing else
   --dir <path>      read another folder (for tests)`;

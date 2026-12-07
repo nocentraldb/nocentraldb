@@ -258,12 +258,6 @@ This RFC changes no other RFC and no code. These tickets build it:
 
 It changes who may create a space in [RFC 0007](0007-relay.md#what-the-relay-checks), reads the account's identity as [RFC 0010](0010-accounts.md#the-accounts-identity) defines it and the certificate and its statement as [RFC 0003](0003-keys-and-cryptography.md) and [RFC 0008](0008-membership.md) define them, adds an option and a name to [RFC 0009](0009-sdk-api.md), and follows RFC 0009's invitations and [RFC 0004](0004-merge-rules-basic-types.md)'s references in its user journey. It follows the principles in [GENESIS.md](../../factory/GENESIS.md): the relay still holds no key that reads content, and the developer handles a string, never a key.
 
-## Decisions
-
-- **2026-12-07 · A file limit travels in admission version 2, `ncdb-admit-2`, and the operator's default is `NCDB_FILE_BYTES`.** ([decision](../../factory/decisions/2026-12-07-NOC-854-a-file-limit-travels-in-admission-version-2-ncdb-admit-2-and-the-operator-s-default-is-ncdb-file-bytes.md))
-- **2026-12-07 · Admission version 2 puts the file limit in a required key 6 and signs under its own context string.** ([decision](../../factory/decisions/2026-12-07-NOC-850-admission-version-2-puts-the-file-limit-in-a-required-key-6-and-signs-under-its-own-context-string.md))
-- **2026-12-07 · An identity's stored file bytes are limited by `fileBytes`, from its admission or else the operator's configuration.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0015` lists each decision whose topics name `rfc-0015`, with its date and its file.

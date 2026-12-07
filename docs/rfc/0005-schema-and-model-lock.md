@@ -729,28 +729,6 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 
 It starts from the example in [RFC 0001, "The design in one page"](0001-nocentraldb.md#the-design-in-one-page), and follows the principles in [GENESIS.md](../../factory/GENESIS.md). It builds on [RFC 0002](0002-change-and-log-format.md) (the change and the log format), [RFC 0003](0003-keys-and-cryptography.md) (keys and cryptography) and [RFC 0004](0004-merge-rules-basic-types.md) (merge rules for basic values, sets and links). [RFC 0006](0006-local-view.md) (the local view) turns the collections, fields and indexes declared here into SQLite tables. Where this RFC differs from RFC 0001, it says so in [Where this differs from RFC 0001](#where-this-differs-from-rfc-0001).
 
-## Decisions
-
-- **2026-11-12 · A plugin field's `config` is part of its merge rule and cannot change.** ([decision](../../factory/decisions/2026-11-12-NOC-232-a-plugin-field-s-config-is-part-of-its-merge.md))
-- **2026-11-12 · The core keeps the person id in the hidden field `$person`.** ([decision](../../factory/decisions/2026-11-12-NOC-244-personal-values-are-sealed-under-a-subkey-and-person-is-the-hidden-field.md))
-- **2026-11-20 · A plugin field is Rust only in v1.** ([decision](../../factory/decisions/2026-11-20-NOC-362-plugin-field-types-are-rust-only-in-v1.md))
-- **2026-11-21 · Two date types, a calendar day and a point in time to the millisecond in UTC, merge as basic values.** ([decision](../../factory/decisions/2026-11-21-NOC-412-a-calendar-day-and-a-millisecond-point-in-time-in-utc-are-two-basic-value-types.md))
-- **2026-11-21 · A day is `nc.date()` and `ncdb/date`, a point in time `nc.timestamp()` and `ncdb/timestamp`, in Rust `Date` and `Timestamp`.** ([decision](../../factory/decisions/2026-11-21-NOC-412-day-and-point-in-time-are-nc-date-and-nc-timestamp.md))
-- **2026-11-21 · TypeScript reads and writes a day as a `"YYYY-MM-DD"` string and a point in time as a `Date`.** ([decision](../../factory/decisions/2026-11-21-NOC-412-typescript-reads-a-day-as-a-string-and-a-point-in-time-as-a-date.md))
-- **2026-11-21 · The Rust SDK has its own `Date` and `Timestamp` types, and a `SystemTime` rounds down to the millisecond.** ([decision](../../factory/decisions/2026-11-21-NOC-412-the-rust-sdk-has-its-own-date-and-timestamp-types.md))
-- **2026-11-21 · Days and points in time are no set elements in v1.** ([decision](../../factory/decisions/2026-11-21-NOC-412-days-and-points-in-time-are-no-set-elements-in-v1.md))
-- **2026-11-22 · Every sealed change of a space of another model parks as "another model", whatever its key 64 says.** ([decision](../../factory/decisions/2026-11-11-NOC-57-a-space-of-another-model-parks-every-sealed-change.md))
-- **2026-11-22 · A plugin field's `config` that appears or disappears is a changed `config`.** ([decision](../../factory/decisions/2026-11-12-NOC-251-a-plugin-config-that-appears-or-disappears-is-a-change.md))
-- **2026-11-22 · The hidden field `$movedFrom` names the space a moved object came from.** (NOC-447)
-- **2026-11-27 · `nc.richText({ vocabulary })` declares a rich-text field's nodes and marks in the lock, which may only grow.** ([decision](../../factory/decisions/2026-11-27-NOC-553-a-rich-text-field-declares-its-vocabulary-in-the-schema-and-the-lock-which-may-only-grow.md))
-- **2026-11-27 · `nc.ref` is the one function for a reference, and a reference into its own space resolves as a link does.** ([decision](../../factory/decisions/2026-11-27-NOC-552-nc-ref-is-the-one-function-for-a-reference-and-a-reference-into-its-own-space-resolves-as-a-link-does.md))
-- **2026-11-27 · A reference that names the person of a personal field is locked as `ncdb/link`.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-reference-that-names-the-person-of-a-personal-field-is-locked-as-ncdb-link.md))
-- **2026-11-27 · An edge collection is `nc.edge(ends, fields, options)`, as `nc.collection` takes fields and options.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-collection-is-nc-edge-ends-fields-options-as-nc-collection-takes-fields-and-options.md))
-- **2026-11-27 · An edge is unique per pair: its id is SHA-256 of `nocentraldb/edge`, the collection name and both ends, cut to 16 bytes.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-is-unique-per-pair-its-id-is-sha-256-of-nocentraldb-edge-the-collection-name-and-both-ends-cut-to-16-bytes.md))
-- **2026-11-30 · `ncdb model check --against <base lock> [<new lock>]` checks a lock against a base lock by the additive-change rule, and reads no schema.** ([decision](../../factory/decisions/2026-11-30-NOC-704-model-check-against-compares-two-locks-by-the-core-successor-rule.md))
-- **2026-12-05 · `nc.file({ inline: true })` declares an inline file's field, type `ncdb/file` with the lock key `inline`, which may be personal.** ([decision](../../factory/decisions/2026-12-05-NOC-803-rfc-0004-0005-and-0009-gain-rfc-0022-s-inline-file-and-its-stored-file-once-that-is-built.md))
-- **2026-12-07 · `nc.file()` declares a stored file's field, type `ncdb/file` without `inline`, which may be personal.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0005` lists each decision whose topics name `rfc-0005`, with its date and its file.
