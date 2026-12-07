@@ -180,5 +180,5 @@ pub fn mode(path: &str) -> u32 {
 // file and line, which the binary holds without debug info.
 test("the wasm tests build in a profile without debug info that inherits dev", () => {
   const profile = parseToml(read("Cargo.toml")).profile?.["wasm-test"];
-  assert.deepEqual(profile, { inherits: "dev", debug: 0 });
+  assert.deepEqual({ ...profile }, { inherits: "dev", debug: 0 });
 });

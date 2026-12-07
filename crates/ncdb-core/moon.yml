@@ -14,8 +14,10 @@ tasks:
     # lists through wasm-bindgen-test-runner, in Node, which repo:wasm-runner
     # installs at its pinned version, one binary per CPU at once, where
     # cargo would run them one after another (NOC-629). Then it runs the
-    # doc-tests, as `cargo test` does.
-    command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project"
+    # doc-tests, as `cargo test` does. The profile wasm-test builds the
+    # binaries without debug info, which halves each one's start-up
+    # (Cargo.toml).
+    command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test"
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
