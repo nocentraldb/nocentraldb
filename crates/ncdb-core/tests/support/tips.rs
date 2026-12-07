@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ncdb_core::change::{Change, Kind, Payload};
+use ncdb_core::change::{Change, Kind, Payload, PayloadTips};
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Hlc;
 use ncdb_core::field_op;
@@ -157,6 +157,11 @@ impl Checks for Counting {
         self.opened.set(self.opened.get() + 1);
         self.whole.set(self.whole.get() + 1);
         self.checks.open(change)
+    }
+
+    fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
+        self.opened.set(self.opened.get() + 1);
+        self.checks.open_tips(change)
     }
 
     fn add_control(&mut self, change: &Change) {

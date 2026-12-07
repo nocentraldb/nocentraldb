@@ -18,7 +18,9 @@ use std::collections::BTreeSet;
 
 use std::fmt;
 
-use crate::change::{Change, ChangeError, Header, HeaderFields, Kind, Operation, Payload};
+use crate::change::{
+    Change, ChangeError, Header, HeaderFields, Kind, Operation, Payload, PayloadTips,
+};
 use crate::field_op::{self, Origin};
 use crate::ids::{ChangeId, MemberId, ObjectId, SpaceId};
 use crate::log::{
@@ -91,6 +93,13 @@ pub trait Checks {
     /// payload that decrypts but is no payload map this core can read
     /// stops at step 6.
     fn open(&self, change: &Change) -> Result<Payload, Stop>;
+    /// [`Checks::open`], giving of the payload only its clock and its
+    /// dependencies, which is all the tips of a log read (NOC-855). Checks
+    /// that can decode them without the operations say so here; the
+    /// default opens the change whole.
+    fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
+        self.open(change).map(PayloadTips::from)
+    }
     /// Whether a sealed change that passed step 5 still passes it, or
     /// where it stops now. Checks whose keys never change once held keep
     /// the default, which says it passes without opening the change.
@@ -175,6 +184,9 @@ impl<C: Checks + ?Sized> Checks for Box<C> {
     }
     fn open(&self, change: &Change) -> Result<Payload, Stop> {
         (**self).open(change)
+    }
+    fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
+        (**self).open_tips(change)
     }
     fn still_opens(&self, change: &Change) -> Result<(), Stop> {
         (**self).still_opens(change)

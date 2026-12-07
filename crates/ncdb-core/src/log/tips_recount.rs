@@ -51,7 +51,7 @@ impl Log {
                         }
                     },
                 };
-                match checks.open(&change) {
+                match checks.open_tips(&change) {
                     Ok(payload) => {
                         recount.floor = recount.floor.max(payload.clock);
                         payload.dependencies

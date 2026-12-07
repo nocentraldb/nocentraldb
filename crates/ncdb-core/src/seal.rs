@@ -28,7 +28,7 @@ use hkdf::Hkdf;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::change::{Change, ChangeError, Header, Kind, Payload};
+use crate::change::{Change, ChangeError, Header, Kind, Payload, PayloadTips};
 use crate::ids::SpaceId;
 use crate::keys::{self, MemberKey, MemberPublicKey, SpaceKey};
 use crate::texts;
@@ -235,6 +235,26 @@ pub fn open(
     author: &MemberPublicKey,
     space_key: &SpaceKey,
 ) -> Result<Payload, OpenError> {
+    Payload::decode(&plaintext(change, author, space_key)?).map_err(OpenError::Payload)
+}
+
+/// [`open`], decoding of the payload only its clock and dependencies:
+/// what the tips of a log read of a change (NOC-855). It verifies and
+/// decrypts exactly as [`open`] does.
+pub fn open_tips(
+    change: &Change,
+    author: &MemberPublicKey,
+    space_key: &SpaceKey,
+) -> Result<PayloadTips, OpenError> {
+    PayloadTips::decode(&plaintext(change, author, space_key)?).map_err(OpenError::Payload)
+}
+
+/// A sealed change verified, and its payload decrypted.
+fn plaintext(
+    change: &Change,
+    author: &MemberPublicKey,
+    space_key: &SpaceKey,
+) -> Result<Zeroizing<Vec<u8>>, OpenError> {
     let header = change.header();
     if header.kind != Kind::SEALED {
         return Err(OpenError::NotSealed(header.kind.0));
@@ -247,7 +267,7 @@ pub fn open(
         return Err(OpenError::Decryption);
     };
     let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("split at the nonce length");
-    let plaintext = Zeroizing::new(
+    Ok(Zeroizing::new(
         cipher(space_key, header)
             .decrypt(
                 &nonce.into(),
@@ -257,8 +277,7 @@ pub fn open(
                 },
             )
             .map_err(|_| OpenError::Decryption)?,
-    );
-    Payload::decode(&plaintext).map_err(OpenError::Payload)
+    ))
 }
 
 /// The cipher under the content key of the header's space, key generation
