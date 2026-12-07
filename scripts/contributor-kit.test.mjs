@@ -192,6 +192,7 @@ test("the pull request template has its sections, in order", () => {
     .split("\n")
     .filter((line) => line.startsWith("## "));
   assert.deepEqual(headings, [
+    "## Format change",
     "## Summary",
     "## How it is implemented",
     "## How it was tested",
@@ -201,6 +202,24 @@ test("the pull request template has its sections, in order", () => {
   const text = read(PR_TEMPLATE);
   assert.ok(!/\bnobody\b/i.test(text), "no 'nobody answers review' option");
   assert.match(text, /Follow-up:/);
+});
+
+test("the pull request template opens with the before/after box of a format change (NOC-835)", () => {
+  const text = read(PR_TEMPLATE);
+  const box = text.slice(
+    text.indexOf("## Format change"),
+    text.indexOf("## Summary"),
+  );
+  assert.match(box, /No format change\./);
+  assert.match(box, /label `format`/);
+  for (const line of [
+    "> **Today:**",
+    "> **Afterwards:**",
+    "> **Old data and old clients:**",
+    "> **Rollback:**",
+  ]) {
+    assert.ok(box.includes(line), `the box has the line ${line}`);
+  }
 });
 
 /** The text under one `## ` heading of the pull request template. */
