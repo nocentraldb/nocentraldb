@@ -27,8 +27,8 @@ WebCrypto in a browser and got the same bytes.
 
 Each vector is `<size>.json`: the inputs, the padded size, the subkey, the
 header, the number of chunks, the sealed size and the SHA-256 of the whole
-sealed file, each part's SHA-256, the file id, chunk 0 in hex (its first
-128 bytes of hex for a larger chunk) and the last chunk's tag. The sealed
+sealed file, each part's SHA-256, the file id, chunk 0 in hex (for a larger chunk,
+the first 128 hex digits, its first 64 bytes) and the last chunk's tag. The sealed
 bytes themselves are not committed: a 9 MB file is too large, and this
 script writes them again. `generate.py --check` regenerates every vector,
 compares it with the committed file, and checks that chunk 0 of a file with
