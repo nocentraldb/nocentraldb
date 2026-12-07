@@ -50,12 +50,18 @@ test("the vectors hold 18 cases", () => {
 
 test.each(cases)("vector $name verifies as the vectors say", async (c) => {
   expect(
-    await nc.verifyAccountSignature(c.identity, c.context, c.bytes, c.signature),
+    await nc.verifyAccountSignature(
+      c.identity,
+      c.context,
+      c.bytes,
+      c.signature,
+    ),
   ).toBe(c.valid);
 });
 
 test("nc.verifyAccountSignature answers a boolean and never throws", async () => {
   const valid = cases[0];
+  if (valid === undefined) throw new Error("case valid");
   expectTypeOf(nc.verifyAccountSignature).returns.toEqualTypeOf<
     Promise<boolean>
   >();

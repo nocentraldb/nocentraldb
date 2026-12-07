@@ -40,6 +40,8 @@ export interface IncomingPairing {
     }>;
     decline(): Promise<void>;
 }
+// file: accountSignature.d.ts
+export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<boolean>;
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -285,6 +287,7 @@ export interface Db {
     readonly account: {
         readonly identity: string | null;
         readonly origin: "created" | "paired" | "recovered" | null;
+        sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
         recoveryCode(): Promise<RecoveryCode | null>;
         recovered(): Promise<import("./members.ts").Notice | null>;
         pair(request: {
@@ -719,6 +722,7 @@ export declare function index<const K extends readonly (string | {
     scope?: "space";
 }): Index<Names<K>, N>;
 export { pairingAnswer } from "./account.ts";
+export { verifyAccountSignature } from "./accountSignature.ts";
 export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";

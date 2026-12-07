@@ -30,7 +30,7 @@ const contextHolds = (context: string) =>
   context.length <= MAX_CONTEXT &&
   [...context].every((c) => c.charCodeAt(0) >= 0x21 && c.charCodeAt(0) <= 0x7e);
 
-const concat = (...parts: Uint8Array[]) => {
+const concat = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -85,24 +85,29 @@ const parts = (signature: Uint8Array) => {
   };
 };
 
-const sha256 = async (data: Uint8Array) =>
+const sha256 = async (data: Uint8Array<ArrayBuffer>) =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", data));
 
 /** Whether `signature` is `key`'s Ed25519 signature of `message`; false for a key Web Crypto does not take. */
 const ed25519 = async (
   key: Uint8Array,
   signature: Uint8Array,
-  message: Uint8Array,
+  message: Uint8Array<ArrayBuffer>,
 ) => {
   try {
     const imported = await crypto.subtle.importKey(
       "raw",
-      key,
+      concat(key),
       { name: "Ed25519" },
       false,
       ["verify"],
     );
-    return await crypto.subtle.verify("Ed25519", imported, signature, message);
+    return await crypto.subtle.verify(
+      "Ed25519",
+      imported,
+      concat(signature),
+      message,
+    );
   } catch {
     return false;
   }
