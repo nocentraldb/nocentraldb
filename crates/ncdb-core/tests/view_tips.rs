@@ -109,6 +109,19 @@ fn assert_rebuilt_once(mut view: View) {
     );
 }
 
+/// The tips need only each change's dependencies and clock: the pass
+/// after a reopen decodes no payload whole, operations and all (NOC-855).
+#[test]
+fn a_reopened_view_decodes_no_payload_whole_for_its_tips() {
+    let db = TempDb::new("tips-reopen-whole");
+    written(&db, &lock());
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let checks = reopened_checks(&view);
+    view.tips(pool().space, &checks).unwrap();
+    assert_eq!(checks.take_opened(), folded_sealed(&view));
+    assert_eq!(checks.take_whole(), 0);
+}
+
 #[test]
 fn a_reopened_view_opens_each_folded_change_once_for_its_tips() {
     let db = TempDb::new("tips-reopen");
