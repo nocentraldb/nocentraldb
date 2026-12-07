@@ -289,7 +289,7 @@ fn a_version_of_another_space_is_refused() {
 
 #[test]
 fn a_dependency_on_a_control_change_the_copy_holds_is_no_gap() {
-    let entry = membership(FOUNDER, 1, 3, 0);
+    let entry = genesis();
     let first = change(1, 1, &[&entry], vec![set_title(A)]);
     let second = change(1, 2, &[&first, &entry], vec![set_title(A)]);
     let old = version(&copy(&[&entry, &first]), &[A]);
@@ -440,21 +440,38 @@ fn equal_versions_that_name_a_parked_change_answer_unknown() {
 
 #[test]
 fn a_walk_follows_the_dependencies_a_control_change_names() {
-    use ncdb_core::membership::{ControlBody, Entry};
-
     let first = change(1, 1, &[], vec![set_title(A)]);
-    let body = ControlBody::new(
-        [id(&first)].into(),
-        Entry::Other {
-            entry_type: 6,
-            fields: Default::default(),
-        },
-    );
-    let control = frame(control_header(FOUNDER, 1, body.encode()), GOOD);
+    let control = control_entry(&[&first]);
     let last = change(1, 2, &[&control], vec![set_title(A)]);
     let m = copy(&[&first, &control, &last]);
     let old = version(&copy(&[&first]), &[A]);
     let new = version(&m, &[A]);
     assert_eq!(changes(&new), vec![id(&last)]);
     assert_eq!(compare(&m, &old, &new), Order::Before);
+}
+
+/// A control change of `FOUNDER` whose body, an entry this test does not
+/// read, depends on `after`.
+fn control_entry(after: &[&[u8]]) -> Vec<u8> {
+    use ncdb_core::membership::{ControlBody, Entry};
+    let body = ControlBody::new(
+        after.iter().map(|f| id(f)).collect(),
+        Entry::Other {
+            entry_type: 6,
+            fields: Default::default(),
+        },
+    );
+    frame(control_header(FOUNDER, 1, body.encode()), GOOD)
+}
+
+/// A control change of `FOUNDER` whose body is the genesis of RFC 0008's
+/// vectors: a control change with no dependencies.
+fn genesis() -> Vec<u8> {
+    let text = include_str!("vectors/membership/genesis.body.hex");
+    let hex: String = text.split_whitespace().collect();
+    let body: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    frame(control_header(FOUNDER, 1, body), GOOD)
 }
