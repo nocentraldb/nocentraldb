@@ -299,6 +299,7 @@ pub(crate) struct Probe {
     retries: AtomicU64,
     log_reads: AtomicU64,
     log_entries: AtomicU64,
+    log_scanned: AtomicU64,
     hook: Mutex<Option<RetryHook>>,
 }
 
@@ -317,6 +318,16 @@ impl Probe {
 
     pub(crate) fn log_entries(&self) -> u64 {
         self.log_entries.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn log_scanned(&self) -> u64 {
+        self.log_scanned.load(Ordering::Relaxed)
+    }
+
+    /// Counts the `log` items a `Query` on the log scanned.
+    pub(crate) fn scanned_log(&self, items: i32) {
+        self.log_scanned
+            .fetch_add(u64::try_from(items).unwrap_or(0), Ordering::Relaxed);
     }
 
     async fn retried(&self) {
