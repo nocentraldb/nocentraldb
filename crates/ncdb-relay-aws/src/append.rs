@@ -23,8 +23,9 @@ use ncdb_core::ids::{ChangeId, SpaceId};
 use ncdb_relay::store::{AppendOutcome, Effect, MemberRecord, NewEntry, Position, StoreError};
 
 use crate::admission;
+use crate::controls::{self, Count};
 use crate::item::{self, ATTEMPTS, b, failed, get_n, n};
-use crate::{Aws, INLINE_LIMIT, controls, frame_key, statement};
+use crate::{Aws, INLINE_LIMIT, frame_key, statement};
 
 /// The most items DynamoDB takes in one transaction.
 pub const TRANSACTION_ITEMS: usize = 100;
@@ -151,7 +152,12 @@ pub async fn append(
             .await
             .map_err(failed("write a frame to S3"))?;
     }
-    let mut items = transaction(aws, space, expected_head, &entries, &rows)?;
+    // The space's control count, read with its head, so that the numbers
+    // this append gives follow on it (NOC-833 Q1). The count is part of the
+    // head item's condition, so an append that another one overtakes is
+    // retried with the count as it then stands.
+    let mut count = controls::count(aws, space, expected_head).await?;
+    let mut items = transaction(aws, space, expected_head, &entries, &rows, count)?;
     // The account's one space, when the relay does not list it: an item
     // in `spaces` under the account's identity, on the condition that none is
     // there (RFC 0007, "Who may create a space").
@@ -233,6 +239,21 @@ pub async fn append(
         {
             return Err(StoreError(format!("append: cancelled for {codes:?}")));
         }
+        // The head's condition holds the control count, which the backfill
+        // may have written meanwhile (NOC-833 Q1): the head item and the
+        // control numbers of the `log` items go again with the count as it
+        // now stands, and the items after them stay as they are.
+        let now = controls::count(aws, space, expected_head).await?;
+        if now != count {
+            count = now;
+            items[0] = head_update(aws, space, expected_head, &entries, count)?;
+            for (i, log) in log_puts(aws, space, expected_head, &entries, count)?
+                .into_iter()
+                .enumerate()
+            {
+                items[1 + 2 * i] = log;
+            }
+        }
         item::back_off(attempt).await;
     }
     Err(StoreError("append: too many conflicts on the space".into()))
@@ -298,40 +319,84 @@ fn guest_item(
     Ok(TransactWriteItem::builder().put(put).build())
 }
 
-/// The items of an append's transaction: the head, then the `log` and
-/// `changes` item of each change in order, then the member rows.
-fn transaction(
+fn built(e: aws_sdk_dynamodb::error::BuildError) -> StoreError {
+    StoreError(format!("append: a transaction item: {e}"))
+}
+
+/// The conditional update of the head of `space` from `expected_head` by
+/// `entries`, and of its control count when they hold control changes
+/// (NOC-833 Q1): the count `count` read before is the condition, so the
+/// numbers the append gives follow on it, or, for a space the backfill has
+/// not counted yet, the condition is that it still has no count, and the
+/// append gives no numbers.
+fn head_update(
     aws: &Aws,
     space: SpaceId,
     expected_head: Position,
     entries: &[NewEntry],
-    rows: &[MemberRecord],
-) -> Result<Vec<TransactWriteItem>, StoreError> {
-    let names = &aws.names;
-    let built = |e: aws_sdk_dynamodb::error::BuildError| {
-        StoreError(format!("append: a transaction item: {e}"))
-    };
+    count: Option<Count>,
+) -> Result<TransactWriteItem, StoreError> {
     let new_head = expected_head + entries.len() as u64;
-    let condition = if expected_head == 0 {
-        "attribute_not_exists(#head) OR #head = :expected"
+    let head = if expected_head == 0 {
+        "(attribute_not_exists(#head) OR #head = :expected)"
     } else {
         "#head = :expected"
     };
-    let head = Update::builder()
-        .table_name(&names.spaces)
+    let controls = entries.iter().filter(|e| e.kind == Kind::CONTROL).count() as u64;
+    let mut update = Update::builder()
+        .table_name(&aws.names.spaces)
         .key("space", b(&space.0))
-        .update_expression("SET #head = :new")
-        .condition_expression(condition)
         .expression_attribute_names("#head", "head")
         .expression_attribute_values(":expected", n(expected_head))
-        .expression_attribute_values(":new", n(new_head))
-        .build()
-        .map_err(built)?;
-    let mut items = vec![TransactWriteItem::builder().update(head).build()];
+        .expression_attribute_values(":new", n(new_head));
+    update = match count {
+        None => update
+            .update_expression("SET #head = :new")
+            .condition_expression(head),
+        Some(Count::Unnumbered) => update
+            .update_expression("SET #head = :new")
+            .condition_expression(format!("{head} AND attribute_not_exists(#controls)"))
+            .expression_attribute_names("#controls", controls::COUNT),
+        Some(Count::New) => update
+            .update_expression("SET #head = :new, #controls = :count")
+            .condition_expression(format!("{head} AND attribute_not_exists(#controls)"))
+            .expression_attribute_names("#controls", controls::COUNT)
+            .expression_attribute_values(":count", n(controls)),
+        Some(Count::Counted(held)) => update
+            .update_expression("SET #head = :new, #controls = :count")
+            .condition_expression(format!("{head} AND #controls = :held"))
+            .expression_attribute_names("#controls", controls::COUNT)
+            .expression_attribute_values(":held", n(held))
+            .expression_attribute_values(":count", n(held + controls)),
+    };
+    Ok(TransactWriteItem::builder()
+        .update(update.build().map_err(built)?)
+        .build())
+}
+
+/// The `log` item of each entry, in order, at the positions after
+/// `expected_head`. A control item carries its position a second time, as
+/// the sort key of the control-only index (NOC-660), and its control
+/// number after the count `count` when the space has one (NOC-833 Q1); a
+/// sealed item carries neither, so the index holds the control items
+/// alone.
+fn log_puts(
+    aws: &Aws,
+    space: SpaceId,
+    expected_head: Position,
+    entries: &[NewEntry],
+    count: Option<Count>,
+) -> Result<Vec<TransactWriteItem>, StoreError> {
+    let mut number = match count {
+        Some(Count::New) => Some(0),
+        Some(Count::Counted(held)) => Some(held),
+        Some(Count::Unnumbered) | None => None,
+    };
+    let mut puts = Vec::with_capacity(entries.len());
     for (i, entry) in entries.iter().enumerate() {
         let position = expected_head + 1 + i as u64;
         let mut log = Put::builder()
-            .table_name(&names.log)
+            .table_name(&aws.names.log)
             .item("space", b(&space.0))
             .item("position", n(position))
             .item("change", b(&entry.change.0))
@@ -341,11 +406,12 @@ fn transaction(
             .item("size", n(entry.frame.len() as u64))
             .condition_expression("attribute_not_exists(#position)")
             .expression_attribute_names("#position", "position");
-        // A control item carries its position a second time, as the sort
-        // key of the control-only index (NOC-660); a sealed item does not,
-        // so the index holds the control items alone.
         if entry.kind == Kind::CONTROL {
             log = log.item(controls::SORT_KEY, n(position));
+            if let Some(held) = number.as_mut() {
+                *held += 1;
+                log = log.item(controls::NUMBER, n(*held));
+            }
         }
         log = if entry.frame.len() > INLINE_LIMIT {
             let key = frame_key(space, entry.change);
@@ -353,6 +419,30 @@ fn transaction(
         } else {
             log.item("frame", b(&entry.frame))
         };
+        puts.push(
+            TransactWriteItem::builder()
+                .put(log.build().map_err(built)?)
+                .build(),
+        );
+    }
+    Ok(puts)
+}
+
+/// The items of an append's transaction: the head, then the `log` and
+/// `changes` item of each change in order, then the member rows.
+fn transaction(
+    aws: &Aws,
+    space: SpaceId,
+    expected_head: Position,
+    entries: &[NewEntry],
+    rows: &[MemberRecord],
+    count: Option<Count>,
+) -> Result<Vec<TransactWriteItem>, StoreError> {
+    let names = &aws.names;
+    let mut items = vec![head_update(aws, space, expected_head, entries, count)?];
+    let logs = log_puts(aws, space, expected_head, entries, count)?;
+    for (i, (entry, log)) in entries.iter().zip(logs).enumerate() {
+        let position = expected_head + 1 + i as u64;
         let change = Put::builder()
             .table_name(&names.changes)
             .item("space", b(&space.0))
@@ -360,11 +450,7 @@ fn transaction(
             .item("position", n(position))
             .condition_expression("attribute_not_exists(#change)")
             .expression_attribute_names("#change", "change");
-        items.push(
-            TransactWriteItem::builder()
-                .put(log.build().map_err(built)?)
-                .build(),
-        );
+        items.push(log);
         items.push(
             TransactWriteItem::builder()
                 .put(change.build().map_err(built)?)
