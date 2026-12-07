@@ -1,6 +1,15 @@
 //! The SQLite backend's reads of a space's control entries (RFC 0007,
 //! "Keys and the person-key store"): the log's rows of kind control, in
-//! position order.
+//! position order, through the partial index `log_controls`, so that a read
+//! visits the control rows alone and none of the sealed rows between them
+//! (NOC-660). A database written before the index gains it when a relay
+//! opens it, in one pass over the log.
+//!
+//! SQLite uses a partial index only for a query whose `WHERE` implies the
+//! index's own, which a bound parameter cannot: the kind is written into
+//! the query as the literal 1, [`Kind::CONTROL`]. Both queries name the
+//! index with `INDEXED BY`: the primary key covers the same range of
+//! positions, and SQLite's planner, without statistics, prefers it.
 
 use ncdb_core::change::Kind;
 use ncdb_core::ids::SpaceId;
@@ -9,12 +18,14 @@ use rusqlite::{Connection, params};
 use super::{entries, int};
 use crate::store::{Entry, Position, StoreError};
 
-const READ: &str = "SELECT position, change, accepted_at, author, kind, frame FROM log
-     WHERE space = ?1 AND position > ?2 AND kind = ?3 ORDER BY position LIMIT ?4";
+const READ: &str =
+    "SELECT position, change, accepted_at, author, kind, frame FROM log INDEXED BY log_controls
+     WHERE space = ?1 AND position > ?2 AND kind = 1 ORDER BY position LIMIT ?3";
 
-const READ_UNTIL: &str = "SELECT position, change, accepted_at, author, kind, frame FROM log
-     WHERE space = ?1 AND position > ?2 AND position <= ?3 AND kind = ?4
-     ORDER BY position LIMIT ?5";
+const READ_UNTIL: &str =
+    "SELECT position, change, accepted_at, author, kind, frame FROM log INDEXED BY log_controls
+     WHERE space = ?1 AND position > ?2 AND position <= ?3 AND kind = 1
+     ORDER BY position LIMIT ?4";
 
 /// The control entries of `space` after `after`, at most `limit`.
 pub(super) fn read(
@@ -23,12 +34,10 @@ pub(super) fn read(
     after: Position,
     limit: u32,
 ) -> Result<Vec<Entry>, StoreError> {
-    // The kind comes before the frame in a row, so SQLite skips a
-    // sealed row without reading its frame's overflow pages.
     entries(
         connection,
         READ,
-        params![space.0, int(after), int(Kind::CONTROL.0), i64::from(limit)],
+        params![space.0, int(after), i64::from(limit)],
     )
 }
 
@@ -48,7 +57,6 @@ pub(super) fn read_until(
             int(after),
             // A bound past every position SQLite stores reads to the end.
             int(until.min(i64::MAX as u64)),
-            int(Kind::CONTROL.0),
             i64::from(limit)
         ],
     )
@@ -79,9 +87,14 @@ mod tests {
         // its sealed rows.
         let store = SqliteStore::in_memory().expect("a database");
         let space = [7u8; 16];
-        let read = plan(&store, READ, params![space, 0, 1, 64]);
-        let until = plan(&store, READ_UNTIL, params![space, 0, 10_000, 1, 64]);
+        let read = plan(&store, READ, params![space, 0, 64]);
+        let until = plan(&store, READ_UNTIL, params![space, 0, 10_000, 64]);
         assert!(read.contains("USING INDEX log_controls"), "{read}");
         assert!(until.contains("USING INDEX log_controls"), "{until}");
     }
 }
+
+const _: () = assert!(
+    Kind::CONTROL.0 == 1,
+    "the queries and the index name the kind 1"
+);
