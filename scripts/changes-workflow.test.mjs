@@ -27,9 +27,9 @@
 // against a fixture queue commit.
 // The format check (NOC-835) runs right before the RFC history check, after
 // a failed step too: a pull request that changes a format file without the
-// label `format`, or carries it without one, fails. The labels come from
-// the event, and in the merge queue from the PR step, which reads them
-// through the API it already reads.
+// label `format`, or carries it without one, fails. It reads the labels
+// through the API as they stand when it runs (a label the workflow's token
+// sets starts no new run), and in the merge queue from the PR step.
 //
 // The workflow is parsed with the `yaml` package and checked by structure.
 // Every check is also run against mutants of the file and must reject each
@@ -141,15 +141,24 @@ labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '[.labels[].name] 
 echo "labels=$labels" >> "$GITHUB_OUTPUT"
 `,
 };
-// The format check (NOC-835): the pull request's labels, from the event on
-// a pull request and from the PR step in the merge queue.
+// The format check (NOC-835): the pull request's labels as they stand when
+// the step runs, read through the API, since a label that format-label.yml
+// sets with the workflow's token starts no new run; in the merge queue, from
+// the PR step.
 const FORMAT_ENV = {
-  LABELS: gh(
-    "join(github.event.pull_request.labels.*.name, ',') || steps.pr.outputs.labels",
-  ),
+  EVENT: gh("github.event_name"),
+  GH_TOKEN: gh("github.token"),
+  NUMBER: gh("github.event.pull_request.number"),
+  QUEUE_LABELS: gh("steps.pr.outputs.labels"),
 };
-const FORMAT_RUN =
-  'node scripts/check-format-files.mjs --base HEAD^1 --head HEAD --labels "$LABELS"';
+const FORMAT_LABELS =
+  'labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq \'[.labels[].name] | join(",")\')';
+const FORMAT_RUN = `labels="$QUEUE_LABELS"
+if [ "$EVENT" != merge_group ]; then
+  ${FORMAT_LABELS}
+fi
+node scripts/check-format-files.mjs --base HEAD^1 --head HEAD --labels "$labels"
+`;
 const TEST_CHANGES_ENV = {
   BASE: gh("github.event.pull_request.base.sha || 'HEAD^1'"),
   HEAD: gh("github.event.pull_request.head.sha || 'HEAD'"),
@@ -582,13 +591,18 @@ const checks = [
       "drops --labels": (ctx) =>
         ctx.doc.setIn(
           [...STEPS, formatStep(ctx), "run"],
-          FORMAT_RUN.replace(' --labels "$LABELS"', ""),
+          FORMAT_RUN.replace(' --labels "$labels"', ""),
+        ),
+      "reads the labels from the event": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, formatStep(ctx), "run"],
+          FORMAT_RUN.replace(
+            FORMAT_LABELS,
+            "labels=\"${{ join(github.event.pull_request.labels.*.name, ',') }}\"",
+          ),
         ),
       "never reads the labels in the queue": (ctx) =>
-        ctx.doc.setIn(
-          [...STEPS, formatStep(ctx), "env", "LABELS"],
-          gh("join(github.event.pull_request.labels.*.name, ',')"),
-        ),
+        ctx.doc.deleteIn([...STEPS, formatStep(ctx), "env", "QUEUE_LABELS"]),
       "compares with the event's base": (ctx) =>
         ctx.doc.setIn(
           [...STEPS, formatStep(ctx), "run"],

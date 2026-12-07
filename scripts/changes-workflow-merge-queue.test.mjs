@@ -109,8 +109,8 @@ const expressions = (fixture, outputs = {}) => ({
   "${{ github.event.pull_request.head.sha || 'HEAD' }}": "HEAD",
   "${{ github.event.pull_request.head.sha || steps.pr.outputs.head }}":
     outputs.head ?? "",
-  "${{ join(github.event.pull_request.labels.*.name, ',') || steps.pr.outputs.labels }}":
-    outputs.labels ?? "",
+  "${{ steps.pr.outputs.labels }}": outputs.labels ?? "",
+  "${{ github.event.pull_request.number }}": "",
 });
 
 /** Runs the PR, baseline, API, fragment and test-change steps in order. */
@@ -286,5 +286,30 @@ test("a format change in the queue fails without the label format, and passes wi
   assert.equal(without.status, 1, without.stdout);
   assert.match(without.stderr, /sqlite\/schema\.rs/);
   const labelled = runQueue(t, fixture, ["skip-changes", "format"]).format;
+  assert.equal(labelled.status, 0, labelled.stderr);
+});
+
+test("on a pull request, the format step reads the labels as they stand through the API (NOC-835)", (t) => {
+  const fixture = mergeGroup(t, {
+    commits: [
+      {
+        message: "NOC-1: a table",
+        files: {
+          "crates/ncdb-relay/src/sqlite/schema.rs": "CREATE TABLE t (a);\n",
+        },
+      },
+    ],
+    main: MAIN_BREAKS,
+  });
+  const values = {
+    ...expressions(fixture),
+    "${{ github.event_name }}": "pull_request",
+    "${{ github.event.pull_request.number }}": String(NUMBER),
+    "${{ steps.pr.outputs.labels }}": "",
+  };
+  const run = (labels) =>
+    runStep(t, fixture.repo, formatStep, values, fakeGh(t, labels));
+  assert.equal(run(["ci"]).status, 1);
+  const labelled = run(["ci", "format"]);
   assert.equal(labelled.status, 0, labelled.stderr);
 });
