@@ -12,6 +12,7 @@ mod ad_hoc;
 // Waits on another thread for the SDK's answer, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod admission;
+mod causal;
 mod dates;
 mod edges;
 mod erase;

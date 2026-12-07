@@ -20,6 +20,11 @@ pub(crate) fn recover_open_database(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app already: recover opens a database no page holds open")
 }
 
+/// `bridgeIdsIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: space.version given ids that are not such a list.
+pub(crate) const IDS_IS_ALIST: &str =
+    "ids is a list of object ids";
+
 /// `bridgeArgumentIsABool` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a request whose option, such as personal or local of
 /// spaces.createAdHoc, is not a boolean.

@@ -113,6 +113,10 @@ pub struct View {
     fold_work: FoldWork,
     /// The rich-text fields kept decoded between folds (NOC-646).
     kept: kept::Kept,
+    /// Where a push of each space starts reading, in memory only: the
+    /// local position up to which the relay confirmed or refused every
+    /// change of the space (NOC-819). A space missing here starts at 0.
+    unconfirmed_after: BTreeMap<SpaceId, u64>,
 }
 
 impl fmt::Debug for View {
@@ -341,6 +345,7 @@ impl View {
             touched: BTreeMap::new(),
             fold_work: FoldWork::default(),
             kept: kept::Kept::default(),
+            unconfirmed_after: BTreeMap::new(),
         })
     }
 

@@ -26,7 +26,7 @@ use crate::model_lock::ModelLock;
 use crate::texts;
 
 /// The tables every view has, whatever its model.
-const FIXED: &str = "
+pub(super) const FIXED: &str = "
 CREATE TABLE IF NOT EXISTS log (
     local_position INTEGER PRIMARY KEY,
     space_id BLOB NOT NULL,
