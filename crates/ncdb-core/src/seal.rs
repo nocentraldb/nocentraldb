@@ -28,7 +28,7 @@ use hkdf::Hkdf;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::change::{Change, ChangeError, Header, Kind, Payload};
+use crate::change::{Change, ChangeError, Header, Kind, Payload, PayloadTips};
 use crate::ids::SpaceId;
 use crate::keys::{self, MemberKey, MemberPublicKey, SpaceKey};
 use crate::texts;
@@ -235,19 +235,49 @@ pub fn open(
     author: &MemberPublicKey,
     space_key: &SpaceKey,
 ) -> Result<Payload, OpenError> {
-    let header = change.header();
+    Payload::decode(&plaintext(change, author, space_key)?).map_err(OpenError::Payload)
+}
+
+/// The clock and dependencies of a sealed change this device verified
+/// when it folded it: its payload decrypted as [`open`] decrypts it, its
+/// signature not checked again (NOC-859), and of the payload only the
+/// clock and the dependencies decoded (NOC-855). What the tips of a log
+/// read of a change it folded.
+pub fn open_tips(change: &Change, space_key: &SpaceKey) -> Result<PayloadTips, OpenError> {
+    PayloadTips::decode(&decrypt(change, space_key)?).map_err(OpenError::Payload)
+}
+
+/// A sealed change verified, and its payload decrypted.
+fn plaintext(
+    change: &Change,
+    author: &MemberPublicKey,
+    space_key: &SpaceKey,
+) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+    sealed_in_suite(change.header())?;
+    verify(change, author)?;
+    decrypt(change, space_key)
+}
+
+/// Whether the header is a sealed change's of this suite.
+fn sealed_in_suite(header: &Header) -> Result<(), OpenError> {
     if header.kind != Kind::SEALED {
         return Err(OpenError::NotSealed(header.kind.0));
     }
     if header.suite != SUITE {
         return Err(OpenError::UnknownSuite(header.suite));
     }
-    verify(change, author)?;
+    Ok(())
+}
+
+/// A sealed change's payload decrypted, its signature not checked.
+fn decrypt(change: &Change, space_key: &SpaceKey) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+    let header = change.header();
+    sealed_in_suite(header)?;
     let Some((nonce, ciphertext)) = header.payload.split_at_checked(NONCE_LEN) else {
         return Err(OpenError::Decryption);
     };
     let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("split at the nonce length");
-    let plaintext = Zeroizing::new(
+    Ok(Zeroizing::new(
         cipher(space_key, header)
             .decrypt(
                 &nonce.into(),
@@ -257,8 +287,7 @@ pub fn open(
                 },
             )
             .map_err(|_| OpenError::Decryption)?,
-    );
-    Payload::decode(&plaintext).map_err(OpenError::Payload)
+    ))
 }
 
 /// The cipher under the content key of the header's space, key generation
