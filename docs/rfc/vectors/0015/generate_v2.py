@@ -19,6 +19,11 @@ admits 20 spaces until 2027-01-01T00:00:00Z and 10 GiB of stored files.
 
 The vector is `admission-2.txt`, its text form, and `admission-2.hex`, the
 map's bytes; `fields-2.txt` lists the inputs and the hash the key signs.
+
+`admission-2-no-file-bytes` is the same admission without key 6, signed the
+same way over the keys it has. A relay refuses it with `malformed`: key 6 is
+required in version 2, and an issuer that sets no file limit writes version
+1 (NOC-865). Its hash is `digest without file bytes` in `fields-2.txt`.
 `--check` compares the committed files instead of writing them. The gates do
 not run this script; the core's tests check the files once version 2 is
 built (NOC-846, step 4).
@@ -63,13 +68,23 @@ SPACES = 20
 FILE_BYTES = 10 * 1024**3
 
 
-def main():
-    unsigned = {1: RELAY_ID, 2: RECOVERY_PUBLIC, 3: UNTIL, 4: SPACES, 6: FILE_BYTES}
+def signed(unsigned):
     digest = hashlib.sha256(CONTEXT + enc(unsigned)).digest()
-    data = enc({**unsigned, 5: ADMISSION_KEY.sign(digest)})
+    return enc({**unsigned, 5: ADMISSION_KEY.sign(digest)}), digest
+
+
+def text_form(data):
+    return PREFIX + base64.urlsafe_b64encode(data).decode().rstrip("=") + "\n"
+
+
+def main():
+    data, digest = signed({1: RELAY_ID, 2: RECOVERY_PUBLIC, 3: UNTIL, 4: SPACES, 6: FILE_BYTES})
+    refused, refused_digest = signed({1: RELAY_ID, 2: RECOVERY_PUBLIC, 3: UNTIL, 4: SPACES})
     files = {
         "admission-2.hex": data.hex() + "\n",
-        "admission-2.txt": PREFIX + base64.urlsafe_b64encode(data).decode().rstrip("=") + "\n",
+        "admission-2.txt": text_form(data),
+        "admission-2-no-file-bytes.hex": refused.hex() + "\n",
+        "admission-2-no-file-bytes.txt": text_form(refused),
         "fields-2.txt": "".join(
             f"{name}: {value.hex()}\n"
             for name, value in {
@@ -80,6 +95,7 @@ def main():
                 "spaces": SPACES.to_bytes(8, "big"),
                 "file bytes": FILE_BYTES.to_bytes(8, "big"),
                 "digest": digest,
+                "digest without file bytes": refused_digest,
             }.items()
         ),
     }
