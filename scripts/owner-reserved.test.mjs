@@ -34,6 +34,8 @@ const MARKER = new RegExp(
     String.raw`\b(hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|argon2|Argon2|pbkdf2|SigningKey|VerifyingKey|StaticSecret|SecretKey|PersonKey|SecretStore|Zeroizing|zeroize)\b`,
     // Where keys are kept, made and deleted.
     String.raw`\bkeys::browser\b|\b(load_or_create|secure_delete)\b`,
+    // Person keys, personal values, answers, admissions and shreds.
+    String.raw`\bpersonal::(open|seal)\b|\b(seal_answer|open_personal|admits|delete_person_keys|put_person_keys|shred)\b`,
     // Key derivation and generation.
     String.raw`\b(derive_key|derive_\w*key\w*|recovery_key|RecoveryKey|RecoveryCode|MemberKey|AccountKey|SpaceKey)\b`,
     String.raw`\bKeys::(generate|recovered|pairing)\b|\b\w*(Key|Secret)::(from_bytes|from_seed|generate)\b`,
@@ -51,12 +53,10 @@ const SCANNED = [
   "crates/ncdb-relay-server/src",
 ];
 const isTest = (path) => /(^|\/)tests?(\.rs|\/)|_tests?\.rs$/.test(path);
-/** A line without its string literals: a word in a text is no code. */
-const code = (line) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
 const marked = (path) =>
   readFileSync(join(root, path), "utf8")
     .split("\n")
-    .some((line) => !/^\s*\/\//.test(line) && MARKER.test(code(line)));
+    .some((line) => !/^\s*\/\//.test(line) && MARKER.test(line));
 
 test("every entry on the list exists", () => {
   for (const path of KEY_AND_CRYPTO) {
@@ -86,6 +86,18 @@ test("the files the design review of #686 named are on the list", () => {
     "crates/ncdb-relay-server/src/local.rs",
     "crates/ncdb-core/src/membership/person_keys.rs",
     "crates/ncdb-core/src/membership/resolve.rs",
+    // Round 5: whole directories, and the files beside them.
+    "crates/ncdb-core/src/membership/mod.rs",
+    "crates/ncdb-core/src/view/schema.rs",
+    "crates/ncdb-relay/src/sqlite.rs",
+    "crates/nocentraldb/src/members/mod.rs",
+    "crates/nocentraldb/src/mailbox/scanned.rs",
+    "crates/nocentraldb/src/account/mod.rs",
+    "crates/ncdb-relay-aws/src/keys.rs",
+    "crates/ncdb-relay-aws/src/admission.rs",
+    "crates/nocentraldb/src/encode.rs",
+    "crates/nocentraldb/src/tx.rs",
+    "crates/nocentraldb/src/object.rs",
   ]) {
     assert.ok(reserved(path), `${path} is not on the list`);
   }
