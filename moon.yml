@@ -227,6 +227,21 @@ tasks:
       - "/scripts/release/lib/git.mjs"
     options:
       cache: false
+  format-changes:
+    # NOC-835: a pull request that changes a storage or wire format (the
+    # files and lines scripts/lib/format-files.mjs lists) carries the label
+    # `format`. Here it compares HEAD with origin/main and lists the format
+    # changes, so an agent sees before pushing that its pull request is one;
+    # a checkout without origin/main compares nothing and says so. CI reads
+    # the label and fails a pull request with a format change without it.
+    # Never cached: its answer depends on the git history, which is no input.
+    command: "node scripts/check-format-files.mjs"
+    inputs:
+      - "/scripts/check-format-files.mjs"
+      - "/scripts/lib/format-files.mjs"
+      - "/scripts/release/lib/git.mjs"
+    options:
+      cache: false
   version:
     # The one version of the project: Cargo.toml [workspace.package] holds a
     # plain X.Y.Z, every crate inherits it, inter-crate dependencies are
@@ -288,6 +303,20 @@ tasks:
     inputs:
       - "/moon.yml"
       - "/rust-toolchain.toml"
+  nested-locks:
+    # NOC-677: every Cargo workspace nested in the repository with its own
+    # Cargo.lock (the Tauri test app, the first-sync benchmark) keeps that
+    # lock current: `cargo metadata --locked` on each tracked Cargo.lock but
+    # the root one. Such a lock names root crates by path, so a root
+    # dependency change can leave it stale, and only its own workflow would
+    # notice, after the merge. It needs the network on a cold cargo registry.
+    command: "node scripts/check-nested-locks.mjs"
+    deps: ["~:rust-toolchain"]
+    inputs:
+      - "/**/Cargo.toml"
+      - "/**/Cargo.lock"
+      - "/rust-toolchain.toml"
+      - "/scripts/check-nested-locks.mjs"
   advisories:
     # NOC-544: `cargo deny check advisories` against the RustSec database,
     # with the root deny.toml (unmaintained = "all", dated exceptions that
@@ -474,8 +503,10 @@ tasks:
       - "~:decisions"
       - "~:rfc-refs"
       - "~:test-changes"
+      - "~:format-changes"
       - "~:texts"
       - "~:version"
       - "~:api-report"
+      - "~:nested-locks"
       - "~:advisories"
       - "~:site"

@@ -51,7 +51,7 @@ aws-config = { version = "=1.13.2", default-features = false, features = ["rt-to
 # An invocation's event as JSON, to tell API Gateway's events from the
 # daily sweep's (NOC-290). Already in the tree through aws_lambda_events,
 # at the version the relay server uses.
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 # The challenge's nonce: the platform's secure generator, as in the core.
 getrandom = { version = "=0.4.3", default-features = false }
 # API Gateway hands a binary message to Lambda in base64. Already in the
@@ -98,7 +98,7 @@ harness = [
 aws-config = { version = "=1.13.2", default-features = false, features = ["rt-tokio", "default-https-client", "credentials-process"] }
 ncdb-relay-lambda = { workspace = true, features = ["harness", "aws"] }
 ncdb-relay-server.workspace = true
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "time", "io-util", "net"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }

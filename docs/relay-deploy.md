@@ -2,15 +2,15 @@
 
 The relay on AWS is the CDK construct `Relay` in `infra/aws/src/relay.ts`, as RFC 0007 describes it ("The AWS backend"). Its function is `crates/ncdb-relay-lambda`, built with its feature `aws`. This guide has two parts:
 
-- **Sections 1 to 4 and "What it costs" are the owner's runbook.** They deploy the project's own relay, the stack `RelayStack` built on the construct, into the account NoCentralDb-Prod, in eu-central-1.
+- **Sections 1 to 5 and "What it costs" are the owner's runbook.** They deploy the project's own relay, the stack `RelayStack` built on the construct, into the account NoCentralDb-Prod, in eu-central-1.
 - **"Use the relay in your own stack", "Protect the endpoint" and "What the relay logs" are for app developers.** They put the construct into a stack of their own app and protect its endpoint.
 
 **Deploys run from GitHub Actions** (`.github/workflows/relay-deploy.yml`), as decided on NOC-264. Every merge to `main` that changes the relay's infrastructure or the crates its function is built from deploys it, after you approve the deploy.
 
 - **The account's side lives in the private repository `nocentraldb/aws-deploy`** (Carsten, 2026-11-13): GitHub as an OIDC provider, the deploy role, and CDK's bootstrap with narrowed execution policies. This repository holds no role setup.
-- **You approve every change that is deployed.** `.github/CODEOWNERS` makes you the owner of every path the workflow deploys from, and branch protection requires your review (section 1.4). The environment `aws-prod` waits for your approval before each deploy (section 1.3). The agents act on GitHub as an account of their own, so only you can give either approval (section 1.2).
+- **You approve every format change and every deploy.** `.github/CODEOWNERS` makes you the owner of the paths the workflow deploys from outside the crates (the infrastructure, the lockfiles, the toolchain and the workflow) and, in the crates, of the files that define a storage or wire format (`scripts/lib/format-files.mjs`; Carsten, 2026-12-07, NOC-835) and of the key and crypto files `.github/AI_POLICY.md` keeps for you (`scripts/lib/owner-reserved.mjs`; NOC-403). Branch protection requires your review of those (section 1.4). Other changes to the crates pm may merge, as `factory/CONFIG.md` says. The environment `aws-prod` waits for your approval before each deploy (section 1.3), so nothing reaches AWS without you. The agents act on GitHub as an account of their own, so only you can give either approval (section 1.2).
 - **No AWS key** is stored anywhere. The deploy job assumes the role with its OIDC token.
-- **No agent** ever holds AWS credentials, and no agent or pm merges a change to these paths or approves a deploy.
+- **No agent** ever holds AWS credentials, and no agent or pm merges a change to an owned path or approves a deploy.
 - **Pull requests** get no AWS access at all. They show their infrastructure change as the diff of the committed template snapshot, `infra/aws/test/__snapshots__/`.
 
 **One stage first: `prod`.** A separate `dev` stage is later work (NOC-264).
@@ -224,6 +224,58 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
   Members keep working on their own copies and sync when the relay is back (RFC 0007, "Island mode"). To lift it, set the limits back with the same command, for example `ThrottlingBurstLimit=5000,ThrottlingRateLimit=10000`.
 - **A failed deploy.** CloudFormation rolls the stack back on its own. The workflow's log says why.
 - **Lost or broken data.** Restore the tables with point-in-time recovery, which keeps 35 days. Follow RFC 0007, "Restores and the relay epoch": a restore ends with a new relay epoch before the relay serves anything.
+- **A revert past the control-only index.** A revert of the change that brought the index `controls` (section 5) removes the index from `ncdb-prod-log`, and the function it deploys appends control changes that carry neither `control_position` nor a control number. Those appends do not raise the spaces' counts either, so a count left from before would be short of the log. **Before the change comes back,** delete the backfill's item and every space's count, so that the backfill numbers every space again:
+
+  ```sh
+  (
+    set -euo pipefail
+    table=ncdb-prod-spaces
+    aws dynamodb delete-item --table-name "$table" --key '{"space":{"B":"aW5kZXg="}}'
+    aws dynamodb scan --table-name "$table" --output json \
+      --projection-expression '#s' --filter-expression 'attribute_exists(#c)' \
+      --expression-attribute-names '{"#s":"space","#c":"controls"}' \
+      | jq -c '.Items[]' | while read -r key; do
+        aws dynamodb update-item --table-name "$table" --key "$key" \
+          --update-expression 'REMOVE #c' --expression-attribute-names '{"#c":"controls"}'
+      done
+    left=$(aws dynamodb scan --table-name "$table" --select COUNT --query Count --output text \
+      --filter-expression 'attribute_exists(#c)' --expression-attribute-names '{"#c":"controls"}')
+    if [ "$left" != 0 ]; then echo "spaces that still hold a count: $left" >&2; exit 1; fi
+    echo "the backfill's item and every count are gone"
+  )
+  ```
+
+  It runs in a subshell that stops at the first command that fails and says so, and it ends by checking that no space still holds a count. `aW5kZXg=` is the base64 of the 5 bytes `index`. A space with no count is read from the log, as before the index, so members see correct answers throughout. Then follow section 5 again.
+
+## 5. Backfill the control-only index, once
+
+The deploy that brings the index `controls` on the table `ncdb-prod-log` (NOC-660) needs one more step from you, once. With the index, a member that joins a space reads the space's control changes from the index instead of the whole log ([RFC 0007, "Joining a space"](rfc/0007-relay.md#joining-a-space)). The index starts empty: control changes written before it lack the attribute `control_position` it is sorted by. A backfill gives it to them. Until the backfill is done, the relay reads the log as before.
+
+Each control change also carries a dense control number, and each space's head item counts them, so a read of the index sees where the index lags behind the log and reads what it lacks from the log itself ([RFC 0007, "Joining a space"](rfc/0007-relay.md#joining-a-space)). The backfill gives the older control changes their numbers and each space its count.
+
+1. **Wait until the index is built.** The deploy adds the index to the existing table, and DynamoDB builds it online, which takes minutes for a small table. It is ready when this prints `ACTIVE`:
+
+   ```sh
+   aws dynamodb describe-table --table-name ncdb-prod-log \
+     --query "Table.GlobalSecondaryIndexes[?IndexName=='controls'].IndexStatus" --output text
+   ```
+
+2. **Run the backfill until it is done.** Each invocation runs it until 5 seconds before the function's timeout and stores where it stopped; the next continues there.
+
+   ```sh
+   FN=$(aws cloudformation describe-stack-resources --stack-name NoCentralDbRelay-prod \
+     --query "StackResources[?ResourceType=='AWS::Lambda::Function' && starts_with(LogicalResourceId, 'Relay')].PhysicalResourceId" \
+     --output text)
+   aws lambda invoke --function-name "$FN" --cli-binary-format raw-in-base64-out \
+     --payload '{"ncdb-relay":"index-controls"}' --log-type Tail \
+     --query LogResult --output text /dev/null | base64 -d | grep '"index":"controls"'
+   ```
+
+   The last line is `{"index":"controls","phase":"end","visited":…,"indexed":…,"backfill":"…"}`. Run the invocation again while `backfill` is `paused`. It is done when `backfill` is `completed`, or `done` on any run after that. `not-ready` means DynamoDB is still building the index: wait, and go back to step 1. `no-index` means the deployed stack has no index `controls`. A line with `"failed":true` counts as an error of the function, so the error alarm mails you; run it again.
+
+**Stopping halfway is safe.** Until a run reports `completed`, the relay reads the log as it did before the index, so members see no change. A space the backfill has not numbered yet is read from the log in any case, and an append to it writes no numbers, so the backfill numbers each space in one order, its log's. A space created after the deploy is counted by its first append. You can stop after any run and continue later, from any machine, in any order with deploys of other changes.
+
+**What it costs.** One consistent read of each space's log range, about 0.03 USD per GB of log, and about 4 write units per control change written before the numbers: cents for the project's own relay. Afterwards each new control change costs 2 more write units for its copy in the index.
 
 ## What it costs, and the alarms
 
@@ -269,6 +321,8 @@ An app can run its own relay in its own AWS account, with the construct `Relay` 
    relay.addAlarms().addSubscription(new EmailSubscription("ops@example.com"));
    new CfnOutput(stack, "RelayUrl", { value: relay.url });
    ```
+
+4. **After the first deploy, and after the deploy of a release that brings the control-only index, run its backfill once,** as section 5 says, with your own table and function names (`ncdb-<stage>-log`, and the function `relay.handler`). On a new relay its first run finds nothing to backfill and completes at once. Until it completes, members that join read the whole log twice, as before the index.
 
 What the construct takes and gives:
 

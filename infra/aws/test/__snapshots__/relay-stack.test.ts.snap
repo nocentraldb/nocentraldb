@@ -14,9 +14,31 @@ exports[`the template matches its committed snapshot 1`] = `
           {
             "AttributeName": "position",
             "AttributeType": "N"
+          },
+          {
+            "AttributeName": "control_position",
+            "AttributeType": "N"
           }
         ],
         "BillingMode": "PAY_PER_REQUEST",
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "controls",
+            "KeySchema": [
+              {
+                "AttributeName": "space",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "control_position",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "ALL"
+            }
+          }
+        ],
         "KeySchema": [
           {
             "AttributeName": "space",
@@ -29,6 +51,11 @@ exports[`the template matches its committed snapshot 1`] = `
         ],
         "Replicas": [
           {
+            "GlobalSecondaryIndexes": [
+              {
+                "IndexName": "controls"
+              }
+            ],
             "PointInTimeRecoverySpecification": {
               "PointInTimeRecoveryEnabled": true,
               "RecoveryPeriodInDays": 35
@@ -847,6 +874,20 @@ exports[`the template matches its committed snapshot 1`] = `
                       {
                         "Fn::GetAtt": [
                           "TableconnectionsB7057ED1",
+                          "Arn"
+                        ]
+                      },
+                      "/index/*"
+                    ]
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "TablelogA81EF61D",
                           "Arn"
                         ]
                       },

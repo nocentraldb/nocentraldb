@@ -10,6 +10,7 @@ import { accountEvent, accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
+import { causalOf } from "./causal.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
 import {
   type Change,
@@ -55,7 +56,8 @@ type Targeted = { collection: string; object: Answered };
 
 export interface Core {
   call(request: Uint8Array): Promise<Uint8Array>;
-  terminate(): void;
+  /** Stops the core; a promise, when there is one, settles once what it held, such as a browser tab's lock on the database, is free. */
+  terminate(): void | Promise<void>;
   /** Gives the core's events, such as `{event: "folded", folds}`, to `listener`. */
   listen(listener: (event: Uint8Array) => void): void;
   /**
@@ -538,6 +540,7 @@ export const connect = async (
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       ...movesOf(ask, read, id, dated),
+      ...causalOf(ask, id),
       references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
@@ -684,7 +687,9 @@ export const connect = async (
           waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
         }
         syncWaiters.clear();
-        core.terminate();
+        // Resolves once the database's lock is free, so another tab may
+        // delete it at once (NOC-830).
+        await core.terminate();
       }
     },
   };
