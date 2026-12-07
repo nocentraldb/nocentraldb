@@ -232,3 +232,19 @@ test("matches names the files on the list and no other", () => {
   assert.ok(!matches(OTHER));
   assert.ok(!matches(`x/${SCHEMA}`));
 });
+
+test("a removed or added line that looks like a diff header is a changed line", () => {
+  const base = {
+    [VIEW_TABLE]: '"-- a comment"\n-- old\n++ old\n"CREATE TABLE t (a)"\n',
+  };
+  const out = pr(base, {
+    [VIEW_TABLE]: '"-- a comment"\n"CREATE TABLE t (a)"\n',
+  });
+  assert.equal(out.status, 0, out.out);
+  const ddl = pr(
+    { [VIEW_TABLE]: "-- CREATE TABLE t (a)\nx\n" },
+    { [VIEW_TABLE]: "x\n" },
+  );
+  assert.equal(ddl.status, 1, ddl.out);
+  assert.match(ddl.out, /view\/accounts\.rs: a line of SQL DDL/);
+});
