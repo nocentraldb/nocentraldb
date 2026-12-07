@@ -107,7 +107,7 @@ A PR that carries out a decision may be merged without the owner (owner, 2026-11
 
 Then name the exception and its sources in a comment on the PR, merge, and list it under "Merged without the owner" with its sources.
 
-A PR that changes the core without a format change may be merged without the owner (Carsten, 2026-12-07, NOC-835). The core is the five crates the relay is deployed from (`crates/ncdb-core`, `crates/ncdb-plugin`, `crates/ncdb-relay`, `crates/ncdb-relay-aws`, `crates/ncdb-relay-lambda`). Check, besides the checks on every PR above, that:
+A PR that changes the core without a format change may be merged without the owner (Carsten, 2026-12-07, NOC-835). The core is `crates/ncdb-core`, `crates/ncdb-plugin`, `crates/ncdb-relay`, `crates/ncdb-relay-server`, `crates/ncdb-relay-aws`, `crates/ncdb-relay-lambda` and the Rust SDK `crates/nocentraldb`. Check, besides the checks on every PR above, that:
 
 - It does not carry the label `format`, and the `changes` check that reads the label is green on its head.
 - Its checks are green, and each behaviour it adds or fixes has a test whose commit comes before the code that makes it pass, and that you saw fail in your spot check.
