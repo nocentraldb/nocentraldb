@@ -1,0 +1,68 @@
+# The label `format` (NOC-835): a pull request that changes a storage or
+# wire format, a file or line scripts/lib/format-files.mjs lists, gets the
+# label, and one that no longer changes a format loses it, so the owner sees
+# format changes among the pull requests he approves. The `changes` check
+# (changes.yml) fails a pull request whose label and format changes disagree;
+# it reads the labels when it runs, because a label this workflow sets with
+# its token starts no new run.
+#
+# pull_request_target, so that a fork's pull request gets its label too. That
+# event runs with a token that may write, so this workflow:
+#
+# - checks out the base branch only, never the pull request's code, and runs
+#   only the base's scripts/check-format-files.mjs, with node and no install;
+# - reads the pull request's diff as text through the API, and refuses one
+#   over 10 MiB instead of reading it (the label is then set by hand);
+# - uses no secret but the workflow's token, and may write pull requests
+#   alone;
+# - adds or removes the label `format` and touches no other.
+#
+# scripts/format-label-workflow.test.mjs asserts these rules, with mutants,
+# and runs the label step.
+name: format-label
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  format-label:
+    concurrency:
+      group: format-label-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The pull request's diff
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" -H "Accept: application/vnd.github.diff" > "$RUNNER_TEMP/pr.diff"
+          size=$(wc -c < "$RUNNER_TEMP/pr.diff")
+          if [ "$size" -gt 10485760 ]; then
+            echo "::error title=format label::the pull request's diff is larger than 10485760 bytes; set or remove the label format by hand"
+            exit 1
+          fi
+      - name: The label format
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HAS: ${{ contains(github.event.pull_request.labels.*.name, 'format') }}
+        run: |
+          needs=$(node scripts/check-format-files.mjs --diff-file "$RUNNER_TEMP/pr.diff" --needs-label)
+          if [ "$needs" = true ] && [ "$HAS" != true ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format"
+          fi
+          if [ "$needs" = false ] && [ "$HAS" = true ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format"
+          fi

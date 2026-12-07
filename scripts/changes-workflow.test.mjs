@@ -24,7 +24,8 @@
 // head and reads its skip-changes label (pull-requests: read); the
 // test-change check runs on HEAD^1..HEAD and reads the trailers from the PR's
 // own commits. scripts/changes-workflow-merge-queue.test.mjs runs these steps
-// against a fixture queue commit.
+// against a fixture queue commit. The format step (NOC-835) has its own
+// file, scripts/changes-workflow-format.test.mjs.
 //
 // The workflow is parsed with the `yaml` package and checked by structure.
 // Every check is also run against mutants of the file and must reject each
@@ -130,6 +131,8 @@ echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
 skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
 echo "skip=$skip" >> "$GITHUB_OUTPUT"
 gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '[.labels[].name] | join(",")')
+echo "labels=$labels" >> "$GITHUB_OUTPUT"
 `,
 };
 const TEST_CHANGES_ENV = {
@@ -574,7 +577,7 @@ const checks = [
       "never reads the label": (ctx) =>
         ctx.doc.setIn(
           [...STEPS, prStep(ctx), "run"],
-          PR_STEP.run.replace(/skip=.*\n.*\n$/, ""),
+          PR_STEP.run.replace(/skip=.*\n.*\n/, ""),
         ),
       "runs after the baseline": (ctx) => {
         const list = ctx.doc.getIn(STEPS);

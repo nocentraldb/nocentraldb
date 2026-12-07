@@ -7,19 +7,15 @@
 // It names nobody who decided; the decision log does. The public names that
 // declared tools add were decided a day later (NOC-504): they stand in the
 // sections they belong to, with the other options under "Options not
-// taken", and a short entry each under "Decisions"; its History is
-// generated from the decision log (NOC-517). The tests that asked for an
+// taken", and a decision file each, which its History, generated from
+// the decision log, lists (NOC-517, NOC-709). The tests that asked for an
 // "Open questions" section were rewritten for the decided text then. These tests check that
 // each part is there; whether the design is right was the owner's review.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  assertRecord,
-  decisionEntries,
-  generatedHistory,
-} from "./lib/rfc-record.mjs";
+import { assertRecord, generatedHistory } from "./lib/rfc-record.mjs";
 import { headings, read, root, section } from "./lib/rfc-text.mjs";
 
 const file = () => {
@@ -68,12 +64,14 @@ test("RFC 0017's History is generated and holds the decisions on declared tools'
   );
 });
 
-test("RFC 0017's Decisions name the four answers on declared tools, each with its decision file", () => {
-  const entries = decisionEntries(text());
+test("RFC 0017's generated History names the four answers on declared tools, each with its decision file", () => {
+  const entries = generatedHistory("0017").filter((l) =>
+    l.includes("factory/decisions/2026-11-24-NOC-504-"),
+  );
   assert.equal(entries.length, 4, entries.join("\n"));
   for (const entry of entries) {
-    assert.match(entry, /^- \*\*2026-11-24 · /);
-    assert.match(entry, /factory\/decisions\/2026-11-24-NOC-504-/);
+    assert.match(entry, /^- 2026-11-24 · NOC-504 · /);
+    assert.doesNotMatch(entry, /superseded by/);
   }
 });
 

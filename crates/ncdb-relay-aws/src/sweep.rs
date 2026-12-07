@@ -16,6 +16,7 @@ use aws_sdk_dynamodb::types::AttributeValue;
 use ncdb_relay::store::StoreError;
 
 use crate::item::{b, failed, get_s, n};
+use crate::schema::attr;
 use crate::{Aws, SWEEP_ITEM, append};
 
 /// How long after a completed pass the next one starts at the earliest:
@@ -92,7 +93,7 @@ async fn load(aws: &Aws) -> Result<Cursor, StoreError> {
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key("space", b(SWEEP_ITEM))
+        .key(attr::SPACE, b(SWEEP_ITEM))
         .consistent_read(true)
         .send()
         .await
@@ -100,12 +101,12 @@ async fn load(aws: &Aws) -> Result<Cursor, StoreError> {
     let Some(item) = out.item else {
         return Ok(Cursor::default());
     };
-    let last_pass_at = match item.get("last_pass_at") {
+    let last_pass_at = match item.get(attr::LAST_PASS_AT) {
         Some(AttributeValue::N(number)) => number.parse().ok(),
         _ => None,
     };
     Ok(Cursor {
-        start_after: get_s(&item, "start_after").map(str::to_owned),
+        start_after: get_s(&item, attr::START_AFTER).map(str::to_owned),
         last_pass_at,
     })
 }
@@ -115,12 +116,12 @@ async fn save(aws: &Aws, cursor: &Cursor) -> Result<(), StoreError> {
         .db
         .put_item()
         .table_name(&aws.names.spaces)
-        .item("space", b(SWEEP_ITEM));
+        .item(attr::SPACE, b(SWEEP_ITEM));
     if let Some(key) = &cursor.start_after {
-        put = put.item("start_after", AttributeValue::S(key.clone()));
+        put = put.item(attr::START_AFTER, AttributeValue::S(key.clone()));
     }
     if let Some(at) = cursor.last_pass_at {
-        put = put.item("last_pass_at", n(at));
+        put = put.item(attr::LAST_PASS_AT, n(at));
     }
     put.send()
         .await

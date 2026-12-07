@@ -4,7 +4,7 @@
 // remove another member (owner, 2026-11-23, NOC-453 A).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionEntries, generatedHistory } from "./lib/rfc-record.mjs";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0009-sdk-api.md";
@@ -19,12 +19,7 @@ test("RFC 0009 lets any member lower its own role, as RFC 0008 does", () => {
   );
 });
 
-test("RFC 0009 records NOC-453 under Decisions and in its generated History", () => {
-  const rfc = read(RFC);
-  assert.ok(
-    decisionEntries(rfc).some((e) => e.includes("NOC-453")),
-    "no Decisions entry for NOC-453",
-  );
+test("RFC 0009 records NOC-453 in its generated History", () => {
   assert.ok(
     generatedHistory("0009").some((l) => / · NOC-453 · /.test(l)),
     "no NOC-453 decision in RFC 0009's generated History",

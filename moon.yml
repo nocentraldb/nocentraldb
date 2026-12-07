@@ -227,6 +227,21 @@ tasks:
       - "/scripts/release/lib/git.mjs"
     options:
       cache: false
+  format-changes:
+    # NOC-835: a pull request that changes a storage or wire format (the
+    # files and lines scripts/lib/format-files.mjs lists) carries the label
+    # `format`. Here it compares HEAD with origin/main and lists the format
+    # changes, so an agent sees before pushing that its pull request is one;
+    # a checkout without origin/main compares nothing and says so. CI reads
+    # the label and fails a pull request with a format change without it.
+    # Never cached: its answer depends on the git history, which is no input.
+    command: "node scripts/check-format-files.mjs"
+    inputs:
+      - "/scripts/check-format-files.mjs"
+      - "/scripts/lib/format-files.mjs"
+      - "/scripts/release/lib/git.mjs"
+    options:
+      cache: false
   version:
     # The one version of the project: Cargo.toml [workspace.package] holds a
     # plain X.Y.Z, every crate inherits it, inter-crate dependencies are
@@ -488,6 +503,7 @@ tasks:
       - "~:decisions"
       - "~:rfc-refs"
       - "~:test-changes"
+      - "~:format-changes"
       - "~:texts"
       - "~:version"
       - "~:api-report"

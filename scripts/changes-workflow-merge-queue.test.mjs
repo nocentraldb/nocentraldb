@@ -11,7 +11,7 @@
 //
 // `gh` is replaced by a script on PATH that answers the one API call the PR
 // step makes with the labels a test gives; it runs the step's --jq filter
-// through jq. The PR's head is published under refs/pull/<number>/head of a
+// through jq -r, which prints a text raw, as `gh api --jq` does. The PR's head is published under refs/pull/<number>/head of a
 // remote `origin` that is the fixture repository itself.
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -32,6 +32,10 @@ const apiStep = step((s) => s.id === "api", "API report");
 const fragmentsStep = step(
   (s) => String(s.run).includes("check-fragments.mjs"),
   "required-fragment",
+);
+const formatStep = step(
+  (s) => String(s.run).includes("check-format-files.mjs"),
+  "format",
 );
 const testChangesStep = step(
   (s) => String(s.run).includes("check-test-changes.mjs"),
@@ -83,7 +87,7 @@ const fakeGh = (t, labels) => {
     `#!/bin/bash
 [ "$1 $2 $3" = "api repos/${REPOSITORY}/pulls/${NUMBER} --jq" ] || { echo "unexpected: gh $*" >&2; exit 1; }
 [ -n "$GH_TOKEN" ] || { echo "no GH_TOKEN" >&2; exit 1; }
-printf '%s' '${pull}' | jq "$4"
+printf '%s' '${pull}' | jq -r "$4"
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
@@ -105,6 +109,8 @@ const expressions = (fixture, outputs = {}) => ({
   "${{ github.event.pull_request.head.sha || 'HEAD' }}": "HEAD",
   "${{ github.event.pull_request.head.sha || steps.pr.outputs.head }}":
     outputs.head ?? "",
+  "${{ steps.pr.outputs.labels }}": outputs.labels ?? "",
+  "${{ github.event.pull_request.number }}": "",
 });
 
 /** Runs the PR, baseline, API, fragment and test-change steps in order. */
@@ -134,6 +140,7 @@ const runQueue = (t, fixture, labels = []) => {
       testChangesStep,
       expressions(fixture, outputs),
     ),
+    format: runStep(t, repo, formatStep, expressions(fixture, outputs)),
   };
 };
 
@@ -142,8 +149,12 @@ test("the PR step finds the pull request's head and its label from the queue's b
     commits: [{ message: "NOC-1: docs", files: { "docs/a.md": "a\n" } }],
     main: MAIN_BREAKS,
   });
-  const found = runQueue(t, fixture, ["skip-changes"]);
-  assert.deepEqual(found.pr, { head: fixture.head, skip: "true" });
+  const found = runQueue(t, fixture, ["skip-changes", "ci"]);
+  assert.deepEqual(found.pr, {
+    head: fixture.head,
+    skip: "true",
+    labels: "skip-changes,ci",
+  });
   assert.equal(runQueue(t, fixture, ["other"]).pr.skip, "false");
 });
 
@@ -257,4 +268,48 @@ test("the PR step fails on a branch that names no pull request", (t) => {
   };
   const pr = runStep(t, fixture.repo, prStep, values, fakeGh(t, []));
   assert.notEqual(pr.status, 0);
+});
+
+test("a format change in the queue fails without the label format, and passes with it (NOC-835)", (t) => {
+  const fixture = mergeGroup(t, {
+    commits: [
+      {
+        message: "NOC-1: a table",
+        files: {
+          "crates/ncdb-relay/src/sqlite/schema.rs": "CREATE TABLE t (a);\n",
+        },
+      },
+    ],
+    main: MAIN_BREAKS,
+  });
+  const without = runQueue(t, fixture, ["skip-changes"]).format;
+  assert.equal(without.status, 1, without.stdout);
+  assert.match(without.stderr, /sqlite\/schema\.rs/);
+  const labelled = runQueue(t, fixture, ["skip-changes", "format"]).format;
+  assert.equal(labelled.status, 0, labelled.stderr);
+});
+
+test("on a pull request, the format step reads the labels as they stand through the API (NOC-835)", (t) => {
+  const fixture = mergeGroup(t, {
+    commits: [
+      {
+        message: "NOC-1: a table",
+        files: {
+          "crates/ncdb-relay/src/sqlite/schema.rs": "CREATE TABLE t (a);\n",
+        },
+      },
+    ],
+    main: MAIN_BREAKS,
+  });
+  const values = {
+    ...expressions(fixture),
+    "${{ github.event_name }}": "pull_request",
+    "${{ github.event.pull_request.number }}": String(NUMBER),
+    "${{ steps.pr.outputs.labels }}": "",
+  };
+  const run = (labels) =>
+    runStep(t, fixture.repo, formatStep, values, fakeGh(t, labels));
+  assert.equal(run(["ci"]).status, 1);
+  const labelled = run(["ci", "format"]);
+  assert.equal(labelled.status, 0, labelled.stderr);
 });

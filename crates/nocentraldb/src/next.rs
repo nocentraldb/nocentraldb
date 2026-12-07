@@ -9,7 +9,8 @@
 //! un-folded by a revocation ([`ncdb_core::tips`]), so a write reads them
 //! without a pass over the log. After the database opens, the first write
 //! into a space opens each of its folded sealed changes once, since the
-//! view reads their states back without their payloads (NOC-138).
+//! view reads their states back without their payloads (NOC-138), and
+//! keeps of them only the heads and the highest clock (NOC-820).
 
 use std::collections::BTreeSet;
 
