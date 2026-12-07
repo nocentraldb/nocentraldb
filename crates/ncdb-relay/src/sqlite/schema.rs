@@ -1,4 +1,5 @@
-//! The tables of the SQLite backend: the log and the spaces' heads, the
+//! The tables of the SQLite backend: the log, with an index of its control
+//! entries alone (NOC-660), and the spaces' heads, the
 //! membership table, the person-key store, the one space of each account
 //! the relay does not list, the highest statement number per identity, uploads and download tokens,
 //! the pairing mailbox's records, requests and waits (RFC 0019), and the
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS log (
     PRIMARY KEY (space, position)
 ) WITHOUT ROWID;
 CREATE UNIQUE INDEX IF NOT EXISTS log_change ON log (space, change);
+CREATE INDEX IF NOT EXISTS log_controls ON log (space, position) WHERE kind = 1;
 CREATE TABLE IF NOT EXISTS members (
     space BLOB NOT NULL,
     member BLOB NOT NULL,
