@@ -243,6 +243,11 @@ pub(crate) fn indexed_db_refused(what: impl std::fmt::Display, name: impl std::f
     format!("{what}: {name}{hint}")
 }
 
+/// `notAVersion` (invalidValue): Version::from_str, and space.compare in
+/// TypeScript, given a text that is no version in its one form.
+pub(crate) const NOT_AVERSION: &str =
+    "a version is the text space.version gave: \"v1.\" and unpadded base64url of a space id and the sorted ids of its changes";
+
 /// `spaceClock` (storageFailed): A write (Space::write and its shorthands),
 /// when the space's clock has reached its largest value, after it saw a
 /// received clock at the maximum; core.clockExhausted follows.

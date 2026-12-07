@@ -15,6 +15,7 @@ mod added;
 mod admission;
 mod auth;
 mod backoff;
+mod causal;
 mod codes;
 mod compacted;
 mod compacting;

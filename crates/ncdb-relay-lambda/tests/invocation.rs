@@ -15,7 +15,8 @@ use ncdb_relay::sqlite::SqliteStore;
 use ncdb_relay::store::{Entry, RelayStore, StoreError, Token, UploadId};
 use ncdb_relay::{Config, ErrorCode, Relay};
 use ncdb_relay_lambda::invocation::{
-    Pass, SWEEP_AGE, SWEEP_INPUT, SWEEP_MARGIN, Sweep, Swept, invoke,
+    Backfill, INDEX_INPUT, Indexed, Pass, SWEEP_AGE, SWEEP_INPUT, SWEEP_MARGIN, Sweep, Swept,
+    invoke,
 };
 use ncdb_relay_lambda::{ConnectionApi, Handler, MemoryConnections, Posted, Urls};
 use serde_json::{Value, json};
@@ -56,6 +57,10 @@ struct Recorded<'a> {
     log: &'a Log,
     deleted: Option<u32>,
     pass: Pass,
+    /// The deadlines the backfill was given.
+    backfills: Mutex<Vec<Instant>>,
+    /// How a run of the backfill ends, or that it fails when `None`.
+    backfill: Option<Backfill>,
 }
 
 impl<'a> Recorded<'a> {
@@ -71,7 +76,20 @@ impl<'a> Recorded<'a> {
             log,
             deleted,
             pass,
+            backfills: Mutex::new(Vec::new()),
+            backfill: Some(Backfill::Completed),
         }
+    }
+
+    fn backfilling(log: &'a Log, backfill: Option<Backfill>) -> Recorded<'a> {
+        Recorded {
+            backfill,
+            ..Recorded::answering(log, Some(0))
+        }
+    }
+
+    fn backfills(&self) -> Vec<Instant> {
+        self.backfills.lock().unwrap().clone()
     }
 
     fn cutoffs(&self) -> Vec<u64> {
@@ -90,6 +108,19 @@ impl Sweep for Recorded<'_> {
         Ok(Swept {
             deleted,
             pass: self.pass,
+        })
+    }
+
+    async fn index_controls(&self, deadline: Instant) -> Result<Indexed, StoreError> {
+        self.backfills.lock().unwrap().push(deadline);
+        *self.logged_before.lock().unwrap() = self.log.lines();
+        let backfill = self
+            .backfill
+            .ok_or_else(|| StoreError("the log refused".into()))?;
+        Ok(Indexed {
+            visited: 5,
+            indexed: 4,
+            backfill,
         })
     }
 }
@@ -252,6 +283,8 @@ async fn any_other_event_is_refused_and_sweeps_nothing() {
             "source": "aws.events",
             "detail": {}
         }),
+        json!({"ncdb-relay": "index-controls", "budget": 1}),
+        json!({"ncdb-relay": "index"}),
         json!({}),
         json!(null),
         json!("sweep-orphans"),
@@ -267,6 +300,7 @@ async fn any_other_event_is_refused_and_sweeps_nothing() {
         assert!(line.get("refused").is_some(), "{other}: {line}");
     }
     assert_eq!(sweep.cutoffs(), Vec::<u64>::new());
+    assert_eq!(sweep.backfills(), Vec::<Instant>::new());
 }
 
 #[tokio::test]
@@ -340,4 +374,86 @@ async fn the_end_line_says_how_the_pass_stands() {
         assert_eq!(end["pass"], name);
         assert_eq!(end["deleted"], 2);
     }
+}
+
+#[tokio::test]
+async fn the_operator_s_input_runs_one_bounded_run_of_the_backfill_and_logs_how_it_stands() {
+    // NOC-660: the operator invokes the function with INDEX_INPUT until
+    // the end line says the backfill of the control-only index is done.
+    assert_eq!(INDEX_INPUT, r#"{"ncdb-relay":"index-controls"}"#);
+    for (backfill, name) in [
+        (Backfill::Paused, "paused"),
+        (Backfill::Completed, "completed"),
+        (Backfill::Done, "done"),
+        (Backfill::NoIndex, "no-index"),
+        (Backfill::NotReady, "not-ready"),
+    ] {
+        let handler = handler();
+        let log = Log::default();
+        let sweep = Recorded::backfilling(&log, Some(backfill));
+        let input: Value = serde_json::from_str(INDEX_INPUT).unwrap();
+        let at = deadline();
+
+        let failed = invoke(&handler, &sweep, input, NOW, at, &|l| log.write(l)).await;
+
+        assert!(!failed, "{name} is no failure");
+        assert_eq!(sweep.backfills(), vec![at - SWEEP_MARGIN]);
+        assert_eq!(sweep.cutoffs(), Vec::<u64>::new(), "no sweep runs");
+        let before = sweep.logged_before.lock().unwrap().clone();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0]["index"], "controls");
+        assert_eq!(before[0]["phase"], "start");
+        let end = log.last();
+        assert_eq!(end["index"], "controls");
+        assert_eq!(end["phase"], "end");
+        assert_eq!(end["backfill"], name);
+        assert_eq!(end["visited"], 5);
+        assert_eq!(end["indexed"], 4);
+        assert!(handler.connections().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_failed_backfill_fails_the_invocation_and_logs_no_detail() {
+    let handler = handler();
+    let log = Log::default();
+    let sweep = Recorded::backfilling(&log, None);
+    let input: Value = serde_json::from_str(INDEX_INPUT).unwrap();
+
+    let failed = invoke(&handler, &sweep, input, NOW, deadline(), &|l| log.write(l)).await;
+
+    assert!(failed);
+    let end = log.last();
+    assert_eq!(end["index"], "controls");
+    assert_eq!(end["phase"], "end");
+    assert_eq!(end["failed"], true);
+    assert!(!end.to_string().contains("log refused"), "{end}");
+}
+
+#[tokio::test]
+async fn a_message_whose_text_is_the_operator_s_input_is_only_a_message() {
+    let handler = handler();
+    let log = Log::default();
+    let sweep = Recorded::answering(&log, Some(0));
+    let now = ncdb_relay_lambda::contract::now();
+    invoke(
+        &handler,
+        &sweep,
+        websocket(CONNECT, now),
+        now,
+        deadline(),
+        &|l| log.write(l),
+    )
+    .await;
+
+    let mut message = websocket(MESSAGE, now);
+    message["body"] = json!(INDEX_INPUT);
+    message["isBase64Encoded"] = json!(false);
+    invoke(&handler, &sweep, message, now, deadline(), &|l| {
+        log.write(l)
+    })
+    .await;
+
+    assert_eq!(log.last()["route"], "message");
+    assert_eq!(sweep.backfills(), Vec::<Instant>::new());
 }
