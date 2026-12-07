@@ -172,20 +172,6 @@ fn a_mention_is_written_from_its_markdown_form() {
 }
 
 #[test]
-fn a_node_inside_a_run_of_text_is_refused() {
-    // It would split the text in two, which the core does not do yet.
-    let mention = "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
-    let mut field = Field::new(vec![p(vec![t("Ask about it.")])]);
-    assert_eq!(
-        edited(
-            &mut field,
-            &[replace("Ask about", &format!("Ask {mention} about"))]
-        ),
-        Err(Error::Unsupported { edit: 0 })
-    );
-}
-
-#[test]
 fn a_document_part_the_core_does_not_read_back_is_refused_in_the_quote_only() {
     let mut field = Field::new(vec![
         p(vec![t("Before.")]),

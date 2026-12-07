@@ -121,6 +121,24 @@ pub(super) fn mask(markdown: &str, tags: &[Range<usize>]) -> String {
     out
 }
 
+/// Where place `at` of a Markdown with `tags` falls once [`mask`] wrote
+/// each tag as the sentinel: a place inside a tag falls where the tag
+/// starts.
+pub(super) fn masked(at: usize, tags: &[Range<usize>]) -> usize {
+    let mut out = at;
+    for tag in tags {
+        if tag.end <= at {
+            out -= tag.len() - SENTINEL.len_utf8();
+        } else {
+            if tag.start < at {
+                out -= at - tag.start;
+            }
+            break;
+        }
+    }
+    out
+}
+
 /// Whether two texts hold the same tags, byte for byte and in order.
 pub(super) fn same(a: &str, a_tags: &[Range<usize>], b: &str, b_tags: &[Range<usize>]) -> bool {
     a_tags.len() == b_tags.len()
