@@ -84,16 +84,42 @@ fn an_index_that_does_not_lag_is_read_once() {
 /// same `until`, each after the last position the one before returned,
 /// until a chunk returns fewer than 64.
 fn read_in_chunks(store: &ncdb_relay_aws::AwsStore, until: u64) -> Vec<u64> {
+    positions(&chunks_after(store, 0, until))
+}
+
+/// The entries of `(after, until]` read as `Relay::keys` reads them.
+fn chunks_after(
+    store: &ncdb_relay_aws::AwsStore,
+    after: u64,
+    until: u64,
+) -> Vec<ncdb_relay::store::Entry> {
     let mut read = Vec::new();
-    let mut after = 0;
+    let mut after = after;
     loop {
         let chunk = block_on(store.read_controls_until(space(1), after, until, 64)).unwrap();
-        read.extend(positions(&chunk));
-        if chunk.len() < 64 {
+        let short = chunk.len() < 64;
+        if let Some(last) = chunk.last() {
+            after = last.position;
+        }
+        read.extend(chunk);
+        if short {
             return read;
         }
-        after = chunk.last().unwrap().position;
     }
+}
+
+/// A space of `changes` changes appended in pushes of 30, every third a
+/// control change, from position 1 on.
+fn space_of(aws: &fresh::Aws, store: &ncdb_relay_aws::AwsStore, changes: u64) -> Vec<u64> {
+    let mut head = 0u64;
+    while head < changes {
+        let count = (changes - head).min(30) as u32;
+        let next = head as u32 + 1;
+        block_on(store.append(space(1), head, entries(next, count), vec![])).unwrap();
+        head += u64::from(count);
+    }
+    let _ = aws;
+    (1..=changes).filter(|p| p % 3 == 1).collect()
 }
 
 #[test]
@@ -103,13 +129,8 @@ fn a_long_lag_at_the_tail_costs_one_answer_one_second_read_and_each_log_position
     // than two chunks of 64.
     let aws = fresh();
     let store = aws.connect();
-    let mut head = 0u64;
-    while head < 450 {
-        let next = head as u32 + 1;
-        block_on(store.append(space(1), head, entries(next, 30), vec![])).unwrap();
-        head += 30;
-    }
-    let controls: Vec<u64> = (1..=head).filter(|p| p % 3 == 1).collect();
+    let head = 450;
+    let controls = space_of(&aws, &store, head);
     assert_eq!(controls.len(), 150);
     for &position in &controls {
         hide(&aws, space(1), position);
@@ -121,4 +142,67 @@ fn a_long_lag_at_the_tail_costs_one_answer_one_second_read_and_each_log_position
     assert_eq!(store.index_retries(), 1, "one second read of the index");
     assert_eq!(store.log_range_reads(), 1, "one range of the log");
     assert_eq!(store.log_entries_read(), 150, "no position read twice");
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator; see docs/aws-emulator.md"]
+fn a_lag_inside_a_full_chunk_still_brings_every_control_change_after_it() {
+    // 100 control changes in one range; the fifth is missing from the
+    // index. The first chunk is full of what the index holds, and the
+    // log fills the fifth in.
+    let aws = fresh();
+    let store = aws.connect();
+    let controls = space_of(&aws, &store, 300);
+    assert_eq!(controls.len(), 100);
+    hide(&aws, space(1), controls[4]);
+
+    assert_eq!(read_in_chunks(&store, 300), controls);
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator; see docs/aws-emulator.md"]
+fn a_read_after_a_change_the_index_lacks_still_brings_the_rest_of_its_range() {
+    // The read starts after the control change at 4, which the index
+    // lacks: the number before the range looks short, the log has nothing
+    // between, and the first chunk is full.
+    let aws = fresh();
+    let store = aws.connect();
+    let controls = space_of(&aws, &store, 300);
+    hide(&aws, space(1), 4);
+
+    let read = positions(&chunks_after(&store, 4, 300));
+
+    let expected: Vec<u64> = controls.into_iter().filter(|&p| p > 4).collect();
+    assert_eq!(read, expected);
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator; see docs/aws-emulator.md"]
+fn reads_in_chunks_give_exactly_what_a_consistent_read_of_the_log_gives() {
+    // Whatever the index lacks, and wherever a read starts, the chunks
+    // give the entries the log itself holds, frames included.
+    let aws = fresh();
+    let store = aws.connect();
+    let controls = space_of(&aws, &store, 300);
+    let lags: [&[usize]; 6] = [
+        &[],
+        &[99],
+        &[4],
+        &[1, 4, 99],
+        &[60, 61, 62, 63, 64, 65, 66],
+        &[0, 30, 63, 64, 65, 97, 98, 99],
+    ];
+    for lag in lags {
+        let aws = fresh();
+        let store = aws.connect();
+        space_of(&aws, &store, 300);
+        for &i in lag {
+            hide(&aws, space(1), controls[i]);
+        }
+        for after in [0, 4, 190, 191] {
+            let chunks = chunks_after(&store, after, 300);
+            let log = block_on(store.read_controls(space(1), after, 1_000)).unwrap();
+            assert_eq!(chunks, log, "lag {lag:?}, after {after}");
+        }
+    }
 }
