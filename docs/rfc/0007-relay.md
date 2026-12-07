@@ -326,15 +326,14 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | `rate_limited` | The member or the space exceeded its quota. | Retry after the given time. |
 | `unavailable` | The backend failed or timed out. | Retry with backoff. Nothing was appended. |
 
-The requests of stored files add five codes, which come with them ([Stored files](#stored-files)):
+The requests of stored files add four codes, which come with them ([Stored files](#stored-files)):
 
 | Code | When | What the member does |
 | --- | --- | --- |
-| `file_missing` | The space's store holds no committed file under that id ([Stored files](#stored-files)). | A member that holds the file and has seen no file deletion for it uploads it again; another reads the file as `waiting`. |
-| `file_deleted` | A file deletion removed the file ([RFC 0008, "File deletion"](0008-membership.md#file-deletion)). | Read the file as `deleted`; never upload it again. |
+| `file_missing` | The space's store holds no committed file under that id ([Stored files](#stored-files)). | A member that holds the file uploads it again; another reads the file as `waiting`. |
 | `file_too_large` | The file's size is above the largest sealed file the relay accepts. | The SDK reports it; its own `space.files.add` refuses such a file first. |
 | `file_mismatch` | The parts do not match the id or the size. | Read the file as `damaged`, naming the member whose change carried the reference. |
-| `file_quota` | A commit or a copy would take the identity's stored file bytes above its limit. | Keep the file, report `fileQuota` in the space's status, and upload it again once the relay accepts it ([RFC 0009, "Files"](0009-sdk-api.md#files)). |
+| `file_quota` | A commit or a copy would take the identity's stored file bytes above its limit. | A file the member keeps waits on its writer: report `fileQuota` in the space's status, and upload it again once the relay accepts it. In a browser, a file above the cache limit is refused at `space.files.add` instead, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)). |
 
 A change the relay refuses is not dropped by the member. If the member already folded it, it stays folded. The member records the relay's refusal next to the change, does not push it to that relay again, and checks the change again against its own control changes ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). The SDK reports the refusal (principle 3). A `rejected` result for one change says nothing about the others in the same push.
 
@@ -357,7 +356,7 @@ The relay runs every check below in its core, the same on every backend, before 
 | An erasure decision that finalizes a provisional shred comes no sooner than 7 days after the relay accepted the shred; otherwise `too_early`. | The shred's change id in the decision, and the time the relay accepted the shred, which the `log` table already keeps as "accepted at" (2026-11-11, NOC-230). | A change id and a time of the relay's own. |
 | The change is not already in the log. | The change id, which the relay computes from the frame (RFC 0002). | A hash of the bytes. |
 | The reader may read the space. | The membership table, on every pull, subscribe, keys and person-keys request. | As above. |
-| A stored file's uploader may write to the space, and its fetcher read it. | The membership table, on every `file-upload`, `file-commit`, `file-fetch` and `file-copy`. | As above. |
+| A stored file's uploader may write to the space, its fetcher read it, and its copier read the one space and write the other. | The membership table, on every `file-upload`, `file-fetch` and `file-copy`. | As above. |
 | A stored file's parts match its id and size. | The SHA-256 checksum the store keeps for each part, and the parts' sizes ([Stored files](#stored-files)). | The id is a hash over the parts' hashes of the sealed bytes; nothing is decrypted. |
 
 **A change the log already holds.** The relay looks for the change id first. When the log holds it and the change's author is the uploader, the answer is `duplicate`, before the uploader and membership checks. A member whose own leave was appended, but whose answer was lost, then gets the position it pushed for, as "Push" promises: a push is idempotent (NOC-276). The author already holds the change, so it learns only the position its first push would have told it. When the uploader is not the author, the uploader must be a current member first, so a former member learns nothing about other members' changes, not even whether the relay holds them.
@@ -398,7 +397,7 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 - **What each member follows.** Which spaces each connection subscribes to, and from which cursor. A cursor shows how far behind a member is, and so roughly how long it was offline.
 - **Who exchanged changes directly.** When a member uploads a change another member authored, the relay learns that the two met in island mode or forwarded through each other.
 - **Upload and download sizes** of large changes, and when they happen.
-- **Stored files** ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)): each stored file's id and padded size, which member uploaded it and when, and how many files and bytes each space holds; which member loaded which file, and when; roughly which change named a file, from the timing, since a writer uploads a file just before it pushes the change; which spaces hold the same file, from each `file-copy`; and which files a file deletion removed. Never a file's name, media type, true size, key or bytes, nor which object or field holds it.
+- **Stored files** ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)): each stored file's id and padded size, which member uploaded it and when, and how many files and bytes each space holds; which member loaded which file, and when; roughly which change named a file, from the timing, since a writer uploads a file just before it pushes the change; and which spaces hold the same file, from each `file-copy`. Never a file's name, media type, true size, key or bytes, nor which object or field holds it.
 - **The rhythm of work**, per member and per space: bursts of small changes look like typing; a large push after days of silence looks like a member coming back from offline work.
 
 **What the server sees: AWS, and the account's operators.** Everything the relay learns, because the relay's code and tables run in the account, and in addition:
@@ -648,7 +647,7 @@ All frames in S3 were not taken: an S3 PUT costs more than the DynamoDB write fo
 
 ### How stored files go to S3
 
-- **The upload.** `file-upload` begins an S3 multipart upload with `ChecksumAlgorithm=SHA256` and records it as an item in `uploads`. Each part's URL is a presigned `UploadPart` URL that signs the headers `content-length` and `x-amz-checksum-sha256`, the part's size and the SHA-256 hash the member computed. S3 refuses other bytes under the right checksum with `BadDigest`, and a request with another checksum, no checksum header or another length with `SignatureDoesNotMatch`, so the member sends exactly the part it announced. Resuming lists the parts S3 holds and presigns the rest.
+- **The upload.** `file-upload` begins an S3 multipart upload with `ChecksumAlgorithm=SHA256` and records it as an item in `uploads`. Each part's URL is a presigned `UploadPart` URL that signs the headers `content-length` and `x-amz-checksum-sha256`, the part's size and the SHA-256 hash the member computed. S3 refuses other bytes under the right checksum with `BadDigest`, and a request with another checksum, no checksum header or another length with `SignatureDoesNotMatch`, so the member sends exactly the part it announced.
 - **The commit.** `file-commit` reads the parts with `ListParts`, which gives each part's `ChecksumSHA256`, the SHA-256 of its bytes, and its ETag. It computes the file id from the checksums, compares it and the size, and completes the upload with `CompleteMultipartUpload`, which takes each part's ETag and checksum from that list, so the member never reads an ETag. The object's own checksum is S3's composite one, the SHA-256 of the part hashes with the suffix `-N`, not the file id, whose input starts with `"nocentraldb/file-id"`; the relay compares its own computation and never S3's. The same transaction writes the `files` item and the count of the space's stored bytes in `spaces`.
 - **The download** is a presigned GET URL, valid for 5 minutes; a member resumes with a `Range` request.
 - **A copy** is S3's own copy, inside the bucket, under the other space's key.
@@ -682,9 +681,10 @@ So a restore always ends with a **new relay epoch**, before the relay serves any
 
 **Stored files after a restore.** S3 has no point-in-time recovery, so after a restore the `files` table and the bucket can disagree ([RFC 0022, "Restores"](0022-files-and-images.md#restores)):
 
-- **A row whose object is gone,** because a file deletion after the restore point deleted it: the relay answers `file_missing`, removes the row, and the members re-push the deletion with their other changes.
 - **An object without a row,** a file committed after the restore point: `file-upload` finds the object, checks its parts' checksums against the id, and commits it without an upload. The orphan sweep leaves `files/` alone for 35 days after a new epoch, so members have time to claim their files.
-- **A file the relay lost,** for any reason: a member that holds it uploads it again when it meets `file_missing` for a file whose deletion it has not seen.
+- **A file the relay lost,** for any reason: a member that holds it uploads it again when it meets `file_missing`.
+
+Deleting stored files is deferred (RFC 0022, step 6).
 
 ### What it does not do
 
