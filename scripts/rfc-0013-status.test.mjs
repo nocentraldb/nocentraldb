@@ -5,7 +5,7 @@
 // carries rich text (Q5). The text states both and records Q2.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionEntries } from "./lib/rfc-record.mjs";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, section } from "./lib/rfc-text.mjs";
 
 const RFC = "docs/rfc/0013-rich-text.md";
@@ -24,9 +24,11 @@ test("a build without rich text answers notSupported", () => {
   assert.match(binding(), /`notSupported`/);
 });
 
-test("Decisions records the status (NOC-538, Q2)", () => {
-  const entries = decisionEntries(read(RFC)).filter((e) =>
-    e.includes("2026-11-27-NOC-538-a-rich-text-binding-reports"),
+test("the generated History records the status (NOC-538, Q2)", () => {
+  const entries = generatedHistory("0013").filter((l) =>
+    l.includes(
+      "factory/decisions/2026-11-27-NOC-538-a-rich-text-binding-reports",
+    ),
   );
   assert.equal(entries.length, 1);
 });

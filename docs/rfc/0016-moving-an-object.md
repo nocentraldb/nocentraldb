@@ -313,17 +313,6 @@ These tickets build the design:
 
 It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [RFC 0004](0004-merge-rules-basic-types.md)'s table, a link status to RFC 0004's links and a step to its references' resolution, and a hidden field to [RFC 0005](0005-schema-and-model-lock.md); it seals personal values under [RFC 0003](0003-keys-and-cryptography.md)'s person keys and gives the notice RFC 0003 left for later; it checks rights by [RFC 0008](0008-membership.md)'s roles; it keeps the view as [RFC 0006](0006-local-view.md) defines it; and it adds calls to [RFC 0009](0009-sdk-api.md). It serves the user journey of RFC 0015 (#423), which needs a single note shared, and leaves deleting a space to the draft RFC 0014.
 
-## Decisions
-
-- **2026-11-23 · The move is operation 6: numbers 0, 4 and 6 belong to the object, and 5 is the rich-text update of RFC 0013.** (NOC-474)
-- **2026-11-23 · Later edits are computed from the old space's log when the app asks, not stored on the trace.** (NOC-475)
-- **2026-11-27 · A move re-creates a rich-text field's document from its tree under a client id of the mover; carrying it as it is comes later, as an option per move.** ([decision](../../factory/decisions/2026-11-27-NOC-543-a-move-or-ad-hoc-copy-re-creates-a-rich-text-document-under-a-client-id-of-the-mover.md))
-- **2026-11-27 · A move back of a written rich-text document is refused until a move back writes only the difference (NOC-581).** ([decision](../../factory/decisions/2026-11-27-NOC-560-a-move-back-of-a-written-rich-text-document-is-refused-until-it-writes-only-the-difference.md))
-- **2026-11-27 · A move writes references among the moved objects with the new space, and keeps references to objects left behind.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-move-writes-references-among-the-moved-objects-with-the-new-space-and-keeps-references-to-objects-left-behind.md))
-- **2026-11-29 · A move gives an edge whose ends it rewrites the id its new ends derive; the trace keeps the old id.** ([decision](../../factory/decisions/2026-11-29-NOC-622-a-move-gives-an-edge-whose-ends-it-rewrites-the-id-its-new-ends-derive.md))
-- **2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, through an API RFC 0011 gains later (NOC-692).** ([decision](../../factory/decisions/2026-11-29-NOC-489-a-move-refuses-an-object-with-a-set-plugin-field-until-its-plugin-defines-how-its-field-moves.md))
-- **2026-12-07 · A move carries an object's files: the relay copies each stored file into the new space's store under the same id, and a written file field cannot move back yet.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0016` lists each decision whose topics name `rfc-0016`, with its date and its file.

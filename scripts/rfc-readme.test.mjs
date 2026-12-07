@@ -1,12 +1,11 @@
 // Holds the rule for how a decided RFC changes (NOC-100, NOC-165):
 // docs/rfc/README.md says that an RFC is published as a fresh text with each
-// choice in its section and no list of decisions, that "Decisions" appears
-// only with the first decision made after publication, that a later change
-// is written into the RFC's text with the decision under "Decisions", that
-// History is generated from the decision log (NOC-517): a pull request that
-// changes an RFC adds a decision file with the RFC's topic, or says in its
-// body why the change decides nothing, and that an RFC has no amendment
-// sections. Its "What happens to
+// choice in its section and no list of decisions, that a later change is
+// written into the RFC's text, that the RFC keeps no list of its decisions
+// either: `pnpm decisions --rfc NNNN` generates it, and History, from the
+// decision log (NOC-517, NOC-709), so a pull request that changes an RFC adds
+// a decision file with the RFC's topic, or says in its body why the change
+// decides nothing, and that an RFC has no amendment sections. Its "What happens to
 // your feedback" list and CONTRIBUTING.md say the same. The test
 // checks that each rule is there and where it points; whether the wording is
 // right is the review of the PR.
@@ -51,13 +50,21 @@ test(`the RFC README has a "${HEADING}" section with the rule`, () => {
     /scripts\/check-rfc-history\.mjs/,
     "the rule names the check that holds it",
   );
-  assert.match(rule, /"Decisions"/, "the decision goes under Decisions");
+  assert.match(
+    rule,
+    /The RFC keeps no list of its decisions/,
+    "the generated list holds the decisions",
+  );
   assert.match(
     rule,
     /no amendment section/,
     "an RFC has no amendment sections",
   );
-  assert.match(rule, /withdrawn/, "a withdrawn decision stays listed");
+  assert.match(
+    rule,
+    /withdrawn decision gets a new decision file that names it in `Supersedes:`/,
+    "a withdrawn decision stays listed, marked as superseded",
+  );
   assert.match(rule, /owner/, "a change to a decision waits for the owner");
 });
 
@@ -74,10 +81,10 @@ test("the rule says a published RFC states its design directly, with no list of 
   assert.match(rule, /"decision S13"/, "no references to a decision by its id");
 });
 
-test("the rule says Decisions appears only after publication, and the RFC's own History section holds only its pointer", () => {
+test("the rule says the decision log generates an RFC's decisions, and the RFC's own History section holds only its pointer", () => {
   const rule = section(readme(), HEADING);
-  assert.match(rule, /only once a decision is made after publication/);
-  assert.match(rule, /new findings/);
+  assert.match(rule, /`pnpm decisions --rfc NNNN` generates it/);
+  assert.match(rule, /a superseded decision marked/);
   assert.match(rule, /holds only the line that points to it/);
   assert.match(rule, /never edit the same line/, "the reason: no conflicts");
   assert.match(rule, /git log/, "the drafts' history is in git");
@@ -143,18 +150,13 @@ test("every RFC is one complete text, so the README no longer says some are bein
   assert.doesNotMatch(readme(), /being rewritten/);
 });
 
-test("a Decisions entry links its decision, which says who decided, why and what was not taken", () => {
+test("the decision's file says when, what was decided, who decided, why and what was not taken", () => {
   // NOC-362: pm, 2026-11-19, option (a). NOC-454: Carsten, 2026-11-23, B.
+  // NOC-709: Carsten, 2026-12-01, option 1: the file is the only record.
   const rule = section(readme(), HEADING);
   assert.match(
     rule,
-    /when, what changed, and a link to its entry in the decision log/,
+    /The file says when, what was decided, who decided, why, and which options were not taken/,
   );
-  assert.doesNotMatch(rule, /who decided it and when/);
-  assert.match(rule, /names nobody who decided/);
-  assert.match(rule, /the decision log's entry says who decided/);
-  assert.match(
-    rule,
-    /the decision log's entry says who decided, why, and which options were not taken/,
-  );
+  assert.doesNotMatch(rule, /"Decisions"/);
 });

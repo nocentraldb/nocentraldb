@@ -19,6 +19,8 @@
 //! a change, until the relay holds them (after the writes). After each
 //! step it reports the bytes on Rust's heap, which SQLite's own memory
 //! comes on top of, and the process's resident memory now and at its peak.
+//! It also reports how many changes a second the device wrote: over the
+//! first and the last thousand of the `n`, and over the `more` (NOC-824).
 
 // It shares the modules of bulk_import, and uses only part of each.
 #[allow(dead_code)]
@@ -138,18 +140,20 @@ async fn fill(args: Args) -> Result<(), String> {
         .to_string();
     let relay = relay::Relay::start(&relay_bin, &dir.0, &invitation)?;
     let start = Instant::now();
-    let space = {
+    let (space, (first, last)) = {
         let laptop = device::open(&dir.0, "laptop", Some(&relay.url), false).await?;
         let space = laptop.spaces().create().await.map_err(|e| e.to_string())?;
-        import::write(&space, args.changes, 1).await?;
+        let rates = write_timed(&space, args.changes).await?;
         device::synced(&laptop).await?;
-        space.id()
+        (space.id(), rates)
     };
     println!("native, {} changes of one record each", args.changes);
     println!(
         "written and held by the relay in {:.0} s",
         start.elapsed().as_secs_f64()
     );
+    println!("writes a second, the first {first}");
+    println!("writes a second, the last {last}");
     // The writer's database is closed: the measuring device opens it.
     let status = Command::new(&exe)
         .arg("measure")
@@ -165,6 +169,30 @@ async fn fill(args: Args) -> Result<(), String> {
         return Err(format!("the measuring process ended with {status}"));
     }
     Ok(())
+}
+
+/// The changes timed at the start and at the end of a write run.
+const WINDOW: u64 = 1_000;
+
+/// The rate of `n` writes over `written`, as "<n>: <rate>/s".
+fn rate(n: u64, written: &import::Written) -> String {
+    format!("{n}: {:.1}/s", n as f64 / written.took.as_secs_f64())
+}
+
+/// Writes `changes` records, one to a change, and gives the write rate
+/// over the first and the last `WINDOW` of them.
+async fn write_timed(space: &nocentraldb::Space, changes: u64) -> Result<(String, String), String> {
+    let head = WINDOW.min(changes);
+    let tail = WINDOW.min(changes - head);
+    let first = rate(head, &import::write(space, head, 1).await?);
+    if changes - head - tail > 0 {
+        import::write(space, changes - head - tail, 1).await?;
+    }
+    let last = match tail {
+        0 => first.clone(),
+        _ => rate(tail, &import::write(space, tail, 1).await?),
+    };
+    Ok((first, last))
 }
 
 /// The resident memory of this process now and at its peak, in bytes.
@@ -217,9 +245,10 @@ async fn measure(dir: &Path, relay: &str, space: &str, more: &str) -> Result<(),
     device::synced(&laptop).await?;
     report("after a first sync", base);
     if more > 0 {
-        import::write(&on, more, 1).await?;
+        let written = import::write(&on, more, 1).await?;
         device::synced(&laptop).await?;
         report(&format!("after {more} more writes"), base);
+        println!("writes a second, the {}", rate(more, &written));
     }
     Ok(())
 }

@@ -1,0 +1,6 @@
+# 2026-11-11 · NOC-230 · The erasure decision, control entry type 8, takes back or finalizes a provisional shred, and a finalize wins over a concurrent take-back
+
+- Decided by: Carsten, 2026-11-11, on NOC-230 (one entry type with a flag; type 8, since NOC-187's account key statement takes 7)
+- Why: "final" must be a fact every copy reaches from the changes it holds, never a local timer, so finality is a control change in the log. The entry holds key 8, the shred's change id, and key 9, `final` (false takes back, true finalizes). An admin member of the performer's account writes it; the SDK writes the finalize on a device of that account after 7 days of its own count. A valid finalize wins over every concurrent take-back, and a copy destroys the key only after it accepted a finalize, so every copy agrees whether the erasure happened; the harness checks it as property M-C13. Recorded as a decision file by NOC-709; RFC 0008, "The control bodies" and "A provisional erasure in a space with one account", carries it.
+- Instead of: each device deleting the key after 7 days on its own clock, which lets copies diverge; the relay declaring the erasure final without a signed record in the log; two entry types, one to take back and one to finalize, which would cost a second type for the same check
+- Topics: erasure, membership, format, wire, rfc-0008
