@@ -10,6 +10,7 @@ import { accountEvent, accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
+import { causalOf } from "./causal.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
 import {
   type Change,
@@ -539,6 +540,7 @@ export const connect = async (
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       ...movesOf(ask, read, id, dated),
+      ...causalOf(ask, id),
       references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {

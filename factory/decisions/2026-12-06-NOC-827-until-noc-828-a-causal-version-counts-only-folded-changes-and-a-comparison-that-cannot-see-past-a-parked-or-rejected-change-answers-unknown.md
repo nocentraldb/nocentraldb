@@ -1,0 +1,6 @@
+# 2026-12-06 · NOC-827 · Until NOC-828, a causal version counts only folded changes, and a comparison that cannot see past a parked or rejected change answers unknown
+
+- Decided by: pm
+- Why: a build subset of RFC 0009, "The causal version of objects", under AI_POLICY's first exception; it supersedes no decision and changes no decided text. Not built yet (NOC-828): reading the changes a copy holds but did not fold. Such a change cannot be read there, so the version counts only folded changes, and a walk cannot pass it: a comparison that names one, or must walk past one before it can tell, answers "unknown", and answers only when both directions are settled. So it never answers wrong; it answers once the copy folds the change. Where the text of a version can differ for the same changes: a change parked whole because this core cannot read it (an unknown suite, kind, header format or key, payload format or key), as a newer core may write, and a change rejected while it waits, as for its key envelope. A change parked as "another model" is not among them: its dependencies and object ids are decoded, and every member that writes into a space runs the space's genesis model.
+- Instead of: refusing `version` while the space holds such changes.
+- Topics: rfc-0009, sdk-api

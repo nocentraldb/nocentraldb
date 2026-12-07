@@ -61,7 +61,7 @@ where
             })
             .await;
             if failed {
-                return Err(Error::from("the orphan sweep failed"));
+                return Err(Error::from("the orphan sweep or the backfill failed"));
             }
             let mut response = ApiGatewayProxyResponse::default();
             response.status_code = 200;
