@@ -6,7 +6,7 @@ Which keys NoCentralDB uses, who holds them, and which audited primitives use th
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves.
+**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves. The file key and the sealed file of a stored file ([The file key](#the-file-key)) are not built yet.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0003: Keys and cryptography](https://github.com/nocentraldb/nocentraldb/discussions/126), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -35,6 +35,7 @@ The sections below define each key, who holds it and what it protects.
 - Every person who uses NoCentralDB has an **account key**. It certifies which member keys belong to the account, and it signs decisions that need a person, such as the sign-off of an erasure. The account's identity is a **recovery key** that derives from a recovery code the person keeps; it signs which account key is current.
 - Every space has a **space key**, a random symmetric key with numbered generations. Each member receives the current generation wrapped to its own member key. When a member leaves, the space key rotates to a new generation that the removed member never receives.
 - Every person whose data is marked personal has a **person key** in each space that holds such data. It encrypts that person's personal fields. Destroying it is the erasure.
+- Every stored file, an original of up to 1 GiB that sits at the relay beside the log, has a **file key** of its own: 32 random bytes that seal it in chunks. The key travels inside the field's value, in the sealed payload of a change, so the relay never holds it.
 - A change is encrypted with the space key and then signed with the author's member key. The relay checks the signature and the membership; it never holds a key that decrypts anything.
 - The primitives are Ed25519 for signatures, HPKE (RFC 9180) with X25519 to wrap keys for a member, XChaCha20-Poly1305 to encrypt content, and HKDF-SHA256 to derive subkeys.
 - The SDK creates, stores, wraps, rotates and destroys all of these keys. A developer never sees key bytes.
@@ -55,7 +56,8 @@ It does not protect against:
 - **Metadata.** The relay sees which member key is in which space, who writes when and how much, and how many members a space has. From the key material it stores, it also sees:
   - for each key envelope, the member id it is for and the generation it carries, so it knows when the space key rotates and who received each generation;
   - for each person-key record, its person-key id, its generation and the member id that wrote it, so it knows how many people have personal data in the space, and when a record is added, re-wrapped or shredded (it never learns who the person is);
-  - for each shred entry, which person-key id was destroyed, which accounts signed it off, and which members acknowledged it.
+  - for each shred entry, which person-key id was destroyed, which accounts signed it off, and which members acknowledged it;
+  - for each stored file, its file id and padded size, which member uploaded it and when, and which member loaded it when ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)).
 
   These ids sit outside the encryption on purpose: the relay needs them to serve each member its own envelopes and to keep the person-key store.
 - **A future quantum computer.** See [Not post-quantum in v1](#not-post-quantum-in-v1).
@@ -69,6 +71,7 @@ It does not protect against:
 | Recovery key | Ed25519 signing key, the account's identity | Derived from the recovery code, on the device where the code is entered | Held by no device: it is derived when needed and forgotten, and the devices keep only its public half | Sign the account key statement that names the current account key |
 | Space key | 256-bit random symmetric key, one per generation | The member that creates the space, then the member that rotates it | Wrapped to each member key in the space's key envelopes; unwrapped only inside each member | Encrypt and decrypt the space's changes |
 | Person key | 256-bit random symmetric key | The member that first writes a personal field for that person in that space | The space's person-key store, wrapped under the current space key; unwrapped only inside each member | Encrypt and decrypt that person's personal fields; destroying it erases them |
+| File key | 256-bit random symmetric key, one per stored file | The member that adds the stored file | In the reference, the value of the file's field, inside the change's sealed payload; under the person key too when the field is personal | Seal and open that one stored file |
 
 ![Which key protects which: the account key certifies member keys; a member key receives each space key generation in a key envelope; a generation encrypts the previous generations in the key chain, derives the content key and wraps the person keys; the content key encrypts a change's payload, a person key encrypts that person's personal fields inside the payload, and the member key signs the change](0003-which-key-wraps-which.svg)
 
@@ -150,6 +153,12 @@ So a member cannot swap a person key without every other member noticing, and ca
 
 Two simpler stores were not taken. Unsigned records that any member may overwrite or delete, as an opaque store, would let one member swap a key or erase it without a sign-off. Person keys only inside control changes in the log, wrapped per member, would put the key in the append-only log, where a shred can no longer destroy it.
 
+### The file key
+
+A stored file is a file of up to 1 GiB whose bytes sit in the space's file store at the relay, beside the log, not in it ([RFC 0022, "How a stored file is sealed"](0022-files-and-images.md#how-a-stored-file-is-sealed)). The member that adds it draws a **file key**: 32 random bytes from the operating system, as it draws a person key. The file key seals that one file and nothing else, through a subkey ([Sealed file](#sealed-file)). It travels in the file's **reference**, the value of the file's field, inside the change's sealed payload, as every value does ([RFC 0004, "Stored files"](0004-merge-rules-basic-types.md#stored-files)); the relay never holds it.
+
+A key of its own for each file keeps the file apart from the space key's generations: rotating the space key does not touch it, a move carries the file to another space without sealing it again ([RFC 0016, "Its files"](0016-moving-an-object.md#its-files)), and a personal file goes with its person, since the person key seals its reference ([Shredding a person's key](#shredding-a-persons-key)). A member removed from a space keeps the keys of the files whose references it received, as it keeps every change it received ([Removing a member and rotating the space key](#removing-a-member-and-rotating-the-space-key)).
+
 ## Primitives
 
 Each primitive is a published construction, used in widely deployed systems, with a maintained, pure-Rust crate that builds for `wasm32-unknown-unknown`. This RFC names the crates. The implementation pins every version, and the pin check in `pnpm gates` keeps them pinned. For content encryption and subkey derivation the versions are `chacha20poly1305 =0.11.0` and `hkdf =0.13.0`, with the same `sha2 =0.11.1` that computes change ids. The ChaCha20-Poly1305 cipher core the 2020 NCC Group review covered has not changed since, and security fixes land only in the current line; the pinned versions themselves have no audit of their own. The older line the review covered, `chacha20poly1305 0.10.1` and `hkdf 0.12`, was not taken: it is no longer maintained and brings a second `sha2`. Nor was libsodium through bindings, for the reason given for sealed boxes below.
@@ -216,7 +225,7 @@ Removing a member works like this:
 
 This is **eager rotation**: the space key rotates as part of the removal, because a removed member must not read anything written after its removal, even if nobody writes for a while. Rotating lazily, on the next write after a removal, was not taken.
 
-**What rotation does not do.** A removed member keeps the copy it already holds: every change, every space key generation and every person key it received before the removal. Rotation only keeps it from reading what is written afterwards. If you revoke access to a laptop or an agent that held a copy, assume that copy is still readable by whoever holds the laptop (principle 4). Two more limits follow from island mode:
+**What rotation does not do.** A removed member keeps the copy it already holds: every change, every space key generation, every person key and every file key it received before the removal. The relay no longer lets it load the space's stored files, but if it obtains a copy of the relay's bucket, it can open the files whose references it received. Rotation only keeps it from reading what is written afterwards. If you revoke access to a laptop or an agent that held a copy, assume that copy is still readable by whoever holds the laptop (principle 4). Two more limits follow from island mode:
 
 - A member that has not seen the removal yet, because it is offline or on an island, keeps writing under the old generation. The removed member can read those changes, if it can get them, until that member catches up. Every change names its generation, so the members can see which changes were written under an outdated key.
 - Two members can rotate at the same time on two islands. Both new generations are valid, and every remaining member receives envelopes for both when the islands rejoin. RFC 0008 decides which generation members then write with, and how the space leaves a generation that a removed member may hold. Every generation has an id that no member can choose, and every copy picks the same current generation. A generation is **exposed** when anyone who may hold it, through any envelope written for it, is no longer a member. When the current generation is exposed, the SDK of an admin device writes a **merge rotation** that lists every concurrent generation as previous and wraps the new key only to current members ([RFC 0008, "Two removals that rotate the key at once"](0008-membership.md#two-removals-that-rotate-the-key-at-once)). Until that merge rotation lands, members may write under a generation a removed member holds, and the SDK reports it (principle 4).
@@ -247,6 +256,8 @@ An erasure is a work order (RFC 0001, "Work orders"): one member performs it, an
 2. The relay checks the shred entry's signature and the second account's sign-off, appends it, and deletes the person-key record from its store as soon as it accepts the shred. A shred's verdict reads only its causal past, so no later change can reject it, and a deleted record never has to come back (see [The person key](#the-person-key) and [RFC 0008, "A shred is final when accepted"](0008-membership.md#a-shred-is-final-when-accepted)).
 3. Every member that accepts the shred entry writes a "seen" acknowledgement at once, another control change, then deletes its local copy of the key and writes a "deleted" acknowledgement. The "deleted" acknowledgements are the evidence: the audit shows which members confirmed the shred and which never came back ([RFC 0001, "Where we want your advice"](0001-nocentraldb.md#where-we-want-your-advice), on erasure evidence). RFC 0008 defines both acknowledgements and why a shred is final when accepted ([RFC 0008, "Acknowledgement"](0008-membership.md#acknowledgement); [RFC 0008, "A shred is final when accepted"](0008-membership.md#a-shred-is-final-when-accepted)).
 4. From the shred entry on, the fold treats the person's personal fields as erased on every member, whether or not that member still holds the key. Computed fields and views therefore converge (principle 2): a member that has not deleted its copy yet does not compute a different state from the one that has.
+
+A personal stored file's reference is a personal value, so the shred makes the file unreadable at once, on every member and in the relay's backups, which never held its file key ([RFC 0022, "Erasure"](0022-files-and-images.md#erasure)).
 
 The person's fields stay in the log, in the archive and in old snapshots as ciphertext under a key that no longer exists. The signatures on those changes stay valid, because they cover the ciphertext, so the audit trail survives the erasure.
 
@@ -440,6 +451,32 @@ The operation carries `{1: person-key id, 2: sealed value}` as argument 1 of a s
 
 `docs/rfc/vectors/0003/personal_value.py` writes a test vector of each part, and of the operations that carry it, with independent libraries; `scripts/rfc-personal-fields.test.mjs` checks them again with Node's own primitives.
 
+### Sealed file
+
+A stored file is padded, then sealed under its file key in chunks of 64 KiB, each on its own ([RFC 0022, "Format of a sealed file"](0022-files-and-images.md#format-of-a-sealed-file)):
+
+```text
+sealed file  = header || chunk 0 || chunk 1 || ... || chunk n-1
+header       = "nocentraldb/file" (16 bytes, ASCII) || format version (1 byte, 1) ||
+               suite id (8 bytes, big-endian)                                      25 bytes
+chunk i      = nonce (24 bytes) || ciphertext || tag (16 bytes)
+chunk subkey = HKDF-SHA256(ikm = the file key, salt = none, info = "nocentraldb/file-chunk")
+associated data of chunk i = "nocentraldb/file-chunk" || header (25 bytes) ||
+                             chunk index i (8 bytes, big-endian) || last (1 byte: 1 for chunk n-1, else 0)
+plaintext of chunk i       = bytes 65,536 × i up to 65,536 × (i + 1) of the padded file
+  AEAD                     = XChaCha20-Poly1305, random nonce
+part j       = bytes 8,388,608 × j up to 8,388,608 × (j + 1) of the sealed file
+file id      = SHA-256("nocentraldb/file-id" || SHA-256(part 0) || SHA-256(part 1) || ... )
+```
+
+- **Padding.** Before sealing, the writer pads the file with zero bytes to the length the Padmé rule gives ([RFC 0022, "Padding"](0022-files-and-images.md#padding)). The reference carries the true size, so a reader cuts the padding off.
+- **Chunks.** Every chunk but the last holds 64 KiB of the padded file; the last holds the rest, 1 to 65,536 bytes, and an empty file is one empty last chunk. A sealed file whose chunks do not follow this is damaged. The associated data names each chunk's index and whether it is the last, so chunks can neither be reordered nor cut off: the STREAM construction, which age also follows. Each chunk takes a random nonce, as everything a space key seals does.
+- **The subkey** follows the rule of this RFC: no key serves two purposes, and the label `"nocentraldb/file-chunk"` is not a prefix of another label, nor another label a prefix of it. The file key seals nothing else.
+- **The file id** is a hash of the 8 MiB parts' hashes, so the relay can check it from the checksums S3 keeps for each part, without reading the bytes ([RFC 0007, "Stored files"](0007-relay.md#stored-files)). Its input starts with the context string `"nocentraldb/file-id"`, the first part's with the header.
+- **The suite** in the header is RFC 0002's suite id, so a later suite can change the primitives without a new format version.
+
+A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member whose change carried the reference.
+
 ### Key-chain subkey
 
 The key chain entry encrypts each previous generation's key under a subkey of the new generation's key:
@@ -598,6 +635,7 @@ It makes them more precise in these points:
 - **2026-11-20 · An erasure stays a work order; 0.1's `Db::erase` is an interim call the work-order RFC will replace.** ([decision](../../factory/decisions/2026-11-20-NOC-362-erasure-is-a-work-order-0-1-s-db-erase-is-an-interim-call.md))
 - **2026-11-20 · The notices of moving data between spaces and of invitations come later.** (NOC-362)
 - **2026-11-22 · Moving an object to another space returns the notice `objectMoved`.** ([decision](../../factory/decisions/2026-11-22-NOC-447-a-moved-object-s-trace-shows-no-fields.md))
+- **2026-12-07 · A stored file is sealed under a file key of its own, in chunks, with the format of RFC 0022.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 

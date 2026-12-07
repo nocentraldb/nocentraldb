@@ -10,7 +10,7 @@ Merge rules are hard to change once a type ships: a changed rule makes old and n
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built in the core: basic values, sets, links and references, creating and deleting objects, the operation numbers, and the plugin contract with its harness. Not built: the calls that let an app read a field's conflicts, an outcome, or the state of a link or reference (`space.inspect`, `$conflicts`), in either SDK, and the move of [RFC 0016](0016-moving-an-object.md) with the link status **moved**. Days and points in time came after 0.1. Inline files ([Inline files](#inline-files)) came after 0.1.
+**At 0.1.** Partly built. Built in the core: basic values, sets, links and references, creating and deleting objects, the operation numbers, and the plugin contract with its harness. Not built: the calls that let an app read a field's conflicts, an outcome, or the state of a link or reference (`space.inspect`, `$conflicts`), in either SDK, and the move of [RFC 0016](0016-moving-an-object.md) with the link status **moved**. Days and points in time came after 0.1. Inline files ([Inline files](#inline-files)) came after 0.1. Stored files ([Stored files](#stored-files)) are not built.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0004: Merge rules for basic values, sets and links](https://github.com/nocentraldb/nocentraldb/discussions/127), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -176,6 +176,28 @@ An inline file is a file of at most 256 KiB whose bytes are the value of its fie
 **A value that does not fit,** such as a map without blocks, blocks whose lengths do not add up to the size, a block other than the last that is shorter than 65,536 bytes, or a file above 256 KiB, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
 
 A personal inline file is a personal value: argument 1 is the sealed value, whose plaintext is the map's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
+
+### Stored files
+
+A stored file is a file of up to 1 GiB whose bytes sit in the space's file store at the relay, beside the log, and whose **reference** is the value of its field ([RFC 0022, "How a field refers to a stored file"](0022-files-and-images.md#how-a-field-refers-to-a-stored-file)). Its field type is `ncdb/file`, rule 1, as an inline file's, without the lock key `inline`. It merges as an inline file does: it is written only by **set** (1) with set's arguments `{1: value, 2: replaces}`, the last writer wins, a write that loses stays readable as a conflict, and `null` clears the field.
+
+**The value** is a CBOR map in RFC 0002's profile:
+
+| Key | Name | CBOR | Meaning |
+| --- | --- | --- | --- |
+| 1 | file id | byte string, 32 bytes | The hash over the sealed file's parts that names it in the space's file store ([RFC 0003, "Sealed file"](0003-keys-and-cryptography.md#sealed-file)). |
+| 2 | file key | byte string, 32 bytes | The key that seals the file ([RFC 0003, "The file key"](0003-keys-and-cryptography.md#the-file-key)). |
+| 3 | size | unsigned integer | The file's length in bytes, before padding. |
+| 4 | media type | text | Such as `"image/jpeg"`; `"application/octet-stream"` when the app gives none. |
+| 5 | name | text, optional | The file's name as the app gives it, such as `"receipt.pdf"`. |
+| 6 to 63 | reserved | "must understand" | A member that does not know the key parks the operation, as for an unknown argument ([The arguments of each operation](#the-arguments-of-each-operation)). |
+| 64 and up | reserved | "may ignore" | A member that does not know the key applies the operation as if the key were absent. |
+
+**A value that does not fit,** such as a map without a file id, or a file id or file key that is not 32 bytes, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
+
+A personal stored file is a personal value: argument 1 is the sealed value, whose plaintext is the reference's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
+
+**Replacing the value keeps the file.** The file stays in the space's file store when a later write replaces its reference, when the write that set it loses a conflict, and when its object is deleted; only a file deletion, an account's deletion or an erasure removes it ([RFC 0022, "Deleting a file"](0022-files-and-images.md#deleting-a-file)).
 
 ## Sets
 
@@ -888,6 +910,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), which promises that "the same set 
 - **2026-11-22 · A link to a moved object reads `moved`, and a reference follows the trace.** ([decision](../../factory/decisions/2026-11-22-NOC-447-a-moved-object-s-links-and-references.md))
 - **2026-11-27 · `nc.ref` is the one function for a reference, and a reference into its own space resolves as a link does.** ([decision](../../factory/decisions/2026-11-27-NOC-552-nc-ref-is-the-one-function-for-a-reference-and-a-reference-into-its-own-space-resolves-as-a-link-does.md))
 - **2026-12-05 · An inline file of at most 256 KiB is the basic value of an `ncdb/file` field.** ([decision](../../factory/decisions/2026-12-05-NOC-803-rfc-0004-0005-and-0009-gain-rfc-0022-s-inline-file-and-its-stored-file-once-that-is-built.md))
+- **2026-12-07 · A stored file's reference is the basic value of an `ncdb/file` field without `inline`.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 

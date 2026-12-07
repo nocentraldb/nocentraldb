@@ -123,6 +123,7 @@ Each function returns a field. The functions map to the field types of [RFC 0001
 | `nc.ref("collection")` | `ncdb/ref` | Basic value whose value is a space id and an object id ([RFC 0004, "References"](0004-merge-rules-basic-types.md#references)) | The target's space id and object id; into its own space, its status is a link's; into another space, its state, ok, not accessible or missing, comes from the member's own copies |
 | `nc.richText({ vocabulary })` | `ncdb/richText` | Rich text, a Yjs document ([RFC 0013](0013-rich-text.md)) | Its Markdown |
 | `nc.file({ inline: true })` | `ncdb/file`, with `inline: true` | Basic value whose value is an inline file of at most 256 KiB ([RFC 0004, "Inline files"](0004-merge-rules-basic-types.md#inline-files)) | `{ name, type, size, bytes }`: its name, its media type, its size in bytes and its bytes |
+| `nc.file()` | `ncdb/file` | Basic value whose value is a stored file's reference ([RFC 0004, "Stored files"](0004-merge-rules-basic-types.md#stored-files)) | `{ id, name, type, size }`: its file id, its name, its media type and its size in bytes; its bytes through `space.files` ([RFC 0009, "Files"](0009-sdk-api.md#files)) |
 | `nc.stream()` | reserved | Later RFC | Later RFC |
 
 `nc.set` takes one of the basic value functions as its element, except `nc.date()` and `nc.timestamp()`: `nc.set(nc.string())`, `nc.set(nc.oneOf(["bug", "feature"]))`. A set of links is `nc.links`, not `nc.set(nc.link(...))`.
@@ -131,7 +132,7 @@ Each function returns a field. The functions map to the field types of [RFC 0001
 
 `nc.richText` takes the field's vocabulary: the names of the nodes and the marks its editor's schema holds, `nc.richText({ vocabulary: { nodes: ["paragraph", "heading"], marks: ["bold", "link"] } })`. The lock keeps it under the field's key `vocabulary`, each list sorted and without duplicates: `"vocabulary": { "marks": ["bold", "link"], "nodes": ["heading", "paragraph"] }`. `nc.richText()` without it declares an empty vocabulary and writes no `vocabulary` key. The vocabulary may only grow ([Accepted](#accepted), [Refused](#refused)); it is no part of the merge rule, and the editor binding, not the core, checks it ([RFC 0013, "The field in the schema and the lock"](0013-rich-text.md#the-field-in-the-schema-and-the-lock)).
 
-`nc.file({ inline: true })` declares a field that holds one inline file: at most 256 KiB, in the log, so every member of the space holds it ([RFC 0022, "The inline file"](0022-files-and-images.md#the-inline-file)). The lock records the option as the field's key `inline: true`, and it is fixed once the field is added, as a field's type is ([Refused](#refused)). A file field cannot be indexed in v1. `nc.file()` without the option declares a stored file, which [RFC 0022](0022-files-and-images.md) designs and which this RFC takes up when it is built.
+`nc.file({ inline: true })` declares a field that holds one inline file: at most 256 KiB, in the log, so every member of the space holds it ([RFC 0022, "The inline file"](0022-files-and-images.md#the-inline-file)). The lock records the option as the field's key `inline: true`, and it is fixed once the field is added, as a field's type is ([Refused](#refused)). `nc.file()` without the option declares a field that holds one stored file: up to 1 GiB, at the relay, beside the log, loaded on demand; its value is the file's reference, and the lock writes no key `inline` for it ([RFC 0022, "How a field refers to a stored file"](0022-files-and-images.md#how-a-field-refers-to-a-stored-file)). A field holds one file; a list of attachments is a collection of objects, each with a file field and a link to its parent. A file field cannot be indexed in v1.
 
 A field type from a plugin is used the same way: the plugin's package exports a function that returns a field, and the schema calls it next to the built-in ones. In v1 a plugin field is Rust only: only the Rust SDK registers plugins, and the TypeScript SDK has none ([RFC 0011, "TypeScript"](0011-plugin-field-types.md#typescript); 2026-11-20, NOC-362).
 
@@ -429,7 +430,7 @@ Per field:
 | `deprecated` | The model version that deprecated the field, and `deprecatedReason`, the text of `.deprecated()`. |
 | `config` | For a plugin's field type: its options, as the plugin defines them. |
 | `vocabulary` | For `ncdb/richText`: `nodes` and `marks`, the names its editor's schema holds, each sorted; left out when both are empty. |
-| `inline` | For `ncdb/file`: `true` for an inline file. |
+| `inline` | For `ncdb/file`: `true` for an inline file; left out for a stored file. |
 
 ### Canonical form
 
@@ -609,7 +610,7 @@ Across spaces this is not enough. Object ids belong to one space, so the same cu
 
 - `person` is `"self"`, or names a field of the same collection whose type in the lock is `ncdb/link`. A link field with several target collections is allowed. A new field written `nc.ref` that a personal field names is locked as `ncdb/link` first; a field locked as `ncdb/ref` is refused ([References into another space](#references-into-another-space)).
 - The link field named as `person` is not itself personal: it holds an object id, which the relay cannot read anyway, and the SDK needs it to find the key.
-- In v1, only basic values can be personal: `nc.string`, `nc.int`, `nc.float`, `nc.boolean`, `nc.oneOf`, `nc.date`, `nc.timestamp` and `nc.file({ inline: true })`, whose sealed value holds the whole file ([RFC 0022, "How a field refers to a stored file"](0022-files-and-images.md#how-a-field-refers-to-a-stored-file)). Sets, links and references cannot. A set compares its elements by their bytes (RFC 0004), and a sealed value has different bytes each time it is written, so a set of sealed values could not tell two equal elements apart. A link must stay readable to resolve its target, and a reference points into another space, where its target's person has no key ([References into another space](#references-into-another-space)). Rich text and streams decide for themselves in their RFCs. The person as any field's value, such as an email address, instead of an object, was not taken: it ties the person key to a value that can change and is itself personal.
+- In v1, only basic values can be personal: `nc.string`, `nc.int`, `nc.float`, `nc.boolean`, `nc.oneOf`, `nc.date`, `nc.timestamp`, `nc.file({ inline: true })`, whose sealed value holds the whole file, and `nc.file()`, whose sealed value holds the stored file's reference, its key included ([RFC 0022, "How a field refers to a stored file"](0022-files-and-images.md#how-a-field-refers-to-a-stored-file)). Sets, links and references cannot. A set compares its elements by their bytes (RFC 0004), and a sealed value has different bytes each time it is written, so a set of sealed values could not tell two equal elements apart. A link must stay readable to resolve its target, and a reference points into another space, where its target's person has no key ([References into another space](#references-into-another-space)). Rich text and streams decide for themselves in their RFCs. The person as any field's value, such as an email address, instead of an object, was not taken: it ties the person key to a value that can change and is itself personal.
 - A field is personal from the version that adds it, or never (see [Refused](#refused)).
 
 The build cannot check that the person link is set when a personal field is written. The SDK refuses such a write with `noPerson`: sealing the value under no person would make it unerasable, and choosing a person would guess ([RFC 0009, "Personal fields"](0009-sdk-api.md#personal-fields)).
@@ -682,7 +683,7 @@ Every public name this RFC introduces or keeps, in one place. They are the first
 | `nc.links` | Links to many objects | RFC 0001 |
 | `nc.ref` | A reference to one object, which may live in another space | new |
 | `nc.richText` | Rich text, with the option `vocabulary` (`nodes`, `marks`) | RFC 0013 |
-| `nc.file` | A file, with the option `inline` (`true`: an inline file of at most 256 KiB in the log), basic value | RFC 0022 |
+| `nc.file` | A file, with the option `inline` (`true`: an inline file of at most 256 KiB in the log; without it, a stored file of up to 1 GiB at the relay), basic value | RFC 0022 |
 | `nc.stream` | A stream | reserved |
 | `nc.reach` | A computed function | RFC 0001, reserved |
 | `nc.view` | A view | RFC 0001, reserved |
@@ -748,6 +749,7 @@ It starts from the example in [RFC 0001, "The design in one page"](0001-nocentra
 - **2026-11-27 · An edge is unique per pair: its id is SHA-256 of `nocentraldb/edge`, the collection name and both ends, cut to 16 bytes.** ([decision](../../factory/decisions/2026-11-27-NOC-552-an-edge-is-unique-per-pair-its-id-is-sha-256-of-nocentraldb-edge-the-collection-name-and-both-ends-cut-to-16-bytes.md))
 - **2026-11-30 · `ncdb model check --against <base lock> [<new lock>]` checks a lock against a base lock by the additive-change rule, and reads no schema.** ([decision](../../factory/decisions/2026-11-30-NOC-704-model-check-against-compares-two-locks-by-the-core-successor-rule.md))
 - **2026-12-05 · `nc.file({ inline: true })` declares an inline file's field, type `ncdb/file` with the lock key `inline`, which may be personal.** ([decision](../../factory/decisions/2026-12-05-NOC-803-rfc-0004-0005-and-0009-gain-rfc-0022-s-inline-file-and-its-stored-file-once-that-is-built.md))
+- **2026-12-07 · `nc.file()` declares a stored file's field, type `ncdb/file` without `inline`, which may be personal.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 

@@ -24,6 +24,7 @@ It builds on the object model of [RFC 0002](0002-change-and-log-format.md) and [
 | Its links and references? | Links between objects moved together stay, and references between them are written with the new space. A link to an object left behind is cleared in the new space and counted; a reference to one keeps naming the old space. A link, or a reference in the same space, to the moved object reads `moved`, with the new space. A reference from another space follows the trace when the member holds the old space. |
 | Its personal fields? | Sealed again under a person key of the new space, for the same person id, so one erasure still finds every copy. The person's own object must move along or already be in the new space. They are built after the rest. |
 | Its rich-text fields? | Re-created in the new space: the mover writes the document its copy reads as one new rich-text update, under a client id of its own. The text, its marks and its nodes arrive; who wrote which part stays in the old space's log. |
+| Its files? | An inline file and a stored file's reference travel in the log, as every field's value does. The relay copies a stored file into the new space's file store under the same id, so the app neither downloads nor uploads it. |
 | Erasure? | An erasure that reaches both spaces shreds the person's key in each. A move erases nothing in the old space: the values it held stay sealed there under the old person key. |
 | What do the members of the old space keep? | Everything they received up to the move: the history and the state at the move, in their log. Their view shows the trace without fields. They receive no change made after the move. The move returns a notice that says so. |
 | Who may move? | A member that may write sealed changes in both spaces: a writer or an admin. |
@@ -190,6 +191,22 @@ So the move re-creates it. The mover reads the field's document as its copy hold
 - **Re-creating the document from its Markdown.** Simpler, but Markdown does not show every node and attribute, so the move would drop what it cannot show, against principle 3.
 - **Refusing to move an object whose rich-text field was written.** Nothing to design, but a note could never be shared alone, which is what this RFC is for.
 
+## Its files
+
+An object can hold files ([RFC 0022, "Moving and copying an object"](0022-files-and-images.md#moving-and-copying-an-object)): an inline file, whose bytes are the field's value in the log, and a stored file, whose reference is the field's value and whose bytes sit in the space's file store at the relay, beside the log.
+
+- **An inline file and a reference travel in the log,** as the current value of their fields, as a move carries every field. A personal one is sealed again under the person key of the new space, as [Its personal fields](#its-personal-fields) does for every personal field.
+- **A stored file is copied by the relay.** Before it writes the move, the SDK asks the relay with `file-copy` to copy each stored file the object holds into the new space's file store, under the same id ([RFC 0007, "Stored files"](0007-relay.md#stored-files)), so the reference, with its key, stays valid there. The app neither downloads nor uploads the file, and the mover need not hold it locally. The copy needs a current member of the old space and a writer of the new one, and counts against the new space's quota. The file stays in the old space's store.
+- **A move back** of a written file field is refused for now with `notAllowed`, as a written rich-text field is, until a move back writes only the difference (NOC-581). The old space's store already holds the file under the same id, so lifting the refusal needs no copy.
+- **An ad-hoc copy works the same way** ([RFC 0003, "Sub-agents get an ad-hoc space"](0003-keys-and-cryptography.md#sub-agents-get-an-ad-hoc-space)).
+- **An embed in rich text** names an object in its own space ([RFC 0013, "Files"](0013-rich-text.md#files)). When the document moves and the file's object does not, a member of the new space that is not a member of the old one sees the embed as not accessible, as it sees a reference into another space. An app moves the file's objects with the document.
+
+The relay copying the file shows it that the two spaces hold the same file.
+
+**Options not taken.**
+
+- **Sealing the file again under a new key in the new space.** It hides that link, but the mover would have to download and upload every original, up to 1 GiB each, which a phone moving a folder of notes cannot do.
+
 ## Erasure
 
 After the move, the person's data lives in two places: in the new space, sealed under the new person key, and in the old space's log, where every earlier value stays sealed under the old person key.
@@ -218,7 +235,7 @@ The old space's key does not rotate. Rotating would protect nothing: the members
 
 ## What the relay sees
 
-The relay sees two changes by one author, in two spaces, close together in time, and their sizes ([RFC 0002, "What the relay can see, and what it cannot"](0002-change-and-log-format.md#what-the-relay-can-see-and-what-it-cannot)). It may guess that something passed from one space to the other, as it may for a copy. It cannot see the object, its id, the move or `$movedFrom`, which are all inside sealed payloads. Sharing a note in a new space adds the new space's genesis and the add of each new member, which the relay reads as it reads every control change. The move adds no control change and nothing the relay must check.
+The relay sees two changes by one author, in two spaces, close together in time, and their sizes ([RFC 0002, "What the relay can see, and what it cannot"](0002-change-and-log-format.md#what-the-relay-can-see-and-what-it-cannot)). It may guess that something passed from one space to the other, as it may for a copy. It cannot see the object, its id, the move or `$movedFrom`, which are all inside sealed payloads. Sharing a note in a new space adds the new space's genesis and the add of each new member, which the relay reads as it reads every control change. The move adds no control change and nothing the relay must check. A stored file the object holds adds a `file-copy` before the move, which shows the relay that the two spaces hold the same file ([Its files](#its-files)).
 
 ## The SDK call and its notice
 
@@ -266,6 +283,7 @@ Stated plainly (principle 4):
 - **Later edits do not follow by themselves.** They stay in the old space until the app carries them over; a later rich-text edit cannot be carried over by the SDK at all.
 - **A rich-text field starts again at the move.** Its document arrives, but every item in the new space names the mover; who wrote which part stays in the old space. A written rich-text document cannot move back yet.
 - **References to a moved object do not follow by themselves.** A member that does not hold the old space reads a reference from another space to the moved object as `notAccessible` until a member of the referencing space writes it with the new space, for example with `space.references.follow`, which only a member that holds the old space can list the references for.
+- **A written file field cannot move back yet,** as a written rich-text field cannot.
 - **Old clients see the object as live** in the old space until they upgrade, and their edits there become later edits.
 
 ## Agreement with GENESIS.md
@@ -289,6 +307,7 @@ These tickets build the design:
 - **Personal fields in a move**, with the person-key entry in the new space and the test that one erasure reaches both spaces.
 - **Rich-text fields in a move and in an ad-hoc copy**, re-created under the mover's client id (NOC-539); carrying the document as it is, as an option per move, later (NOC-559).
 - **RFC 0015's user journey** says how to share a single note with a move.
+- **Files in a move**, with the relay's copy of each stored file, built with RFC 0022's stored files ([Its files](#its-files)).
 
 ## How this RFC relates to the others
 
@@ -303,7 +322,7 @@ It adds an operation to [RFC 0002](0002-change-and-log-format.md)'s format and [
 - **2026-11-27 · A move writes references among the moved objects with the new space, and keeps references to objects left behind.** ([decision](../../factory/decisions/2026-11-27-NOC-552-a-move-writes-references-among-the-moved-objects-with-the-new-space-and-keeps-references-to-objects-left-behind.md))
 - **2026-11-29 · A move gives an edge whose ends it rewrites the id its new ends derive; the trace keeps the old id.** ([decision](../../factory/decisions/2026-11-29-NOC-622-a-move-gives-an-edge-whose-ends-it-rewrites-the-id-its-new-ends-derive.md))
 - **2026-11-29 · A move refuses an object with a set plugin field until its plugin defines how its field moves, through an API RFC 0011 gains later (NOC-692).** ([decision](../../factory/decisions/2026-11-29-NOC-489-a-move-refuses-an-object-with-a-set-plugin-field-until-its-plugin-defines-how-its-field-moves.md))
-
+- **2026-12-07 · A move carries an object's files: the relay copies each stored file into the new space's store under the same id, and a written file field cannot move back yet.** ([decision](../../factory/decisions/2026-12-07-NOC-850-the-decided-rfcs-gain-rfc-0022-s-stored-file-as-rfc-0022-and-its-spike-give-it.md))
 
 ## History
 
