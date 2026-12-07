@@ -335,6 +335,9 @@ impl RelayStore for AwsStore {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send {
         self.run(move |aws| async move {
+            if controls::indexed(&aws).await? {
+                return controls::read_after(&aws, space, after, limit).await;
+            }
             read::read(&aws, space, after, limit, read::Filter::Controls).await
         })
     }

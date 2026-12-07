@@ -2,18 +2,21 @@
 //! [`CONTROLS_INDEX`], keyed by space id and `control_position`, which only
 //! a control item carries, so that the index holds the control items
 //! alone, every attribute projected. `keys` reads a space's control changes
-//! through it (`RelayStore::read_controls_until`) instead of reading every
-//! item of the log's range and filtering out the sealed ones.
+//! through it (`RelayStore::read_controls_until`), and so do the relay's own
+//! checks (`RelayStore::read_controls`, NOC-831), instead of reading every
+//! item of the log's range and filtering out the sealed ones: a cold Lambda
+//! container rebuilds a space's membership from about its control items.
 //!
 //! **Control numbers** (NOC-833 Q1). DynamoDB reads a global secondary
 //! index only eventually consistent, so the index may lack a control change
 //! the log holds. Every control item therefore also carries its dense
 //! control number per space, and each space's head item counts them, both
-//! written in the append's own transaction. A `keys` read sees from the
-//! numbers and the count where the index lags, reads the index once more
-//! after a short pause, and then reads the missing range from the log
-//! consistently ([`read_until`]). The relay's own checks read the log
-//! itself (`RelayStore::read_controls`).
+//! written in the append's own transaction. A read sees from the numbers
+//! and the count where the index lags and reads the missing range from the
+//! log consistently, so it holds every control change of its range. A
+//! `keys` read first reads the index once more after a short pause
+//! ([`read_until`]); a read for the relay's own checks reads the log at
+//! once ([`read_after`]).
 //!
 //! **The backfill** of a log written before the index and its numbers is
 //! in [`backfill`].
@@ -113,6 +116,44 @@ pub async fn read_until(
     until: Position,
     limit: u32,
 ) -> Result<Vec<Entry>, StoreError> {
+    read_range(aws, space, after, until, limit, Lag::ReadAgain).await
+}
+
+/// The control entries of `space` after `after`, at most `limit`, for the
+/// relay's own checks (NOC-831): read as [`read_until`] reads them, with
+/// no end to the range, so a cold start reads about the control items it
+/// returns instead of every item of the space's log. Where the numbers
+/// show the index lags, it reads the missing range from the log at once:
+/// the index lags only behind the newest appends, which a check usually
+/// asks for, so a second read of the index would only add its pause.
+pub async fn read_after(
+    aws: &Aws,
+    space: SpaceId,
+    after: Position,
+    limit: u32,
+) -> Result<Vec<Entry>, StoreError> {
+    read_range(aws, space, after, Position::MAX, limit, Lag::ReadLog).await
+}
+
+/// What a read does where the numbers show the index lags.
+#[derive(Clone, Copy)]
+enum Lag {
+    /// Reads the index once more after [`RETRY_AFTER`], then the log.
+    ReadAgain,
+    /// Reads the log.
+    ReadLog,
+}
+
+/// The control entries of `space` in `(after, until]`, at most `limit`:
+/// what a chunk before kept, then the index and the log's missing ranges.
+async fn read_range(
+    aws: &Aws,
+    space: SpaceId,
+    after: Position,
+    until: Position,
+    limit: u32,
+    lag: Lag,
+) -> Result<Vec<Entry>, StoreError> {
     // DynamoDB refuses a `BETWEEN` whose low end is above its high end.
     if after >= until || limit == 0 {
         return Ok(Vec::new());
@@ -124,16 +165,16 @@ pub async fn read_until(
     // goes on after it.
     if let Some((mut rows, next)) = aws.carry.take(space, after, until, limit) {
         if let Some(from) = next {
-            rows.extend(read_fresh(aws, space, from, until, limit - rows.len()).await?);
+            rows.extend(read_fresh(aws, space, from, until, limit - rows.len(), lag).await?);
         }
         return with_frames(aws, rows).await;
     }
-    let rows = read_fresh(aws, space, after, until, limit).await?;
+    let rows = read_fresh(aws, space, after, until, limit, lag).await?;
     with_frames(aws, rows).await
 }
 
-/// [`read_until`] without a kept rest: the index, a second read where it
-/// lags, and the log's missing ranges. The entries come with their frames
+/// [`read_range`] without a kept rest: the index, a second read where it
+/// lags and `lag` asks for one, and the log's missing ranges. The entries come with their frames
 /// still to load.
 async fn read_fresh(
     aws: &Aws,
@@ -141,6 +182,7 @@ async fn read_fresh(
     after: Position,
     until: Position,
     limit: usize,
+    lag: Lag,
 ) -> Result<Vec<(Entry, Frame)>, StoreError> {
     if after >= until || limit == 0 {
         return Ok(Vec::new());
@@ -167,7 +209,7 @@ async fn read_fresh(
     // fraction of a second, and a read of the log's missing range can cost
     // as much as the read the index saves: the index is read once more
     // first.
-    if !pass.gaps.is_empty() {
+    if !pass.gaps.is_empty() && matches!(lag, Lag::ReadAgain) {
         tokio::time::sleep(RETRY_AFTER).await;
         aws.probe.retried().await;
         pass = match index_pass(aws, space, after, until, limit).await? {
