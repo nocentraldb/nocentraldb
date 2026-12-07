@@ -39,6 +39,7 @@ use crate::store::{
 };
 
 mod admission;
+mod controls;
 mod pairing;
 mod schema;
 mod tokens;
@@ -376,14 +377,7 @@ impl RelayStore for SqliteStore {
         after: Position,
         limit: u32,
     ) -> Result<Vec<Entry>, StoreError> {
-        // The kind comes before the frame in a row, so SQLite skips a
-        // sealed row without reading its frame's overflow pages.
-        entries(
-            &self.connection(),
-            "SELECT position, change, accepted_at, author, kind, frame FROM log
-             WHERE space = ?1 AND position > ?2 AND kind = ?3 ORDER BY position LIMIT ?4",
-            params![space.0, int(after), int(Kind::CONTROL.0), i64::from(limit)],
-        )
+        controls::read(&self.connection(), space, after, limit)
     }
 
     async fn read_controls_until(
@@ -393,20 +387,7 @@ impl RelayStore for SqliteStore {
         until: Position,
         limit: u32,
     ) -> Result<Vec<Entry>, StoreError> {
-        entries(
-            &self.connection(),
-            "SELECT position, change, accepted_at, author, kind, frame FROM log
-             WHERE space = ?1 AND position > ?2 AND position <= ?3 AND kind = ?4
-             ORDER BY position LIMIT ?5",
-            params![
-                space.0,
-                int(after),
-                // A bound past every position SQLite stores reads to the end.
-                int(until.min(i64::MAX as u64)),
-                int(Kind::CONTROL.0),
-                i64::from(limit)
-            ],
-        )
+        controls::read_until(&self.connection(), space, after, until, limit)
     }
 
     async fn read_bounded(

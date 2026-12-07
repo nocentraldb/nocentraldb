@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeIdsIsAList",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "ids is a list of object ids",
+  "when": "The bridge, on a request from the TypeScript SDK: space.version given ids that are not such a list."
+}

@@ -461,3 +461,35 @@ version = "0.1.0"
   assert.equal(r.status, 0, r.stderr);
   assert.equal(read(dir, "crates/b/tests/app/Cargo.lock"), appLock);
 });
+
+test("a nested workspace's Cargo.lock under scripts/, like the first-sync benchmark's, follows the version of the root crates it uses (NOC-822)", (t) => {
+  const bench = "scripts/bench/x";
+  const benchLock = `version = 4
+
+[[package]]
+name = "b"
+version = "0.1.0"
+
+[[package]]
+name = "bench"
+version = "0.0.0"
+dependencies = [
+ "b",
+]
+`;
+  const dir = fixture(t, {
+    "Cargo.toml": CARGO,
+    "Cargo.lock": LOCK,
+    "crates/b/Cargo.toml": crate("b"),
+    [`${bench}/Cargo.lock`]: benchLock,
+  });
+  const r = run(dir, "0.2.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(
+    lockVersions(read(dir, `${bench}/Cargo.lock`)),
+    new Map([
+      ["b", "0.2.0"],
+      ["bench", "0.0.0"],
+    ]),
+  );
+});
