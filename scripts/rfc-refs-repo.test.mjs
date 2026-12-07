@@ -100,7 +100,7 @@ const mutants = {
   "a ticket id loses its prefix": [
     replace(
       SIDECAR,
-      '"The member is a device: an agent runs the Rust SDK or the MCP server" → ticket NOC-817',
+      '"The member is a device: an agent runs the Rust SDK or the MCP server" → decision 2026-12-06-NOC-817-forty-seven-statements-of-rfc-0020-are-decided-as-written.md',
       '"The member is a device: an agent runs the Rust SDK or the MCP server" → ticket 669',
     ),
     /unknown reference "ticket 669"|ticket 669 is not of the form NOC-<number>/,
