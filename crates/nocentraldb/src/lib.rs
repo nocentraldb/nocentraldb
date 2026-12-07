@@ -138,7 +138,7 @@ mod tx;
 mod value;
 mod view_report;
 
-pub use account::{AccountOrigin, Removed};
+pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use causal::{Order, Version};
 pub use changes::{Change, Changes};

@@ -18,12 +18,24 @@ fn device() -> Db {
     open(OpenOptions::new(LOCK).in_memory())
 }
 
+fn pair(device: &Db, new: &Db, kind: PairKind) {
+    let invitation = now(new.invitation()).to_string().parse().unwrap();
+    let paired = now(device.account().pair(kind, &invitation)).unwrap();
+    let answer: PairingAnswer = paired.answer.to_string().parse().unwrap();
+    now(new.account().complete_pairing(&answer)).unwrap();
+}
+
 #[test]
 fn a_signature_verifies_against_the_accounts_identity() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"challenge 1").unwrap();
-    assert!(verify_account_signature(&identity, CONTEXT, b"challenge 1", &signature));
+    assert!(verify_account_signature(
+        &identity,
+        CONTEXT,
+        b"challenge 1",
+        &signature
+    ));
 }
 
 #[test]
@@ -31,23 +43,40 @@ fn a_signature_fails_under_another_context_other_bytes_or_another_identity() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"challenge 1").unwrap();
-    assert!(!verify_account_signature(&identity, "nexflow.it/other", b"challenge 1", &signature));
-    assert!(!verify_account_signature(&identity, CONTEXT, b"challenge 2", &signature));
+    assert!(!verify_account_signature(
+        &identity,
+        "nexflow.it/other",
+        b"challenge 1",
+        &signature
+    ));
+    assert!(!verify_account_signature(
+        &identity,
+        CONTEXT,
+        b"challenge 2",
+        &signature
+    ));
     let other = device().account().identity().unwrap();
-    assert!(!verify_account_signature(&other, CONTEXT, b"challenge 1", &signature));
+    assert!(!verify_account_signature(
+        &other,
+        CONTEXT,
+        b"challenge 1",
+        &signature
+    ));
 }
 
 #[test]
 fn every_device_of_the_account_signs_for_the_same_identity() {
     let laptop = device();
     let phone = open(OpenOptions::new(LOCK).in_memory().pairing());
-    let invitation = now(phone.invitation()).to_string().parse().unwrap();
-    let paired = now(laptop.account().pair(PairKind::Device, &invitation)).unwrap();
-    let answer: PairingAnswer = paired.answer.to_string().parse().unwrap();
-    now(phone.account().complete_pairing(&answer)).unwrap();
+    pair(&laptop, &phone, PairKind::Device);
     let identity = laptop.account().identity().unwrap();
     let signature = phone.account().sign(CONTEXT, b"from the phone").unwrap();
-    assert!(verify_account_signature(&identity, CONTEXT, b"from the phone", &signature));
+    assert!(verify_account_signature(
+        &identity,
+        CONTEXT,
+        b"from the phone",
+        &signature
+    ));
 }
 
 #[test]
@@ -74,7 +103,9 @@ fn bytes_above_the_limit_are_invalid_value_and_the_message_holds_none_of_them() 
 #[test]
 fn a_database_without_the_account_key_is_not_allowed_to_sign() {
     let waiting = open(OpenOptions::new(LOCK).in_memory().pairing());
-    let agent = open(OpenOptions::new(LOCK).in_memory().agent());
+    // An agent paired into an account holds a certificate, not the key.
+    let agent = open(OpenOptions::new(LOCK).in_memory().pairing().agent());
+    pair(&device(), &agent, PairKind::Agent);
     let sub_agent = open(OpenOptions::new(LOCK).in_memory().sub_agent());
     for db in [&waiting, &agent, &sub_agent] {
         let error = db.account().sign(CONTEXT, b"x").unwrap_err();
@@ -87,10 +118,22 @@ fn verification_answers_false_for_input_out_of_form() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"x").unwrap();
-    assert!(!verify_account_signature("not hex", CONTEXT, b"x", &signature));
-    assert!(!verify_account_signature(&identity[2..], CONTEXT, b"x", &signature));
+    assert!(!verify_account_signature(
+        "not hex", CONTEXT, b"x", &signature
+    ));
+    assert!(!verify_account_signature(
+        &identity[2..],
+        CONTEXT,
+        b"x",
+        &signature
+    ));
     assert!(!verify_account_signature(&identity, CONTEXT, b"x", &[]));
-    assert!(!verify_account_signature(&identity, CONTEXT, b"x", &signature[1..]));
+    assert!(!verify_account_signature(
+        &identity,
+        CONTEXT,
+        b"x",
+        &signature[1..]
+    ));
     assert!(!verify_account_signature(&identity, "", b"x", &signature));
 }
 
