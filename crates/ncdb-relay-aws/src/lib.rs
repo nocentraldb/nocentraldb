@@ -165,6 +165,8 @@ pub(crate) struct Aws {
     pub indexed: AtomicBool,
     /// What a test watches of the reads of the control-only index.
     pub probe: controls::Probe,
+    /// What one `keys` answer's chunk read from the log for the next.
+    pub carry: controls::Carry,
 }
 
 /// A handle on the AWS backend. Its `Debug` output shows only the names.
@@ -198,6 +200,7 @@ impl AwsStore {
                 names,
                 indexed: AtomicBool::new(false),
                 probe: controls::Probe::default(),
+                carry: controls::Carry::default(),
             }),
             runtime,
         }

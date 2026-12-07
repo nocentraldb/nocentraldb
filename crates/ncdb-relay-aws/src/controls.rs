@@ -130,6 +130,11 @@ pub async fn read_until(
         return Ok(Vec::new());
     }
     let limit = limit as usize;
+    // The rest of a range an earlier chunk of the same answer read from
+    // the log: it is served from there, without the index or the log.
+    if let Some(rows) = aws.carry.take(space, after, until, limit) {
+        return with_frames(aws, rows).await;
+    }
     let mut pass = match index_pass(aws, space, after, until, limit).await? {
         Some(pass) => pass,
         // A space of a log written before the numbers: the log itself, as
@@ -149,6 +154,7 @@ pub async fn read_until(
         };
     }
     let mut rows = pass.rows;
+    let read_log = !pass.gaps.is_empty();
     for (from, to) in pass.gaps {
         let read = log_range(aws, space, from, to, u32::MAX).await?;
         aws.probe.read_log(read.len());
@@ -157,8 +163,81 @@ pub async fn read_until(
             rows.insert(position, (entry, frame));
         }
     }
-    let rows: Vec<(Entry, Frame)> = rows.into_values().take(limit).collect();
+    let mut rows: Vec<(Entry, Frame)> = rows.into_values().collect();
+    let rest = rows.split_off(rows.len().min(limit));
+    // What the log gave past `limit` is kept for the next chunk of the
+    // same answer, which asks after the last position this one returns:
+    // one answer reads the index a second time, and each log position, at
+    // most once. An empty rest is kept too, so that the next chunk ends
+    // the range instead of finding the same lag again.
+    if read_log && let Some((last, _)) = rows.last() {
+        aws.carry.keep(space, last.position, until, rest);
+    }
     with_frames(aws, rows).await
+}
+
+/// What a chunk that read the log keeps of its range for the next chunk
+/// of the same answer: the entries past its `limit`, and where that chunk
+/// will ask from. A request that does not continue it drops it, and so
+/// does time: an answer reads its chunks one after the other at once.
+#[derive(Default)]
+pub(crate) struct Carry {
+    held: Mutex<Option<Held>>,
+}
+
+struct Held {
+    space: SpaceId,
+    after: Position,
+    until: Position,
+    rest: std::collections::VecDeque<(Entry, Frame)>,
+    at: std::time::Instant,
+}
+
+/// How long a kept rest serves the next chunk.
+const CARRY_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl Carry {
+    fn keep(&self, space: SpaceId, after: Position, until: Position, rest: Vec<(Entry, Frame)>) {
+        let held = Held {
+            space,
+            after,
+            until,
+            rest: rest.into(),
+            at: std::time::Instant::now(),
+        };
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
+    }
+
+    /// The next `limit` entries of the rest a chunk kept, when this read
+    /// continues it: the same space and range end, from where that chunk
+    /// stopped.
+    fn take(
+        &self,
+        space: SpaceId,
+        after: Position,
+        until: Position,
+        limit: usize,
+    ) -> Option<Vec<(Entry, Frame)>> {
+        let mut guard = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let mut held = guard.take()?;
+        let continues = held.space == space
+            && held.after == after
+            && held.until == until
+            && held.at.elapsed() < CARRY_FOR;
+        if !continues {
+            return None;
+        }
+        let taken: Vec<(Entry, Frame)> = (0..limit).map_while(|_| held.rest.pop_front()).collect();
+        // A chunk that took `limit` entries leaves the next one to ask
+        // again, also when nothing is left, so that it ends the range.
+        if taken.len() == limit
+            && let Some((last, _)) = taken.last()
+        {
+            held.after = last.position;
+            *guard = Some(held);
+        }
+        Some(taken)
+    }
 }
 
 /// A hook a test runs between the two reads of the index.
