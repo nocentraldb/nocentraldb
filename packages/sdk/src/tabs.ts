@@ -465,9 +465,9 @@ export const tabCore = async (
       void takeOver();
       return holding;
     }).catch(() => {
-        // Aborted: this tab closed, or was hidden with nothing to send.
-        if (queued === wait) queued = undefined;
-      });
+      // Aborted: this tab closed, or was hidden with nothing to send.
+      if (queued === wait) queued = undefined;
+    });
   }
 
   /** Stops waiting for the lock while this tab is hidden and has nothing to send. */
