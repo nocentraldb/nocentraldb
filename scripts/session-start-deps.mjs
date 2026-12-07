@@ -22,6 +22,13 @@
 // the gates build or test. The config lives only as long as the container,
 // so local builds and CI keep the workspace's profile. Writing it is silent;
 // a cargo config the script did not write is kept, and the script says so.
+//
+// It also fetches origin's main (NOC-873). The clone's origin/main can stand
+// where the environment's snapshot left it, behind HEAD, and
+// `repo:test-changes` and `repo:format-changes` compare the branch with
+// origin/main; a stale one counts other tickets' changes against the branch.
+// A checkout without an origin is left alone; a failed fetch is reported,
+// with the command to run by hand.
 // The hook runs this file with `node -e`, so it imports nothing local.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -46,6 +53,7 @@ debug = 0
 
 if (process.env.CLAUDE_CODE_REMOTE !== "true") process.exit(0);
 writeCargoConfig();
+fetchMain();
 if (!existsSync(LOCKFILE)) process.exit(0);
 
 const hash = createHash("sha256").update(readFileSync(LOCKFILE)).digest("hex");
@@ -88,4 +96,18 @@ function writeCargoConfig() {
   } catch (error) {
     console.log(`${NAME}: could not write ${path} (${error.message}).`);
   }
+}
+
+function fetchMain() {
+  const origin = spawnSync("git", ["remote", "get-url", "origin"]);
+  if (origin.status !== 0) return;
+  const run = spawnSync("git", ["fetch", "--quiet", "origin", "main"], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (run.status === 0) return;
+  const reason = run.error ? run.error.message : `exit code ${run.status}`;
+  console.log(
+    `${NAME}: could not fetch origin/main (${reason}); \`repo:test-changes\` may count other tickets' changes. Run \`git fetch origin main\` before \`pnpm gates\`.`,
+  );
 }
