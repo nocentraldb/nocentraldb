@@ -2,27 +2,18 @@
 // base branch `main` and a branch `pr` with the pull request's commit on top.
 // It asserts which changes count as a format change (a file that defines a
 // format, or a line of SQL DDL or a format's version in a file that holds
-// more than the format), that a pull request with one fails without the
-// label `format`, and that the list in lib/format-files.mjs names files that
-// exist and still hold what puts them on it.
+// more than the format), and that a pull request whose label `format` and
+// format changes disagree fails. scripts/format-files.test.mjs tests the
+// list itself.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FORMAT_FILES, LINE_RULES, matches } from "./lib/format-files.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..");
 const script = join(here, "check-format-files.mjs");
 const fixtures = [];
 after(() => {
@@ -224,30 +215,6 @@ test("a checkout without origin/main compares nothing and says so", () => {
 
 test("a usage error exits 2", () => {
   assert.equal(run(repo({}, {}), ["--nope"]).status, 2);
-});
-
-test("every file on the list exists, and every file a line rule names holds such a line", () => {
-  for (const path of FORMAT_FILES) {
-    assert.ok(existsSync(join(root, path)), `${path} does not exist`);
-  }
-  for (const rule of LINE_RULES) {
-    assert.ok(rule.paths.length > 0, rule.why);
-    for (const path of rule.paths) {
-      assert.ok(existsSync(join(root, path)), `${path} does not exist`);
-      const text = readFileSync(join(root, path), "utf8");
-      assert.ok(
-        text.split("\n").some((line) => rule.line.test(line)),
-        `${path} holds no ${rule.why}`,
-      );
-    }
-  }
-});
-
-test("matches names the files on the list and no other", () => {
-  assert.ok(matches(SCHEMA));
-  assert.ok(matches("infra/aws/src/relay.ts"));
-  assert.ok(!matches(OTHER));
-  assert.ok(!matches(`x/${SCHEMA}`));
 });
 
 test("a removed or added line that looks like a diff header is a changed line", () => {

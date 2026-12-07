@@ -139,3 +139,6 @@ export function formatChanges(diff) {
   }
   return out;
 }
+
+/** Files with a format marker that define no format, each with why. */
+export const MARKER_EXCEPTIONS = {};
