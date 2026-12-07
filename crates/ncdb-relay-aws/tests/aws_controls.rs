@@ -1,10 +1,10 @@
 //! The control-only index of the AWS backend (NOC-660): `log`'s global
 //! secondary index `controls` holds the control items alone, each with its
 //! dense control number, and the head item counts them (NOC-833 Q1).
-//! `keys` reads through the index once the backfill is done, and where the
-//! numbers it reads have a hole, or end below the count, it reads the
-//! missing range from the log consistently, so an answer holds every
-//! control change however far the index lags. Ignored unless an AWS
+//! `keys` and the relay's own checks (NOC-831) read through the index once
+//! the backfill is done, and where the numbers they read have a hole, or end
+//! below the count, they read the missing range from the log consistently,
+//! so a read holds every control change however far the index lags. Ignored unless an AWS
 //! Emulator runs on this machine (docs/aws-emulator.md); the CI job
 //! `aws-emulator` runs them.
 
@@ -84,9 +84,9 @@ fn new_tables_have_the_index_and_the_keys_read_goes_through_it() {
     let through_index = block_on(store.read_controls_until(space(1), 0, 9, 64)).unwrap();
     assert_eq!(positions(&through_index), [1, 4, 7, 9]);
     assert_eq!(through_index[0].frame, 1u32.to_be_bytes().repeat(4));
-    // The relay's own checks read the log itself.
-    let consistent = block_on(store.read_controls(space(1), 0, 64)).unwrap();
-    assert_eq!(positions(&consistent), [1, 4, 7]);
+    // The relay's own checks read through it too (NOC-831).
+    let checks = block_on(store.read_controls(space(1), 0, 64)).unwrap();
+    assert_eq!(positions(&checks), [1, 4, 7, 9]);
     // The range and the limit bound the read.
     let bounded = block_on(store.read_controls_until(space(1), 1, 6, 64)).unwrap();
     assert_eq!(positions(&bounded), [4]);

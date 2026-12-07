@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ncdb_core::change::{Change, Kind, Payload};
+use ncdb_core::change::{Change, Kind, Payload, PayloadTips};
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Hlc;
 use ncdb_core::field_op;
@@ -111,10 +111,12 @@ pub fn pool() -> &'static Pool {
     })
 }
 
-/// Carol's checks, which count every change they open.
+/// Carol's checks, which count every change they open, and apart from
+/// that the changes whose payload they decode whole (NOC-855).
 pub struct Counting {
     pub checks: SealChecks,
     pub opened: Cell<usize>,
+    pub whole: Cell<usize>,
 }
 
 impl Counting {
@@ -123,12 +125,18 @@ impl Counting {
         Counting {
             checks: SealChecks::new(pool().space, space::key(CAROL)),
             opened: Cell::new(0),
+            whole: Cell::new(0),
         }
     }
 
     /// How many changes they opened since the last call.
     pub fn take_opened(&self) -> usize {
         self.opened.replace(0)
+    }
+
+    /// How many payloads they decoded whole since the last call.
+    pub fn take_whole(&self) -> usize {
+        self.whole.replace(0)
     }
 }
 
@@ -147,7 +155,13 @@ impl Checks for Counting {
 
     fn open(&self, change: &Change) -> Result<Payload, Stop> {
         self.opened.set(self.opened.get() + 1);
+        self.whole.set(self.whole.get() + 1);
         self.checks.open(change)
+    }
+
+    fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
+        self.opened.set(self.opened.get() + 1);
+        self.checks.open_tips(change)
     }
 
     fn add_control(&mut self, change: &Change) {
