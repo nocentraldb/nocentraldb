@@ -20,3 +20,6 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/keys/",
   "crates/nocentraldb/src/account/renew.rs",
 ];
+
+export const CRYPTO_EXCEPTIONS = {};
+export const reserved = (_path) => false;

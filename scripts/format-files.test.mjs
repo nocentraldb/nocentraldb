@@ -46,7 +46,7 @@ test("matches names the files on the list, and every file under a listed directo
   assert.ok(!matches("crates/ncdb-core/src/model_lock"));
 });
 
-test("the formats the first design review of #686 named are on the list", () => {
+test("the formats the design review of #686 named are on the list", () => {
   for (const path of [
     "crates/ncdb-core/src/envelope.rs",
     "crates/ncdb-core/src/seal.rs",
@@ -65,6 +65,13 @@ test("the formats the first design review of #686 named are on the list", () => 
     "crates/ncdb-core/src/rich_text/update.rs",
     "crates/ncdb-core/src/ids.rs",
     "crates/ncdb-relay-aws/src/item.rs",
+    // Round 2 of the review.
+    "crates/ncdb-core/src/recovery/bip39-english.txt",
+    "crates/ncdb-core/src/fingerprint_words.rs",
+    "crates/ncdb-core/src/fingerprint_words/pgp-word-list.txt",
+    "crates/ncdb-relay-lambda/src/event.rs",
+    "crates/ncdb-relay-lambda/src/s3.rs",
+    "crates/ncdb-relay-server/src/http.rs",
   ]) {
     assert.ok(matches(path), `${path} is not on the list`);
   }
