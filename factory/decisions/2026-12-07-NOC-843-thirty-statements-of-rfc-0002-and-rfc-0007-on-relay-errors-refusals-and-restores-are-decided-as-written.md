@@ -1,0 +1,36 @@
+# 2026-12-07 · NOC-843 · Thirty statements of RFC 0002 and RFC 0007 on relay errors, refusals and restores that no decision stated are decided as written
+
+- Decided by: Carsten, 2026-12-07, on NOC-843 (option 1, "Ich stimme allem zu")
+- Why: the design review of NOC-818's change (#684) found statements in the sections it touches that rest on no decision, or on one that states only part of them. Most describe what the relays and the SDK already do. They are decided as the RFCs state them:
+  - a. RFC 0002, "A change the relay refuses after the member folded it": the member then checks the change again from step 3 with the control changes it holds;
+  - b. same section: members that sync only through the relay never receive a refused change;
+  - c. RFC 0007, "The errors": an error names the code, and for a rejected frame its position in the push;
+  - d. `unsupported_version`: upgrade, and keep working in island mode;
+  - e. `unknown_space`: the relay holds no log for this space id; create the space, or check the id;
+  - f. `space_exists`: a space-creating change names a space the relay already holds; choose a new space id;
+  - g. `not_allowed`: the member may not create spaces on this relay, or the relay does not take the admission of an `admit`; the SDK reports it;
+  - h. `malformed`: report it as a bug, and never retry the same bytes;
+  - i. `too_large`: the frame exceeds the largest frame the relay accepts; the SDK reports it and the change stays local; the SDK's own writes never meet it, since it splits or refuses a write above the limit;
+  - j. `bad_signature`, `author_not_member` and `membership_rule`: record the relay's refusal and check the change again; push it to this relay again only once the member's own fold newly accepts it after a control change arrived;
+  - k. `epoch_changed`: the cursor belongs to an earlier relay epoch, for example after a restore;
+  - l. `bad_record`: a record with no person-key entry of its generation and record hash, one naming a person-key id a shred entry destroyed, or one that would replace a record whose generation it does not descend from; report it as a bug, and never retry the same record;
+  - m. `compacted`: the cursor points before a range moved into the archive; fetch the archive, then pull from its end;
+  - n. `bad_cursor`: the cursor is negative or above the head; pull from 0 or from the last confirmed position;
+  - o. `unavailable`: the backend failed or timed out;
+  - p. the member checks a refused change again against its own control changes;
+  - q. "Restores and the relay epoch", step 1: the restore procedure draws a new epoch, and the relay refuses every request until it has done so;
+  - r. step 2: the relay re-applies the effects of every accepted shred entry in the restored log;
+  - s. step 3: each member sees the new epoch in `welcome`, or gets `epoch_changed` on a `pull` or `subscribe`, and folds nothing new twice, because it recognises changes by their ids;
+  - t. step 3: it pushes every change the relay lacks, in its local order, its own and those it received from others, and the relay gives each change a position in the new epoch;
+  - u. step 4: shred entries appended after the restore point come back in step 3, and their effects delete the restored person-key records again;
+  - v. until a member that holds a lost shred entry reconnects, the relay serves the person-key record it deleted, wrapped under a space key;
+  - w. a restore costs every member a full pull of every space it belongs to, about the size of the log, once;
+  - x. the same procedure applies to any loss of appends, not only to a restore;
+  - y. point-in-time recovery costs about 0.20 USD a month for a small team;
+  - z1. "The errors": an error carries its code at key 3, and at key 4 an optional retry-after in seconds;
+  - z2. `malformed`: also a frame that is not well-formed or not canonical CBOR;
+  - z3. `author_not_member`: the author holds no grant that writes under the change's generation, or the change's author sequence lies above the cutoff of a revocation;
+  - z4. `rate_limited`: the member or the space exceeded its quota;
+  - z5. `unavailable` and `rate_limited`: the relay appended nothing.
+- Instead of: deciding them except named points, each named point getting its own ticket (option 2).
+- Topics: rfc-0007, rfc-0002, relay, errors, restore
