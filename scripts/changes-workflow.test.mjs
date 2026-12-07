@@ -25,7 +25,7 @@
 // test-change check runs on HEAD^1..HEAD and reads the trailers from the PR's
 // own commits. scripts/changes-workflow-merge-queue.test.mjs runs these steps
 // against a fixture queue commit.
-// The format check (NOC-835) runs right before the test-change check, after
+// The format check (NOC-835) runs right before the RFC history check, after
 // a failed step too: a pull request that changes a format file without the
 // label `format`, or carries it without one, fails. The labels come from
 // the event, and in the merge queue from the PR step, which reads them
@@ -565,11 +565,14 @@ const checks = [
     },
   },
   {
-    name: "runs the format check right before the test-change check, on HEAD^1..HEAD with the PR's labels, after a failed step too",
+    name: "runs the format check right before the RFC history check, on HEAD^1..HEAD with the PR's labels, after a failed step too",
     check: (ctx) => {
       const index = formatStep(ctx);
       const step = steps(ctx)[index];
-      assert.equal(index, testChangesStep(ctx) - 1, "it is not right before");
+      const rfcHistory = at(ctx, (s) =>
+        String(s.run).includes("check-rfc-history.mjs"),
+      );
+      assert.equal(index, rfcHistory - 1, "it is not right before");
       assert.deepEqual(step.env, FORMAT_ENV);
       assert.equal(step.run, FORMAT_RUN);
       assert.equal(step.if, gh("!cancelled()"));
@@ -629,7 +632,7 @@ const checks = [
       "never reads the label": (ctx) =>
         ctx.doc.setIn(
           [...STEPS, prStep(ctx), "run"],
-          PR_STEP.run.replace(/skip=.*\n.*\n$/, ""),
+          PR_STEP.run.replace(/skip=.*\n.*\n/, ""),
         ),
       "runs after the baseline": (ctx) => {
         const list = ctx.doc.getIn(STEPS);

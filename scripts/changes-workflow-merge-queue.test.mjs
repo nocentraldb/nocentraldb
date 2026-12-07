@@ -11,7 +11,7 @@
 //
 // `gh` is replaced by a script on PATH that answers the one API call the PR
 // step makes with the labels a test gives; it runs the step's --jq filter
-// through jq. The PR's head is published under refs/pull/<number>/head of a
+// through jq -r, which prints a text raw, as `gh api --jq` does. The PR's head is published under refs/pull/<number>/head of a
 // remote `origin` that is the fixture repository itself.
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -87,7 +87,7 @@ const fakeGh = (t, labels) => {
     `#!/bin/bash
 [ "$1 $2 $3" = "api repos/${REPOSITORY}/pulls/${NUMBER} --jq" ] || { echo "unexpected: gh $*" >&2; exit 1; }
 [ -n "$GH_TOKEN" ] || { echo "no GH_TOKEN" >&2; exit 1; }
-printf '%s' '${pull}' | jq "$4"
+printf '%s' '${pull}' | jq -r "$4"
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);

@@ -53,6 +53,12 @@
 # pull request the step writes the event's body to a file, passed through env, never into
 # the script; in the merge queue the step `pr` fetches it through the API.
 #
+# Format changes (NOC-835): the step before RFC history fails a pull request
+# that changes a file or line scripts/lib/format-files.mjs lists without the
+# label `format`, or carries the label without one. It runs after a failed
+# step too. The labels come from the event; in the merge queue the step `pr`
+# reads them through the same API call it makes for skip-changes.
+#
 # scripts/changes-workflow.test.mjs asserts these rules by structure;
 # scripts/changes-workflow-merge-ref.test.mjs and
 # scripts/changes-workflow-merge-queue.test.mjs run the steps that pick the
@@ -123,6 +129,8 @@ jobs:
           skip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq 'any(.labels[]; .name == "skip-changes")')
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '[.labels[].name] | join(",")')
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"
       - name: Base for the Rust API
         id: base-worktree
         env:
@@ -179,6 +187,11 @@ jobs:
           SKIP: ${{ (contains(github.event.pull_request.labels.*.name, 'skip-changes') || steps.pr.outputs.skip == 'true') && '--skip' || '' }}
           BREAKING: ${{ (steps.semver.outcome == 'failure' || steps.api.outputs.breaking == 'true') && '--require-breaking' || '' }}
         run: node scripts/release/check-fragments.mjs --base HEAD^1 --head HEAD $SKIP $BREAKING
+      - name: Format label
+        if: ${{ !cancelled() }}
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') || steps.pr.outputs.labels }}
+        run: node scripts/check-format-files.mjs --base HEAD^1 --head HEAD --labels "$LABELS"
       - name: RFC history
         if: ${{ !cancelled() }}
         env:
