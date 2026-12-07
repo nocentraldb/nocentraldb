@@ -8,7 +8,7 @@ It builds on the pairing of [RFC 0010](0010-accounts.md) and the relay protocol 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0019 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-12-01. Every choice it makes beyond the decided RFCs is decided as this text states it ([Decisions](#decisions)). Nothing of it is built yet: the [follow-up tickets](#follow-up-tickets) build it, and the fingerprint's words can be built on their own, before the mailbox.
+**Status.** Decided, 2026-12-01. Every choice it makes beyond the decided RFCs is decided as this text states it ([History](#history)). Nothing of it is built yet: the [follow-up tickets](#follow-up-tickets) build it, and the fingerprint's words can be built on their own, before the mailbox.
 
 **At 0.1.** Not built. Release 0.1 pairs with two codes only, an invitation and an answer that the app carries between the devices, and shows fingerprints as 60 digits only.
 
@@ -392,23 +392,6 @@ The RFC tests in `scripts/` check this file's form: its status and what 0.1 buil
 ## How this RFC relates to the others
 
 It carries [RFC 0010](0010-accounts.md)'s invitation and pairing answer through the relay of [RFC 0007](0007-relay.md), adding messages, checks and a table to it; it derives and seals with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and adds formats to it; it serves only the accounts a relay admits under [RFC 0015](0015-relay-admission.md); it adds calls to [RFC 0009](0009-sdk-api.md); and it shows the fingerprints of RFC 0010 in a second form.
-
-## Decisions
-
-- **2026-11-28 · A pairing request is sealed to one mailbox key per account, derived from the account key and signed by it.** ([decision](../../factory/decisions/2026-11-28-NOC-596-a-pairing-request-is-sealed-to-one-mailbox-key-per-account-derived-from-the-account-key.md))
-- **2026-11-28 · Devices and agents pair through the mailbox, and a device's answer carries the account key past the relay, sealed.** ([decision](../../factory/decisions/2026-11-28-NOC-597-devices-and-agents-pair-through-the-mailbox-and-a-device-s-answer-carries-the-account-key-past-the-relay-sealed.md))
-- **2026-11-28 · A fingerprint shows as 32 words of the PGP word list, one per byte of its full digest, beside its 60 digits.** ([decision](../../factory/decisions/2026-11-28-NOC-600-a-fingerprint-shows-as-32-words-of-the-pgp-word-list-beside-its-60-digits.md))
-- **2026-11-28 · The relay's pairing messages carry sealed requests of 317 bytes and answers of 398, with two new error codes.** ([decision](../../factory/decisions/2026-11-28-NOC-602-the-relay-s-pairing-messages-carry-fixed-sealed-sizes-and-two-new-error-codes.md))
-- **2026-11-28 · Any authenticated connection may post a pairing request, and the relay keeps a mailbox only for accounts it serves.** ([decision](../../factory/decisions/2026-11-28-NOC-598-any-authenticated-connection-may-post-a-pairing-request-and-the-relay-keeps-mailboxes-only-for-accounts-it-serves.md))
-- **2026-11-28 · A pairing request lives 10 minutes, and a mailbox holds at most eight, one per member.** ([decision](../../factory/decisions/2026-11-28-NOC-599-a-pairing-request-lives-10-minutes-and-a-mailbox-holds-at-most-eight-one-per-member.md))
-- **2026-11-28 · The SDK pairs through the mailbox with requestPairing and pairingRequests, and shows the words as fingerprintWords and Fingerprint::words().** ([decision](../../factory/decisions/2026-11-28-NOC-601-the-sdk-pairs-through-the-mailbox-with-requestpairing-and-pairingrequests.md))
-- **2026-11-28 · One scan of the invitation, with the answer through the mailbox, is a third way to pair.** ([decision](../../factory/decisions/2026-11-28-NOC-607-one-scan-with-the-answer-through-the-mailbox-is-a-third-way-to-pair.md))
-- **2026-11-28 · A request without a scan is accepted only with two of the new device's fingerprint words typed back.** ([decision](../../factory/decisions/2026-11-28-NOC-607-a-request-without-a-scan-is-accepted-only-with-two-fingerprint-words-typed-back.md))
-- **2026-11-28 · The one-scan way pairs with waitForPairing on the new device and pairThroughRelay on the account's device.** ([decision](../../factory/decisions/2026-11-28-NOC-610-the-one-scan-way-pairs-with-waitforpairing-and-pairthroughrelay.md))
-- **2026-12-01 · The statements no earlier decision named, or named without their detail, are decided as this text states them.** ([decision](../../factory/decisions/2026-12-01-NOC-720-rfc-0019s-remaining-statements-are-decided-as-drafted.md))
-- **2026-12-04 · A pairing request or answer whose length field points past its padded plaintext, or whose padding is not zero, does not open.** ([decision](../../factory/decisions/2026-12-04-NOC-746-a-pairing-seal-whose-length-field-points-past-its-padding-or-whose-padding-is-not-zero-does-not-open.md))
-- **2026-12-04 · A device holds one pairing request or wait at a time, and `pairThroughRelay` keeps the new member in the spaces when the wait is gone.** ([decision](../../factory/decisions/2026-12-04-NOC-733-a-device-holds-one-pairing-request-or-wait-at-a-time-and-pair-through-relay-keeps-the-member-added-when-the-wait-is-gone.md))
-- **2026-12-05 · A follower may receive a pairing request before the follow's `ok`, and the same request twice; a client keys requests by their id.** ([decision](../../factory/decisions/2026-12-05-NOC-807-a-follower-may-receive-a-pairing-request-before-its-ok-and-the-same-request-twice.md))
 
 ## History
 

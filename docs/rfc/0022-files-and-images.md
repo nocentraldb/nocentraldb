@@ -388,10 +388,6 @@ The build will be tested as every field type and relay request is: the convergen
 
 It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and its personal value, stores them beside [RFC 0007](0007-relay.md)'s log in its S3 bucket, merges a file's value as [RFC 0004](0004-merge-rules-basic-types.md)'s basic value, declares it with [RFC 0005](0005-schema-and-model-lock.md)'s schema, adds control entries to [RFC 0008](0008-membership.md), keeps files beside [RFC 0006](0006-local-view.md)'s database, adds calls to [RFC 0009](0009-sdk-api.md), embeds files in [RFC 0013](0013-rich-text.md)'s documents, bounds them with [RFC 0015](0015-relay-admission.md)'s admission, and moves them with [RFC 0016](0016-moving-an-object.md). It leaves entry types 9 and 10 to the draft RFC 0014; if both are decided, a deletion of a space has to delete the space's files too.
 
-## Decisions
-
-- **2026-12-05 · Inline files are built now, in the 0.5 line, and stored files wait until after hardening.** ([decision](../../factory/decisions/2026-12-05-NOC-802-inline-files-are-built-now-in-the-0-5-line-and-stored-files-wait-until-after-hardening.md))
-
 ## History
 
 This RFC's History is generated from the [decision log](../../factory/decisions/): `pnpm decisions --rfc 0022` lists each decision whose topics name `rfc-0022`, with its date and its file.

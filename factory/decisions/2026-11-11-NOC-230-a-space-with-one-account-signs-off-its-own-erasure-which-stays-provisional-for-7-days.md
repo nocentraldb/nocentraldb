@@ -1,0 +1,6 @@
+# 2026-11-11 · NOC-230 · In a space with one account, the performer's own account signs off its erasure, which stays provisional for 7 days
+
+- Decided by: Carsten, 2026-11-11, on NOC-228 (question 1) and NOC-230 (the recommendations, with NOC-187's numbering)
+- Why: a space whose members all belong to one account has no other account to sign off an erasure, and the person must still be erasable there. The erasure shows at once, and the 7 days let the account's owner notice an erasure by a stolen device and take it back. Every other shred stays final when accepted (NOC-224). The view shows the person as erased while it is provisional, and members and the relay keep the person key until an accepted finalize. A second account that joins within the 7 days leaves the erasure provisional and can neither take it back nor finalize it (option 5 A). Recorded as a decision file by NOC-709; RFC 0008, "A provisional erasure in a space with one account", carries it.
+- Instead of: refusing an erasure in a space with one account; a second sign-off by an account that joins later (5 B), which a thief could use to cancel an erasure; refusing a new account while an erasure is provisional (5 C), which blocks a team for up to 7 days
+- Topics: erasure, shred, membership, rfc-0001, rfc-0003, rfc-0008
