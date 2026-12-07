@@ -109,6 +109,56 @@ fn assert_rebuilt_once(mut view: View) {
     );
 }
 
+/// The pass after a reopen reads the changes this device verified when it
+/// folded them, and does not check their signatures again (NOC-859): a
+/// folded change whose stored signature no longer verifies still counts.
+/// A change received from the relay is checked as before.
+#[test]
+fn a_reopened_view_does_not_check_a_folded_change_s_signature_again() {
+    let db = TempDb::new("tips-reopen-signature");
+    let space = pool().space;
+    let last = pool().sealed.last().unwrap();
+    let before = {
+        let mut view = View::open_with(&db.0, &lock(), carols).unwrap();
+        let mut checks = Counting::new();
+        let changes = &pool().changes;
+        for change in &changes[..changes.len() - 1] {
+            view.receive(change.bytes(), &mut checks).unwrap();
+        }
+        assert!(matches!(
+            view.state(space, last.id()),
+            Some(State::Folded { .. })
+        ));
+        of(view.tips(space, &checks).unwrap())
+    };
+    let mut frame = last.bytes().to_vec();
+    *frame.last_mut().unwrap() ^= 1;
+    rusqlite::Connection::open(&db.0)
+        .unwrap()
+        .execute(
+            "UPDATE log SET frame = ?1 WHERE change_id = ?2",
+            rusqlite::params![frame, last.id().0],
+        )
+        .unwrap();
+
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let checks = reopened_checks(&view);
+    assert_eq!(of(view.tips(space, &checks).unwrap()), before);
+
+    let fresh = TempDb::new("tips-relay-signature");
+    let mut view = View::open_with(&fresh.0, &lock(), carols).unwrap();
+    let mut checks = Counting::new();
+    let changes = &pool().changes;
+    for change in changes.iter().filter(|c| c.id() != last.id()) {
+        view.receive(change.bytes(), &mut checks).unwrap();
+    }
+    let _ = view.receive(&frame, &mut checks);
+    assert!(!matches!(
+        view.state(space, last.id()),
+        Some(State::Folded { .. })
+    ));
+}
+
 /// The tips need only each change's dependencies and clock: the pass
 /// after a reopen decodes no payload whole, operations and all (NOC-855).
 #[test]
