@@ -385,7 +385,7 @@ Inline files come first, in the 0.5 line: their part of the decided RFCs (RFC 00
 3. **The core:** the inline file, the sealed format, the member's file store and loading, the reference, and the copy on a move.
 4. **The relay:** the requests on SQLite and on AWS, and the quota.
 5. **Both SDKs**, with the calls for an app's cache, then **`NcFile`** in `@nocentraldb/tiptap`.
-6. **Later, before files need deleting:** the file deletion and its decision, with RFC 0008's entry types 11 and 12, `space.files.delete`, the state `deleted`, the error `file_deleted` and the erasure request's file ids in the decided RFCs; the restore steps for deleted files; and an account's files with the account's deletion (NOC-794).
+6. **Later, before files need deleting:** the file deletion and its decision, with RFC 0008's entry types 11 and 12, `space.files.delete`, the state `deleted`, the error `file_deleted`, the erasure request's file ids, and the condition that a member uploads a file again on `file_missing` only when it has not seen the file's deletion, in the decided RFCs; the restore steps for deleted files; and an account's files with the account's deletion (NOC-794).
 
 ## How it is tested
 

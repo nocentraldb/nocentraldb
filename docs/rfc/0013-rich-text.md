@@ -14,7 +14,7 @@ It builds on [RFC 0002](0002-change-and-log-format.md), whose operations carry a
 
 **At 0.1.** Not built. Release 0.1 has no rich text: `nc.richText` stays reserved, and nothing of this design is built.
 
-**Out of scope.** Presence and live cursors (Yjs's awareness), which need a channel for messages that are not changes, and a later RFC of their own. Comments and suggestions on a passage. Embeds other than an image, which [RFC 0022](0022-files-and-images.md) adds ([Files](#files)). Full-text search, which GENESIS.md gives up for local reads. Compaction of a document's history, which belongs to the compaction RFC. Personal rich text ([Erasure](#rfc-0008-and-rfc-0005-erasure)). Plugin field types, which [RFC 0011](0011-plugin-field-types.md) covers; rich text is a built-in type.
+**Out of scope.** Presence and live cursors (Yjs's awareness), which need a channel for messages that are not changes, and a later RFC of their own. Comments and suggestions on a passage. Embeds other than an image ([RFC 0022](0022-files-and-images.md) defines only image embeds; [Files](#files)). Full-text search, which GENESIS.md gives up for local reads. Compaction of a document's history, which belongs to the compaction RFC. Personal rich text ([Erasure](#rfc-0008-and-rfc-0005-erasure)). Plugin field types, which [RFC 0011](0011-plugin-field-types.md) covers; rich text is a built-in type.
 
 ## Summary
 
