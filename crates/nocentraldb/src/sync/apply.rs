@@ -461,3 +461,7 @@ pub(crate) mod controls_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "pushed_tests.rs"]
 mod pushed_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "present_tests.rs"]
+mod present_tests;
