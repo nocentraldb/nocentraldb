@@ -604,7 +604,7 @@ const refusal = (
 
 export { pairingAnswer } from "./account.ts";
 /** Whether bytes carry an account signature of an account, without a database (RFC 0009, "Accounts and devices"; NOC-862). */
-export { verifyAccountSignature } from "./accountSignature.ts";
+export { verifyAccountSignature } from "./signature.ts";
 /** Opens this member's database (RFC 0009, "Open and close"). */
 /** Field operations on sets and many links (RFC 0009, "Field operations per field type"). */
 export { add, open, remove } from "./db.ts";

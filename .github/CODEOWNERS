@@ -74,7 +74,7 @@
 /crates/ncdb-relay-server/src/invitation.rs @cabcookie
 /crates/nocentraldb/src/erase.rs @cabcookie
 /crates/nocentraldb/src/account/signature.rs @cabcookie
-/packages/sdk/src/accountSignature.ts @cabcookie
+/packages/sdk/src/signature.ts @cabcookie
 /crates/nocentraldb/src/keys/ @cabcookie
 /docs/rfc/vectors/ @cabcookie
 /crates/ncdb-core/src/view/accounts.rs @cabcookie

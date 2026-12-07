@@ -84,7 +84,7 @@ export const FORMAT_FILES = [
   // The account signature an app carries to whoever verifies it, as both
   // SDKs make and read it (RFC 0003, "Account signature"; NOC-862).
   "crates/nocentraldb/src/account/signature.rs",
-  "packages/sdk/src/accountSignature.ts",
+  "packages/sdk/src/signature.ts",
   // The key record on the device: its encoding, in a key file, in the
   // platform keystore, and sealed in the browser's IndexedDB.
   "crates/nocentraldb/src/keys/",

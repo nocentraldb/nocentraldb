@@ -40,8 +40,6 @@ export interface IncomingPairing {
     }>;
     decline(): Promise<void>;
 }
-// file: accountSignature.d.ts
-export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<boolean>;
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -722,7 +720,7 @@ export declare function index<const K extends readonly (string | {
     scope?: "space";
 }): Index<Names<K>, N>;
 export { pairingAnswer } from "./account.ts";
-export { verifyAccountSignature } from "./accountSignature.ts";
+export { verifyAccountSignature } from "./signature.ts";
 export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
@@ -751,6 +749,8 @@ export interface References {
 }
 export declare const referencesOf: (ask: Ask, space: Id) => References;
 export {};
+// file: signature.d.ts
+export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<boolean>;
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

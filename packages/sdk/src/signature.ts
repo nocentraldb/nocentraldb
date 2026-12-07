@@ -4,6 +4,8 @@
 // verifies with the platform's Web Crypto, Ed25519 and SHA-256, so the SDK
 // gains no runtime dependency and starts no worker. RFC 0003's vectors,
 // which the Rust SDK checks too, pin that both SDKs answer the same.
+// Its file name is one lowercase word: the site's API reference links each
+// module by an anchor in lowercase, which a camelCase name would miss.
 //
 // Every field of an account signature has a fixed length but the
 // statement's number, so its canonical CBOR has one layout, which this
