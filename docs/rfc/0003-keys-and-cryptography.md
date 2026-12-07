@@ -112,7 +112,7 @@ An agent is a member like any device. It has its own member key, it appears in t
 
 A person has one account and usually several members: a laptop, a phone, the agents that run for them. The **account key** is an Ed25519 signing key that ties them together. It signs a short **member certificate** for each of the account's member keys: "member id M belongs to account A, as a device" or "as an agent". A sub-agent's certificate is signed by its parent agent instead, which never holds the account key (see [Member certificate](#member-certificate)). Other members check these certificates before they accept a new member in a space, so that "Alice's agent" is provably Alice's.
 
-The account key also signs what must come from a person rather than a device, above all the second account's sign-off of an irreversible work order such as an erasure (GENESIS.md, "Work orders for clean-ups").
+The account key also signs what must come from a person rather than a device, above all the second account's sign-off of an irreversible work order such as an erasure (GENESIS.md, "Work orders for clean-ups"). And it signs bytes an app chooses, under a context the app names, so that the app can prove to anyone who knows the account's identity that it acts for that account ([Account signature](#account-signature)).
 
 **Where it lives.** The account key is created on the person's first device and lives on every device of the account. A second device receives it, wrapped to the new device's member key, after the person confirms the pairing on a device that already holds it ([RFC 0010, "Adding a device or an agent to an account"](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)). This is the simplest for people to use in v1. Keeping it only on designated admin devices was not taken; it can come later as an option for organisations. An account key derived from a passkey was not taken either.
 
@@ -267,7 +267,7 @@ Whether destroying a key counts as erasure is for each data protection officer t
 
 [RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, and [RFC 0008](0008-membership.md) defines the control bodies that carry these structures. This section defines what a recovery key, an account key or a member key signs inside them, and what a space key derives and seals.
 
-Every hash input below starts with a context string of its own, and every field after it has a fixed length, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
+Every hash input below starts with a context string of its own, and every field after it has a fixed length, carries its length in front of it, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
 
 ### Sealed payload
 
@@ -389,6 +389,33 @@ sign-off (CBOR map, canonical)
 ```
 
 The sign-off is valid when its account holds an admin member in the space, and is not the account of the performer's certificate, as RFC 0008 requires. When the performer's account is the only one with an admin member, RFC 0008 lets another account with a writer member sign off; a reader's never does ([RFC 0008, "Roles and rights"](0008-membership.md#roles-and-rights)). It names no work order, so the relay does not learn which sealed change was one. Replaying it gains nothing: it can only authorise the same performer to shred the same person key in the same space, which happens once.
+
+### Account signature
+
+An app proves that it acts for an account by having the account key sign bytes it chooses, under a context it names, such as `"nexflow.it/agent-login"`; anyone who knows the account's identity verifies it without a database ([RFC 0009, "Accounts and devices"](0009-sdk-api.md#accounts-and-devices)). The account key signs:
+
+```text
+H("nocentraldb/account-signature" || recovery key (32 bytes) ||
+  context length (1 byte) || context || bytes length (8 bytes, big-endian) || bytes)
+```
+
+- **The context** is 1 to 64 bytes, each a printable ASCII character other than the space (0x21 to 0x7E). Its length in front of it keeps one context and its bytes apart from another context with other bytes: `"a/b"` and `"a"` with bytes that start with `/b` give different inputs.
+- **The bytes** are at most 65,536. An app that signs more signs a hash of it.
+- **The recovery key** is the account's identity, which the verifier names. It binds the signature to that identity: an account key that another recovery key's statement claims, without holding it, cannot pass the account's signatures as its own.
+
+The account key signs nothing else whose hash input starts with this context string, and every other input it signs starts with a context string of its own that is no prefix of this one, so a signature made here is never valid as a member certificate, a link statement, a shred's sign-off or any other record of this RFC, and a signature under one context is never valid under another.
+
+```text
+account signature (CBOR map, canonical)
+├── 1 statement          map, the account key statement (keys 1 to 4) that names the signing key
+└── 2 signature          64 bytes, the account key's Ed25519 signature over the hash above
+```
+
+It verifies when it is canonical CBOR with exactly these two keys; its statement's key 1 is the identity the verifier names, and the recovery key's signature over the statement holds; the context and the bytes are within the limits above; and the account key the statement names signs the hash above. Both signatures are checked strictly: a small-order public key or point R fails, as do a non-canonical S and a non-canonical encoding.
+
+**What it does not prove.** The verifier keeps no state, so it accepts any account key a statement of the identity ever named, an older one included. After a lost device was answered with a new account key ([RFC 0010, "Losing a device"](0010-accounts.md#losing-a-device)), whoever holds the lost device can still make signatures that verify, under any context: the new account key stops it in spaces, not here. The signature carries no time: an app that must refuse a replay puts a fresh challenge or a time into the bytes it signs.
+
+`docs/rfc/vectors/account-signature/generate.py` writes test vectors for it with independent libraries.
 
 ### Person-key record
 
