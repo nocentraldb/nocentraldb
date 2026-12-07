@@ -45,7 +45,7 @@ cargo test -p ncdb-relay-aws --test emulator_coverage -- --ignored --nocapture
 With the same variables set, the AWS backend's tests run against the emulator: RFC 0007's conformance suite and RFC 0019's rules for the pairing mailbox, and the backend's own tests of where a frame is kept, orphans in S3, concurrent appends, the epoch item, the size of one transaction, and the pairing table's TTL and its eight places under opens from several handles. Each test makes its own tables and bucket under a random prefix and deletes them at its end.
 
 ```sh
-cargo test -p ncdb-relay-aws --test conformance --test aws_backend --test aws_controls --test aws_controls_backfill --test aws_controls_rollback -- --ignored
+cargo test -p ncdb-relay-aws --test conformance --test aws_backend --test aws_controls --test aws_controls_backfill --test aws_controls_rollback --test aws_controls_retry -- --ignored
 ```
 
 The coverage check and the backend's tests refuse to run when `AWS_ENDPOINT_URL` is not a loopback address or when real credentials are set, so they never reach AWS. The coverage check prints a table of results, and writes it to the file `NCDB_EMULATOR_REPORT` names, when it is set.

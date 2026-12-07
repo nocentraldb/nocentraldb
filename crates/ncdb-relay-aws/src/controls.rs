@@ -19,6 +19,10 @@
 //! in [`backfill`].
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use aws_sdk_dynamodb::types::AttributeValue;
 use ncdb_core::ids::SpaceId;
@@ -138,6 +142,7 @@ pub async fn read_until(
     // first.
     if !pass.gaps.is_empty() {
         tokio::time::sleep(RETRY_AFTER).await;
+        aws.probe.retried().await;
         pass = match index_pass(aws, space, after, until, limit).await? {
             Some(pass) => pass,
             None => return log_range(aws, space, after, until, limit as u32).await,
@@ -145,6 +150,7 @@ pub async fn read_until(
     }
     let mut rows = pass.rows;
     for (from, to) in pass.gaps {
+        aws.probe.read_log();
         for entry in log_range(aws, space, from, to, u32::MAX).await? {
             let (position, frame) = (entry.position, Frame::Inline(entry.frame.clone()));
             rows.insert(position, (entry, frame));
@@ -152,6 +158,45 @@ pub async fn read_until(
     }
     let rows: Vec<(Entry, Frame)> = rows.into_values().take(limit).collect();
     with_frames(aws, rows).await
+}
+
+/// A hook a test runs between the two reads of the index.
+pub(crate) type RetryHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// What a test watches of the reads of the index: how often it was read a
+/// second time and how many log ranges filled a gap, and a hook between
+/// the two reads, which lets a test have the index catch up.
+#[derive(Default)]
+pub(crate) struct Probe {
+    retries: AtomicU64,
+    log_reads: AtomicU64,
+    hook: Mutex<Option<RetryHook>>,
+}
+
+impl Probe {
+    pub(crate) fn set_hook(&self, hook: RetryHook) {
+        *self.hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    pub(crate) fn retries(&self) -> u64 {
+        self.retries.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn log_reads(&self) -> u64 {
+        self.log_reads.load(Ordering::Relaxed)
+    }
+
+    async fn retried(&self) {
+        self.retries.fetch_add(1, Ordering::Relaxed);
+        let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(hook) = hook {
+            hook().await;
+        }
+    }
+
+    fn read_log(&self) {
+        self.log_reads.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// How long a read waits before it reads the index again, when the

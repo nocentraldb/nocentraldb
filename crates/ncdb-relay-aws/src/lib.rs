@@ -163,6 +163,8 @@ pub(crate) struct Aws {
     /// Whether this handle saw the backfill of the control-only index
     /// done; it stays done.
     pub indexed: AtomicBool,
+    /// What a test watches of the reads of the control-only index.
+    pub probe: controls::Probe,
 }
 
 /// A handle on the AWS backend. Its `Debug` output shows only the names.
@@ -195,6 +197,7 @@ impl AwsStore {
                 s3,
                 names,
                 indexed: AtomicBool::new(false),
+                probe: controls::Probe::default(),
             }),
             runtime,
         }
@@ -246,6 +249,30 @@ impl AwsStore {
         budget: SweepBudget,
     ) -> impl Future<Output = Result<SweepRun, StoreError>> + Send + use<> {
         self.run(move |aws| async move { sweep::run(&aws, cutoff, now, budget).await })
+    }
+
+    /// For tests: runs `hook` between the two reads of the control-only
+    /// index, when the first showed the index lags (NOC-833 Q1).
+    #[doc(hidden)]
+    pub fn on_index_retry<F>(&self, hook: F)
+    where
+        F: Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static,
+    {
+        self.aws.probe.set_hook(Arc::new(hook));
+    }
+
+    /// For tests: how often a read of the control-only index read the
+    /// index a second time.
+    #[doc(hidden)]
+    pub fn index_retries(&self) -> u64 {
+        self.aws.probe.retries()
+    }
+
+    /// For tests: how many ranges of the log a read of the control-only
+    /// index read to fill a gap the index left.
+    #[doc(hidden)]
+    pub fn log_range_reads(&self) -> u64 {
+        self.aws.probe.log_reads()
     }
 
     /// One bounded run of the backfill of the control-only index
