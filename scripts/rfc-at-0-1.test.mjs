@@ -42,7 +42,10 @@ test("the relay diagram names only 0.1's storage as built", () => {
 
 test("RFC 0006's owning tab names Safari's limit and RFC 0012", () => {
   const browser = section(read(VIEW), "the-browser");
-  assert.match(browser, /This is the design of 0\.1\. \[RFC 0012\]/);
+  assert.match(
+    browser,
+    /This is what the SDK does until the design of \[RFC 0012\]/,
+  );
   assert.match(browser, /`nocentraldb\/<name>\/worker`/);
   assert.match(browser, /`waitingForTab` on `db\.durability`/);
   assert.match(browser, /NOC-352/);
