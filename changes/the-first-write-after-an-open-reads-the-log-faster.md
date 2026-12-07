@@ -18,4 +18,4 @@ To learn the heads and the highest clock that the next change takes, the first w
 
 ## Fix
 
-The first write reads the log table in one scan and decodes of each payload only its clock and its dependencies. At 81,000 changes it takes about 4.8 s natively instead of 6.8 s; in a tab at 10,000 changes, 1.5 s instead of 1.8 s. Each change's signature is still checked and its payload still decrypted. Nothing on disk or on the wire changes.
+The first write reads the log table in one scan, and reads of each payload its clock and its dependencies without decoding its operations. At 81,000 changes it takes about 6 s natively instead of 6.8 s; in a tab at 10,000 changes, 1.5 s instead of 1.8 s. Each change's signature is still checked and its payload still decrypted. Nothing on disk or on the wire changes.
