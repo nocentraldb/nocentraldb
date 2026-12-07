@@ -62,6 +62,11 @@ pub(super) fn read_until(
     )
 }
 
+const _: () = assert!(
+    Kind::CONTROL.0 == 1,
+    "the queries and the index name the kind 1"
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,8 +98,3 @@ mod tests {
         assert!(until.contains("USING INDEX log_controls"), "{until}");
     }
 }
-
-const _: () = assert!(
-    Kind::CONTROL.0 == 1,
-    "the queries and the index name the kind 1"
-);
