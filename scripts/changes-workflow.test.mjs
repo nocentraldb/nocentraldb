@@ -24,12 +24,8 @@
 // head and reads its skip-changes label (pull-requests: read); the
 // test-change check runs on HEAD^1..HEAD and reads the trailers from the PR's
 // own commits. scripts/changes-workflow-merge-queue.test.mjs runs these steps
-// against a fixture queue commit.
-// The format check (NOC-835) runs right before the RFC history check, after
-// a failed step too: a pull request that changes a format file without the
-// label `format`, or carries it without one, fails. It reads the labels
-// through the API as they stand when it runs (a label the workflow's token
-// sets starts no new run), and in the merge queue from the PR step.
+// against a fixture queue commit. The format step (NOC-835) has its own
+// file, scripts/changes-workflow-format.test.mjs.
 //
 // The workflow is parsed with the `yaml` package and checked by structure.
 // Every check is also run against mutants of the file and must reject each
@@ -75,8 +71,6 @@ const semverNoticeStep = (ctx) =>
 const prStep = (ctx) => at(ctx, (step) => step.id === "pr");
 const testChangesStep = (ctx) =>
   at(ctx, (step) => String(step.run).includes("check-test-changes.mjs"));
-const formatStep = (ctx) =>
-  at(ctx, (step) => String(step.run).includes("check-format-files.mjs"));
 const toolchainStep = (ctx) =>
   at(ctx, (step) => step.run === "rustup toolchain install --no-self-update");
 
@@ -141,24 +135,6 @@ labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '[.labels[].name] 
 echo "labels=$labels" >> "$GITHUB_OUTPUT"
 `,
 };
-// The format check (NOC-835): the pull request's labels as they stand when
-// the step runs, read through the API, since a label that format-label.yml
-// sets with the workflow's token starts no new run; in the merge queue, from
-// the PR step.
-const FORMAT_ENV = {
-  EVENT: gh("github.event_name"),
-  GH_TOKEN: gh("github.token"),
-  NUMBER: gh("github.event.pull_request.number"),
-  QUEUE_LABELS: gh("steps.pr.outputs.labels"),
-};
-const FORMAT_LABELS =
-  'labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq \'[.labels[].name] | join(",")\')';
-const FORMAT_RUN = `labels="$QUEUE_LABELS"
-if [ "$EVENT" != merge_group ]; then
-  ${FORMAT_LABELS}
-fi
-node scripts/check-format-files.mjs --base HEAD^1 --head HEAD --labels "$labels"
-`;
 const TEST_CHANGES_ENV = {
   BASE: gh("github.event.pull_request.base.sha || 'HEAD^1'"),
   HEAD: gh("github.event.pull_request.head.sha || 'HEAD'"),
@@ -571,51 +547,6 @@ const checks = [
         const step = list.items.splice(testChangesStep(ctx), 1)[0];
         list.items.splice(fragmentsStep(ctx), 0, step);
       },
-    },
-  },
-  {
-    name: "runs the format check right before the RFC history check, on HEAD^1..HEAD with the PR's labels, after a failed step too",
-    check: (ctx) => {
-      const index = formatStep(ctx);
-      const step = steps(ctx)[index];
-      const rfcHistory = at(ctx, (s) =>
-        String(s.run).includes("check-rfc-history.mjs"),
-      );
-      assert.equal(index, rfcHistory - 1, "it is not right before");
-      assert.deepEqual(step.env, FORMAT_ENV);
-      assert.equal(step.run, FORMAT_RUN);
-      assert.equal(step.if, gh("!cancelled()"));
-      assert.equal(step["continue-on-error"], undefined);
-    },
-    mutants: {
-      "drops --labels": (ctx) =>
-        ctx.doc.setIn(
-          [...STEPS, formatStep(ctx), "run"],
-          FORMAT_RUN.replace(' --labels "$labels"', ""),
-        ),
-      "reads the labels from the event": (ctx) =>
-        ctx.doc.setIn(
-          [...STEPS, formatStep(ctx), "run"],
-          FORMAT_RUN.replace(
-            FORMAT_LABELS,
-            "labels=\"${{ join(github.event.pull_request.labels.*.name, ',') }}\"",
-          ),
-        ),
-      "never reads the labels in the queue": (ctx) =>
-        ctx.doc.deleteIn([...STEPS, formatStep(ctx), "env", "QUEUE_LABELS"]),
-      "compares with the event's base": (ctx) =>
-        ctx.doc.setIn(
-          [...STEPS, formatStep(ctx), "run"],
-          FORMAT_RUN.replace(
-            "HEAD^1",
-            "${{ github.event.pull_request.base.sha }}",
-          ),
-        ),
-      "may fail without failing the job": (ctx) =>
-        ctx.doc.setIn([...STEPS, formatStep(ctx), "continue-on-error"], true),
-      "runs only when every step before it passed": (ctx) =>
-        ctx.doc.deleteIn([...STEPS, formatStep(ctx), "if"]),
-      "is gone": (ctx) => ctx.doc.deleteIn([...STEPS, formatStep(ctx)]),
     },
   },
   {
