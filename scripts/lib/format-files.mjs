@@ -1,13 +1,18 @@
 // The files that define a storage or wire format (NOC-835): the SQLite
 // schemas and migrations on the device and the relay, the DynamoDB tables
-// and indexes, the frame and message encoders and decoders,
-// the key record on the device, and the versions of these formats. A pull
-// request that changes one carries the label `format`
-// (check-format-files.mjs), and `.github/CODEOWNERS` owns every file in
-// FORMAT_FILES (scripts/relay-deploy-workflow.test.mjs keeps the two equal).
+// and indexes, the frame and message encoders and decoders, the keys' and
+// the model lock's encodings, the texts carried between devices, the test
+// vectors that pin these formats, and the versions of these formats. When
+// unsure whether a file defines a format, list it: listing too much costs
+// only a label. A pull request that changes one carries the label `format`
+// (check-format-files.mjs), and `.github/CODEOWNERS` owns every file on the
+// list (scripts/relay-deploy-workflow.test.mjs keeps the two equal).
+// scripts/format-files.test.mjs fails when a file of the core crates or the
+// Rust SDK carries a format marker and is neither listed nor an exception.
 //
 // FORMAT_FILES holds the files that define a format and little else: any
-// changed line counts. LINE_RULES holds files that define a format beside
+// changed line counts. An entry that ends in `/` is a directory, and covers
+// every file under it. LINE_RULES holds files that define a format beside
 // other code, such as a view's table next to the fold that fills it: only a
 // changed line that the rule's pattern matches counts there.
 
@@ -42,18 +47,36 @@ export const FORMAT_FILES = [
   "crates/ncdb-core/src/rich_text/edit.rs",
   "crates/ncdb-core/src/rich_text/document.rs",
   "crates/ncdb-core/src/rich_text/state/codec.rs",
+  "crates/ncdb-core/src/rich_text/update.rs",
+  // The change id, a hash over the frame version and the header's bytes.
+  "crates/ncdb-core/src/ids.rs",
+  // The key envelope, the sealed change and its padding, the person-key
+  // record's wrapped bytes, the sealed personal value, the recovery code.
+  "crates/ncdb-core/src/envelope.rs",
+  "crates/ncdb-core/src/seal.rs",
+  "crates/ncdb-core/src/membership/person_key_wrap.rs",
+  "crates/ncdb-core/src/personal.rs",
+  "crates/ncdb-core/src/recovery.rs",
+  // model.lock.json, with its own format number.
+  "crates/ncdb-core/src/model_lock/",
   "crates/ncdb-plugin/src/cbor.rs",
   "crates/ncdb-plugin/src/data.rs",
   "crates/ncdb-relay/src/wire.rs",
   "crates/ncdb-relay/src/wire/pairing.rs",
   "crates/ncdb-relay/src/record.rs",
+  "crates/ncdb-relay-aws/src/item.rs",
   "crates/nocentraldb/src/sync/wire.rs",
   "crates/nocentraldb/src/sync/wire/pairing.rs",
-  // The key record on the device: its encoding, sealed in the browser, and
-  // the IndexedDB database that keeps it there.
-  "crates/nocentraldb/src/keys/mod.rs",
-  "crates/nocentraldb/src/keys/browser/mod.rs",
-  "crates/nocentraldb/src/keys/browser/indexeddb.rs",
+  // The texts carried between devices: the invitation, the erasure request
+  // and its sign-off.
+  "crates/nocentraldb/src/members/invitation.rs",
+  "crates/ncdb-relay-server/src/invitation.rs",
+  "crates/nocentraldb/src/erase.rs",
+  // The key record on the device: its encoding, in a key file, in the
+  // platform keystore, and sealed in the browser's IndexedDB.
+  "crates/nocentraldb/src/keys/",
+  // The test vectors that pin these formats, and the scripts that make them.
+  "docs/rfc/vectors/",
 ];
 
 /** Files where only a changed line that `line` matches is a format change. */
@@ -81,7 +104,10 @@ export const LINE_RULES = [
 ];
 
 /** Whether any change to `path` is a format change. */
-export const matches = (path) => FORMAT_FILES.includes(path);
+export const matches = (path) =>
+  FORMAT_FILES.some((entry) =>
+    entry.endsWith("/") ? path.startsWith(entry) : path === entry,
+  );
 
 /** The rules that look at the changed lines of `path`. */
 const rulesFor = (path) => LINE_RULES.filter((r) => r.paths.includes(path));
@@ -140,5 +166,11 @@ export function formatChanges(diff) {
   return out;
 }
 
-/** Files with a format marker that define no format, each with why. */
-export const MARKER_EXCEPTIONS = {};
+/**
+ * Files of the core crates or the Rust SDK that carry a format marker but
+ * define no format, each with why (scripts/format-files.test.mjs).
+ */
+export const MARKER_EXCEPTIONS = {
+  "crates/nocentraldb/src/bridge/native.rs":
+    "its VERSION is the crate's release version, which a page's SDK must send to the Tauri plugin's bridge (they release in lockstep); it versions the release, not a stored or wire format",
+};
