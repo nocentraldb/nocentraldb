@@ -95,10 +95,13 @@ test("a database in memory opens without OPFS, writes, reads and reports a tempo
     const { nc, model } = window;
     const db = await nc.open({ model, lock, inMemory: true });
     const space = await db.spaces.create();
-    const id = await space.create(model.tasks, {
-      title: "in memory",
-      status: "open",
-      priority: 2,
+    let id;
+    await space.write((tx) => {
+      id = tx.create(model.tasks, {
+        title: "in memory",
+        status: "open",
+        priority: 2,
+      });
     });
     const read = await space.get(model.tasks, id);
     const found = await db.find(
@@ -165,10 +168,13 @@ test("two databases in memory are open at once, and one reads what the other wro
           relay: url,
         });
         const space = await writer.spaces.create();
-        const id = await space.create(model.tasks, {
-          title: "synced",
-          status: "open",
-          priority: 1,
+        let id;
+        await space.write((tx) => {
+          id = tx.create(model.tasks, {
+            title: "synced",
+            status: "open",
+            priority: 1,
+          });
         });
         const asked = nc.invitation(String(await reader.invitation()));
         const fingerprint = await space.members
