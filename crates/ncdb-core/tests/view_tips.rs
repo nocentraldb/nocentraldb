@@ -20,7 +20,7 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use ncdb_core::checks::SealChecks;
 use ncdb_core::ids::SpaceId;
-use ncdb_core::log::State;
+use ncdb_core::log::{RejectReason, State};
 use ncdb_core::model_lock::ModelLock;
 use ncdb_core::view::View;
 use proptest::collection::vec;
@@ -152,11 +152,11 @@ fn a_reopened_view_does_not_check_a_folded_change_s_signature_again() {
     for change in changes.iter().filter(|c| c.id() != last.id()) {
         view.receive(change.bytes(), &mut checks).unwrap();
     }
-    let _ = view.receive(&frame, &mut checks);
-    assert!(!matches!(
+    view.receive(&frame, &mut checks).unwrap();
+    assert_eq!(
         view.state(space, last.id()),
-        Some(State::Folded { .. })
-    ));
+        Some(State::Rejected(RejectReason::BadSignature))
+    );
 }
 
 /// The tips need only each change's dependencies and clock: the pass
