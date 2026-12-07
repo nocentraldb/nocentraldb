@@ -31,6 +31,7 @@ use data_encoding::BASE64URL_NOPAD;
 
 use crate::ids::{ChangeId, ObjectId, SpaceId};
 use crate::log::{Frames, Log};
+use crate::membership::ControlBody;
 use crate::receive::Checks;
 
 /// What the text of a version starts with.
@@ -103,7 +104,6 @@ pub fn version(
     ids: &BTreeSet<ObjectId>,
 ) -> Version {
     let mut writing = BTreeSet::new();
-    let mut dependencies = BTreeMap::new();
     for (id, _) in log.folded_sealed() {
         let Some(change) = log.change(id, frames) else {
             continue;
@@ -114,8 +114,8 @@ pub fn version(
         if payload.operations.iter().any(|o| ids.contains(&o.object)) {
             writing.insert(id);
         }
-        dependencies.insert(id, payload.dependencies);
     }
+    let dependencies = held(log, checks, frames);
     let mut below = BTreeSet::new();
     for id in &writing {
         for dependency in dependencies.get(id).into_iter().flatten() {
@@ -143,11 +143,11 @@ fn walk(
     }
 }
 
-/// The dependencies of each folded sealed change of `log`, and each
-/// control change it holds with none: a control change depends only on
-/// control changes (RFC 0008, "The control bodies"), so no sealed change
-/// lies behind it, and a walk that reaches it stops there instead of
-/// taking it for a gap.
+/// The dependencies of each folded sealed change of `log`, and of each
+/// control change it holds whose body decodes: a control change's
+/// dependencies are readable, whatever its state, and a walk follows them
+/// as it follows a sealed change's. A control change whose body does not
+/// decode is left out, so a walk that reaches it cannot pass it.
 fn held(
     log: &Log,
     checks: &impl Checks,
@@ -155,7 +155,10 @@ fn held(
 ) -> BTreeMap<ChangeId, BTreeSet<ChangeId>> {
     let mut dependencies: BTreeMap<ChangeId, BTreeSet<ChangeId>> = log
         .controls()
-        .map(|(change, _)| (change.id(), BTreeSet::new()))
+        .filter_map(|(change, _)| {
+            let body = ControlBody::decode(&change.header().payload).ok()?;
+            Some((change.id(), body.dependencies))
+        })
         .collect();
     for (id, _) in log.folded_sealed() {
         let Some(change) = log.change(id, frames) else {
