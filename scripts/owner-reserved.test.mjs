@@ -2,7 +2,9 @@
 // `.github/CODEOWNERS` keeps for the owner by AI_POLICY (NOC-403): its
 // entries exist, the files the design review of #686 named are on it, and
 // every file of the core crates or the Rust SDK that signs, verifies, seals,
-// opens or draws a secret is on it or in its commented list of exceptions.
+// opens or draws a secret, or holds, makes, derives, stores or deletes a
+// key, is on it or in its commented list of exceptions, which holds only
+// files that draw public ids, nonces or jitter, or re-export.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,7 +31,9 @@ const MARKER = new RegExp(
     String.raw`\b(verify_strict|verify_record|sign_record|unwrap_person_key|wrap_person_key|seal_account_key\w*|open_account_key|open_answer|open_sealed|unseal|decrypt|encrypt)\b`,
     String.raw`\.verify\(|\bverify\(|\bseal::(seal|open)\b|\.sign\(|\bsign\(`,
     // Key types and the crates that make, derive or hold keys.
-    String.raw`\b(hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|argon2|Argon2|pbkdf2|SigningKey|VerifyingKey|StaticSecret|SecretKey|Zeroizing|zeroize)\b`,
+    String.raw`\b(hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|argon2|Argon2|pbkdf2|SigningKey|VerifyingKey|StaticSecret|SecretKey|PersonKey|SecretStore|Zeroizing|zeroize)\b`,
+    // Where keys are kept, made and deleted.
+    String.raw`\bkeys::browser\b|\b(load_or_create|secure_delete)\b`,
     // Key derivation and generation.
     String.raw`\b(derive_key|derive_\w*key\w*|recovery_key|RecoveryKey|RecoveryCode|MemberKey|AccountKey|SpaceKey)\b`,
     String.raw`\bKeys::(generate|recovered|pairing)\b|\b\w*(Key|Secret)::(from_bytes|from_seed|generate)\b`,
@@ -44,12 +48,15 @@ const SCANNED = [
   "crates/ncdb-relay-aws/src",
   "crates/ncdb-relay-lambda/src",
   "crates/nocentraldb/src",
+  "crates/ncdb-relay-server/src",
 ];
 const isTest = (path) => /(^|\/)tests?(\.rs|\/)|_tests?\.rs$/.test(path);
+/** A line without its string literals: a word in a text is no code. */
+const code = (line) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
 const marked = (path) =>
   readFileSync(join(root, path), "utf8")
     .split("\n")
-    .some((line) => !/^\s*\/\//.test(line) && MARKER.test(line));
+    .some((line) => !/^\s*\/\//.test(line) && MARKER.test(code(line)));
 
 test("every entry on the list exists", () => {
   for (const path of KEY_AND_CRYPTO) {
@@ -72,6 +79,13 @@ test("the files the design review of #686 named are on the list", () => {
     "crates/nocentraldb/src/keys/store.rs",
     "crates/nocentraldb/src/account/handle.rs",
     "crates/nocentraldb/src/options.rs",
+    "crates/ncdb-core/src/view/fold.rs",
+    "crates/ncdb-core/src/view/mod.rs",
+    "crates/nocentraldb/src/delete.rs",
+    "crates/nocentraldb/src/browser/mod.rs",
+    "crates/ncdb-relay-server/src/local.rs",
+    "crates/ncdb-core/src/membership/person_keys.rs",
+    "crates/ncdb-core/src/membership/resolve.rs",
   ]) {
     assert.ok(reserved(path), `${path} is not on the list`);
   }
