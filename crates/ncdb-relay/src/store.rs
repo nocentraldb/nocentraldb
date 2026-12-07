@@ -275,9 +275,14 @@ impl std::error::Error for StoreError {}
 pub trait RelayStore: Send + Sync {
     /// Appends `entries` at positions head + 1, head + 2, ... if and only if
     /// the space's head is still `expected_head`, and applies `effects` in
-    /// the same atomic step. An append at head 0 to a space the relay does
-    /// not hold creates it. A change id already in the space's log is never
-    /// appended twice.
+    /// the same atomic step: rows of the membership table, the one space of
+    /// an account the relay does not list, the identity's highest statement
+    /// number and the identity's count of spaces created under its
+    /// admission ([`Effect`]). Deleting a person-key record is not one of
+    /// them; the core requests it once the shred entry is appended and
+    /// accepted ([`RelayStore::delete_person_keys`]). An append at head 0 to
+    /// a space the relay does not hold creates it. A change id already in
+    /// the space's log is never appended twice.
     fn append(
         &self,
         space: SpaceId,
@@ -405,16 +410,15 @@ pub trait RelayStore: Send + Sync {
     /// one atomic step. The puts apply in order, so a later put of one id
     /// replaces the generation of the earlier. There is no delete request:
     /// a record goes only through [`RelayStore::delete_person_keys`] once
-    /// its shred entry is stable (RFC 0008, "Effects that wait until a change
-    /// is stable"), which the core does not call until NOC-224 is settled
-    /// (NOC-225).
+    /// the relay accepted its shred entry (RFC 0008, "A shred is final when
+    /// accepted").
     fn put_person_keys(
         &self,
         space: SpaceId,
         puts: Vec<PersonKeyPut>,
     ) -> impl Future<Output = Result<PutOutcome, StoreError>> + Send;
 
-    /// Deletes the person-key records of shred entries that became stable.
+    /// Deletes the person-key records of shred entries the relay accepted.
     fn delete_person_keys(
         &self,
         space: SpaceId,
