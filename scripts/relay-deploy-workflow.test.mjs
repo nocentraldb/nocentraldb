@@ -13,9 +13,11 @@
 //   deploy run: they are not part of the deployed build (Carsten,
 //   2026-11-20, NOC-403).
 // - CODEOWNERS owns the deploy's paths outside the deployed crates and, in
-//   the crates, only the files that define a storage or wire format
-//   (scripts/lib/format-files.mjs; Carsten, 2026-12-07, NOC-835). Every
-//   deploy still waits for the owner in the environment `aws-prod`.
+//   the crates, only the files the format list names
+//   (scripts/lib/format-files.mjs; Carsten, 2026-12-07, NOC-835) and, in a
+//   block of their own, the key and crypto files AI_POLICY keeps for the
+//   owner (scripts/lib/owner-reserved.mjs; NOC-403). Every deploy still
+//   waits for the owner in the environment `aws-prod`.
 //
 // Each check also rejects its mutants (scripts/lib/workflow-checks.mjs).
 import assert from "node:assert/strict";
@@ -24,7 +26,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { parse } from "yaml";
-import { FORMAT_FILES } from "./lib/format-files.mjs";
+import { FORMAT_FILES, LINE_RULES } from "./lib/format-files.mjs";
+import { KEY_AND_CRYPTO } from "./lib/owner-reserved.mjs";
 import { runWorkflowChecks } from "./lib/workflow-checks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,6 +40,10 @@ const CODEOWNERS = ".github/CODEOWNERS";
 const codeowners = existsSync(join(root, CODEOWNERS))
   ? readFileSync(join(root, CODEOWNERS), "utf8")
   : null;
+
+/** The heading of CODEOWNERS' block of key and crypto files (NOC-403). */
+const RESERVED_HEADING =
+  "# Owner-reserved by AI_POLICY: key handling and cryptography (NOC-403).";
 
 /** The owner who must approve every change that is deployed to AWS. */
 const OWNER = "@cabcookie";
@@ -231,7 +238,7 @@ runWorkflowChecks({
       },
     },
     {
-      name: "the owner must approve every format change and every deployed path outside the crates: CODEOWNERS owns exactly those",
+      name: "the owner must approve every format file, every key and crypto file and every deployed path outside the crates: CODEOWNERS owns exactly those",
       check: (ctx) => {
         assert.ok(ctx.codeowners, `${CODEOWNERS} is missing`);
         const on = workflow(ctx).on ?? {};
@@ -249,21 +256,56 @@ runWorkflowChecks({
           );
         }
         // Outside the deployed crates, every path the deploy is built
-        // from; inside them, the format files alone (NOC-835).
+        // from; inside them, the files the format list names (NOC-835) and
+        // the key and crypto files AI_POLICY keeps for the owner (NOC-403).
         const inCrate = (path) =>
           DEPLOYED_CRATES.some((dir) => path.startsWith(`${dir}/`));
+        const unique = (list) => [...new Set(list)].sort();
         assert.deepEqual(
-          entries.map(([pattern]) => pattern).sort(),
-          [
+          unique(entries.map(([pattern]) => pattern)),
+          unique([
             ...positive(on.push.paths)
               .filter((p) => !inCrate(p))
               .map(asOwned),
             ...FORMAT_FILES.map((file) => `/${file}`),
+            ...LINE_RULES.flatMap((rule) => rule.paths).map((f) => `/${f}`),
+            ...KEY_AND_CRYPTO.map((file) => `/${file}`),
             `/${CODEOWNERS}`,
-          ].sort(),
+          ]),
+        );
+        // The key and crypto files stand in a block of their own, under its
+        // heading, and the block holds them and nothing else.
+        const lines = ctx.codeowners.split("\n");
+        const start = lines.indexOf(RESERVED_HEADING);
+        assert.notEqual(start, -1, "no block headed by the reserved heading");
+        const block = [];
+        for (const line of lines.slice(start + 1)) {
+          if (line.trim() === "") break;
+          if (!line.startsWith("#")) block.push(line.split(/\s+/)[0]);
+        }
+        assert.deepEqual(
+          block.sort(),
+          KEY_AND_CRYPTO.map((file) => `/${file}`).sort(),
         );
       },
       mutants: {
+        "a key file without an owner": (ctx) => {
+          ctx.codeowners = ctx.codeowners
+            .split("\n")
+            .filter((l) => !l.startsWith("/crates/ncdb-relay/src/auth.rs"))
+            .join("\n");
+        },
+        "a file a line rule names without an owner": (ctx) => {
+          ctx.codeowners = ctx.codeowners
+            .split("\n")
+            .filter(
+              (l) => !l.startsWith("/crates/ncdb-core/src/view/accounts.rs"),
+            )
+            .join("\n");
+        },
+        "the reserved block without its heading": (ctx) => {
+          ctx.codeowners = ctx.codeowners.replace(RESERVED_HEADING, "# Keys");
+        },
         "a format file without an owner": (ctx) => {
           ctx.codeowners = ctx.codeowners
             .split("\n")
