@@ -269,6 +269,82 @@ test("--previous names the release to check against", (t) => {
   assert.equal(r.stderr, STALE);
 });
 
+const beta = (version, n) => ({
+  version,
+  stage: "beta",
+  tag: `v${version}-beta.${n}`,
+  date: "2026-01-01",
+  path: `release-notes/${version}.md`,
+});
+
+/**
+ * Like releasedRepo, but no stable release exists: release/0.1 is cut from
+ * M and tagged v0.1.0-beta.1 and v0.1.0-beta.2 there, and the index on main
+ * lists both betas, plus the given later entries.
+ */
+const betaRepo = (t, later = []) => {
+  const repo = repoWith(t, {});
+  repo.commit("early fix", { "changes/early.md": CYCLE(1) });
+  repo.commit("M");
+  repo.run("switch", "-q", "-c", "release/0.1");
+  repo.commit("notes", { "release-notes/0.1.0.md": "# 0.1.0\n" });
+  repo.tag("v0.1.0-beta.1");
+  repo.commit("notes again", { "release-notes/0.1.0.md": "# 0.1.0 again\n" });
+  repo.tag("v0.1.0-beta.2");
+  repo.run("switch", "-q", "main");
+  for (const entry of later) repo.tag(entry.tag);
+  repo.commit("late fix and index", {
+    "changes/late.md": CYCLE(2),
+    "release-notes/index.json": INDEX([
+      beta("0.1.0", 1),
+      beta("0.1.0", 2),
+      ...later,
+    ]),
+  });
+  return repo;
+};
+
+const STALE_BETA =
+  "draft-notes: changes/early.md says introduced: cycle but was added before v0.1.0-beta.2 shipped — if the bug is in 0.1.0, change it to introduced: 0.1.0\n";
+
+test("with no stable release in the index, auto takes the latest beta of an earlier version as the previous release", (t) => {
+  const repo = betaRepo(t);
+  const r = run(repo, "0.2.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, STALE_BETA);
+  assert.match(
+    notes(repo),
+    /<!-- Check introduced \(added before v0\.1\.0-beta\.2 shipped\): early -->\n$/,
+  );
+});
+
+test("with no stable release, auto skips the betas of the version being drafted", (t) => {
+  const repo = betaRepo(t, [beta("0.2.0", 1)]);
+  const r = run(repo, "0.2.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, STALE_BETA);
+});
+
+test("a stable release in the index wins over a later beta", (t) => {
+  const repo = releasedRepo(t);
+  repo.tag("v0.2.0-beta.1");
+  repo.commit("index with a beta", {
+    "release-notes/index.json": INDEX([
+      {
+        version: "0.1.0",
+        stage: "release",
+        tag: "v0.1.0",
+        date: "2026-01-01",
+        path: "release-notes/0.1.0.md",
+      },
+      beta("0.2.0", 1),
+    ]),
+  });
+  const r = run(repo, "0.3.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, STALE);
+});
+
 test("no release in the index means no stale-cycle check", (t) => {
   const repo = repoWith(t, { "changes/early.md": CYCLE(1) });
   repo.commit("later");
