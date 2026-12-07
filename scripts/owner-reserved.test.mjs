@@ -19,11 +19,24 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
  * A call or use that handles keys or cryptography: a signature made or
- * checked, a seal made or opened, a key type, a cipher or KDF crate, or the
- * platform's secure generator. Comments are left out.
+ * checked, a seal made or opened, a key type or a secret held in memory, a
+ * cipher or KDF crate, a key derived or generated, or the platform's secure
+ * generator. Comments are left out.
  */
-const MARKER =
-  /\b(getrandom|fill_bytes|getRandomValues|verify_strict|verify_record|sign_record|unwrap_person_key|seal_account_key\w*|open_account_key|open_answer|open_sealed|unseal|decrypt|encrypt|hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|SigningKey|VerifyingKey)\b|\.verify\(|\bverify\(|\bseal::(seal|open)\b|\.sign\(|\bsign\(/;
+const MARKER = new RegExp(
+  [
+    // Signatures, seals and their checks.
+    String.raw`\b(verify_strict|verify_record|sign_record|unwrap_person_key|wrap_person_key|seal_account_key\w*|open_account_key|open_answer|open_sealed|unseal|decrypt|encrypt)\b`,
+    String.raw`\.verify\(|\bverify\(|\bseal::(seal|open)\b|\.sign\(|\bsign\(`,
+    // Key types and the crates that make, derive or hold keys.
+    String.raw`\b(hpke|ed25519_dalek|x25519_dalek|aes_gcm|chacha20poly1305|hkdf|Hkdf|argon2|Argon2|pbkdf2|SigningKey|VerifyingKey|StaticSecret|SecretKey|Zeroizing|zeroize)\b`,
+    // Key derivation and generation.
+    String.raw`\b(derive_key|derive_\w*key\w*|recovery_key|RecoveryKey|RecoveryCode|MemberKey|AccountKey|SpaceKey)\b`,
+    String.raw`\bKeys::(generate|recovered|pairing)\b|\b\w*(Key|Secret)::(from_bytes|from_seed|generate)\b`,
+    // The platform's secure generator.
+    String.raw`\b(getrandom|fill_bytes|getRandomValues|OsRng)\b`,
+  ].join("|"),
+);
 const SCANNED = [
   "crates/ncdb-core/src",
   "crates/ncdb-plugin/src",
@@ -57,6 +70,8 @@ test("the files the design review of #686 named are on the list", () => {
     "crates/ncdb-relay/src/keys.rs",
     "crates/ncdb-relay/src/large.rs",
     "crates/nocentraldb/src/keys/store.rs",
+    "crates/nocentraldb/src/account/handle.rs",
+    "crates/nocentraldb/src/options.rs",
   ]) {
     assert.ok(reserved(path), `${path} is not on the list`);
   }
