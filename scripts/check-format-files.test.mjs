@@ -89,6 +89,7 @@ test("a change to a file that defines a format needs the label", () => {
   assert.equal(without.status, 1, without.out);
   assert.match(without.out, /crates\/ncdb-relay\/src\/sqlite\/schema\.rs/);
   assert.match(without.out, /label `format`/);
+  assert.match(without.out, /re-run/);
   const labelled = pr(...files, "ci,format");
   assert.equal(labelled.status, 0, labelled.out);
   assert.match(labelled.out, /crates\/ncdb-relay\/src\/sqlite\/schema\.rs/);
@@ -158,6 +159,7 @@ test("a pull request without a format change passes without the label and fails 
     labelled.out,
     /carries the label `format` but changes no format/,
   );
+  assert.match(labelled.out, /re-run/);
 });
 
 test("--needs-label prints whether the pull request needs the label", () => {
