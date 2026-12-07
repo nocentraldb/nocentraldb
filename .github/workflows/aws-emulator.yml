@@ -135,7 +135,11 @@ jobs:
           export AWS_SHARED_CREDENTIALS_FILE=~/.aws/emulator/9297/emulator_credentials
           export AWS_CONFIG_FILE=~/.aws/emulator/9297/config
           export SSL_CERT_FILE=~/.aws/emulator/9297/ca.pem
-          cargo test --locked --no-fail-fast -p ncdb-relay-aws --test conformance --test aws_backend --test aws_controls --test presigned_upload -- --ignored
+          # aws_controls_rollback runs docs/relay-deploy.md's rollback step,
+          # which needs the AWS CLI and jq that the runner image ships.
+          aws --version
+          jq --version
+          cargo test --locked --no-fail-fast -p ncdb-relay-aws --test conformance --test aws_backend --test aws_controls --test aws_controls_backfill --test aws_controls_rollback --test presigned_upload -- --ignored
 
       - name: Run the Lambda crate's tests against DynamoDB
         env:
