@@ -400,21 +400,14 @@ async fn number_space(
                 return Ok(Some(walk));
             }
             let page = control_keys(aws, walk.space, walk.position, head).await?;
-            for (position, held) in page.keys {
+            for position in page.keys {
                 if budget.spent(run.visited) {
                     return Ok(Some(walk));
                 }
                 run.visited += 1;
-                match held {
-                    // A number an append gave: the walk follows on it.
-                    Some(held) => walk.number = held,
-                    None => {
-                        walk.number += 1;
-                        if number_item(aws, walk.space, position, walk.number).await? {
-                            run.indexed += 1;
-                        }
-                    }
-                }
+                walk.number += 1;
+                number_item(aws, walk.space, position, walk.number).await?;
+                run.indexed += 1;
                 walk.position = position;
             }
             // A page of sealed changes alone still moves the walk on.
@@ -449,8 +442,7 @@ async fn head_item(aws: &Aws, space: SpaceId) -> Result<Option<Item>, StoreError
 }
 
 /// One page of the positions of `space`'s control items in `(after,
-/// until]`, in log order, each with the control number it already has.
-/// Read from the log, consistently, with no frame.
+/// until]`, in log order. Read from the log, consistently, with no frame.
 async fn control_keys(
     aws: &Aws,
     space: SpaceId,
@@ -463,11 +455,10 @@ async fn control_keys(
         .table_name(&aws.names.log)
         .key_condition_expression("#space = :space AND #position BETWEEN :from AND :until")
         .filter_expression("#kind = :control")
-        .projection_expression("#position, #number")
+        .projection_expression("#position")
         .expression_attribute_names("#space", "space")
         .expression_attribute_names("#position", "position")
         .expression_attribute_names("#kind", "kind")
-        .expression_attribute_names("#number", NUMBER)
         .expression_attribute_values(":space", b(&space.0))
         .expression_attribute_values(":from", n(after.saturating_add(1)))
         .expression_attribute_values(":until", n(until))
@@ -479,10 +470,9 @@ async fn control_keys(
         .map_err(failed("read the log's control items"))?;
     let mut keys = Vec::new();
     for item in out.items() {
-        let Some(position) = number(item, "position") else {
-            continue;
-        };
-        keys.push((position, number(item, NUMBER)));
+        if let Some(position) = number(item, "position") {
+            keys.push(position);
+        }
     }
     // The last position the query looked at, which a page the filter
     // emptied of sealed changes still moved on to.
@@ -496,44 +486,37 @@ async fn control_keys(
 /// One page of a walk over a space's control items: the control items it
 /// held, and the last position the query looked at.
 struct Page {
-    keys: Vec<(Position, Option<u64>)>,
+    keys: Vec<Position>,
     looked: Option<Position>,
 }
 
 /// Gives the control item at `position` of `space` its index entry and
-/// control `number`, if it is still there and holds no number. Whether it
-/// did.
+/// control `number`, whatever it held before: a space the walk numbers
+/// holds no count, so its appends give no numbers of their own, and a
+/// number left from before the space lost its count (the rollback of
+/// `docs/relay-deploy.md`) must not be followed, since the appends in
+/// between carry none.
 async fn number_item(
     aws: &Aws,
     space: SpaceId,
     position: Position,
     number: u64,
-) -> Result<bool, StoreError> {
-    let result = aws
-        .db
+) -> Result<(), StoreError> {
+    aws.db
         .update_item()
         .table_name(&aws.names.log)
         .key("space", b(&space.0))
         .key("position", n(position))
         .update_expression("SET #sort = #position, #number = :number")
-        .condition_expression("attribute_exists(#position) AND attribute_not_exists(#number)")
+        .condition_expression("attribute_exists(#position)")
         .expression_attribute_names("#sort", SORT_KEY)
         .expression_attribute_names("#position", "position")
         .expression_attribute_names("#number", NUMBER)
         .expression_attribute_values(":number", n(number))
         .send()
-        .await;
-    match result {
-        Ok(_) => Ok(true),
-        Err(error)
-            if error
-                .as_service_error()
-                .is_some_and(|e| e.is_conditional_check_failed_exception()) =>
-        {
-            Ok(false)
-        }
-        Err(error) => Err(failed("number a control item")(error)),
-    }
+        .await
+        .map_err(failed("number a control item"))?;
+    Ok(())
 }
 
 /// Writes `count` on the head item of `space`, on the condition that its

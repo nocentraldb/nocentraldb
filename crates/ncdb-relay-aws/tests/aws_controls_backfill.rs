@@ -124,7 +124,31 @@ fn a_backfill_run_again_after_its_item_is_deleted_keeps_the_numbers_appends_gave
 
     let run = block_on(store.index_controls_run(SweepBudget::visits(100))).unwrap();
     assert_eq!(run.outcome, IndexOutcome::Completed);
-    assert_eq!(run.indexed, 0, "nothing to write: {run:?}");
+    assert_eq!(run.indexed, 0, "a counted space is left alone: {run:?}");
     assert_eq!(numbers(&aws, space(1), 9), given);
     assert_eq!(number(&head_item(&aws, space(1)), "controls"), Some(3));
+}
+
+#[test]
+#[ignore = "needs the AWS Emulator; see docs/aws-emulator.md"]
+fn a_space_that_lost_its_count_is_numbered_again_from_one_in_log_order() {
+    // The rollback of docs/relay-deploy.md: a relay without the numbers
+    // appended control changes that carry none, so the numbers left from
+    // before are not followed; the whole space is numbered again.
+    let aws = fresh();
+    let store = aws.connect();
+    block_on(store.append(space(1), 0, entries(1, 9), vec![])).unwrap();
+    // Position 10 is a control change a relay without the numbers wrote.
+    block_on(store.append(space(1), 9, entries(10, 1), vec![])).unwrap();
+    unindex(&aws, space(1), 10);
+    uncount(&aws, space(1));
+    forget_done(&aws);
+
+    let run = block_on(store.index_controls_run(SweepBudget::visits(100))).unwrap();
+
+    assert_eq!(run.outcome, IndexOutcome::Completed);
+    assert_eq!(numbers(&aws, space(1), 10), dense(10));
+    assert_eq!(number(&head_item(&aws, space(1)), "controls"), Some(4));
+    let read = block_on(aws.connect().read_controls_until(space(1), 0, 10, 64)).unwrap();
+    assert_eq!(positions(&read), [1, 4, 7, 10]);
 }
