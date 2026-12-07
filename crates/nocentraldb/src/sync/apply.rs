@@ -79,7 +79,9 @@ pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
 /// without reporting a new epoch: pulling from 0 confirms again every
 /// change the relay still holds, and the rest is pushed again. A space the
 /// database does not hold yet is joined: its changes fold as they arrive,
-/// and its keys come with them.
+/// and its keys come with them. The changes the relay refused with
+/// `unknown_space` or `not_member`, in a space `welcome` names or, after
+/// a new epoch, in any space, are pushed again (NOC-818).
 pub(super) fn welcome(
     inner: &mut Inner,
     epoch: [u8; 16],
@@ -102,6 +104,16 @@ pub(super) fn welcome(
             inner.spaces.insert(*space, state);
         }
     }
+    // A change refused because the space or this member was missing at
+    // the relay is pushed again once the relay names the space, or in a
+    // new epoch (NOC-818).
+    let present: Vec<SpaceId> = match known != Some(epoch) {
+        true => inner.spaces.keys().copied().collect(),
+        false => spaces.to_vec(),
+    };
+    for space in present {
+        again::present(inner, space)?;
+    }
     Ok(())
 }
 
@@ -110,8 +122,10 @@ pub(super) fn welcome(
 /// joined, as from `welcome`; a space the relay had stopped is synced
 /// again, and once no space stays stopped the sync status no longer
 /// reports the removal. Returns whether the session must pull, push and
-/// subscribe to the space; a space it already follows needs nothing.
-pub(super) fn added(inner: &mut Inner, space: SpaceId) -> bool {
+/// subscribe to the space; a space it already follows needs that only
+/// when a change of it was refused because the space or this member was
+/// missing at the relay, which is pushed again now (NOC-818).
+pub(super) fn added(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
     let joined = !inner.spaces.contains_key(&space);
     if joined {
         let state = SpaceState::new(space, inner.member.key());
@@ -122,7 +136,8 @@ pub(super) fn added(inner: &mut Inner, space: SpaceId) -> bool {
     if sync.stopped.is_empty() {
         sync.removed = None;
     }
-    joined || restarted
+    let refused = again::present(inner, space)?;
+    Ok(joined || restarted || refused)
 }
 
 /// Records the head of `space` the relay told: the highest relay position
