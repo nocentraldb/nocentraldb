@@ -1,12 +1,15 @@
-# The owner approves every change to a storage or wire format, every change
-# to key handling and cryptography, and every change to what is deployed to
-# AWS outside the core (Carsten, 2026-12-07, NOC-835; NOC-272 and NOC-403
-# before it). The core is the five crates the relay is deployed from:
+# The owner approves every change to what is deployed to AWS outside the
+# core, every change to a storage or wire format, and every change to key
+# handling and cryptography (Carsten, 2026-12-07, NOC-835; NOC-272 and
+# NOC-403 before it). The core is the five crates the relay is deployed from:
 # ncdb-core, ncdb-plugin, ncdb-relay, ncdb-relay-aws and ncdb-relay-lambda.
-# Every deploy still waits for the owner in the environment `aws-prod`
-# (docs/relay-deploy.md). Branch protection requires a code owner's review
-# on main. scripts/relay-deploy-workflow.test.mjs keeps this file equal to the
-# three blocks below.
+# Inside them, this file owns only the files of the two lists below. It owns
+# those files wherever they lie, the Rust SDK and the relay server included,
+# since NOC-403 keeps the wire and on-disk formats and key handling and
+# cryptography with the owner. Every deploy still waits for the owner in the
+# environment `aws-prod` (docs/relay-deploy.md). Branch protection requires
+# a code owner's review on main. scripts/relay-deploy-workflow.test.mjs
+# keeps this file equal to the three blocks below.
 
 # Deployed, outside the core: the paths .github/workflows/relay-deploy.yml
 # builds and deploys from.
@@ -29,6 +32,9 @@
 /infra/aws/src/relay.ts @cabcookie
 /crates/ncdb-relay-aws/src/schema.rs @cabcookie
 /crates/ncdb-relay-lambda/src/dynamo.rs @cabcookie
+/crates/ncdb-relay-lambda/src/event.rs @cabcookie
+/crates/ncdb-relay-lambda/src/s3.rs @cabcookie
+/crates/ncdb-relay-server/src/http.rs @cabcookie
 /crates/ncdb-core/src/change.rs @cabcookie
 /crates/ncdb-core/src/change/fields.rs @cabcookie
 /crates/ncdb-core/src/change/frame.rs @cabcookie
@@ -52,6 +58,9 @@
 /crates/ncdb-core/src/membership/person_key_wrap.rs @cabcookie
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
+/crates/ncdb-core/src/recovery/bip39-english.txt @cabcookie
+/crates/ncdb-core/src/fingerprint_words.rs @cabcookie
+/crates/ncdb-core/src/fingerprint_words/ @cabcookie
 /crates/ncdb-core/src/model_lock/ @cabcookie
 /crates/ncdb-plugin/src/cbor.rs @cabcookie
 /crates/ncdb-plugin/src/data.rs @cabcookie
@@ -82,14 +91,44 @@
 /crates/ncdb-core/src/one_key.rs @cabcookie
 /crates/ncdb-core/src/envelope.rs @cabcookie
 /crates/ncdb-core/src/seal.rs @cabcookie
+/crates/ncdb-core/src/checks.rs @cabcookie
+/crates/ncdb-core/src/receive.rs @cabcookie
+/crates/ncdb-core/src/admission.rs @cabcookie
+/crates/ncdb-core/src/mailbox.rs @cabcookie
 /crates/ncdb-core/src/mailbox/seal.rs @cabcookie
 /crates/ncdb-core/src/pairing.rs @cabcookie
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
+/crates/ncdb-core/src/membership/accounts.rs @cabcookie
+/crates/ncdb-core/src/membership/body.rs @cabcookie
+/crates/ncdb-core/src/membership/certificate.rs @cabcookie
 /crates/ncdb-core/src/membership/genesis.rs @cabcookie
+/crates/ncdb-core/src/membership/input.rs @cabcookie
 /crates/ncdb-core/src/membership/key_chain.rs @cabcookie
 /crates/ncdb-core/src/membership/person_key.rs @cabcookie
 /crates/ncdb-core/src/membership/person_key_wrap.rs @cabcookie
+/crates/ncdb-core/src/membership/rights.rs @cabcookie
+/crates/ncdb-core/src/membership/statement.rs @cabcookie
 /crates/ncdb-relay/src/auth.rs @cabcookie
+/crates/ncdb-relay/src/relay.rs @cabcookie
+/crates/ncdb-relay/src/admission.rs @cabcookie
+/crates/ncdb-relay/src/pairing.rs @cabcookie
+/crates/ncdb-relay/src/keys.rs @cabcookie
+/crates/ncdb-relay/src/large.rs @cabcookie
+/crates/ncdb-relay-lambda/src/handler.rs @cabcookie
 /crates/nocentraldb/src/keys/ @cabcookie
 /crates/nocentraldb/src/account/renew.rs @cabcookie
+/crates/nocentraldb/src/db.rs @cabcookie
+/crates/nocentraldb/src/erase.rs @cabcookie
+/crates/nocentraldb/src/split.rs @cabcookie
+/crates/nocentraldb/src/pairing.rs @cabcookie
+/crates/nocentraldb/src/mailbox/mod.rs @cabcookie
+/crates/nocentraldb/src/mailbox/incoming.rs @cabcookie
+/crates/nocentraldb/src/mailbox/pending.rs @cabcookie
+/crates/nocentraldb/src/mailbox/request.rs @cabcookie
+/crates/nocentraldb/src/members/mod.rs @cabcookie
+/crates/nocentraldb/src/members/statement.rs @cabcookie
+/crates/nocentraldb/src/members/rotate.rs @cabcookie
+/crates/nocentraldb/src/space.rs @cabcookie
+/crates/nocentraldb/src/sync/session.rs @cabcookie
+/crates/nocentraldb/src/sync/person_keys.rs @cabcookie
