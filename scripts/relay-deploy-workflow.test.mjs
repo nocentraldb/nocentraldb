@@ -292,7 +292,7 @@ runWorkflowChecks({
         "a key file without an owner": (ctx) => {
           ctx.codeowners = ctx.codeowners
             .split("\n")
-            .filter((l) => !l.startsWith("/crates/ncdb-relay/src/auth.rs"))
+            .filter((l) => !l.startsWith("/crates/ncdb-core/src/seal.rs"))
             .join("\n");
         },
         "a file a line rule names without an owner": (ctx) => {
