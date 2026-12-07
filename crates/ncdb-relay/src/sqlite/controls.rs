@@ -5,6 +5,12 @@
 //! (NOC-660). A database written before the index gains it when a relay
 //! opens it, in one pass over the log.
 //!
+//! The index is part of the same database as the log and is read in the
+//! same transaction, so it holds every control change the log holds. It
+//! needs no control number of its own, which the AWS backend keeps because
+//! DynamoDB reads a global secondary index only eventually consistent
+//! (NOC-833 Q1; RFC 0007, "Joining a space").
+//!
 //! SQLite uses a partial index only for a query whose `WHERE` implies the
 //! index's own, which a bound parameter cannot: the kind is written into
 //! the query as the literal 1, [`Kind::CONTROL`]. Both queries name the

@@ -9,9 +9,9 @@ pub mod space;
 pub mod counting;
 pub mod genesis;
 pub mod interleave;
-pub mod lagging;
 pub mod mailbox;
 pub mod swap;
+pub mod withholding;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

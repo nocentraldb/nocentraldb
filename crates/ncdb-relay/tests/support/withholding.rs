@@ -1,7 +1,7 @@
-//! A store whose `read_controls_until` lags behind its log, as a global
-//! secondary index DynamoDB keeps eventually consistent may (NOC-660): it
-//! leaves out the control entries at the positions a test hides, while
-//! every other read sees them.
+//! A store whose `read_controls_until` withholds the control entries at
+//! the positions a test hides, while every other read sees them: what a
+//! relay that holds a control change back from a `keys` answer does
+//! (GENESIS.md, "It can also withhold changes").
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -15,21 +15,21 @@ use ncdb_relay::store::{
 
 /// Passes every call to `inner`, but `read_controls_until` leaves out the
 /// hidden positions.
-pub struct Lagging<S> {
+pub struct Withholding<S> {
     inner: S,
     hidden: Mutex<BTreeSet<Position>>,
 }
 
-impl<S> Lagging<S> {
-    pub fn new(inner: S, hidden: impl IntoIterator<Item = Position>) -> Lagging<S> {
-        Lagging {
+impl<S> Withholding<S> {
+    pub fn new(inner: S, hidden: impl IntoIterator<Item = Position>) -> Withholding<S> {
+        Withholding {
             inner,
             hidden: Mutex::new(hidden.into_iter().collect()),
         }
     }
 }
 
-impl<S: RelayStore> RelayStore for Lagging<S> {
+impl<S: RelayStore> RelayStore for Withholding<S> {
     async fn append(
         &self,
         space: SpaceId,
@@ -172,7 +172,7 @@ impl<S: RelayStore> RelayStore for Lagging<S> {
     }
 }
 
-impl<S: TokenUrls> TokenUrls for Lagging<S> {
+impl<S: TokenUrls> TokenUrls for Withholding<S> {
     async fn upload(&self, token: Token) -> Result<Option<(Upload, bool)>, StoreError> {
         self.inner.upload(token).await
     }
