@@ -480,12 +480,13 @@ export function crateManifestFiles(root) {
 }
 
 /**
- * The Cargo.lock files of nested workspaces under crates/, such as
- * crates/tauri-plugin-nocentraldb/tests/app/Cargo.lock, relative to root,
- * sorted; build output under target/ is left out.
+ * The Cargo.lock files of nested workspaces under crates/ and scripts/, such
+ * as crates/tauri-plugin-nocentraldb/tests/app/Cargo.lock and
+ * scripts/bench/first-sync/Cargo.lock (NOC-822), relative to root, sorted;
+ * build output under target/ is left out.
  */
 export function nestedLockFiles(root) {
-  return glob(root, ["crates/**/Cargo.lock"]).filter(
+  return glob(root, ["crates/**/Cargo.lock", "scripts/**/Cargo.lock"]).filter(
     (file) => !file.split("/").includes("target"),
   );
 }

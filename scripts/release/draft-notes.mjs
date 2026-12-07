@@ -19,10 +19,12 @@
 // D4 The filter: an `internal` fragment and a `fix` with `introduced: cycle`
 //    never appear in the body; a trailing comment lists them by slug.
 // D5 Stale cycle fixes: with a previous release (--previous <vA.B.C>, or by
-//    default the highest release in release-notes/index.json), a cycle fix
-//    whose file was first added in a commit that is an ancestor of
-//    merge-base(HEAD, <vA.B.C>) may have shipped in A.B.C. Each is a warning
-//    on stderr naming the file and the version to set, and is listed in the
+//    default the highest stable release in release-notes/index.json, and
+//    while there is none the highest beta of a version below X.Y.Z, such as
+//    v0.1.0-beta.2 for 0.2.0), a cycle fix whose file was first added in a
+//    commit that is an ancestor of merge-base(HEAD, <previous>) may have
+//    shipped in A.B.C. Each is a warning on stderr naming the file and the
+//    plain version A.B.C to set, and is listed in the
 //    trailing comment. The fragment is not changed: whether the bug reached
 //    the release branch is not derivable from it, so the PM decides.
 // D6 Exit 1 without writing when the out file exists (unless --force), a
@@ -34,14 +36,21 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cli } from "./lib/cli.mjs";
 import { readFragments, splitSections } from "./lib/fragments.mjs";
 import { git, mergeBase } from "./lib/git.mjs";
-import { classifyTag, compare, PLAIN } from "./lib/semver.mjs";
+import {
+  classifyTag,
+  compare,
+  PLAIN,
+  parseVersion,
+  plain,
+} from "./lib/semver.mjs";
 
 const USAGE = `usage: draft-notes <X.Y.Z> [--out <file>] [--previous <vA.B.C>|auto] [--force]
 Writes the skeleton of the curated notes for <X.Y.Z> to <file> (default
 release-notes/<X.Y.Z>.md) from the change fragments in changes/: the
 sections in order, internal fragments and cycle fixes left out. Warns for
 every cycle fix that was added before the previous release <vA.B.C> was cut
-(default auto: the highest release in release-notes/index.json). Refuses an
+(default auto: the highest stable release in release-notes/index.json, or
+while there is none the highest beta of a version below <X.Y.Z>). Refuses an
 existing <file> unless --force.`;
 
 const { fail, usageError, parseArgs } = cli("draft-notes", USAGE);
@@ -82,15 +91,28 @@ const entry = ({ slug, front, body }) => {
   ].join("\n\n");
 };
 
-/** The tag of the highest release in the index, or null. */
-const lastIndexedRelease = () => {
+/**
+ * The previous release of <X.Y.Z>: the tag of the highest stable release in
+ * the index; while there is none, the tag of the highest beta of a version
+ * below <X.Y.Z>; or null.
+ */
+const lastIndexedRelease = (version) => {
   const file = "release-notes/index.json";
   const { releases } = JSON.parse(readFileSync(file, "utf8"));
-  const tags = releases
-    .filter((r) => r.stage === "release")
-    .map((r) => r.tag)
-    .sort((a, b) => compare(classifyTag(a), classifyTag(b)));
-  return tags.at(-1) ?? null;
+  const next = parseVersion(version);
+  const highest = (list) =>
+    list
+      .map((r) => r.tag)
+      .sort((a, b) => compare(classifyTag(a), classifyTag(b)))
+      .at(-1) ?? null;
+  return (
+    highest(releases.filter((r) => r.stage === "release")) ??
+    highest(
+      releases.filter(
+        (r) => r.stage === "beta" && compare(parseVersion(r.version), next) < 0,
+      ),
+    )
+  );
 };
 
 const isAncestor = (a, b) => {
@@ -156,7 +178,7 @@ const main = () => {
     if (existsSync(out) && !force)
       return fail(`${out} exists; pass --force to overwrite it`);
     const fragments = readFragments("changes");
-    const previous = asked === "auto" ? lastIndexedRelease() : asked;
+    const previous = asked === "auto" ? lastIndexedRelease(version) : asked;
     if (previous !== null && !tagExists(previous))
       return fail(`${previous} does not exist as a tag`);
     const cycle = fragments.filter(isCycleFix);
@@ -190,7 +212,7 @@ const main = () => {
     if (trailer.length > 0) parts.push(trailer.join("\n"));
     writeFileSync(out, `${parts.join("\n\n")}\n`);
 
-    const released = previous === null ? null : classifyTag(previous).version;
+    const released = previous === null ? null : plain(classifyTag(previous));
     for (const f of stale)
       console.error(
         `draft-notes: ${f.file} says introduced: cycle but was added before ${previous} shipped — if the bug is in ${released}, change it to introduced: ${released}`,
