@@ -322,3 +322,31 @@ impl Tips {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u32) -> ChangeId {
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        ChangeId(bytes)
+    }
+
+    /// Folded sealed changes whose states were read back from storage, as
+    /// at an open, wait for the one pass the next read of the tips makes:
+    /// the tips keep nothing for each of them until then (NOC-837).
+    #[test]
+    fn changes_read_back_from_storage_keep_nothing_until_the_tips_are_read() {
+        let mut tips = Tips::default();
+        for n in 0..1_000 {
+            tips.folded_sealed(id(n), None);
+        }
+        assert!(tips.needs_recount());
+        assert!(tips.unread().is_empty());
+
+        tips.unfolded(id(7));
+        assert!(tips.needs_recount());
+        assert!(tips.unread().is_empty());
+    }
+}
