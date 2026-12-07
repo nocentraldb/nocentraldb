@@ -238,15 +238,13 @@ pub fn open(
     Payload::decode(&plaintext(change, author, space_key)?).map_err(OpenError::Payload)
 }
 
-/// [`open`], decoding of the payload only its clock and dependencies:
-/// what the tips of a log read of a change (NOC-855). It verifies and
-/// decrypts exactly as [`open`] does.
-pub fn open_tips(
-    change: &Change,
-    author: &MemberPublicKey,
-    space_key: &SpaceKey,
-) -> Result<PayloadTips, OpenError> {
-    PayloadTips::decode(&plaintext(change, author, space_key)?).map_err(OpenError::Payload)
+/// The clock and dependencies of a sealed change this device verified
+/// when it folded it: its payload decrypted as [`open`] decrypts it, its
+/// signature not checked again (NOC-859), and of the payload only the
+/// clock and the dependencies decoded (NOC-855). What the tips of a log
+/// read of a change it folded.
+pub fn open_tips(change: &Change, space_key: &SpaceKey) -> Result<PayloadTips, OpenError> {
+    PayloadTips::decode(&decrypt(change, space_key)?).map_err(OpenError::Payload)
 }
 
 /// A sealed change verified, and its payload decrypted.
@@ -255,14 +253,26 @@ fn plaintext(
     author: &MemberPublicKey,
     space_key: &SpaceKey,
 ) -> Result<Zeroizing<Vec<u8>>, OpenError> {
-    let header = change.header();
+    sealed_in_suite(change.header())?;
+    verify(change, author)?;
+    decrypt(change, space_key)
+}
+
+/// Whether the header is a sealed change's of this suite.
+fn sealed_in_suite(header: &Header) -> Result<(), OpenError> {
     if header.kind != Kind::SEALED {
         return Err(OpenError::NotSealed(header.kind.0));
     }
     if header.suite != SUITE {
         return Err(OpenError::UnknownSuite(header.suite));
     }
-    verify(change, author)?;
+    Ok(())
+}
+
+/// A sealed change's payload decrypted, its signature not checked.
+fn decrypt(change: &Change, space_key: &SpaceKey) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+    let header = change.header();
+    sealed_in_suite(header)?;
     let Some((nonce, ciphertext)) = header.payload.split_at_checked(NONCE_LEN) else {
         return Err(OpenError::Decryption);
     };

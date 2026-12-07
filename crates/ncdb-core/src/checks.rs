@@ -365,14 +365,14 @@ impl Checks for SealChecks {
         Ok(seal::open(change, &author, key)?)
     }
 
-    /// As [`Checks::open`] for [`SealChecks`], the operations left
-    /// undecoded.
+    /// With the generation's [`SealChecks::space_key`] only, as
+    /// [`Checks::open`]; the signature, checked when the change was
+    /// folded, is not checked again (NOC-859).
     fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
-        let author = self.author(change)?;
         let key = self
             .space_key(change.header().key_generation)
             .ok_or(Stop::Rejected(RejectReason::NoKey))?;
-        Ok(seal::open_tips(change, &author, key)?)
+        Ok(seal::open_tips(change, key)?)
     }
 
     /// Without opening the change while its generation has had one key

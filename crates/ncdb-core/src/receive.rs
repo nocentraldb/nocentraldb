@@ -93,10 +93,13 @@ pub trait Checks {
     /// payload that decrypts but is no payload map this core can read
     /// stops at step 6.
     fn open(&self, change: &Change) -> Result<Payload, Stop>;
-    /// [`Checks::open`], giving of the payload only its clock and its
-    /// dependencies, which is all the tips of a log read (NOC-855). Checks
-    /// that can decode them without the operations say so here; the
-    /// default opens the change whole.
+    /// The clock and the dependencies of a sealed change the log folded,
+    /// which is all the tips of a log read of it (NOC-855). The log calls
+    /// it only for changes it folded, which passed [`Checks::verify`] when
+    /// they were folded: checks may decrypt the payload without verifying
+    /// the signature again (NOC-859), and decode only the clock and the
+    /// dependencies. The default opens the change whole with
+    /// [`Checks::open`].
     fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
         self.open(change).map(PayloadTips::from)
     }
