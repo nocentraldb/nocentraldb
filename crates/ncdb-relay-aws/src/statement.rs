@@ -13,7 +13,6 @@ use ncdb_relay::store::StoreError;
 
 use crate::Aws;
 use crate::item::{b, failed, get_n, n};
-use crate::schema::attr;
 
 /// The key of an identity's statement item in `spaces`: its 32 bytes and
 /// the byte `s`, 33 bytes, which no 16-byte space id, no 32-byte guest
@@ -30,13 +29,13 @@ pub async fn statement(aws: &Aws, identity: [u8; 32]) -> Result<Option<u64>, Sto
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key(attr::SPACE, b(&statement_key(identity)))
+        .key("space", b(&statement_key(identity)))
         .consistent_read(true)
         .send()
         .await
         .map_err(failed("read a statement number"))?;
     out.item
-        .map(|item| get_n(&item, "spaces", attr::STATEMENT))
+        .map(|item| get_n(&item, "spaces", "statement"))
         .transpose()
 }
 
@@ -45,10 +44,10 @@ pub async fn statement(aws: &Aws, identity: [u8; 32]) -> Result<Option<u64>, Sto
 pub fn raise(aws: &Aws, identity: [u8; 32], number: u64) -> Result<TransactWriteItem, StoreError> {
     let update = Update::builder()
         .table_name(&aws.names.spaces)
-        .key(attr::SPACE, b(&statement_key(identity)))
+        .key("space", b(&statement_key(identity)))
         .update_expression("SET #statement = :number")
         .condition_expression("attribute_not_exists(#statement) OR #statement < :number")
-        .expression_attribute_names("#statement", attr::STATEMENT)
+        .expression_attribute_names("#statement", "statement")
         .expression_attribute_values(":number", n(number))
         .build()
         .map_err(|e| StoreError(format!("append: a transaction item: {e}")))?;

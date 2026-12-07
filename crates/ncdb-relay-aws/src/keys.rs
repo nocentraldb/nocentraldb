@@ -19,7 +19,6 @@ use ncdb_relay::store::{
 
 use crate::append::TRANSACTION_ITEMS;
 use crate::item::{self, ATTEMPTS, b, failed, get_b, get_bool, get_id, get_n, n};
-use crate::schema::attr;
 use crate::{Aws, EPOCH_ITEM};
 
 /// The name of the global secondary index of `members` on member id.
@@ -34,8 +33,8 @@ pub async fn member(
         .db
         .get_item()
         .table_name(&aws.names.members)
-        .key(attr::SPACE, b(&space.0))
-        .key(attr::MEMBER, b(&member.0))
+        .key("space", b(&space.0))
+        .key("member", b(&member.0))
         .consistent_read(true)
         .send()
         .await
@@ -45,8 +44,8 @@ pub async fn member(
     };
     Ok(Some(MemberRecord {
         member,
-        current: get_bool(&item, attr::CURRENT),
-        state: get_b(&item, "members", attr::STATE)?,
+        current: get_bool(&item, "current"),
+        state: get_b(&item, "members", "state")?,
     }))
 }
 
@@ -60,8 +59,8 @@ pub async fn members_of(aws: &Aws, member: MemberId) -> Result<Vec<SpaceId>, Sto
         .index_name(BY_MEMBER)
         .key_condition_expression("#member = :member")
         .filter_expression("#current = :yes")
-        .expression_attribute_names("#member", attr::MEMBER)
-        .expression_attribute_names("#current", attr::CURRENT)
+        .expression_attribute_names("#member", "member")
+        .expression_attribute_names("#current", "current")
         .expression_attribute_values(":member", b(&member.0))
         .expression_attribute_values(":yes", AttributeValue::Bool(true))
         .into_paginator()
@@ -70,7 +69,7 @@ pub async fn members_of(aws: &Aws, member: MemberId) -> Result<Vec<SpaceId>, Sto
     while let Some(page) = pages.next().await {
         let page = page.map_err(failed("read a member's spaces"))?;
         for item in page.items() {
-            spaces.push(SpaceId(get_id(item, "members", attr::SPACE)?));
+            spaces.push(SpaceId(get_id(item, "members", "space")?));
         }
     }
     Ok(spaces)
@@ -79,11 +78,11 @@ pub async fn members_of(aws: &Aws, member: MemberId) -> Result<Vec<SpaceId>, Sto
 /// A person-key record from its item.
 fn record(item: &item::Item) -> Result<PersonKeyRecord, StoreError> {
     Ok(PersonKeyRecord {
-        id: PersonKeyId(get_id(item, "person_keys", attr::ID)?),
-        generation: get_n(item, "person_keys", attr::GENERATION)?,
-        writer: MemberId(get_id(item, "person_keys", attr::WRITER)?),
-        wrapped: get_b(item, "person_keys", attr::WRAPPED)?,
-        signature: get_b(item, "person_keys", attr::SIGNATURE)?,
+        id: PersonKeyId(get_id(item, "person_keys", "id")?),
+        generation: get_n(item, "person_keys", "generation")?,
+        writer: MemberId(get_id(item, "person_keys", "writer")?),
+        wrapped: get_b(item, "person_keys", "wrapped")?,
+        signature: get_b(item, "person_keys", "signature")?,
     })
 }
 
@@ -93,7 +92,7 @@ pub async fn person_keys(aws: &Aws, space: SpaceId) -> Result<Vec<PersonKeyRecor
         .query()
         .table_name(&aws.names.person_keys)
         .key_condition_expression("#space = :space")
-        .expression_attribute_names("#space", attr::SPACE)
+        .expression_attribute_names("#space", "space")
         .expression_attribute_values(":space", b(&space.0))
         .consistent_read(true)
         .into_paginator()
@@ -122,8 +121,8 @@ pub async fn person_keys_of(
             .db
             .get_item()
             .table_name(&aws.names.person_keys)
-            .key(attr::SPACE, b(&space.0))
-            .key(attr::ID, b(&id.0))
+            .key("space", b(&space.0))
+            .key("id", b(&id.0))
             .consistent_read(true)
             .send()
             .await
@@ -141,14 +140,14 @@ async fn stored(aws: &Aws, space: SpaceId, id: PersonKeyId) -> Result<Option<u64
         .db
         .get_item()
         .table_name(&aws.names.person_keys)
-        .key(attr::SPACE, b(&space.0))
-        .key(attr::ID, b(&id.0))
+        .key("space", b(&space.0))
+        .key("id", b(&id.0))
         .consistent_read(true)
         .send()
         .await
         .map_err(failed("read a person key"))?;
     match out.item {
-        Some(item) => Ok(Some(get_n(&item, "person_keys", attr::GENERATION)?)),
+        Some(item) => Ok(Some(get_n(&item, "person_keys", "generation")?)),
         None => Ok(None),
     }
 }
@@ -218,19 +217,19 @@ pub async fn put_person_keys(
     for (record, replaces) in &writes {
         let put = Put::builder()
             .table_name(&aws.names.person_keys)
-            .item(attr::SPACE, b(&space.0))
-            .item(attr::ID, b(&record.id.0))
-            .item(attr::GENERATION, n(record.generation))
-            .item(attr::WRITER, b(&record.writer.0))
-            .item(attr::WRAPPED, b(&record.wrapped))
-            .item(attr::SIGNATURE, b(&record.signature));
+            .item("space", b(&space.0))
+            .item("id", b(&record.id.0))
+            .item("generation", n(record.generation))
+            .item("writer", b(&record.writer.0))
+            .item("wrapped", b(&record.wrapped))
+            .item("signature", b(&record.signature));
         let put = match replaces {
             None => put
                 .condition_expression("attribute_not_exists(#id)")
-                .expression_attribute_names("#id", attr::ID),
+                .expression_attribute_names("#id", "id"),
             Some(generation) => put
                 .condition_expression("#generation = :replaces")
-                .expression_attribute_names("#generation", attr::GENERATION)
+                .expression_attribute_names("#generation", "generation")
                 .expression_attribute_values(":replaces", n(*generation)),
         };
         items.push(
@@ -279,8 +278,8 @@ pub async fn delete_person_keys(
         aws.db
             .delete_item()
             .table_name(&aws.names.person_keys)
-            .key(attr::SPACE, b(&space.0))
-            .key(attr::ID, b(&id.0))
+            .key("space", b(&space.0))
+            .key("id", b(&id.0))
             .send()
             .await
             .map_err(failed("delete a person key"))?;
@@ -304,23 +303,23 @@ pub async fn epoch(aws: &Aws) -> Result<Epoch, StoreError> {
             .db
             .get_item()
             .table_name(&aws.names.spaces)
-            .key(attr::SPACE, b(EPOCH_ITEM))
+            .key("space", b(EPOCH_ITEM))
             .consistent_read(true)
             .send()
             .await
             .map_err(failed("read the epoch"))?;
         if let Some(item) = out.item {
-            return Ok(Epoch(get_id(&item, "spaces", attr::EPOCH)?));
+            return Ok(Epoch(get_id(&item, "spaces", "epoch")?));
         }
         let drawn = random_epoch()?;
         let put = aws
             .db
             .put_item()
             .table_name(&aws.names.spaces)
-            .item(attr::SPACE, b(EPOCH_ITEM))
-            .item(attr::EPOCH, b(&drawn.0))
+            .item("space", b(EPOCH_ITEM))
+            .item("epoch", b(&drawn.0))
             .condition_expression("attribute_not_exists(#space)")
-            .expression_attribute_names("#space", attr::SPACE)
+            .expression_attribute_names("#space", "space")
             .send()
             .await;
         match put {
@@ -340,8 +339,8 @@ pub async fn new_epoch(aws: &Aws) -> Result<Epoch, StoreError> {
     aws.db
         .put_item()
         .table_name(&aws.names.spaces)
-        .item(attr::SPACE, b(EPOCH_ITEM))
-        .item(attr::EPOCH, b(&drawn.0))
+        .item("space", b(EPOCH_ITEM))
+        .item("epoch", b(&drawn.0))
         .send()
         .await
         .map_err(failed("draw a new epoch"))?;

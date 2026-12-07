@@ -23,7 +23,6 @@ use ncdb_relay::store::{AppendOutcome, Effect, MemberRecord, NewEntry, Position,
 
 use crate::admission;
 use crate::item::{self, ATTEMPTS, b, failed, get_n, n};
-use crate::schema::attr;
 use crate::{Aws, INLINE_LIMIT, frame_key, statement};
 
 /// The most items DynamoDB takes in one transaction.
@@ -36,13 +35,13 @@ pub async fn head(aws: &Aws, space: SpaceId) -> Result<Option<Position>, StoreEr
         .db
         .get_item()
         .table_name(&aws.names.spaces)
-        .key(attr::SPACE, b(&space.0))
+        .key("space", b(&space.0))
         .consistent_read(true)
         .send()
         .await
         .map_err(failed("read a head"))?;
     match out.item {
-        Some(item) => Ok(Some(get_n(&item, "spaces", attr::HEAD)?)),
+        Some(item) => Ok(Some(get_n(&item, "spaces", "head")?)),
         None => Ok(None),
     }
 }
@@ -57,14 +56,14 @@ pub async fn find(
         .db
         .get_item()
         .table_name(&aws.names.changes)
-        .key(attr::SPACE, b(&space.0))
-        .key(attr::CHANGE, b(&change.0))
+        .key("space", b(&space.0))
+        .key("change", b(&change.0))
         .consistent_read(true)
         .send()
         .await
         .map_err(failed("find a change"))?;
     match out.item {
-        Some(item) => Ok(Some(get_n(&item, "changes", attr::POSITION)?)),
+        Some(item) => Ok(Some(get_n(&item, "changes", "position")?)),
         None => Ok(None),
     }
 }
@@ -289,10 +288,10 @@ fn guest_item(
 ) -> Result<TransactWriteItem, StoreError> {
     let put = Put::builder()
         .table_name(&aws.names.spaces)
-        .item(attr::SPACE, b(&account))
-        .item(attr::GUEST_SPACE, b(&space.0))
+        .item("space", b(&account))
+        .item("guest_space", b(&space.0))
         .condition_expression("attribute_not_exists(#space)")
-        .expression_attribute_names("#space", attr::SPACE)
+        .expression_attribute_names("#space", "space")
         .build()
         .map_err(|e| StoreError(format!("append: a transaction item: {e}")))?;
     Ok(TransactWriteItem::builder().put(put).build())
@@ -319,10 +318,10 @@ fn transaction(
     };
     let head = Update::builder()
         .table_name(&names.spaces)
-        .key(attr::SPACE, b(&space.0))
+        .key("space", b(&space.0))
         .update_expression("SET #head = :new")
         .condition_expression(condition)
-        .expression_attribute_names("#head", attr::HEAD)
+        .expression_attribute_names("#head", "head")
         .expression_attribute_values(":expected", n(expected_head))
         .expression_attribute_values(":new", n(new_head))
         .build()
@@ -332,31 +331,28 @@ fn transaction(
         let position = expected_head + 1 + i as u64;
         let mut log = Put::builder()
             .table_name(&names.log)
-            .item(attr::SPACE, b(&space.0))
-            .item(attr::POSITION, n(position))
-            .item(attr::CHANGE, b(&entry.change.0))
-            .item(attr::ACCEPTED_AT, n(entry.accepted_at))
-            .item(attr::AUTHOR, b(&entry.author.0))
-            .item(attr::KIND, n(entry.kind.0))
-            .item(attr::SIZE, n(entry.frame.len() as u64))
+            .item("space", b(&space.0))
+            .item("position", n(position))
+            .item("change", b(&entry.change.0))
+            .item("accepted_at", n(entry.accepted_at))
+            .item("author", b(&entry.author.0))
+            .item("kind", n(entry.kind.0))
+            .item("size", n(entry.frame.len() as u64))
             .condition_expression("attribute_not_exists(#position)")
-            .expression_attribute_names("#position", attr::POSITION);
+            .expression_attribute_names("#position", "position");
         log = if entry.frame.len() > INLINE_LIMIT {
             let key = frame_key(space, entry.change);
-            log.item(
-                attr::FRAME_KEY,
-                aws_sdk_dynamodb::types::AttributeValue::S(key),
-            )
+            log.item("frame_key", aws_sdk_dynamodb::types::AttributeValue::S(key))
         } else {
-            log.item(attr::FRAME, b(&entry.frame))
+            log.item("frame", b(&entry.frame))
         };
         let change = Put::builder()
             .table_name(&names.changes)
-            .item(attr::SPACE, b(&space.0))
-            .item(attr::CHANGE, b(&entry.change.0))
-            .item(attr::POSITION, n(position))
+            .item("space", b(&space.0))
+            .item("change", b(&entry.change.0))
+            .item("position", n(position))
             .condition_expression("attribute_not_exists(#change)")
-            .expression_attribute_names("#change", attr::CHANGE);
+            .expression_attribute_names("#change", "change");
         items.push(
             TransactWriteItem::builder()
                 .put(log.build().map_err(built)?)
@@ -371,13 +367,13 @@ fn transaction(
     for row in rows {
         let member = Put::builder()
             .table_name(&names.members)
-            .item(attr::SPACE, b(&space.0))
-            .item(attr::MEMBER, b(&row.member.0))
+            .item("space", b(&space.0))
+            .item("member", b(&row.member.0))
             .item(
-                attr::CURRENT,
+                "current",
                 aws_sdk_dynamodb::types::AttributeValue::Bool(row.current),
             )
-            .item(attr::STATE, b(&row.state))
+            .item("state", b(&row.state))
             .build()
             .map_err(built)?;
         items.push(TransactWriteItem::builder().put(member).build());

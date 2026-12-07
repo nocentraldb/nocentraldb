@@ -18,7 +18,6 @@ use ncdb_core::ids::{MemberId, SpaceId};
 use ncdb_relay::store::{StoreError, UPLOAD_KEPT_AFTER_EXPIRY, Upload, UploadId};
 
 use crate::item::{Item, b, failed, get_id, get_n, n, ttl};
-use crate::schema::attr;
 use crate::{Aws, upload_key};
 
 /// Whether a conditional DynamoDB call failed on its condition.
@@ -35,8 +34,8 @@ macro_rules! condition_failed {
 async fn sweep(aws: &Aws, now: u64) -> Result<(), StoreError> {
     let gone = now.saturating_sub(UPLOAD_KEPT_AFTER_EXPIRY);
     for item in expired(aws, &aws.names.uploads, "attribute_exists(#e)", gone).await? {
-        let id = UploadId(get_id(&item, "uploads", attr::ID)?);
-        delete(aws, &aws.names.uploads, attr::ID, &id.0).await?;
+        let id = UploadId(get_id(&item, "uploads", "id")?);
+        delete(aws, &aws.names.uploads, "id", &id.0).await?;
         aws.s3
             .delete_object()
             .bucket(&aws.names.bucket)
@@ -61,7 +60,7 @@ async fn expired(
         .scan()
         .table_name(table)
         .filter_expression(format!("{filter} AND #e <= :before"))
-        .expression_attribute_names("#e", attr::EXPIRES_AT)
+        .expression_attribute_names("#e", "expires_at")
         .expression_attribute_values(":before", n(before))
         .consistent_read(true);
     let mut pages = scan.into_paginator().send();
@@ -105,14 +104,14 @@ pub async fn begin_upload(aws: &Aws, upload: Upload, now: u64) -> Result<(), Sto
     aws.db
         .put_item()
         .table_name(&aws.names.uploads)
-        .item(attr::ID, b(&upload.id.0))
-        .item(attr::SPACE, b(&upload.space.0))
-        .item(attr::MEMBER, b(&upload.member.0))
-        .item(attr::SIZE, n(upload.size))
-        .item(attr::EXPIRES_AT, n(upload.expires_at))
-        .item(attr::TTL, kept_until)
+        .item("id", b(&upload.id.0))
+        .item("space", b(&upload.space.0))
+        .item("member", b(&upload.member.0))
+        .item("size", n(upload.size))
+        .item("expires_at", n(upload.expires_at))
+        .item("ttl", kept_until)
         .condition_expression("attribute_not_exists(#id)")
-        .expression_attribute_names("#id", attr::ID)
+        .expression_attribute_names("#id", "id")
         .send()
         .await
         .map_err(failed("begin an upload"))?;
@@ -125,18 +124,18 @@ pub async fn take_upload(
     member: MemberId,
     id: UploadId,
 ) -> Result<Option<Vec<u8>>, StoreError> {
-    let Some(item) = get(aws, &aws.names.uploads, attr::ID, &id.0).await? else {
+    let Some(item) = get(aws, &aws.names.uploads, "id", &id.0).await? else {
         return Ok(None);
     };
-    let ours = get_id::<16>(&item, "uploads", attr::SPACE)? == space.0
-        && get_id::<32>(&item, "uploads", attr::MEMBER)? == member.0;
+    let ours = get_id::<16>(&item, "uploads", "space")? == space.0
+        && get_id::<32>(&item, "uploads", "member")? == member.0;
     if !ours {
         return Ok(None);
     }
     // An upload is filled straight into S3 through a presigned PUT URL that
     // fixes its size (RFC 0007, "How large changes go to S3"; NOC-272): its
     // object then holds exactly the declared size.
-    let size = get_n(&item, "uploads", attr::SIZE)?;
+    let size = get_n(&item, "uploads", "size")?;
     let head = aws
         .s3
         .head_object()
@@ -180,10 +179,10 @@ pub async fn take_upload(
         .db
         .delete_item()
         .table_name(&aws.names.uploads)
-        .key(attr::ID, b(&id.0))
+        .key("id", b(&id.0))
         .condition_expression("#space = :space AND #member = :member")
-        .expression_attribute_names("#space", attr::SPACE)
-        .expression_attribute_names("#member", attr::MEMBER)
+        .expression_attribute_names("#space", "space")
+        .expression_attribute_names("#member", "member")
         .expression_attribute_values(":space", b(&space.0))
         .expression_attribute_values(":member", b(&member.0))
         .send()

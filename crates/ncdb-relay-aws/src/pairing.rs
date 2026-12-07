@@ -43,7 +43,6 @@ use ncdb_relay::store::pairing::{
 
 use crate::Aws;
 use crate::item::{self, ATTEMPTS, Item, b, failed, get_b, get_bool, get_id, get_n, n, ttl};
-use crate::schema::attr;
 
 /// The table's name in store errors.
 const TABLE: &str = "pairing";
@@ -82,8 +81,8 @@ async fn get(aws: &Aws, partition: &[u8], sort: &[u8]) -> Result<Option<Item>, S
         .db
         .get_item()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(partition))
-        .key(attr::ITEM, b(sort))
+        .key("identity", b(partition))
+        .key("item", b(sort))
         .consistent_read(true)
         .send()
         .await
@@ -93,22 +92,22 @@ async fn get(aws: &Aws, partition: &[u8], sort: &[u8]) -> Result<Option<Item>, S
 
 /// A request or a wait from its item.
 fn pairing(item: &Item) -> Result<Pairing, StoreError> {
-    let state = match get_n(item, TABLE, attr::STATE)? {
+    let state = match get_n(item, TABLE, "state")? {
         OPEN => PairingState::Open,
-        ANSWERED => PairingState::Answered(get_b(item, TABLE, attr::ANSWER)?),
+        ANSWERED => PairingState::Answered(get_b(item, TABLE, "answer")?),
         DECLINED => PairingState::Declined,
         _ => return Err(StoreError("a stored pairing has no valid state".into())),
     };
     Ok(Pairing {
-        id: RequestId(get_id(item, TABLE, attr::ID)?),
-        identity: get_id(item, TABLE, attr::IDENTITY)?,
-        member: MemberId(get_id(item, TABLE, attr::MEMBER)?),
+        id: RequestId(get_id(item, TABLE, "id")?),
+        identity: get_id(item, TABLE, "identity")?,
+        member: MemberId(get_id(item, TABLE, "member")?),
         posted_at: get_n(item, TABLE, "posted_at")?,
-        until: get_n(item, TABLE, attr::UNTIL)?,
+        until: get_n(item, TABLE, "until")?,
         wait: get_bool(item, "wait"),
         sealed: item
-            .contains_key(attr::SEALED)
-            .then(|| get_b(item, TABLE, attr::SEALED))
+            .contains_key("sealed")
+            .then(|| get_b(item, TABLE, "sealed"))
             .transpose()?,
         state,
     })
@@ -143,8 +142,8 @@ pub async fn mailbox_record(
         .await?
         .map(|item| {
             Ok(StoredRecord {
-                number: get_n(&item, TABLE, attr::NUMBER)?,
-                bytes: get_b(&item, TABLE, attr::RECORD)?,
+                number: get_n(&item, TABLE, "number")?,
+                bytes: get_b(&item, TABLE, "record")?,
             })
         })
         .transpose()
@@ -159,12 +158,12 @@ pub async fn put_mailbox_record(
         .db
         .put_item()
         .table_name(&aws.names.pairing)
-        .item(attr::IDENTITY, b(&identity))
-        .item(attr::ITEM, b(RECORD))
-        .item(attr::NUMBER, n(record.number))
-        .item(attr::RECORD, b(&record.bytes))
+        .item("identity", b(&identity))
+        .item("item", b(RECORD))
+        .item("number", n(record.number))
+        .item("record", b(&record.bytes))
         .condition_expression("attribute_not_exists(#number) OR #number < :number")
-        .expression_attribute_names("#number", attr::NUMBER)
+        .expression_attribute_names("#number", "number")
         .expression_attribute_values(":number", n(record.number))
         .send()
         .await;
@@ -195,7 +194,7 @@ async fn mailbox(aws: &Aws, identity: &[u8; 32]) -> Result<Mailbox, StoreError> 
             version: None,
         });
     };
-    let open = match item.get(attr::OPEN) {
+    let open = match item.get("open") {
         Some(AttributeValue::M(map)) => map
             .iter()
             .map(|(id, until)| match until {
@@ -210,7 +209,7 @@ async fn mailbox(aws: &Aws, identity: &[u8; 32]) -> Result<Mailbox, StoreError> 
     };
     Ok(Mailbox {
         open,
-        version: Some(get_n(&item, TABLE, attr::VERSION)?),
+        version: Some(get_n(&item, TABLE, "version")?),
     })
 }
 
@@ -263,7 +262,7 @@ fn condition_failed(codes: &[String], i: usize) -> bool {
 pub async fn open_pairing(aws: &Aws, new: NewPairing, now: u64) -> Result<Opened, StoreError> {
     for attempt in 1..=ATTEMPTS {
         if let Some(held) = get(aws, &new.member.0, MEMBER).await?
-            && get_n(&held, TABLE, attr::UNTIL)? > now
+            && get_n(&held, TABLE, "until")? > now
         {
             return Ok(Opened::MemberBusy);
         }
@@ -304,13 +303,13 @@ pub async fn open_pairing(aws: &Aws, new: NewPairing, now: u64) -> Result<Opened
 fn hold_member(aws: &Aws, new: &NewPairing, now: u64) -> Result<TransactWriteItem, StoreError> {
     let put = Put::builder()
         .table_name(&aws.names.pairing)
-        .item(attr::IDENTITY, b(&new.member.0))
-        .item(attr::ITEM, b(MEMBER))
-        .item(attr::ID, b(&new.id.0))
-        .item(attr::UNTIL, n(new.until))
-        .item(attr::TTL, ttl(new.until))
+        .item("identity", b(&new.member.0))
+        .item("item", b(MEMBER))
+        .item("id", b(&new.id.0))
+        .item("until", n(new.until))
+        .item("ttl", ttl(new.until))
         .condition_expression("attribute_not_exists(#until) OR #until <= :now")
-        .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#until", "until")
         .expression_attribute_values(":now", n(now))
         .build()
         .map_err(built)?;
@@ -332,12 +331,12 @@ fn put_mailbox(
         .collect();
     let put = Put::builder()
         .table_name(&aws.names.pairing)
-        .item(attr::IDENTITY, b(identity))
-        .item(attr::ITEM, b(MAILBOX))
-        .item(attr::OPEN, AttributeValue::M(map))
-        .item(attr::VERSION, n(version.map_or(0, |v| v + 1)))
-        .item(attr::TTL, ttl(last))
-        .expression_attribute_names("#version", attr::VERSION);
+        .item("identity", b(identity))
+        .item("item", b(MAILBOX))
+        .item("open", AttributeValue::M(map))
+        .item("version", n(version.map_or(0, |v| v + 1)))
+        .item("ttl", ttl(last))
+        .expression_attribute_names("#version", "version");
     let put = match version {
         None => put.condition_expression("attribute_not_exists(#version)"),
         Some(version) => put
@@ -355,7 +354,7 @@ fn put_new(aws: &Aws, item: Item) -> Result<TransactWriteItem, StoreError> {
         .table_name(&aws.names.pairing)
         .set_item(Some(item))
         .condition_expression("attribute_not_exists(#item)")
-        .expression_attribute_names("#item", attr::ITEM)
+        .expression_attribute_names("#item", "item")
         .build()
         .map_err(built)?;
     Ok(TransactWriteItem::builder().put(put).build())
@@ -363,21 +362,21 @@ fn put_new(aws: &Aws, item: Item) -> Result<TransactWriteItem, StoreError> {
 
 fn put_pairing(aws: &Aws, new: &NewPairing) -> Result<TransactWriteItem, StoreError> {
     let mut item = Item::from([
-        (attr::IDENTITY.to_owned(), b(&new.identity)),
-        (attr::ITEM.to_owned(), b(&pairing_key(new.id))),
-        (attr::ID.to_owned(), b(&new.id.0)),
-        (attr::MEMBER.to_owned(), b(&new.member.0)),
+        ("identity".to_owned(), b(&new.identity)),
+        ("item".to_owned(), b(&pairing_key(new.id))),
+        ("id".to_owned(), b(&new.id.0)),
+        ("member".to_owned(), b(&new.member.0)),
         ("posted_at".to_owned(), n(new.posted_at)),
-        (attr::UNTIL.to_owned(), n(new.until)),
+        ("until".to_owned(), n(new.until)),
         (
             "wait".to_owned(),
             AttributeValue::Bool(new.sealed.is_none()),
         ),
-        (attr::STATE.to_owned(), n(OPEN)),
-        (attr::TTL.to_owned(), ttl(new.until)),
+        ("state".to_owned(), n(OPEN)),
+        ("ttl".to_owned(), ttl(new.until)),
     ]);
     if let Some(sealed) = &new.sealed {
-        item.insert(attr::SEALED.to_owned(), b(sealed));
+        item.insert("sealed".to_owned(), b(sealed));
     }
     put_new(aws, item)
 }
@@ -386,10 +385,10 @@ fn put_id(aws: &Aws, new: &NewPairing) -> Result<TransactWriteItem, StoreError> 
     put_new(
         aws,
         Item::from([
-            (attr::IDENTITY.to_owned(), b(&new.id.0)),
-            (attr::ITEM.to_owned(), b(ID)),
+            ("identity".to_owned(), b(&new.id.0)),
+            ("item".to_owned(), b(ID)),
             ("owner".to_owned(), b(&new.identity)),
-            (attr::TTL.to_owned(), ttl(new.until)),
+            ("ttl".to_owned(), ttl(new.until)),
         ]),
     )
 }
@@ -411,8 +410,8 @@ pub async fn open_requests(
         .query()
         .table_name(&aws.names.pairing)
         .key_condition_expression("#identity = :identity AND begins_with(#item, :p)")
-        .expression_attribute_names("#identity", attr::IDENTITY)
-        .expression_attribute_names("#item", attr::ITEM)
+        .expression_attribute_names("#identity", "identity")
+        .expression_attribute_names("#item", "item")
         .expression_attribute_values(":identity", b(&identity))
         .expression_attribute_values(":p", b(b"p"))
         .consistent_read(true);
@@ -436,21 +435,21 @@ pub async fn open_requests(
 fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], StoreError> {
     let mailbox = Update::builder()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(&pairing.identity))
-        .key(attr::ITEM, b(MAILBOX))
+        .key("identity", b(&pairing.identity))
+        .key("item", b(MAILBOX))
         .update_expression("REMOVE #open.#id ADD #version :one")
-        .expression_attribute_names("#open", attr::OPEN)
+        .expression_attribute_names("#open", "open")
         .expression_attribute_names("#id", item::hex(&pairing.id.0))
-        .expression_attribute_names("#version", attr::VERSION)
+        .expression_attribute_names("#version", "version")
         .expression_attribute_values(":one", n(1))
         .build()
         .map_err(built)?;
     let member = Delete::builder()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(&pairing.member.0))
-        .key(attr::ITEM, b(MEMBER))
+        .key("identity", b(&pairing.member.0))
+        .key("item", b(MEMBER))
         .condition_expression("#id = :id")
-        .expression_attribute_names("#id", attr::ID)
+        .expression_attribute_names("#id", "id")
         .expression_attribute_values(":id", b(&pairing.id.0))
         .build()
         .map_err(built)?;
@@ -465,11 +464,11 @@ fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], Store
 async fn close(aws: &Aws, pairing: &Pairing, close: &Close, now: u64) -> Result<bool, StoreError> {
     let update = Update::builder()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(&pairing.identity))
-        .key(attr::ITEM, b(&pairing_key(pairing.id)))
+        .key("identity", b(&pairing.identity))
+        .key("item", b(&pairing_key(pairing.id)))
         .condition_expression("#state = :open AND #until > :now")
-        .expression_attribute_names("#state", attr::STATE)
-        .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#state", "state")
+        .expression_attribute_names("#until", "until")
         .expression_attribute_values(":open", n(OPEN))
         .expression_attribute_values(":now", n(now));
     // A decline deletes the sealed request at once (RFC 0019, "How long a
@@ -478,12 +477,12 @@ async fn close(aws: &Aws, pairing: &Pairing, close: &Close, now: u64) -> Result<
     let update = match close {
         Close::Answer(sealed) => update
             .update_expression("SET #state = :state, #answer = :answer")
-            .expression_attribute_names("#answer", attr::ANSWER)
+            .expression_attribute_names("#answer", "answer")
             .expression_attribute_values(":state", n(ANSWERED))
             .expression_attribute_values(":answer", b(sealed)),
         Close::Decline => update
             .update_expression("SET #state = :state REMOVE #sealed")
-            .expression_attribute_names("#sealed", attr::SEALED)
+            .expression_attribute_names("#sealed", "sealed")
             .expression_attribute_values(":state", n(DECLINED)),
     };
     let [mailbox, member] = release(aws, pairing)?;
@@ -531,7 +530,7 @@ pub async fn answer_wait(
     let Some(held) = get(aws, &member.0, MEMBER).await? else {
         return Ok(None);
     };
-    let id = RequestId(get_id(&held, TABLE, attr::ID)?);
+    let id = RequestId(get_id(&held, TABLE, "id")?);
     match stored(aws, &identity, id).await? {
         Some(p)
             if p.wait && p.member == member && p.state == PairingState::Open && p.until > now =>
@@ -559,11 +558,11 @@ pub async fn withdraw(
     };
     let delete = Delete::builder()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(&identity))
-        .key(attr::ITEM, b(&pairing_key(id)))
+        .key("identity", b(&identity))
+        .key("item", b(&pairing_key(id)))
         .condition_expression("#state = :open AND #until > :now")
-        .expression_attribute_names("#state", attr::STATE)
-        .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#state", "state")
+        .expression_attribute_names("#until", "until")
         .expression_attribute_values(":open", n(OPEN))
         .expression_attribute_values(":now", n(now))
         .build()
@@ -592,8 +591,8 @@ pub async fn withdraw(
 fn delete_id(aws: &Aws, id: RequestId) -> Result<Delete, StoreError> {
     Delete::builder()
         .table_name(&aws.names.pairing)
-        .key(attr::IDENTITY, b(&id.0))
-        .key(attr::ITEM, b(ID))
+        .key("identity", b(&id.0))
+        .key("item", b(ID))
         .build()
         .map_err(built)
 }
@@ -607,8 +606,8 @@ pub async fn sweep(aws: &Aws, now: u64) -> Result<Vec<Lapsed>, StoreError> {
         .scan()
         .table_name(&aws.names.pairing)
         .filter_expression("begins_with(#item, :p) AND #until <= :now")
-        .expression_attribute_names("#item", attr::ITEM)
-        .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#item", "item")
+        .expression_attribute_names("#until", "until")
         .expression_attribute_values(":p", b(b"p"))
         .expression_attribute_values(":now", n(now))
         .consistent_read(true);
@@ -626,10 +625,10 @@ pub async fn sweep(aws: &Aws, now: u64) -> Result<Vec<Lapsed>, StoreError> {
             .db
             .delete_item()
             .table_name(&aws.names.pairing)
-            .key(attr::IDENTITY, b(&p.identity))
-            .key(attr::ITEM, b(&pairing_key(p.id)))
+            .key("identity", b(&p.identity))
+            .key("item", b(&pairing_key(p.id)))
             .condition_expression("attribute_exists(#item)")
-            .expression_attribute_names("#item", attr::ITEM)
+            .expression_attribute_names("#item", "item")
             .send()
             .await;
         match deleted {
@@ -655,10 +654,10 @@ pub async fn sweep(aws: &Aws, now: u64) -> Result<Vec<Lapsed>, StoreError> {
             .db
             .delete_item()
             .table_name(&aws.names.pairing)
-            .key(attr::IDENTITY, b(&p.member.0))
-            .key(attr::ITEM, b(MEMBER))
+            .key("identity", b(&p.member.0))
+            .key("item", b(MEMBER))
             .condition_expression("#id = :id")
-            .expression_attribute_names("#id", attr::ID)
+            .expression_attribute_names("#id", "id")
             .expression_attribute_values(":id", b(&p.id.0))
             .send()
             .await;
