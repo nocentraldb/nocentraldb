@@ -35,14 +35,20 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay-aws/src/lib.rs",
   "crates/ncdb-relay-aws/src/keys.rs",
   "crates/ncdb-relay-aws/src/admission.rs",
+  "crates/ncdb-relay-aws/src/pairing.rs",
   "crates/ncdb-relay-lambda/src/handler.rs",
+  "crates/ncdb-relay-lambda/src/main.rs",
+  "crates/ncdb-relay-lambda/src/settings.rs",
   "crates/ncdb-relay-server/src/connection.rs",
   "crates/ncdb-relay-server/src/local.rs",
   "crates/ncdb-relay-server/src/main.rs",
   // The Rust SDK.
   "crates/nocentraldb/src/browser/mod.rs",
+  "crates/nocentraldb/src/bridge/account.rs",
   "crates/nocentraldb/src/bridge/erase.rs",
   "crates/nocentraldb/src/bridge/erasures.rs",
+  "crates/nocentraldb/src/bridge/mod.rs",
+  "crates/nocentraldb/src/bridge/native.rs",
   "crates/nocentraldb/src/db.rs",
   "crates/nocentraldb/src/delete.rs",
   "crates/nocentraldb/src/encode.rs",
@@ -99,6 +105,8 @@ export const CRYPTO_EXCEPTIONS = {
   "crates/ncdb-core/src/texts/change.rs":
     "a text table; a marker's word appears in a message, no code here handles a key",
   "crates/ncdb-core/src/texts/view.rs":
+    "a text table; a marker's word appears in a message, no code here handles a key",
+  "crates/nocentraldb/src/texts/error/shard_0.rs":
     "a text table; a marker's word appears in a message, no code here handles a key",
   "crates/nocentraldb/src/texts/error/shard_1.rs":
     "a text table; a marker's word appears in a message, no code here handles a key",
