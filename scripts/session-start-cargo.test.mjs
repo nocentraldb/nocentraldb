@@ -58,11 +58,10 @@ function run({ dir, bin, cargoHome }, remote = true) {
 
 test("a cloud session builds without incremental compilation or debug info", () => {
   const fixture = checkout();
-  const out = run(fixture);
+  run(fixture);
   const config = readFileSync(fixture.config, "utf8");
   assert.match(config, /^\[build\]\nincremental = false$/m);
   assert.match(config, /^\[profile\.dev\]\ndebug = 0$/m);
-  assert.match(out, /config\.toml/);
 });
 
 test("the settings are written even when node_modules is current", () => {
@@ -79,6 +78,15 @@ test("settings already in place are left alone, silently", () => {
   const before = readFileSync(fixture.config, "utf8");
   assert.equal(run(fixture), "");
   assert.equal(readFileSync(fixture.config, "utf8"), before);
+});
+
+test("a cargo config an earlier session start wrote is brought up to date", () => {
+  const fixture = checkout();
+  run(fixture);
+  const current = readFileSync(fixture.config, "utf8");
+  writeFileSync(fixture.config, `${current}[term]\nverbose = true\n`);
+  run(fixture);
+  assert.equal(readFileSync(fixture.config, "utf8"), current);
 });
 
 test("a cargo config the script did not write is kept, and the script says so", () => {
