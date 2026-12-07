@@ -114,7 +114,7 @@ const fake = (replay: Record<string, unknown> = { outcome: "written" }) => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const open = (core: Core) =>
-  connect(core, { model, lock, inMemory: true } as never);
+  connect(core, { model, lock } as never);
 
 test("nc.open replays the outbox's entries before it resolves", async () => {
   const key = outboxKey("default", target, 70);
