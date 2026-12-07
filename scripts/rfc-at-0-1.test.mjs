@@ -44,7 +44,7 @@ test("RFC 0006's owning tab names Safari's limit and RFC 0012", () => {
   const browser = section(read(VIEW), "the-browser");
   assert.match(
     browser,
-    /This is what the SDK does until the design of \[RFC 0012\]/,
+    /This is what the SDK does until the design of \[RFC 0012\]\(0012-multi-tab-browser-storage\.md\) is built and replaces it/,
   );
   assert.match(browser, /`nocentraldb\/<name>\/worker`/);
   assert.match(browser, /`waitingForTab` on `db\.durability`/);
