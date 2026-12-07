@@ -17,8 +17,9 @@
 //! read ([`Log::tips`](crate::log::Log::tips)), in one pass over the log
 //! that keeps only what the next change takes: the heads it found, the
 //! highest clock, and the changes depended on that the pass did not read
-//! (NOC-820). A write after a reopen so keeps no node for every change of
-//! the log, only for the changes folded since. A change that pass read is
+//! (NOC-820). Until that pass the tips keep nothing for such a change,
+//! only that the pass is due (NOC-837), and after it no node for every
+//! change of the log, only for the changes folded since. A change that pass read is
 //! un-folded rarely, by a revocation; its dependencies were not kept, so
 //! the next read of the tips counts them again.
 //!
@@ -193,7 +194,9 @@ pub struct Tips {
     /// so the highest is known when one leaves; `all` keeps the clock of
     /// each.
     seen: BTreeMap<Hlc, usize>,
-    /// The folded sealed changes whose payload was not read yet.
+    /// The folded sealed changes whose payload was not read yet, from the
+    /// last recount on; before it, and while `stale`, the recount due reads
+    /// them all, and they are not kept one by one (NOC-837).
     unread: BTreeSet<ChangeId>,
     /// The highest clock among the folded sealed changes the last recount
     /// read, which `seen` does not count one by one.
@@ -201,8 +204,10 @@ pub struct Tips {
     /// Whether `all` holds what a recount found, without the dependencies
     /// of the changes it read.
     recounted: bool,
-    /// Whether a change the recount read was un-folded since: `all` and
-    /// `floor` then no longer equal the log's, until it counts again.
+    /// Whether the next read of the tips counts the log's folded changes
+    /// again: a sealed change whose payload was not read was folded before
+    /// any recount, or a change the recount read was un-folded since, so
+    /// `all` and `floor` no longer equal the log's.
     stale: bool,
 }
 
@@ -252,14 +257,17 @@ impl Tips {
     }
 
     /// A sealed change of the log was folded. Its dependencies and clock
-    /// come from `opened`, when the checks opened it; otherwise it waits
-    /// in `unread` until [`Tips::read`].
+    /// come from `opened`, when the checks opened it. Otherwise the next
+    /// read of the tips reads it: on its own, kept in `unread` until
+    /// [`Tips::read`], when a recount ran and none is due; else in the
+    /// recount, which it makes due.
     pub(crate) fn folded_sealed(&mut self, id: ChangeId, opened: Option<Opened>) {
         match opened {
             Some(opened) => self.read(id, opened),
-            None => {
+            None if self.recounted && !self.stale => {
                 self.unread.insert(id);
             }
+            None => self.stale = true,
         }
     }
 
@@ -283,10 +291,10 @@ impl Tips {
     }
 
     /// Whether the next read of the tips counts the log's folded changes
-    /// again: their states were read back from storage and no recount ran
-    /// since, or a change a recount read was un-folded.
+    /// again: a sealed change whose state was read back from storage was
+    /// folded before any recount, or a change a recount read was un-folded.
     pub(crate) fn needs_recount(&self) -> bool {
-        self.stale || (!self.recounted && !self.unread.is_empty())
+        self.stale
     }
 
     /// What a pass over the log's folded changes found ([`Recount`]),
