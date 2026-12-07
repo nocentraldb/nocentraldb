@@ -485,3 +485,22 @@ test("a decided-design PR may build a safe subset, and a departure goes to the o
   assert.match(coder, /never decide a departure/i);
   assert.match(pm, /needs-owner ticket/);
 });
+
+test("a format change stands out, and pm merges the rest of the core (NOC-835)", () => {
+  const policy = read(".github/AI_POLICY.md");
+  assert.match(policy, /fifth exception: the core without a format change/i);
+  assert.match(policy, /label `format`/);
+  const config = read("factory/CONFIG.md");
+  assert.match(config, /label `format`/);
+  assert.match(config, /NOC-835/);
+  assert.match(config, /scripts\/lib\/format-files\.mjs/);
+  const pm = read("factory/roles/pm.md");
+  assert.match(pm, /label `format`/);
+  assert.match(pm, /core without a format change/);
+  const coder = read("factory/roles/coder.md");
+  assert.match(coder, /label `format`/);
+  assert.match(coder, /repo:format-changes/);
+  const coordinator = read("factory/roles/coordinator.md");
+  assert.match(coordinator, /FORMAT/);
+  assert.match(coordinator, /keine Formatänderung/);
+});
