@@ -393,6 +393,8 @@ export interface Db {
     readonly identity: string | null;
     /** How this database came to its account: `"created"` where it drew the account, so the app seeds its first data here; `"paired"` after a pairing, so the account's data reaches it through sync; `"recovered"` after `recover`. `null` while the database waits to be paired (RFC 0010, "The account space"; NOC-586). */
     readonly origin: "created" | "paired" | "recovered" | null;
+    /** Signs `bytes`, at most 65,536, with the account key under `context`, 1 to 64 printable ASCII characters other than the space such as `"nexflow.it/agent-login"`, and gives the account signature, which `nc.verifyAccountSignature` checks against `identity` (RFC 0009, "Accounts and devices"). A context or bytes outside their limits fail with `invalidValue`; a database that holds no account key, a paired agent's, a sub-agent's or one waiting to be paired, with `notAllowed`. */
+    sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
     /** The recovery code while the person has not confirmed they stored it, else `null`; shown again on every open until then. */
     recoveryCode(): Promise<RecoveryCode | null>;
     /** `accountRecovered` on the open that recovered the account with `recover`, else `null`. */

@@ -37,9 +37,15 @@ fn account_sign_refuses_arguments_out_of_form() {
     let mut bridge = super::opened();
     let bytes = Value::Bytes(b"x".to_vec());
     let no_context = map(&[("bytes", bytes.clone())]);
-    assert_eq!(code(&mut bridge, "account.sign", no_context), "invalidValue");
+    assert_eq!(
+        code(&mut bridge, "account.sign", no_context),
+        "invalidValue"
+    );
     let text_bytes = map(&[("context", text("a")), ("bytes", text("x"))]);
-    assert_eq!(code(&mut bridge, "account.sign", text_bytes), "invalidValue");
+    assert_eq!(
+        code(&mut bridge, "account.sign", text_bytes),
+        "invalidValue"
+    );
     let spaced = map(&[("context", text("a b")), ("bytes", bytes)]);
     assert_eq!(code(&mut bridge, "account.sign", spaced), "invalidValue");
 }
