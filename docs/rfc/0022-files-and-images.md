@@ -391,7 +391,6 @@ It seals files with [RFC 0003](0003-keys-and-cryptography.md)'s primitives and i
 ## Decisions
 
 - **2026-12-05 · Inline files are built now, in the 0.5 line, and stored files wait until after hardening.** ([decision](../../factory/decisions/2026-12-05-NOC-802-inline-files-are-built-now-in-the-0-5-line-and-stored-files-wait-until-after-hardening.md))
-- **2026-12-07 · Stored files are built now, in one lane reserved for them; this replaces the wait until after hardening.** ([decision](../../factory/decisions/2026-12-07-NOC-847-stored-files-are-built-now-in-one-lane-reserved-for-them.md))
 
 ## History
 
