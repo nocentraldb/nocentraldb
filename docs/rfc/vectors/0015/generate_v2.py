@@ -8,7 +8,7 @@ is left as it is; this script writes only the files named `-2`.
 Version 2 is a canonical CBOR map of keys 1 to 4 as in version 1 (the relay
 id, the identity, until in Unix seconds, and the spaces the identity may
 create), key 6, file bytes, the stored file bytes the identity's spaces may
-hold, and key 5, the admission key's Ed25519 signature over the SHA-256 hash
+hold, required in version 2, and key 5, the admission key's Ed25519 signature over the SHA-256 hash
 of "nocentraldb/relay-admission-2" and the canonical map of every key but 5.
 As text it is `ncdb-admit-2:` and the map's bytes in unpadded base64url.
 
