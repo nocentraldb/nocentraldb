@@ -43,6 +43,8 @@ export interface Platform {
       options: { ifAvailable?: boolean; signal?: AbortSignal },
       callback: (lock: unknown) => Promise<void> | void,
     ): Promise<unknown>;
+    /** The origin's locks; answered once the lock manager took every step this tab asked for before, such as a release. */
+    query?(): Promise<unknown>;
   };
   /** A channel to every other tab of the origin, as `new BroadcastChannel(name)`. */
   channel(name: string): {
@@ -146,6 +148,9 @@ export const tabCore = async (
   // This tab while it owns the database.
   let worker: Core | undefined;
   let release: (() => void) | undefined;
+  // The request that granted this tab the lock it holds, which settles once
+  // the tab let go of it.
+  let granted: Promise<unknown> | undefined;
   let ownOpen: Request | undefined;
   // The URL this tab's relay function last gave its worker (NOC-496).
   let ownRelay: string | undefined;
@@ -426,6 +431,24 @@ export const tabCore = async (
     });
   };
 
+  /** Requests the database's lock; once it is granted, `granted` is the request, whether the callback runs before the request returns or after. */
+  const requestLock = (
+    options: { ifAvailable?: boolean; signal?: AbortSignal },
+    callback: (lock: unknown) => Promise<void> | void,
+  ): Promise<unknown> => {
+    let requested: Promise<unknown> | undefined;
+    let got = false;
+    requested = platform.locks.request(lockName, options, (lock) => {
+      if (lock) {
+        got = true;
+        granted = requested;
+      }
+      return callback(lock);
+    });
+    if (got) granted = requested;
+    return requested;
+  };
+
   // This tab's wait for the lock, while it waits.
   let queued: AbortController | undefined;
 
@@ -436,17 +459,15 @@ export const tabCore = async (
     const wait = new AbortController();
     queued = wait;
     waiting.signal.addEventListener("abort", () => wait.abort());
-    void platform.locks
-      .request(lockName, { signal: wait.signal }, (lock) => {
-        queued = undefined;
-        const holding = held(lock);
-        void takeOver();
-        return holding;
-      })
-      .catch(() => {
-        // Aborted: this tab closed, or was hidden with nothing to send.
-        if (queued === wait) queued = undefined;
-      });
+    requestLock({ signal: wait.signal }, (lock) => {
+      queued = undefined;
+      const holding = held(lock);
+      void takeOver();
+      return holding;
+    }).catch(() => {
+      // Aborted: this tab closed, or was hidden with nothing to send.
+      if (queued === wait) queued = undefined;
+    });
   }
 
   /** Stops waiting for the lock while this tab is hidden and has nothing to send. */
@@ -491,7 +512,7 @@ export const tabCore = async (
   }
 
   const owns = await new Promise<boolean>((resolve) => {
-    void platform.locks.request(lockName, { ifAvailable: true }, (lock) => {
+    void requestLock({ ifAvailable: true }, (lock) => {
       resolve(Boolean(lock));
       return held(lock);
     });
@@ -533,14 +554,24 @@ export const tabCore = async (
     else queue();
   });
 
-  const shutDown = () => {
-    if (closed) return;
+  /** Settles once the lock this tab let go of is free (NOC-830): the request's promise settles once the tab let go, and the release reaches the lock manager in a step of its own, which a query answers only after. */
+  const freed = async (request: Promise<unknown> | undefined) => {
+    const ignore = () => {};
+    await request?.then(ignore, ignore);
+    await platform.locks.query?.().then(ignore, ignore);
+  };
+
+  let shutting: Promise<void> | undefined;
+  const shutDown = (): Promise<void> => {
+    if (closed) return shutting ?? Promise.resolve();
     closed = true;
     waiting.abort();
+    shutting = Promise.resolve();
     if (worker !== undefined) {
       post({ kind: "gone", tab: me });
       worker.terminate();
       release?.();
+      shutting = freed(granted);
     }
     for (const entry of sent.values()) {
       entry.reject(new NcError("closed", texts.DATABASE_CLOSED));
@@ -548,6 +579,7 @@ export const tabCore = async (
     sent.clear();
     channelClosed = true;
     channel.close();
+    return shutting;
   };
 
   return {
@@ -575,7 +607,7 @@ export const tabCore = async (
         return answer;
       }
       if (request.call === "close") {
-        shutDown();
+        void shutDown();
         return encode({ id: request.id, ok: null });
       }
       return send(bytes, request.call);
