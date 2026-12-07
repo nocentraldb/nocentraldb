@@ -5,22 +5,18 @@
 //! through it (`RelayStore::read_controls_until`) instead of reading every
 //! item of the log's range and filtering out the sealed ones.
 //!
-//! **The backfill.** A log written before the index holds control items
-//! without `control_position`. [`run`] gives it to them in bounded runs, as
-//! the orphan sweep runs (NOC-293): a `Scan` of `log` for control items that
-//! lack it, from where the last run stopped, until its budget is spent. The
-//! cursor and whether the backfill is done are one reserved item in
-//! `spaces`, under [`INDEX_ITEM`]. Until a run completes, `keys` reads the
-//! log the old way, so a relay whose backfill stopped halfway answers as
-//! before. A run does nothing while the index is missing or still being
-//! built. Tables made by [`crate::schema::create`] are new and empty, so it
-//! marks them done.
+//! **Control numbers** (NOC-833 Q1). DynamoDB reads a global secondary
+//! index only eventually consistent, so the index may lack a control change
+//! the log holds. Every control item therefore also carries its dense
+//! control number per space, and each space's head item counts them, both
+//! written in the append's own transaction. A `keys` read sees from the
+//! numbers and the count where the index lags, reads the index once more
+//! after a short pause, and then reads the missing range from the log
+//! consistently ([`read_until`]). The relay's own checks read the log
+//! itself (`RelayStore::read_controls`).
 //!
-//! **What this does not do.** DynamoDB reads a global secondary index only
-//! eventually consistent: a control change appended a moment before a
-//! `keys` answer may be missing from it, and the member gets it from its
-//! pull. The relay's own checks read the log itself, consistently
-//! (`RelayStore::read_controls`).
+//! **The backfill** of a log written before the index and its numbers is
+//! in [`backfill`].
 
 use std::collections::BTreeMap;
 
@@ -129,20 +125,70 @@ pub async fn read_until(
     if after >= until || limit == 0 {
         return Ok(Vec::new());
     }
-    let count = match head_count(aws, space).await? {
-        Some(count) => count,
+    let limit = limit as usize;
+    let mut pass = match index_pass(aws, space, after, until, limit).await? {
+        Some(pass) => pass,
         // A space of a log written before the numbers: the log itself, as
         // before the index, which is consistent.
-        None => return log_range(aws, space, after, until, limit).await,
+        None => return log_range(aws, space, after, until, limit as u32).await,
     };
-    let limit = limit as usize;
+    // An index that lags under normal conditions catches up within a
+    // fraction of a second, and a read of the log's missing range can cost
+    // as much as the read the index saves: the index is read once more
+    // first.
+    if !pass.gaps.is_empty() {
+        tokio::time::sleep(RETRY_AFTER).await;
+        pass = match index_pass(aws, space, after, until, limit).await? {
+            Some(pass) => pass,
+            None => return log_range(aws, space, after, until, limit as u32).await,
+        };
+    }
+    let mut rows = pass.rows;
+    for (from, to) in pass.gaps {
+        for entry in log_range(aws, space, from, to, u32::MAX).await? {
+            let (position, frame) = (entry.position, Frame::Inline(entry.frame.clone()));
+            rows.insert(position, (entry, frame));
+        }
+    }
+    let rows: Vec<(Entry, Frame)> = rows.into_values().take(limit).collect();
+    with_frames(aws, rows).await
+}
+
+/// How long a read waits before it reads the index again, when the
+/// numbers showed it lags.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// One read of the index for `(after, until]`: the control entries it
+/// holds, and the ranges of the log its numbers show it lacks.
+struct Pass {
+    rows: BTreeMap<Position, (Entry, Frame)>,
+    gaps: Vec<(Position, Position)>,
+}
+
+/// Reads the index for `(after, until]`, at most `limit` entries, and
+/// finds from the control numbers and the space's count where it lags
+/// (NOC-833 Q1): a number missing between two it holds; a first number
+/// that does not follow the number of the last control change at or
+/// before `after`; or, unless the answer is full, a last number short of
+/// the number the next control change carries, less one, or short of the
+/// count where no control change follows. None when the space has no
+/// count.
+async fn index_pass(
+    aws: &Aws,
+    space: SpaceId,
+    after: Position,
+    until: Position,
+    limit: usize,
+) -> Result<Option<Pass>, StoreError> {
+    let Some(count) = head_count(aws, space).await? else {
+        return Ok(None);
+    };
     let indexed = index_range(aws, space, after, until, limit).await?;
     let full = indexed.len() >= limit;
     let mut rows: BTreeMap<Position, (Entry, Frame)> = BTreeMap::new();
-    // The sub-ranges the numbers show the index lags in. A sub-range the
-    // read cannot rule out is read from the log: a number the index does
-    // not carry, which only a half-numbered log holds, makes the whole
-    // range one of them.
+    // A range the read cannot rule out is read from the log: a number the
+    // index does not carry, which only a half-numbered log holds, makes
+    // the whole range one of them.
     let mut gaps: Vec<(Position, Position)> = Vec::new();
     let mut first: Option<(Position, u64)> = None;
     let mut last: Option<(Position, u64)> = None;
@@ -165,44 +211,34 @@ pub async fn read_until(
     }
     if unnumbered {
         gaps.push((after, until));
-    } else {
-        // The number of the last control change at or before `after`: the
-        // range's own numbers follow on it. An index that does not hold
-        // that change either leaves it unknown, and 0 then makes the read
-        // ask the log.
-        let base = number_before(aws, space, after).await?.unwrap_or(0);
-        // The range's first number should be the one after it.
-        if let Some((position, number)) = first
-            && number > base + 1
-        {
-            gaps.push((after, position - 1));
-        }
-        // Its last number should reach the number of the next control
-        // change after the range, less one, or the space's count where the
-        // range reaches the head. A full answer is bounded by `limit`
-        // instead, and its caller asks again after its last position.
-        if !full {
-            let expected = match next_number(aws, space, until).await? {
-                Some(number) => number - 1,
-                None => count,
-            };
-            let (from, held) = match last {
-                Some((position, number)) => (position, number),
-                None => (after, base),
-            };
-            if held < expected {
-                gaps.push((from, until));
-            }
+        return Ok(Some(Pass { rows, gaps }));
+    }
+    // The number of the last control change at or before `after`: the
+    // range's own numbers follow on it. An index that does not hold that
+    // change either leaves it unknown, and 0 then makes the read ask the
+    // log.
+    let base = number_before(aws, space, after).await?.unwrap_or(0);
+    if let Some((position, number)) = first
+        && number > base + 1
+    {
+        gaps.push((after, position - 1));
+    }
+    // A full answer is bounded by `limit` instead, and its caller asks
+    // again after its last position.
+    if !full {
+        let expected = match next_number(aws, space, until).await? {
+            Some(number) => number - 1,
+            None => count,
+        };
+        let (from, held) = match last {
+            Some((position, number)) => (position, number),
+            None => (after, base),
+        };
+        if held < expected {
+            gaps.push((from, until));
         }
     }
-    for (from, to) in gaps {
-        for entry in log_range(aws, space, from, to, u32::MAX).await? {
-            let (position, frame) = (entry.position, Frame::Inline(entry.frame.clone()));
-            rows.insert(position, (entry, frame));
-        }
-    }
-    let rows: Vec<(Entry, Frame)> = rows.into_values().take(limit).collect();
-    with_frames(aws, rows).await
+    Ok(Some(Pass { rows, gaps }))
 }
 
 /// The control changes of `space` in `(after, until]` from the log, read

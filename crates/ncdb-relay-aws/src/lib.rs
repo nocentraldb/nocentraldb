@@ -44,10 +44,12 @@
 //! store was given, so its futures run on any executor, also one without a
 //! runtime, as the conformance suite's.
 //!
-//! **What this does not do.** [`RelayStore::members_of`] and
-//! [`RelayStore::read_controls_until`] read global secondary indexes, which
-//! DynamoDB keeps eventually consistent: a membership or a control change
-//! an append just wrote may be missing from them for a moment.
+//! **What this does not do.** [`RelayStore::members_of`] reads a global
+//! secondary index, which DynamoDB keeps eventually consistent: a
+//! membership an append just wrote may be missing from it for a moment.
+//! [`RelayStore::read_controls_until`] reads one too, but finds from the
+//! control numbers where it lags and reads that range from the log, so it
+//! misses no control change (NOC-833 Q1).
 
 use std::future::Future;
 use std::sync::Arc;

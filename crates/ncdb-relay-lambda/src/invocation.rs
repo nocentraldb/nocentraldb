@@ -81,7 +81,8 @@ pub struct Swept {
 pub enum Backfill {
     /// The run stopped before the deadline; the next continues it.
     Paused,
-    /// The run reached the end of the log: the backfill is done.
+    /// The run reached the end of the spaces: every space is numbered,
+    /// and the backfill is done.
     Completed,
     /// The backfill was done before: the run did nothing.
     Done,

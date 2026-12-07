@@ -41,8 +41,9 @@ const SCAN_PAGE: i32 = 100;
 pub enum IndexOutcome {
     /// The budget was spent; the next run continues where this one stopped.
     Paused,
-    /// The run reached the end of `log`: the backfill is done, and `keys`
-    /// reads through the index from now on.
+    /// The run reached the end of `spaces`: every space is numbered and
+    /// counted, the backfill is done, and `keys` reads through the index
+    /// from now on.
     Completed,
     /// The backfill was done before: the run did nothing.
     Done,
