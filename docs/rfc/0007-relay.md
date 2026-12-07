@@ -97,14 +97,6 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `ok` | relay → member | 2 req |
 | `upload` | member → relay | 2 req, 3 space, 4 size |
 | `upload` | relay → member | 2 req, 3 id, 4 url |
-| `file-upload` | member → relay | 2 req, 3 space, 4 id, 5 size |
-| `file-upload` | relay → member | 2 req, 3 parts, 4 stored |
-| `file-commit` | member → relay | 2 req, 3 space, 4 id |
-| `file-commit` | relay → member | 2 req |
-| `file-fetch` | member → relay | 2 req, 3 space, 4 id |
-| `file-fetch` | relay → member | 2 req, 3 url, 4 size |
-| `file-copy` | member → relay | 2 req, 3 from, 4 to, 5 id |
-| `file-copy` | relay → member | 2 req |
 | `admit` | member → relay | 2 req, 3 admission |
 | `ping` | member → relay | 2 req |
 | `pong` | relay → member | 2 req |
@@ -119,6 +111,19 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `download` | 1 url, 2 size | An entry's key 3, in place of a frame's bytes |
 | `record` | 1 person-key id, 2 generation, 3 writer member id, 4 wrapped, 5 signature | An element of `person-keys`' and `put-person-keys`' records |
 | `part` | 1 n, 2 url | An element of `file-upload`'s parts |
+
+The requests of stored files ([Stored files](#stored-files)) take their keys by the same rule:
+
+| Message | Direction | Keys after key 1 |
+| --- | --- | --- |
+| `file-upload` | member → relay | 2 req, 3 space, 4 id, 5 size |
+| `file-upload` | relay → member | 2 req, 3 parts, 4 stored |
+| `file-commit` | member → relay | 2 req, 3 space, 4 id |
+| `file-commit` | relay → member | 2 req |
+| `file-fetch` | member → relay | 2 req, 3 space, 4 id |
+| `file-fetch` | relay → member | 2 req, 3 url, 4 size |
+| `file-copy` | member → relay | 2 req, 3 from, 4 to, 5 id |
+| `file-copy` | relay → member | 2 req |
 
 So a push of two frames, the second through an upload, is `{1: "push", 2: 7, 3: space id, 4: [frame bytes, {1: upload id}]}`, and its answer `{1: "pushed", 2: 7, 3: [{1: 41}, {3: "bad_signature"}]}`.
 
@@ -320,6 +325,11 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | `bad_cursor` | The cursor is negative or above the head. | Pull from 0 or from the last confirmed position. |
 | `rate_limited` | The member or the space exceeded its quota. | Retry after the given time. |
 | `unavailable` | The backend failed or timed out. | Retry with backoff. Nothing was appended. |
+
+The requests of stored files add five codes, which come with them ([Stored files](#stored-files)):
+
+| Code | When | What the member does |
+| --- | --- | --- |
 | `file_missing` | The space's store holds no committed file under that id ([Stored files](#stored-files)). | A member that holds the file and has seen no file deletion for it uploads it again; another reads the file as `waiting`. |
 | `file_deleted` | A file deletion removed the file ([RFC 0008, "File deletion"](0008-membership.md#file-deletion)). | Read the file as `deleted`; never upload it again. |
 | `file_too_large` | The file's size is above the largest sealed file the relay accepts. | The SDK reports it; its own `space.files.add` refuses such a file first. |
