@@ -111,12 +111,10 @@ export function main(argv) {
     console.log(`${NAME}: no format change`);
     return 0;
   }
-  const labelled =
-    args.labels !== undefined &&
-    args.labels
-      .split(",")
-      .map((l) => l.trim())
-      .includes(LABEL);
+  const labelled = args.labels
+    ?.split(",")
+    .map((l) => l.trim())
+    .includes(LABEL);
   const fails = args.labels !== undefined && !labelled;
   const print = fails ? console.error : console.log;
   for (const { path, why } of changes) print(`${NAME}: ${path}: ${why}`);

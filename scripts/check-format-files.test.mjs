@@ -19,11 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  FORMAT_FILES,
-  LINE_RULES,
-  matches,
-} from "./lib/format-files.mjs";
+import { FORMAT_FILES, LINE_RULES, matches } from "./lib/format-files.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -110,8 +106,13 @@ test("deleting or renaming a format file is a format change", () => {
 });
 
 test("in a file that holds more, only a changed line of SQL DDL counts", () => {
-  const base = { [VIEW_TABLE]: 'fn f() {}\nconst T: &str = "CREATE TABLE IF NOT EXISTS t (a)";\n' };
-  const code = pr(base, { [VIEW_TABLE]: base[VIEW_TABLE].replace("fn f() {}", "fn g() {}") });
+  const base = {
+    [VIEW_TABLE]:
+      'fn f() {}\nconst T: &str = "CREATE TABLE IF NOT EXISTS t (a)";\n',
+  };
+  const code = pr(base, {
+    [VIEW_TABLE]: base[VIEW_TABLE].replace("fn f() {}", "fn g() {}"),
+  });
   assert.equal(code.status, 0, code.out);
   assert.match(code.out, /no format change/);
   for (const ddl of [
@@ -131,10 +132,14 @@ test("in a file that holds more, only a changed line of SQL DDL counts", () => {
 
 test("a changed format version counts, other lines of its file do not", () => {
   const base = { [VIEW]: "pub const FORMAT: u64 = 2;\nfn open() {}\n" };
-  const version = pr(base, { [VIEW]: "pub const FORMAT: u64 = 3;\nfn open() {}\n" });
+  const version = pr(base, {
+    [VIEW]: "pub const FORMAT: u64 = 3;\nfn open() {}\n",
+  });
   assert.equal(version.status, 1, version.out);
   assert.match(version.out, /view\/mod\.rs: a format's version/);
-  const code = pr(base, { [VIEW]: "pub const FORMAT: u64 = 2;\nfn open2() {}\n" });
+  const code = pr(base, {
+    [VIEW]: "pub const FORMAT: u64 = 2;\nfn open2() {}\n",
+  });
   assert.equal(code.status, 0, code.out);
 });
 
@@ -152,10 +157,16 @@ test("a pull request without a format change passes with or without the label", 
 });
 
 test("--needs-label prints whether the pull request needs the label", () => {
-  const yes = run(repo({ [SCHEMA]: "a\n" }, { [SCHEMA]: "b\n" }), [...PR, "--needs-label"]);
+  const yes = run(repo({ [SCHEMA]: "a\n" }, { [SCHEMA]: "b\n" }), [
+    ...PR,
+    "--needs-label",
+  ]);
   assert.equal(yes.status, 0, yes.out);
   assert.equal(yes.out.trim(), "true");
-  const no = run(repo({ "a.md": "a\n" }, { "a.md": "b\n" }), [...PR, "--needs-label"]);
+  const no = run(repo({ "a.md": "a\n" }, { "a.md": "b\n" }), [
+    ...PR,
+    "--needs-label",
+  ]);
   assert.equal(no.status, 0, no.out);
   assert.equal(no.out.trim(), "false");
 });

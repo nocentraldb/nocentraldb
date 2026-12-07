@@ -89,26 +89,31 @@ const rulesFor = (path) => LINE_RULES.filter((r) => r.paths.includes(path));
 export function parseDiff(text) {
   const files = [];
   let file = null;
+  // The header ends at the first hunk: after it, a line that starts with
+  // `--- ` or `+++ ` is a removed `-- ` or an added `++ ` line.
+  let header = false;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      file = { path: null, lines: [] };
+      // Without renames both sides name one path: `a/<path> b/<path>`.
+      const both = line.slice("diff --git ".length);
+      const half = both.slice(2, (both.length - 1) / 2);
+      file = { path: both === `a/${half} b/${half}` ? half : null, lines: [] };
       files.push(file);
+      header = true;
     } else if (!file) {
-      continue;
-    } else if (line.startsWith("--- ") || line.startsWith("+++ ")) {
+    } else if (line.startsWith("@@")) {
+      header = false;
+    } else if (header && (line.startsWith("--- ") || line.startsWith("+++ "))) {
       const name = line.slice(4).replace(/\t.*$/, "");
       if (name !== "/dev/null") file.path = name.replace(/^[ab]\//, "");
-    } else if (line.startsWith("Binary files ")) {
-      // A binary file has no lines; its path is in the header.
-      file.path ??= line.match(/ b\/(.*) differ$/)?.[1] ?? null;
     } else if (
+      !header &&
       (line.startsWith("+") || line.startsWith("-")) &&
       file.path !== null
     ) {
       file.lines.push(line.slice(1));
     }
   }
-  // A file that only changes its mode has no ---/+++ lines.
   return files.filter((f) => f.path !== null);
 }
 
