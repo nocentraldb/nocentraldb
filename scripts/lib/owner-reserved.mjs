@@ -2,9 +2,11 @@
 // (NOC-403). `.github/CODEOWNERS` owns each in a block of its own, and
 // scripts/relay-deploy-workflow.test.mjs keeps that block equal to this
 // list. An entry that ends in `/` is a directory, and covers every file
-// under it. scripts/owner-reserved.test.mjs fails when a file of the core
-// crates or the Rust SDK signs, verifies, seals, opens or draws from the
-// secure generator and is neither listed nor an exception.
+// under it. Every file that holds, makes, derives, stores, deletes or
+// verifies keys or secrets, or verifies signatures or memberships, is
+// listed. scripts/owner-reserved.test.mjs fails when a file of the core
+// crates, the relay server or the Rust SDK does any of that and is neither
+// listed nor an exception.
 export const KEY_AND_CRYPTO = [
   // The core: keys, seals, signatures and their checks.
   "crates/ncdb-core/src/keys.rs",
@@ -23,14 +25,19 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-core/src/membership/body.rs",
   "crates/ncdb-core/src/membership/certificate.rs",
   "crates/ncdb-core/src/membership/current.rs",
+  "crates/ncdb-core/src/membership/extend.rs",
   "crates/ncdb-core/src/membership/genesis.rs",
   "crates/ncdb-core/src/membership/input.rs",
   "crates/ncdb-core/src/membership/key_chain.rs",
   "crates/ncdb-core/src/membership/person_key.rs",
   "crates/ncdb-core/src/membership/person_key_wrap.rs",
+  "crates/ncdb-core/src/membership/person_keys.rs",
+  "crates/ncdb-core/src/membership/resolve.rs",
+  "crates/ncdb-core/src/view/fold.rs",
+  "crates/ncdb-core/src/view/mod.rs",
   "crates/ncdb-core/src/membership/rights.rs",
   "crates/ncdb-core/src/membership/statement.rs",
-  // The relay and its Lambda function.
+  // The relay, its Lambda function and its server.
   "crates/ncdb-relay/src/auth.rs",
   "crates/ncdb-relay/src/relay.rs",
   "crates/ncdb-relay/src/admission.rs",
@@ -38,6 +45,9 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay/src/keys.rs",
   "crates/ncdb-relay/src/large.rs",
   "crates/ncdb-relay-lambda/src/handler.rs",
+  "crates/ncdb-relay-server/src/connection.rs",
+  "crates/ncdb-relay-server/src/local.rs",
+  "crates/ncdb-relay-server/src/main.rs",
   // The Rust SDK.
   "crates/nocentraldb/src/keys/",
   "crates/nocentraldb/src/account/handle.rs",
@@ -46,6 +56,9 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/options.rs",
   "crates/nocentraldb/src/personal.rs",
   "crates/nocentraldb/src/db.rs",
+  "crates/nocentraldb/src/delete.rs",
+  "crates/nocentraldb/src/browser/mod.rs",
+  "crates/nocentraldb/src/erasures.rs",
   "crates/nocentraldb/src/erase.rs",
   "crates/nocentraldb/src/split.rs",
   "crates/nocentraldb/src/pairing.rs",
@@ -72,8 +85,9 @@ export const reserved = (path) =>
   );
 
 /**
- * Files of the core crates or the Rust SDK that the test's marker matches
- * but that handle no key and no secret, each with what it does instead.
+ * Files of the core crates, the relay server or the Rust SDK that the test's
+ * marker matches but that only draw public ids, nonces or jitter, read a
+ * public key as an id, or re-export, each with what it does.
  */
 export const CRYPTO_EXCEPTIONS = {
   "crates/ncdb-core/src/ids.rs":
@@ -86,16 +100,12 @@ export const CRYPTO_EXCEPTIONS = {
     "draws a random nonce for a rich-text client id lease; it keeps client ids apart, not a secret",
   "crates/ncdb-core/src/membership/mod.rs":
     "re-exports the membership functions; the files that define them are on the list",
-  "crates/ncdb-core/src/membership/resolve.rs":
-    "compares the public recovery keys that account key statements name, to order them; it holds no secret",
   "crates/nocentraldb/src/admission.rs":
     "reads the account's public recovery key as its identity, to show it in hex; it holds no secret",
   "crates/nocentraldb/src/mailbox/scanned.rs":
     "reads the account's public recovery key as the mailbox's identity; it holds no secret",
   "crates/nocentraldb/src/lib.rs":
     "re-exports the SDK's types, RecoveryCode among them; the files that define them are on the list",
-  "crates/ncdb-core/src/texts/change.rs":
-    "a text table; the word decrypt appears in a message, no code decrypts here",
   "crates/ncdb-relay/src/sqlite.rs":
     "draws a random relay epoch for the SQLite backend; the epoch names a generation of the relay's data, not a secret",
   "crates/ncdb-relay-aws/src/item.rs":
@@ -110,6 +120,4 @@ export const CRYPTO_EXCEPTIONS = {
     "draws a random delay before a rotation; the delay spreads members apart, not a secret",
   "crates/nocentraldb/src/sync/run.rs":
     "draws a random fraction for a retry's backoff; it spreads reconnects, not a secret",
-  "crates/nocentraldb/src/texts/notice.rs":
-    "a text table; the word decrypt appears in a notice, no code decrypts here",
 };
