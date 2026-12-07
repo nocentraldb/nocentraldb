@@ -148,12 +148,13 @@ test("DDL in a file outside the list is no format change", () => {
   assert.equal(out.status, 0, out.out);
 });
 
-test("a pull request without a format change passes with or without the label", () => {
-  for (const labels of ["", "format"]) {
-    const out = pr({ "docs/a.md": "a\n" }, { "docs/a.md": "b\n" }, labels);
-    assert.equal(out.status, 0, out.out);
-    assert.match(out.out, /no format change/);
-  }
+test("a pull request without a format change passes without the label and fails with it", () => {
+  const without = pr({ "docs/a.md": "a\n" }, { "docs/a.md": "b\n" }, "ci");
+  assert.equal(without.status, 0, without.out);
+  assert.match(without.out, /no format change/);
+  const labelled = pr({ "docs/a.md": "a\n" }, { "docs/a.md": "b\n" }, "format");
+  assert.equal(labelled.status, 1, labelled.out);
+  assert.match(labelled.out, /carries the label `format` but changes no format/);
 });
 
 test("--needs-label prints whether the pull request needs the label", () => {
