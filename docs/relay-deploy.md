@@ -224,17 +224,25 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
   Members keep working on their own copies and sync when the relay is back (RFC 0007, "Island mode"). To lift it, set the limits back with the same command, for example `ThrottlingBurstLimit=5000,ThrottlingRateLimit=10000`.
 - **A failed deploy.** CloudFormation rolls the stack back on its own. The workflow's log says why.
 - **Lost or broken data.** Restore the tables with point-in-time recovery, which keeps 35 days. Follow RFC 0007, "Restores and the relay epoch": a restore ends with a new relay epoch before the relay serves anything.
-- **A revert past the control-only index.** A revert of the change that brought the index `controls` (section 5) removes the index from `ncdb-prod-log`, and the function it deploys writes control changes without `control_position`. Before the change comes back, delete the backfill's item, so that the backfill runs again over what was written in between:
+- **A revert past the control-only index.** A revert of the change that brought the index `controls` (section 5) removes the index from `ncdb-prod-log`, and the function it deploys appends control changes that carry neither `control_position` nor a control number. Those appends do not raise the spaces' counts either, so a count left from before would be short of the log. **Before the change comes back,** delete the backfill's item and every space's count, so that the backfill numbers every space again:
 
   ```sh
   aws dynamodb delete-item --table-name ncdb-prod-spaces --key '{"space":{"B":"aW5kZXg="}}'
+  aws dynamodb scan --table-name ncdb-prod-spaces --projection-expression space \
+    --filter-expression "attribute_exists(controls)" --output json \
+    | jq -c '.Items[]' | while read -r key; do
+      aws dynamodb update-item --table-name ncdb-prod-spaces --key "$key" \
+        --update-expression "REMOVE controls"
+    done
   ```
 
-  (`aW5kZXg=` is the base64 of the 5 bytes `index`.) Then follow section 5 again.
+  (`aW5kZXg=` is the base64 of the 5 bytes `index`.) A space with no count is read from the log, as before the index, so members see correct answers throughout. Then follow section 5 again.
 
 ## 5. Backfill the control-only index, once
 
 The deploy that brings the index `controls` on the table `ncdb-prod-log` (NOC-660) needs one more step from you, once. With the index, a member that joins a space reads the space's control changes from the index instead of the whole log ([RFC 0007, "Joining a space"](rfc/0007-relay.md#joining-a-space)). The index starts empty: control changes written before it lack the attribute `control_position` it is sorted by. A backfill gives it to them. Until the backfill is done, the relay reads the log as before.
+
+Each control change also carries a dense control number, and each space's head item counts them, so a read of the index sees where the index lags behind the log and reads what it lacks from the log itself ([RFC 0007, "Joining a space"](rfc/0007-relay.md#joining-a-space)). The backfill gives the older control changes their numbers and each space its count.
 
 1. **Wait until the index is built.** The deploy adds the index to the existing table, and DynamoDB builds it online, which takes minutes for a small table. It is ready when this prints `ACTIVE`:
 
@@ -256,9 +264,9 @@ The deploy that brings the index `controls` on the table `ncdb-prod-log` (NOC-66
 
    The last line is `{"index":"controls","phase":"end","visited":…,"indexed":…,"backfill":"…"}`. Run the invocation again while `backfill` is `paused`. It is done when `backfill` is `completed`, or `done` on any run after that. `not-ready` means DynamoDB is still building the index: wait, and go back to step 1. `no-index` means the deployed stack has no index `controls`. A line with `"failed":true` counts as an error of the function, so the error alarm mails you; run it again.
 
-**Stopping halfway is safe.** Until a run reports `completed`, the relay reads the log as it did before the index, so members see no change. Every control change written since the deploy carries `control_position` from its append, so nothing written while the backfill pauses is missed. You can stop after any run and continue later, from any machine, in any order with deploys of other changes.
+**Stopping halfway is safe.** Until a run reports `completed`, the relay reads the log as it did before the index, so members see no change. A space the backfill has not numbered yet is read from the log in any case, and an append to it writes no numbers, so the backfill numbers each space in one order, its log's. A space created after the deploy is counted by its first append. You can stop after any run and continue later, from any machine, in any order with deploys of other changes.
 
-**What it costs.** One scan of the log, about 0.016 USD per GB of log, and about 4 write units per control change written before the index: cents for the project's own relay. Afterwards each new control change costs 2 more write units for its copy in the index.
+**What it costs.** One consistent read of each space's log range, about 0.03 USD per GB of log, and about 4 write units per control change written before the numbers: cents for the project's own relay. Afterwards each new control change costs 2 more write units for its copy in the index.
 
 ## What it costs, and the alarms
 

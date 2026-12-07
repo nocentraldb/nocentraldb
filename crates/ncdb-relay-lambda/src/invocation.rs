@@ -9,9 +9,9 @@
 //!   than [`SWEEP_AGE`] ago (RFC 0007, "How large changes go to S3"), so it
 //!   never deletes the frame of an append still in flight.
 //! - **The operator**, whose event is exactly [`INDEX_INPUT`]. It runs one
-//!   bounded run of the backfill of the control-only index (NOC-660), and
-//!   the operator invokes it again until its end line says the backfill is
-//!   done (`docs/relay-deploy.md`).
+//!   bounded run of the backfill of the control-only index and its control
+//!   numbers (NOC-660, NOC-833 Q1), and the operator invokes it again until
+//!   its end line says the backfill is done (`docs/relay-deploy.md`).
 //!
 //! A WebSocket event never reaches the sweep or the backfill: API
 //! Gateway's events always carry `requestContext`, and a member's message
@@ -33,7 +33,7 @@ use crate::handler::{Handler, Urls};
 pub const SWEEP_INPUT: &str = r#"{"ncdb-relay":"sweep-orphans"}"#;
 
 /// The operator's event, which runs one bounded run of the backfill of the
-/// control-only index (NOC-660).
+/// control-only index and its control numbers (NOC-660, NOC-833 Q1).
 pub const INDEX_INPUT: &str = r#"{"ncdb-relay":"index-controls"}"#;
 
 /// How old an orphan frame must be before the sweep deletes it: a day, in
@@ -109,7 +109,7 @@ impl Backfill {
 pub struct Indexed {
     /// The control items it looked at.
     pub visited: u32,
-    /// The control items it indexed.
+    /// The control items it gave their index entry and number.
     pub indexed: u32,
     /// How it left the backfill.
     pub backfill: Backfill,
