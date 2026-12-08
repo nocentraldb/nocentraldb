@@ -82,3 +82,23 @@ test("cargoRuns builds the test binaries and runs the doc-tests, for wasm32", ()
   ]);
   assert.deepEqual(doc, [...common, "--doc", "-p", "ncdb-core"]);
 });
+
+// `cargo test --lib` or `--test <name>` runs no doc-tests, and cargo refuses
+// `--doc` next to them, so a run that chooses its targets has no doc run
+// (NOC-876).
+test("cargoRuns has no doc run when the arguments choose the test targets", () => {
+  for (const selection of [
+    ["--lib"],
+    ["--test", "rich_text_fold"],
+    ["--test=rich_text_fold"],
+    ["--tests"],
+    ["--bins"],
+    ["--bin", "ncdb"],
+    ["--examples"],
+    ["--all-targets"],
+  ]) {
+    const { build, doc } = cargoRuns(["-p", "ncdb-core", ...selection]);
+    assert.deepEqual(build.slice(-selection.length), selection);
+    assert.equal(doc, null, selection.join(" "));
+  }
+});

@@ -182,3 +182,76 @@ test("the wasm tests build in a profile without debug info that inherits dev", (
   const profile = parseToml(read("Cargo.toml")).profile?.["wasm-test"];
   assert.deepEqual({ ...profile }, { inherits: "dev", debug: 0 });
 });
+
+// Every wasm32 test task of the crates runs its binaries through
+// scripts/wasm-test.mjs in the profile wasm-test, as ncdb-core's test-wasm
+// does (NOC-876). Each keeps the cargo arguments that choose its tests, so
+// it runs the same tests as its `cargo test` did; ncdb-core's test-wasm is
+// checked above.
+const RICH_TEXT_TESTS = [
+  "agreement",
+  "anchor",
+  "client_id",
+  "contract",
+  "contract_unfold",
+  "fold",
+  "from_markdown",
+  "lease",
+  "move",
+  "read",
+  "unfold",
+  "two_devices",
+  "update_format",
+  "view",
+  "view_cache",
+  "view_unfold",
+].flatMap((name) => ["--test", `rich_text_${name}`]);
+
+const WASM_TEST_TASKS = {
+  "ncdb-core": { "test-wasm-rich-text": RICH_TEXT_TESTS },
+  "ncdb-harness": { "test-wasm": [] },
+  "ncdb-plugin": { "test-wasm": [] },
+  nocentraldb: { "test-wasm": ["--lib"] },
+  "nocentraldb-wasm": { "test-wasm": ["--lib"] },
+};
+
+test("every other wasm32 test task runs its tests through scripts/wasm-test.mjs in the profile wasm-test", () => {
+  for (const [crate, tasks] of Object.entries(WASM_TEST_TASKS)) {
+    const declared = parse(read(`crates/${crate}/moon.yml`)).tasks ?? {};
+    for (const [name, selection] of Object.entries(tasks)) {
+      const task = declared[name];
+      assert.ok(task, `crates/${crate}/moon.yml has no ${name}`);
+      assert.deepEqual(
+        argv(task.command),
+        [
+          "node",
+          "$workspaceRoot/scripts/wasm-test.mjs",
+          "-p",
+          "$project",
+          "--profile",
+          "wasm-test",
+          ...selection,
+        ],
+        `${crate}:${name}`,
+      );
+      assert.deepEqual(task.deps, ["repo:wasm-runner"], `${crate}:${name}`);
+      assert.equal(
+        task.env?.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER,
+        `$workspaceRoot/target/tools/bin/${RUNNER}`,
+        `${crate}:${name}`,
+      );
+    }
+  }
+  // No crate has a wasm32 test task this list leaves out.
+  for (const file of globSync("crates/*/moon.yml", { cwd: root })) {
+    const crate = file.split("/")[1];
+    for (const name of Object.keys(parse(read(file)).tasks ?? {})) {
+      if (!name.startsWith("test-wasm")) continue;
+      if (crate === "ncdb-core" && name === "test-wasm") continue;
+      assert.ok(
+        WASM_TEST_TASKS[crate]?.[name],
+        `${crate}:${name} is not listed`,
+      );
+    }
+  }
+});
