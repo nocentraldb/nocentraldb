@@ -10,8 +10,10 @@
 // CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER names, as cargo would, in a pool
 // of WASM_TEST_JOBS (default: the number of CPUs). Each binary's output is
 // printed whole when it ends. Then it runs the doc-tests with `cargo test
-// --doc`, as `cargo test` does after the binaries. The run fails when any
-// binary or the doc-tests fail, after all have run, and names what failed.
+// --doc`, as `cargo test` does after the binaries, unless the arguments
+// choose the targets (`--lib`, `--test <name>`), for which `cargo test`
+// runs no doc-tests (NOC-876). The run fails when any binary or the
+// doc-tests fail, after all have run, and names what failed.
 import { spawn, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { basename } from "node:path";
@@ -83,13 +85,20 @@ function capture(command, args, options = {}) {
   });
 }
 
+/** The cargo test options that choose which targets' tests run. */
+const TARGET_OPTIONS =
+  /^--(lib|bins?|tests?|examples?|benches|bench|all-targets)(=|$)/;
+
 /**
  * The two cargo runs for the arguments `args`: `build` builds the test
  * binaries and lists them as JSON; `doc` runs the doc-tests, which
- * `cargo test` runs after the binaries and `--no-run` leaves out.
+ * `cargo test` runs after the binaries and `--no-run` leaves out. When
+ * `args` choose the targets (`--lib`, `--test <name>`), `cargo test` runs
+ * no doc-tests and refuses `--doc` next to them, so `doc` is null.
  */
 export function cargoRuns(args) {
   const common = ["test", "--locked", "--target", TARGET];
+  const chooses = args.some((arg) => TARGET_OPTIONS.test(arg));
   return {
     build: [
       ...common,
@@ -97,7 +106,7 @@ export function cargoRuns(args) {
       "--message-format=json-render-diagnostics",
       ...args,
     ],
-    doc: [...common, "--doc", ...args],
+    doc: chooses ? null : [...common, "--doc", ...args],
   };
 }
 
@@ -147,8 +156,9 @@ async function main() {
     },
   });
   // The doc-tests run last, as in `cargo test`, with its output as it comes.
-  const doc = spawnSync("cargo", runs.doc, { stdio: "inherit" });
-  const docFailed = doc.status !== 0;
+  const docFailed =
+    runs.doc !== null &&
+    spawnSync("cargo", runs.doc, { stdio: "inherit" }).status !== 0;
   if (failed.length > 0 || docFailed) {
     if (failed.length > 0) {
       console.error(
@@ -159,8 +169,9 @@ async function main() {
     if (docFailed) console.error("\nwasm-test: the doc-tests failed");
     process.exit(1);
   }
+  const docs = runs.doc === null ? "" : " and the doc-tests";
   console.log(
-    `\nwasm-test: all ${binaries.length} test binaries and the doc-tests passed`,
+    `\nwasm-test: all ${binaries.length} test binaries${docs} passed`,
   );
 }
 
