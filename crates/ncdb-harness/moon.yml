@@ -15,6 +15,9 @@ tasks:
     # repo:wasm-runner installs at its pinned version, one binary per CPU at
     # once (NOC-876).
     command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test"
+    # With the inputs every Rust task inherits (.moon/tasks/rust.yml), so
+    # moon runs the task again when only the script changes.
+    inputs: ["/scripts/wasm-test.mjs"]
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"

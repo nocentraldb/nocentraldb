@@ -18,6 +18,9 @@ tasks:
     # binaries without debug info, which halves each one's start-up
     # (Cargo.toml).
     command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test"
+    # With the inputs every Rust task inherits (.moon/tasks/rust.yml), so
+    # moon runs the task again when only the script changes.
+    inputs: ["/scripts/wasm-test.mjs"]
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"
@@ -41,6 +44,9 @@ tasks:
       CARGO_TARGET_DIR: "$workspaceRoot/target/rich-text"
   test-wasm-rich-text:
     command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_cache --test rich_text_view_unfold"
+    # With the inputs every Rust task inherits (.moon/tasks/rust.yml), so
+    # moon runs the task again when only the script changes.
+    inputs: ["/scripts/wasm-test.mjs"]
     deps: ["repo:wasm-runner"]
     env:
       RUSTFLAGS: "--cfg ncdb_rich_text"
