@@ -5,8 +5,14 @@
 // script: what it asks cargo for, which binaries a build lists, and how
 // the pool runs them.
 import assert from "node:assert/strict";
+import { globSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { cargoRuns, runAll, testExecutables } from "./wasm-test.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const artifact = (name, test, executable) =>
   JSON.stringify({
@@ -101,4 +107,23 @@ test("cargoRuns has no doc run when the arguments choose the test targets", () =
     assert.deepEqual(build.slice(-selection.length), selection);
     assert.equal(doc, null, selection.join(" "));
   }
+});
+
+// moon caches a task by its inputs, so every task that runs this script
+// lists it: a change to the script alone then runs them again (NOC-876).
+test("every moon task that runs scripts/wasm-test.mjs lists it as an input", () => {
+  const files = globSync("crates/*/moon.yml", { cwd: root });
+  let found = 0;
+  for (const file of files) {
+    const tasks = parse(readFileSync(join(root, file), "utf8")).tasks ?? {};
+    for (const [name, task] of Object.entries(tasks)) {
+      if (!task.command?.includes("scripts/wasm-test.mjs")) continue;
+      found += 1;
+      assert.ok(
+        task.inputs?.includes("/scripts/wasm-test.mjs"),
+        `${file}: ${name} does not list /scripts/wasm-test.mjs`,
+      );
+    }
+  }
+  assert.equal(found, 6, "six tasks run scripts/wasm-test.mjs");
 });
