@@ -175,10 +175,8 @@ const concurrency = (job) => ({
   group: `ci-${job}-${PER_RUN}`,
   "cancel-in-progress": PR_ONLY,
 });
-// Each job keeps its own Cargo cache: `github.job` is the job's id. The key
-// covers the root Cargo.toml, where the build profiles live, so a new or
-// changed profile saves a new entry instead of building cold on every hit
-// (NOC-875).
+// Each job keeps its own Cargo cache: `github.job` is the job's id. The root
+// Cargo.toml holds the profiles: a new one saves a new entry (NOC-875).
 const CARGO_KEY = `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml')")}`;
 // Dependabot proposes updates for the SHA-pinned actions only, resolving each
 // pin together with its version comment. npm and cargo are left out on
