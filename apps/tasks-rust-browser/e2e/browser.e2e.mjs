@@ -164,7 +164,9 @@ test(`an app's crate opens, writes, reads through an index, syncs and pairs in $
   await within("the first context syncs", laptop.call("untilSynced"));
 
   // A second context pairs with the first through the relay's mailbox: the
-  // person types two of the words the second context shows into the first.
+  // first follows its account's pairing requests, and the person types two
+  // of the words the second context shows into the first.
+  await laptop.call("followPairing");
   const phone = await device();
   await phone.call("open", relayUrl, true);
   assert.equal(await phone.call("identity"), null);
