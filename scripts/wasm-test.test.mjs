@@ -1,0 +1,84 @@
+// scripts/wasm-test.mjs runs ncdb-core's wasm32 test binaries in parallel
+// (NOC-629). Cargo runs them one after another, and each pays about 3 s of
+// runner and Node start-up before its first test, so the task took about
+// 10 minutes on a warm target. These tests check the two parts of the
+// script: what it asks cargo for, which binaries a build lists, and how
+// the pool runs them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cargoRuns, runAll, testExecutables } from "./wasm-test.mjs";
+
+const artifact = (name, test, executable) =>
+  JSON.stringify({
+    reason: "compiler-artifact",
+    target: { name, kind: [test ? "test" : "lib"] },
+    profile: { test },
+    executable,
+  });
+
+test("testExecutables lists every test binary of the build, and only those", () => {
+  const lines = [
+    artifact("ncdb_core", false, null),
+    artifact("ncdb_core", true, "/t/deps/ncdb_core-1.wasm"),
+    artifact("sync", true, "/t/deps/sync-2.wasm"),
+    "   Compiling ncdb-core v0.5.0",
+    JSON.stringify({ reason: "build-finished", success: true }),
+    "",
+  ];
+  assert.deepEqual(testExecutables(lines.join("\n")), [
+    "/t/deps/ncdb_core-1.wasm",
+    "/t/deps/sync-2.wasm",
+  ]);
+});
+
+test("runAll runs every binary, never more than `jobs` at once", async () => {
+  let running = 0;
+  let most = 0;
+  const ran = [];
+  const run = async (binary) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running -= 1;
+    ran.push(binary);
+    return { code: 0, output: "" };
+  };
+  const binaries = ["a", "b", "c", "d", "e", "f", "g"];
+  const failed = await runAll(binaries, { jobs: 3, run, report: () => {} });
+  assert.deepEqual(failed, []);
+  assert.deepEqual([...ran].sort(), binaries);
+  assert.equal(most, 3);
+});
+
+test("runAll runs the rest when one binary fails, and names the failures", async () => {
+  const ran = [];
+  const run = async (binary) => {
+    ran.push(binary);
+    return { code: binary === "b" ? 1 : 0, output: `out of ${binary}` };
+  };
+  const reports = [];
+  const failed = await runAll(["a", "b", "c"], {
+    jobs: 2,
+    run,
+    report: (binary, result) => reports.push([binary, result.code]),
+  });
+  assert.deepEqual(failed, ["b"]);
+  assert.deepEqual([...ran].sort(), ["a", "b", "c"]);
+  assert.equal(reports.length, 3);
+});
+
+// `cargo test` also runs the crate's doc-tests (ncdb-core has two, both
+// compile-fail examples), which `--no-run` does not build; the script runs
+// them with `cargo test --doc` and the same arguments.
+test("cargoRuns builds the test binaries and runs the doc-tests, for wasm32", () => {
+  const { build, doc } = cargoRuns(["-p", "ncdb-core"]);
+  const common = ["test", "--locked", "--target", "wasm32-unknown-unknown"];
+  assert.deepEqual(build, [
+    ...common,
+    "--no-run",
+    "--message-format=json-render-diagnostics",
+    "-p",
+    "ncdb-core",
+  ]);
+  assert.deepEqual(doc, [...common, "--doc", "-p", "ncdb-core"]);
+});
