@@ -9,7 +9,8 @@
 # scripts/ci-gates-split.test.mjs proves the three together run every task of
 # `pnpm gates`. Only self-validating caches are reused: the Cargo registry and
 # target dir, the pnpm store, and the proto toolchain (~/.proto, keyed
-# exactly on .prototools and scripts/install-toolchain.sh).
+# exactly on .prototools and scripts/install-toolchain.sh). The Cargo cache is
+# keyed on the job, rust-toolchain.toml, Cargo.lock and the root Cargo.toml.
 # Each job is bounded in time, superseded pull-request runs are cancelled while
 # every push to main runs to the end, and the Cargo cache is bounded in size.
 # scripts/ci-workflow.test.mjs asserts these rules, and
@@ -105,10 +106,14 @@ jobs:
           rustup show active-toolchain
 
       # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain and lockfile. Each job builds different
-      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
-      # fallback would seed each new entry with the previous target/ and let
-      # it grow across entries. A toolchain or Cargo.lock change builds cold.
+      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
+      # builds different crates and targets, so each keys its own entry on its
+      # id. The root Cargo.toml holds the build profiles: a new or changed
+      # profile (such as wasm-test, NOC-629) saves a new entry instead of
+      # building cold on every exact hit of the old one (NOC-875). No
+      # restore-keys on purpose: a fallback would seed each new entry with the
+      # previous target/ and let it grow across entries. A toolchain,
+      # Cargo.lock or root Cargo.toml change builds cold.
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -116,7 +121,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
       - name: Locate the pnpm store
         id: pnpm-store
@@ -178,10 +183,14 @@ jobs:
           rustup show active-toolchain
 
       # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain and lockfile. Each job builds different
-      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
-      # fallback would seed each new entry with the previous target/ and let
-      # it grow across entries. A toolchain or Cargo.lock change builds cold.
+      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
+      # builds different crates and targets, so each keys its own entry on its
+      # id. The root Cargo.toml holds the build profiles: a new or changed
+      # profile (such as wasm-test, NOC-629) saves a new entry instead of
+      # building cold on every exact hit of the old one (NOC-875). No
+      # restore-keys on purpose: a fallback would seed each new entry with the
+      # previous target/ and let it grow across entries. A toolchain,
+      # Cargo.lock or root Cargo.toml change builds cold.
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -189,7 +198,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
       - name: Locate the pnpm store
         id: pnpm-store
@@ -251,10 +260,14 @@ jobs:
           rustup show active-toolchain
 
       # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain and lockfile. Each job builds different
-      # crates and targets, so each keys its own entry on its id. No restore-keys on purpose: a
-      # fallback would seed each new entry with the previous target/ and let
-      # it grow across entries. A toolchain or Cargo.lock change builds cold.
+      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
+      # builds different crates and targets, so each keys its own entry on its
+      # id. The root Cargo.toml holds the build profiles: a new or changed
+      # profile (such as wasm-test, NOC-629) saves a new entry instead of
+      # building cold on every exact hit of the old one (NOC-875). No
+      # restore-keys on purpose: a fallback would seed each new entry with the
+      # previous target/ and let it grow across entries. A toolchain,
+      # Cargo.lock or root Cargo.toml change builds cold.
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -262,7 +275,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
       - name: Locate the pnpm store
         id: pnpm-store
