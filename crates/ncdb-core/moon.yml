@@ -26,7 +26,9 @@ tasks:
   # text. These run lint, the whole suite and the rich-text tests on wasm32
   # (C3) once more with RUSTFLAGS set as the npm package's build sets it
   # (packages/sdk/build.mjs; NOC-606), in the target directory that build
-  # uses, so RUSTFLAGS does not rebuild the other tasks' builds.
+  # uses, so RUSTFLAGS does not rebuild the other tasks' builds. The wasm32
+  # rich-text tests run through scripts/wasm-test.mjs in the profile
+  # wasm-test, as test-wasm does (NOC-876).
   lint-rich-text:
     command: "cargo clippy --locked -p $project --all-targets -- -D warnings"
     env:
@@ -38,7 +40,7 @@ tasks:
       RUSTFLAGS: "--cfg ncdb_rich_text"
       CARGO_TARGET_DIR: "$workspaceRoot/target/rich-text"
   test-wasm-rich-text:
-    command: "cargo test --locked -p $project --target wasm32-unknown-unknown --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_cache --test rich_text_view_unfold"
+    command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test --test rich_text_agreement --test rich_text_anchor --test rich_text_client_id --test rich_text_contract --test rich_text_contract_unfold --test rich_text_fold --test rich_text_from_markdown --test rich_text_lease --test rich_text_move --test rich_text_read --test rich_text_unfold --test rich_text_two_devices --test rich_text_update_format --test rich_text_view --test rich_text_view_cache --test rich_text_view_unfold"
     deps: ["repo:wasm-runner"]
     env:
       RUSTFLAGS: "--cfg ncdb_rich_text"
