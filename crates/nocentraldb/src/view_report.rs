@@ -106,13 +106,26 @@ mod rebuild {
     /// How many frames of the log the rebuild folds while it holds the lock.
     const PAGE: usize = 128;
 
-    /// How long the rebuild thread rests between two pages. std's mutex is
-    /// not fair: a thread that only yields takes the lock again before a
-    /// waiting thread wakes, so reads, writes and the sync would wait for
-    /// the whole rebuild (NOC-895). The rest gives a waiting thread the time
-    /// to wake and take the lock.
+    /// How long the rebuild thread rests between two pages at most, while
+    /// a thread waits for a database's lock (`crate::lock`, NOC-895). It
+    /// rests only while one waits, so a rebuild nobody waits for costs
+    /// nothing more. A waiting thread wakes and takes the lock well within
+    /// the bound; the bound keeps a rebuild going while threads wait for
+    /// other databases' locks. At worst, when a thread waits at every page,
+    /// it adds 1 ms per page of 128 frames: about 8 s for a log of
+    /// 1,000,000 frames.
     #[cfg(not(target_arch = "wasm32"))]
     const PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
+    /// Rests between two pages while a thread waits for a database's
+    /// lock, up to [`PAUSE`].
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rest() {
+        let until = std::time::Instant::now() + PAUSE;
+        while crate::lock::waiting() && std::time::Instant::now() < until {
+            std::thread::yield_now();
+        }
+    }
 
     /// Runs the rebuild of the database `inner`'s view, when one runs. It
     /// stops once the rebuild ends, fails or the database is dropped. A
@@ -133,7 +146,7 @@ mod rebuild {
                 .name("nocentraldb-rebuild".into())
                 .spawn(move || {
                     while matches!(stopped.try_recv(), Err(TryRecvError::Empty)) && page(&db) {
-                        std::thread::sleep(PAUSE);
+                        rest();
                     }
                 });
             if let Ok(thread) = started {
