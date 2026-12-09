@@ -245,7 +245,7 @@ The app opts a space in or out, with `db.account.backUp(spaceId)` and `db.accoun
 
 The space's status says `backedUp` (Rust `backed_up`) while the relay holds a backup of the space for this account ([RFC 0009, "Sync and status"](0009-sdk-api.md#sync-and-status)). It is false while a backup waits to be written, for example offline, so it never says more than the relay holds.
 
-Which spaces the account backs up, and the backup key's public half, reach the account's other devices through the [account space](#the-account-space). Two collections join the account space's model: `backups`, one object per backed-up space, with its `space`; and `backupKey`, one object, with the `publicKey`. Opting out deletes the space's object and the relay's backup.
+Which spaces the account backs up, and the backup key's public half, reach the account's other devices through the [account space](#the-account-space). Two collections join the account space's model: `backups`, one object per backed-up space, with its `space`; and `backupKey`, one object, with the `publicKey`, the backup key's 1,216-byte public key. Opting out deletes the space's object and the relay's backup.
 
 A device that has no backup public key yet, as on every account made before backups were built, asks once for the recovery code: `backUp(spaceId, { recover: words })` derives the backup key, writes its public half into the account space and forgets the rest with the code, and `backUp` fails with `invalidValue` when the account space holds no backup public key and no code is given.
 
@@ -257,14 +257,15 @@ backup secret = Argon2id(password = the recovery code's 128 bits (16 bytes),
                          t = 3, m = 64 MiB, p = 4, output 32 bytes)                   (RFC 9106)
 backup seed   = HKDF-SHA256(ikm = backup secret, salt = none,
                             info = "nocentraldb/space-backup-key")                      32 bytes
-backup key    = the key pair the hybrid construction derives from the backup seed
+backup key    = the X-Wing key pair whose private key is the backup seed;
+                its public key is 1,216 bytes
 ```
 
 **Argon2id,** the memory-hard derivation of RFC 9106, with the second of the two settings it gives, the one for memory-constrained devices. The recovery key itself derives with HKDF alone ([The recovery code](#the-recovery-code)), because the relay holds no ciphertext under it. The backups are such ciphertext, held at the relay, in its backups and in any copy of its store. Against them, **the code's 128 random bits are the bound**: a guesser who holds the relay's store has no shorter way than to try codes. Argon2id matters where part of the code is known, as when someone saw eight of the twelve words: each guess at the rest then costs 64 MiB of memory and a full Argon2id run. RFC 9106's first setting, 2 GiB, was not taken: more than a phone or a browser tab can spend. Nor was HKDF alone, which gives a partly known code no protection.
 
 **The salt** derives from the identity, so every device and every recovery computes it without storing anything. A random salt kept at the relay was not taken: one more item the relay must hand out before recovery can begin, and two devices that opt in at once could draw two.
 
-**The hybrid construction.** The backup key is a key pair of a hybrid construction (2026-12-05, NOC-771). Backups sit at the relay and in its backups for years, and they have no format yet, so they take hybrid wrapping from the start; the key envelopes of [RFC 0003](0003-keys-and-cryptography.md#not-post-quantum-in-v1) stay as they are. Which construction, and so the sizes of the seal below, is the owner's to name; it must derive its key pair from a 32-byte seed, because only the code holds the backup key's secret half.
+**The hybrid construction.** Backups sit at the relay and in its backups for years, and they have no format yet, so they take hybrid wrapping from the start (2026-12-05, NOC-771); the key envelopes of [RFC 0003](0003-keys-and-cryptography.md#not-post-quantum-in-v1) stay on their v1 suite. Each space key is sealed with HPKE (RFC 9180) in base mode, with the suite **X-Wing / HKDF-SHA256 / ChaCha20-Poly1305**: X-Wing, X25519 combined with ML-KEM-768 (draft-connolly-cfrg-xwing-kem), as the KEM, and the key envelope's KDF and AEAD. An X-Wing private key is a 32-byte seed, so the backup seed is the private key and the public key follows from it: only the code holds the secret half, and nothing else is stored (2026-12-09, NOC-816). The crate is the `hpke` crate RFC 0003 already uses, with its `mlkem` feature, which brings RustCrypto's `x-wing` and `ml-kem`, pure Rust that builds for `wasm32-unknown-unknown`. Two limits come with it. X-Wing is still an IETF draft, so a later version of it could change the bytes, and backups would then need a new format and a re-seal. Neither `x-wing` and `ml-kem` nor `argon2` has an audit that we know of. ML-KEM-768 alone was not taken: it is not hybrid, and if it turned out weak nothing would be left. Nor was `hpke-rs` with `libcrux`, a second HPKE implementation beside the one in use, whose path to WebAssembly is less proven, nor a combiner of X25519 and ML-KEM of our own, which is what X-Wing already specifies.
 
 ### What a backup holds
 
@@ -274,14 +275,17 @@ A backup holds the space key of the space's **current generation**: one key, or 
 space-key backup (CBOR map, canonical)
 ├── 1 space id      16 bytes
 ├── 2 identity      32 bytes, the recovery key of the account it is for
-├── 3 keys          array, one per head: {1 generation id (8 bytes), 2 sealed key}
+├── 3 keys          array, one per head: {1 generation id (8 bytes), 2 sealed key (1,168 bytes)}
 ├── 4 writer        32 bytes, the member id of the device that wrote it
 └── 5 signature     64 bytes: the writer's member signing key signs
                     H("nocentraldb/space-backup" || canonical map of keys 1 to 4)
 
-sealed key: the 32-byte space key of that generation, sealed to the backup key with
+sealed key: the 32-byte space key of that generation, sealed with HPKE in base mode
+            to the backup key, with
             info = "nocentraldb/space-backup" || space id (16 bytes) ||
                    generation id (8 bytes, big-endian) || identity (32 bytes)
+            bytes: the X-Wing encapsulated key (1,120 bytes), then the ciphertext
+                   of the space key and its tag (48 bytes)
 ```
 
 **A rotation updates it.** When a device of the account that is a member of a backed-up space learns a newer generation, it writes the backup again for the new heads. Removing the account's last member from the space removes the backup at the relay. Backing up every generation was not taken: the backup would grow with each rotation, for keys the key chain already holds. Nor was backing up only the generation of the opt-in, which would stop opening the space at its first removal.
@@ -336,6 +340,7 @@ It learns no key. The account key travels sealed between two devices, mostly not
 - **Losing every device and the recovery code loses the account.** Nobody can restore it, by design: no server holds anything that could.
 - **No directory.** Nothing finds an account by name, address or phone number; people compare fingerprints once, the way messaging apps compare safety numbers.
 - **Not post-quantum**, as RFC 0003 says for v1 ([Not post-quantum in v1](0003-keys-and-cryptography.md#not-post-quantum-in-v1)), except the space-key backup, whose seal is hybrid. A backed-up space's key envelopes and changes stay as RFC 0003 seals them.
+- **The backup's seal rests on a draft and on unaudited crates.** X-Wing is still an IETF draft, and `x-wing`, `ml-kem` and `argon2` have no audit that we know of ([The hybrid construction](#the-backup-key)).
 
 ## Agreement with GENESIS.md and the decided RFCs
 
@@ -359,7 +364,7 @@ Some choices change other texts. Each change is written into that text in its ow
 - **RFC 0008**, from the account's identity: a member checks the chain from the recovery key through the statement to the certificate; accounts are compared by the recovery key, also for the sign-off of an erasure; and a control entry that carries a newer statement into a space, so that the fold refuses certificates and sign-offs by an older account key.
 - **RFC 0009**, from the names of pairing, linking and recovery and the recovery code object: `nc.open({ pairing: "request" })`, `db.account.pair({ kind, invitation })`, `db.account.completePairing(answer)`, `nc.open({ recover })` and the recovery code object with `confirm()` join "Accounts and devices" and "Public names".
 - **The FAQ**: its answer that the recovery code "restores your account key" becomes that it makes a new account key under the same account.
-- **RFC 0003**, from the space-key backup: the backup secret, seed and key, the space-key backup's signed map and the `info` label `"nocentraldb/space-backup"` join "Formats of what keys sign and derive", Argon2id and the hybrid construction join "Primitives", and "Not post-quantum in v1" names the backup as the one hybrid seal.
+- **RFC 0003**, from the space-key backup: the backup secret, seed and key, the space-key backup's signed map and the `info` label `"nocentraldb/space-backup"` join "Formats of what keys sign and derive", Argon2id and HPKE with X-Wing join "Primitives", and "Not post-quantum in v1" names the backup as the one hybrid seal.
 - **RFC 0009**, from the space-key backup: `db.account.backUp`, `db.account.stopBackup`, the status values `backedUp` and `restored`, and their Rust names join "Accounts and devices", "Sync and status" and "Public names"; `onlyMember`'s description names the backup.
 
 ## How this RFC relates to the others
@@ -387,6 +392,14 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-11-29 · A database waiting to be paired reads `origin` as `null`.** ([decision](../../factory/decisions/2026-11-29-NOC-682-a-database-waiting-to-be-paired-reads-origin-as-null.md))
 - **2026-11-30 · A recovery code recovers onto a database that waits to be paired, and a database that holds an account refuses it.** ([decision](../../factory/decisions/2026-11-30-NOC-710-a-recovery-code-recovers-onto-a-database-waiting-to-be-paired.md))
 - **2026-12-05 · The space-key backup seals its keys with a hybrid construction from the start.** ([decision](../../factory/decisions/2026-12-05-NOC-771-the-space-key-backup-seals-its-keys-with-a-hybrid-construction-from-the-start.md))
+- **2026-12-09 · The backup key derives from the recovery code with Argon2id (t=3, p=4, 64 MiB) and a salt from the identity, then HKDF to its seed.** ([decision](../../factory/decisions/2026-12-09-NOC-816-the-backup-key-derives-from-the-recovery-code-with-argon2id-t-3-p-4-64-mib-and-a-salt-from-the-identity.md))
+- **2026-12-09 · The backed-up space keys are sealed with HPKE in base mode, suite X-Wing / HKDF-SHA256 / ChaCha20-Poly1305, and the backup seed is the X-Wing private key.** ([decision](../../factory/decisions/2026-12-09-NOC-816-the-backed-up-space-keys-are-sealed-with-hpke-base-mode-and-x-wing-hkdf-sha256-chacha20-poly1305.md))
+- **2026-12-09 · A space-key backup holds the key of each head of the current generation, and the relay replaces a backup only with one that descends from it.** ([decision](../../factory/decisions/2026-12-09-NOC-816-a-space-key-backup-holds-the-key-of-each-head-of-the-current-generation-and-replaces-only-a-backup-it-descends-from.md))
+- **2026-12-09 · The relay keeps one signed backup per space and identity, which current members of that identity write and delete and a device certificate of the identity reads.** ([decision](../../factory/decisions/2026-12-09-NOC-816-the-relay-keeps-one-signed-backup-per-space-and-identity-that-members-of-the-identity-write-and-its-devices-read.md))
+- **2026-12-09 · An app opts any space into the backup with `db.account.backUp` and out with `stopBackup`, and the space's status says `backedUp`.** ([decision](../../factory/decisions/2026-12-09-NOC-816-an-app-opts-a-space-into-the-backup-with-db-account-backup-and-the-space-status-says-backedup.md))
+- **2026-12-09 · A recovered device reads a backed-up space only, shows it as `restored` with no role, and writes there once an admin adds it.** ([decision](../../factory/decisions/2026-12-09-NOC-816-a-recovered-device-reads-a-backed-up-space-only-shows-it-as-restored-and-writes-once-an-admin-adds-it.md))
+- **2026-12-09 · A space-key backup is a canonical CBOR map signed under "nocentraldb/space-backup", and each sealed key's `info` binds its space, generation and identity.** ([decision](../../factory/decisions/2026-12-09-NOC-816-a-space-key-backup-is-a-signed-canonical-cbor-map-and-each-sealed-key-binds-its-space-generation-and-identity.md))
+- **2026-12-09 · An account is not a person, and no directory finds an account by name, address or phone number.** ([decision](../../factory/decisions/2026-12-09-NOC-816-rfc-0010-states-that-an-account-is-not-a-person.md); [decision](../../factory/decisions/2026-12-09-NOC-816-rfc-0010-states-that-no-directory-finds-an-account-by-name-address-or-phone-number.md))
 
 ## History
 
