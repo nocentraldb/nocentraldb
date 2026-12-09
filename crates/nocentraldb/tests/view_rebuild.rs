@@ -120,3 +120,38 @@ fn a_database_dropped_during_a_rebuild_is_closed_when_the_drop_returns() {
         );
     }
 }
+
+/// The rebuild holds the database's lock for one page at a time, so a read
+/// made while it runs gets the lock between two pages and returns before
+/// the rebuild ends (NOC-895).
+#[test]
+fn a_read_during_a_rebuild_of_several_pages_returns_before_the_rebuild_ends() {
+    let dir = TempDir::new("view-rebuild-read");
+    let (space, first) = {
+        let db = now(Db::open(options(&dir, &with_note()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let mut first = None;
+        for n in 0..1000 {
+            let written = now(space.write(|tx| {
+                tx.create("projects", [("name", Value::from(format!("p{n}")))])?;
+                Ok(())
+            }))
+            .unwrap();
+            first.get_or_insert(written.ids[0]);
+        }
+        (space.id(), first.unwrap())
+    };
+
+    let db = now(Db::open(options(&dir, LOCK))).unwrap();
+    assert!(db.view().current().rebuild.is_some(), "no rebuild runs");
+    // Let the rebuild thread start folding its pages.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let atlas = now(db.spaces().get(space)).unwrap();
+    let read = now(atlas.get("projects", first)).unwrap().unwrap();
+
+    assert_eq!(read.get::<&str>("name").unwrap(), Some("p0"));
+    assert!(
+        db.view().current().rebuild.is_some(),
+        "the read waited for the whole rebuild"
+    );
+}
