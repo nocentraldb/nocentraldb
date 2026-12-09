@@ -14,7 +14,9 @@ struct Case {
     context: String,
     bytes: Vec<u8>,
     signature: Vec<u8>,
-    valid: bool,
+    /// The number of the statement that signed, or `None` when the
+    /// signature does not verify.
+    number: Option<u64>,
 }
 
 fn hex(text: &str) -> Vec<u8> {
@@ -49,20 +51,23 @@ fn cases() -> Vec<Case> {
                 context: context(&field("context")),
                 bytes: hex(&field("bytes")),
                 signature: hex(&field("signature")),
-                valid: field("valid") == "true",
+                number: match field("number").as_str() {
+                    "none" => None,
+                    n => Some(n.parse().unwrap()),
+                },
             }
         })
         .collect()
 }
 
 #[test]
-fn every_case_verifies_as_the_vectors_say() {
+fn every_case_answers_the_number_the_vectors_say() {
     let cases = cases();
-    assert_eq!(cases.len(), 18);
+    assert_eq!(cases.len(), 20);
     for case in cases {
         assert_eq!(
             verify_account_signature(&case.identity, &case.context, &case.bytes, &case.signature),
-            case.valid,
+            case.number,
             "case {}",
             case.name
         );

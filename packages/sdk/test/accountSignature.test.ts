@@ -40,30 +40,33 @@ const cases = CASES.split("\n\n").map((block) => {
     context: context(field("context")),
     bytes: hex(field("bytes")),
     signature: hex(field("signature")),
-    valid: field("valid") === "true",
+    number: field("number") === "none" ? null : Number(field("number")),
   };
 });
 
-test("the vectors hold 18 cases", () => {
-  expect(cases).toHaveLength(18);
+test("the vectors hold 20 cases", () => {
+  expect(cases).toHaveLength(20);
 });
 
-test.each(cases)("vector $name verifies as the vectors say", async (c) => {
-  expect(
-    await nc.verifyAccountSignature(
-      c.identity,
-      c.context,
-      c.bytes,
-      c.signature,
-    ),
-  ).toBe(c.valid);
-});
+test.each(cases)(
+  "vector $name answers the number the vectors say",
+  async (c) => {
+    expect(
+      await nc.verifyAccountSignature(
+        c.identity,
+        c.context,
+        c.bytes,
+        c.signature,
+      ),
+    ).toBe(c.number);
+  },
+);
 
-test("nc.verifyAccountSignature answers a boolean and never throws", async () => {
+test("nc.verifyAccountSignature answers a number or null and never throws", async () => {
   const valid = cases[0];
   if (valid === undefined) throw new Error("case valid");
   expectTypeOf(nc.verifyAccountSignature).returns.toEqualTypeOf<
-    Promise<boolean>
+    Promise<number | null>
   >();
   for (const identity of ["", "zz", valid.identity.slice(2)]) {
     expect(
@@ -73,7 +76,7 @@ test("nc.verifyAccountSignature answers a boolean and never throws", async () =>
         valid.bytes,
         valid.signature,
       ),
-    ).toBe(false);
+    ).toBe(null);
   }
   expect(
     await nc.verifyAccountSignature(
@@ -82,7 +85,7 @@ test("nc.verifyAccountSignature answers a boolean and never throws", async () =>
       valid.bytes,
       new Uint8Array(),
     ),
-  ).toBe(false);
+  ).toBe(null);
 });
 
 const model = nc.model({ tasks: nc.collection({ title: nc.string() }) });

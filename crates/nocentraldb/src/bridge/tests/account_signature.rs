@@ -24,12 +24,15 @@ fn account_sign_answers_a_signature_of_the_accounts_identity() {
     let Value::Bytes(signature) = ok(&mut bridge, "account.sign", args) else {
         panic!("the signature's bytes");
     };
-    assert!(verify_account_signature(
-        &identity,
-        "nexflow.it/agent-login",
-        b"challenge",
-        &signature
-    ));
+    assert_eq!(
+        verify_account_signature(
+            &identity,
+            "nexflow.it/agent-login",
+            b"challenge",
+            &signature
+        ),
+        Some(1)
+    );
 }
 
 #[test]

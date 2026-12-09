@@ -30,12 +30,10 @@ fn a_signature_verifies_against_the_accounts_identity() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"challenge 1").unwrap();
-    assert!(verify_account_signature(
-        &identity,
-        CONTEXT,
-        b"challenge 1",
-        &signature
-    ));
+    assert_eq!(
+        verify_account_signature(&identity, CONTEXT, b"challenge 1", &signature),
+        Some(1)
+    );
 }
 
 #[test]
@@ -43,25 +41,19 @@ fn a_signature_fails_under_another_context_other_bytes_or_another_identity() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"challenge 1").unwrap();
-    assert!(!verify_account_signature(
-        &identity,
-        "nexflow.it/other",
-        b"challenge 1",
-        &signature
-    ));
-    assert!(!verify_account_signature(
-        &identity,
-        CONTEXT,
-        b"challenge 2",
-        &signature
-    ));
+    assert_eq!(
+        verify_account_signature(&identity, "nexflow.it/other", b"challenge 1", &signature),
+        None
+    );
+    assert_eq!(
+        verify_account_signature(&identity, CONTEXT, b"challenge 2", &signature),
+        None
+    );
     let other = device().account().identity().unwrap();
-    assert!(!verify_account_signature(
-        &other,
-        CONTEXT,
-        b"challenge 1",
-        &signature
-    ));
+    assert_eq!(
+        verify_account_signature(&other, CONTEXT, b"challenge 1", &signature),
+        None
+    );
 }
 
 #[test]
@@ -71,12 +63,10 @@ fn every_device_of_the_account_signs_for_the_same_identity() {
     pair(&laptop, &phone, PairKind::Device);
     let identity = laptop.account().identity().unwrap();
     let signature = phone.account().sign(CONTEXT, b"from the phone").unwrap();
-    assert!(verify_account_signature(
-        &identity,
-        CONTEXT,
-        b"from the phone",
-        &signature
-    ));
+    assert_eq!(
+        verify_account_signature(&identity, CONTEXT, b"from the phone", &signature),
+        Some(1)
+    );
 }
 
 #[test]
@@ -114,27 +104,30 @@ fn a_database_without_the_account_key_is_not_allowed_to_sign() {
 }
 
 #[test]
-fn verification_answers_false_for_input_out_of_form() {
+fn verification_answers_none_for_input_out_of_form() {
     let db = device();
     let identity = db.account().identity().unwrap();
     let signature = db.account().sign(CONTEXT, b"x").unwrap();
-    assert!(!verify_account_signature(
-        "not hex", CONTEXT, b"x", &signature
-    ));
-    assert!(!verify_account_signature(
-        &identity[2..],
-        CONTEXT,
-        b"x",
-        &signature
-    ));
-    assert!(!verify_account_signature(&identity, CONTEXT, b"x", &[]));
-    assert!(!verify_account_signature(
-        &identity,
-        CONTEXT,
-        b"x",
-        &signature[1..]
-    ));
-    assert!(!verify_account_signature(&identity, "", b"x", &signature));
+    assert_eq!(
+        verify_account_signature("not hex", CONTEXT, b"x", &signature),
+        None
+    );
+    assert_eq!(
+        verify_account_signature(&identity[2..], CONTEXT, b"x", &signature),
+        None
+    );
+    assert_eq!(
+        verify_account_signature(&identity, CONTEXT, b"x", &[]),
+        None
+    );
+    assert_eq!(
+        verify_account_signature(&identity, CONTEXT, b"x", &signature[1..]),
+        None
+    );
+    assert_eq!(
+        verify_account_signature(&identity, "", b"x", &signature),
+        None
+    );
 }
 
 #[test]
