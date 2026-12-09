@@ -179,6 +179,44 @@ impl Frames for StoredFrames<'_> {
             }
         }
     }
+
+    /// In local-position order, the order the view's logs appended them.
+    fn scan(&mut self, space: SpaceId, each: &mut dyn FnMut(ChangeId, Change)) -> bool {
+        match scan(self.conn, space, each) {
+            Ok(()) => true,
+            Err(error) => {
+                self.error.get_or_insert(error);
+                false
+            }
+        }
+    }
+}
+
+/// Every change of `space` the table keeps, with its id, in local-position
+/// order, read in one scan (NOC-855): the table's own order, so nothing
+/// is sorted, and one row is held at a time.
+fn scan(
+    conn: &Connection,
+    space: SpaceId,
+    each: &mut dyn FnMut(ChangeId, Change),
+) -> Result<(), Error> {
+    let mut statement = conn.prepare(
+        "SELECT change_id, frame FROM log NOT INDEXED WHERE space_id = ?1
+         ORDER BY local_position",
+    )?;
+    let mut rows = statement.query(params![space.0])?;
+    while let Some(row) = rows.next()? {
+        let id: Vec<u8> = row.get(0)?;
+        let id = ChangeId(
+            id.try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?,
+        );
+        let frame: Vec<u8> = row.get(1)?;
+        let change =
+            Change::decode(&frame).map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
+        each(id, change);
+    }
+    Ok(())
 }
 
 /// The log of every space the database holds, in local-position order,

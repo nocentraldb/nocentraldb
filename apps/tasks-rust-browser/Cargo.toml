@@ -1,0 +1,32 @@
+[package]
+name = "tasks-rust-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "An example app: the task list of tasks-rust, from an app's own crate on the Rust SDK, built for the browser with wasm-bindgen (NOC-879)."
+
+[lib]
+# cdylib: the module wasm-bindgen turns into the page's wasm; rlib: the
+# native tests.
+crate-type = ["cdylib", "rlib"]
+
+# The public Rust SDK as an app outside the repository depends on it: no
+# feature, nothing else of NoCentralDB.
+[dependencies]
+nocentraldb.workspace = true
+# The `Stream` of a subscription, as the SDK returns it. The version the SDK
+# pins.
+futures-core = { version = "=0.3.34", default-features = false, features = ["std"] }
+
+# The export to JavaScript and its promises; the versions the SDK pins.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+wasm-bindgen-futures = { version = "=0.4.80", default-features = false, features = ["std"] }
+js-sys = { version = "=0.3.107", default-features = false, features = ["std"] }
+
+# The native tests await the app's calls on a current-thread runtime. The
+# version Cargo.lock already held.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "macros"] }

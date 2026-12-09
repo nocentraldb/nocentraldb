@@ -22,6 +22,7 @@ use yrs::types::xml::{Xml, XmlElementPrelim, XmlFragment, XmlOut, XmlTextPrelim}
 use yrs::{Any, Out, Text, TransactionMut, XmlElementRef, XmlTextRef};
 
 use super::super::read::mark_name;
+use super::split;
 use super::view::{At, Atom, Block, Content, Mark, Marks, Old, block_eq, shown};
 
 /// The core does not make this change.
@@ -285,7 +286,7 @@ fn inline_stretch(
         .checked_sub(1)
         .and_then(|k| raw(&old.atoms[k]))
         .or_else(|| middle.clone().find_map(|k| raw(&old.atoms[k])));
-    let cursor = match pre.checked_sub(1).map(|k| &old.atoms[k]) {
+    let mut cursor = match pre.checked_sub(1).map(|k| &old.atoms[k]) {
         Some(At::Char {
             text,
             child,
@@ -296,6 +297,22 @@ fn inline_stretch(
         Some(At::Node { child } | At::Opaque { child }) => Cursor::Before(child + 1),
         None => Cursor::Before(0),
     };
+    // A node in the middle of a text splits it first.
+    let mut made = split::Split {
+        cursor: Cursor::Before(0),
+        children: 0,
+        shift: 0,
+    };
+    let mut split_text = None;
+    if new.iter().any(|a| matches!(a, Atom::Node(_)))
+        && let Cursor::Text(text, child, offset) = &cursor
+        && *offset > 0
+        && *offset < length(txn, text)
+    {
+        made = split::split(txn, old, text, *child, *offset, middle.end)?;
+        split_text = Some(text.clone());
+        cursor = std::mem::replace(&mut made.cursor, Cursor::Before(0));
+    }
     let moved = insert(txn, &old.element, cursor, new, source)?;
     // The characters and nodes between go, from the end.
     for k in middle.rev() {
@@ -303,13 +320,22 @@ fn inline_stretch(
             At::Char {
                 text, offset, len, ..
             } => {
-                let shift = match &moved.into {
-                    Some((into, inserted)) if into == text => *inserted,
-                    _ => 0,
-                };
-                text.remove_range(txn, offset + shift, *len);
+                let mut at = i64::from(*offset);
+                if split_text.as_ref() == Some(text) {
+                    at += made.shift;
+                }
+                for (into, from, inserted) in &moved.into {
+                    if into == text && at >= i64::from(*from) {
+                        at += i64::from(*inserted);
+                    }
+                }
+                let at = u32::try_from(at).map_err(|_| Refused)?;
+                text.remove_range(txn, at, *len);
             }
-            At::Node { child } => old.element.remove_range(txn, child + moved.children, 1),
+            At::Node { child } => {
+                let child = child + moved.children + made.children;
+                old.element.remove_range(txn, child, 1);
+            }
             At::Opaque { .. } => return Err(Refused),
         }
     }
@@ -447,13 +473,13 @@ fn attrs_for(marks: &Marks, source: Option<&Attrs>) -> Attrs {
 
 /// Where inline content goes: into a text at an offset, or before a
 /// child of the block.
-enum Cursor {
+pub(super) enum Cursor {
     Text(XmlTextRef, u32, u32),
     Before(u32),
 }
 
 /// The length of `text` in UTF-16 units.
-fn length(txn: &TransactionMut, text: &XmlTextRef) -> u32 {
+pub(super) fn length(txn: &TransactionMut, text: &XmlTextRef) -> u32 {
     text.diff(txn, YChange::identity)
         .iter()
         .map(|chunk| match &chunk.insert {
@@ -463,11 +489,11 @@ fn length(txn: &TransactionMut, text: &XmlTextRef) -> u32 {
         .sum()
 }
 
-/// What [`insert`] moved: the text that was there before it wrote
-/// characters into, with how many UTF-16 units, and how many children it
-/// added to the block.
+/// What [`insert`] moved: each text that was there before it wrote
+/// characters into, with where it wrote them and how many UTF-16 units,
+/// and how many children it added to the block.
 struct Moved {
-    into: Option<(XmlTextRef, u32)>,
+    into: Vec<(XmlTextRef, u32, u32)>,
     children: u32,
 }
 
@@ -480,7 +506,7 @@ fn insert(
     source: Option<&Attrs>,
 ) -> Result<Moved, Refused> {
     let mut moved = Moved {
-        into: None,
+        into: Vec::new(),
         children: 0,
     };
     let mut k = 0;
@@ -494,10 +520,13 @@ fn insert(
                     run.push(*c);
                     k += 1;
                 }
+                // Characters a later node follows get a text of their own,
+                // so that the node does not land inside a text.
+                let later = atoms[k..].iter().any(|a| matches!(a, Atom::Node(_)));
                 let (text, child, offset, fresh) = match cursor {
                     Cursor::Text(text, child, offset) => (text, child, offset, false),
                     Cursor::Before(child) => match element.get(txn, child) {
-                        Some(XmlOut::Text(text)) => (text, child, 0, false),
+                        Some(XmlOut::Text(text)) if !later => (text, child, 0, false),
                         _ => {
                             moved.children += 1;
                             let text = element.insert(txn, child, XmlTextPrelim::new(""));
@@ -508,9 +537,13 @@ fn insert(
                 text.insert_with_attributes(txn, offset, &run, attrs_for(marks, source));
                 let units = run.encode_utf16().count() as u32;
                 if !fresh {
-                    match &mut moved.into {
-                        Some((into, inserted)) if *into == text => *inserted += units,
-                        _ => moved.into = Some((text.clone(), units)),
+                    match moved.into.last_mut() {
+                        Some((into, from, inserted))
+                            if *into == text && *from + *inserted == offset =>
+                        {
+                            *inserted += units
+                        }
+                        _ => moved.into.push((text.clone(), offset, units)),
                     }
                 }
                 let offset = offset + units;
@@ -521,15 +554,13 @@ fn insert(
                     Cursor::Before(child) => *child,
                     Cursor::Text(_, child, 0) => *child,
                     Cursor::Text(text, child, offset) if *offset == length(txn, text) => child + 1,
-                    // A node inside a text would split it: not yet.
+                    // A node inside a text splits it, which
+                    // [`split`] does before.
                     Cursor::Text(..) => return Err(Refused),
                 };
                 write_block(txn, element, at, block)?;
                 moved.children += 1;
-                cursor = match cursor {
-                    Cursor::Text(text, child, 0) if at == child => Cursor::Text(text, child + 1, 0),
-                    _ => Cursor::Before(at + 1),
-                };
+                cursor = Cursor::Before(at + 1);
                 k += 1;
             }
             Atom::Opaque | Atom::Kept(_) => return Err(Refused),

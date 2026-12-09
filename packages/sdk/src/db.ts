@@ -489,6 +489,8 @@ interface OpenOptions {
   relay?: string | (() => Promise<string>);
   /** Which database: 1 to 64 of a–z, 0–9, `-` and `_`; `"default"` when left out. */
   name?: string;
+  /** `true`: a throwaway database for an app's tests, in the worker's memory with its keys: no OPFS, no `name`, no lock between tabs, gone when it closes or its tab goes, so several are open at once. `db.durability` reports `"temporary"`. Every change no relay confirmed goes with it, so never for a user's data. With `name`, it fails with `invalidValue` (RFC 0009, "Open and close"; NOC-810). */
+  inMemory?: boolean;
   /** `"on-open"`, the default: ask the browser for persistent storage on open, without waiting; `"on-request"`: only when the app calls `db.durability.requestPersistent()` (RFC 0006). */
   persistentStorage?: "on-open" | "on-request";
   /** What `nc.open` does when this browser had the database open before and the browser has since dropped its files, as Chromium does with a private window's OPFS after ten minutes with no database open: `"refuse"`, the default, fails with `storageLost`; `"open-empty"` opens an empty copy under the same member keys (RFC 0006, NOC-445). */

@@ -99,7 +99,7 @@ The decision log holds the decisions that change a contract. It is a folder (pat
 
 A decision belongs in the log when it changes one of these:
 
-- an RFC, including the why behind its Decisions entries, and an owner decision that an RFC, the glossary or another doc relies on;
+- an RFC, including the why behind its decisions, which `pnpm decisions --rfc NNNN` lists, and an owner decision that an RFC, the glossary or another doc relies on;
 - a public API or a public name: what developers or other members see;
 - a format: on the wire, on disk, of keys;
 - the factory: how it works, and a convention that code or texts across the repository follow.
@@ -119,7 +119,7 @@ Each file is named `YYYY-MM-DD-<ticket>-<slug>.md`, with `no-ticket` when there 
 - Why: one line
 - Instead of: the option not taken, one line
 - Topics: relay, aws
-- Supersedes: 2026-11-06-NOC-9-an-older-decision.md   (optional)
+- Supersedes: 2026-11-06-NOC-9-an-older-decision.md (optional)
 ```
 
 `Topics:` is required: lowercase tags, so a reader finds every decision on a subject. The gate checks every file's name, heading and fields, refuses a current entry's title that names only a review's outcome, who decided or an answer to questions, and refuses a `Supersedes:` that names no file in the folder. No generated overview is committed, since it would change in every PR; the reading command in CONFIG.md prints the current decisions in date order or as an index, the decisions of one ticket, topic or period, and the superseded and `impl` ones only when asked.
@@ -145,7 +145,7 @@ The factory runs in Claude Code cloud sessions, in the environment named in CONF
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | pm            | One long-lived cloud session. A scheduled task wakes it at a fixed interval to look at the tracker and the running agents, and once a day for the note. A new pm session takes over the scheduled tasks and the running coding sessions from the old one, so there is only ever one pm. |
 | Coding agents | One cloud session per ticket, started by pm, each in its own container on its own branch. pm sends it the ticket id, its own session id and the pointer to `roles/coder.md`, nothing else; the agent reads the rest.                                                                    |
-| Design review | One fresh cloud session per round of review of an RFC PR, started by pm with the PR number and pm's session id. It holds no lane, posts its report on the PR, tells pm, and pm archives it.                                                                                     |
+| Design review | One fresh cloud session per round of review of an RFC PR, started by pm with the PR number and pm's session id. It holds no lane, posts its report on the PR, tells pm, and pm archives it.                                                                                             |
 | PR follow-up  | Each coding session subscribes to its PR, so CI results and review comments wake it.                                                                                                                                                                                                    |
 | Messages      | pm and the coding sessions talk through session messages. The owner talks only to pm.                                                                                                                                                                                                   |
 | Expedite lane | pm starts one more session for an urgent ticket and archives it once the ticket is merged.                                                                                                                                                                                              |

@@ -9,9 +9,15 @@ tasks:
   build-wasm:
     command: "cargo build --locked -p $project --target wasm32-unknown-unknown"
   test-wasm:
-    # Cargo runs each wasm test binary through wasm-bindgen-test-runner, in
-    # Node, which repo:wasm-runner installs at its pinned version.
-    command: "cargo test --locked -p $project --target wasm32-unknown-unknown"
+    # Runs the tests as ncdb-core's test-wasm does (its moon.yml):
+    # scripts/wasm-test.mjs builds them in the profile wasm-test and runs
+    # every test binary through wasm-bindgen-test-runner, in Node, which
+    # repo:wasm-runner installs at its pinned version, one binary per CPU at
+    # once (NOC-876).
+    command: "node $workspaceRoot/scripts/wasm-test.mjs -p $project --profile wasm-test"
+    # With the inputs every Rust task inherits (.moon/tasks/rust.yml), so
+    # moon runs the task again when only the script changes.
+    inputs: ["/scripts/wasm-test.mjs"]
     deps: ["repo:wasm-runner"]
     env:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: "$workspaceRoot/target/tools/bin/wasm-bindgen-test-runner"

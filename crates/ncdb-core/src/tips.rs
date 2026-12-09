@@ -17,10 +17,11 @@
 //! read ([`Log::tips`](crate::log::Log::tips)), in one pass over the log
 //! that keeps only what the next change takes: the heads it found, the
 //! highest clock, and the changes depended on that the pass did not read
-//! (NOC-820). A write after a reopen so keeps no node for every change of
-//! the log, only for the changes folded since. A change that pass read is
-//! un-folded rarely, by a revocation; its dependencies were not kept, so
-//! the next read of the tips counts them again.
+//! (NOC-820). Until that pass the tips keep nothing for such a change,
+//! only that the pass is due (NOC-837), and after it no node for every
+//! change of the log, only for the changes folded since. A change that
+//! pass read is un-folded rarely, by a revocation; its dependencies were
+//! not kept, so the next read of the tips counts them again.
 //!
 //! The tips equal what a full recount of the log gives: the heads are the
 //! folded changes no other folded change depends on, a change the log
@@ -193,7 +194,9 @@ pub struct Tips {
     /// so the highest is known when one leaves; `all` keeps the clock of
     /// each.
     seen: BTreeMap<Hlc, usize>,
-    /// The folded sealed changes whose payload was not read yet.
+    /// The folded sealed changes whose payload was not read yet, from the
+    /// last recount on; before it, and while `stale`, the recount due reads
+    /// them all, and they are not kept one by one (NOC-837).
     unread: BTreeSet<ChangeId>,
     /// The highest clock among the folded sealed changes the last recount
     /// read, which `seen` does not count one by one.
@@ -201,8 +204,10 @@ pub struct Tips {
     /// Whether `all` holds what a recount found, without the dependencies
     /// of the changes it read.
     recounted: bool,
-    /// Whether a change the recount read was un-folded since: `all` and
-    /// `floor` then no longer equal the log's, until it counts again.
+    /// Whether the next read of the tips counts the log's folded changes
+    /// again: a sealed change whose payload was not read was folded before
+    /// any recount, or a change the recount read was un-folded since, so
+    /// `all` and `floor` no longer equal the log's.
     stale: bool,
 }
 
@@ -252,14 +257,17 @@ impl Tips {
     }
 
     /// A sealed change of the log was folded. Its dependencies and clock
-    /// come from `opened`, when the checks opened it; otherwise it waits
-    /// in `unread` until [`Tips::read`].
+    /// come from `opened`, when the checks opened it. Otherwise the next
+    /// read of the tips reads it: on its own, kept in `unread` until
+    /// [`Tips::read`], when a recount ran and none is due; else in the
+    /// recount, which it makes due.
     pub(crate) fn folded_sealed(&mut self, id: ChangeId, opened: Option<Opened>) {
         match opened {
             Some(opened) => self.read(id, opened),
-            None => {
+            None if self.recounted && !self.stale => {
                 self.unread.insert(id);
             }
+            None => self.stale = true,
         }
     }
 
@@ -283,10 +291,10 @@ impl Tips {
     }
 
     /// Whether the next read of the tips counts the log's folded changes
-    /// again: their states were read back from storage and no recount ran
-    /// since, or a change a recount read was un-folded.
+    /// again: a sealed change whose state was read back from storage was
+    /// folded before any recount, or a change a recount read was un-folded.
     pub(crate) fn needs_recount(&self) -> bool {
-        self.stale || (!self.recounted && !self.unread.is_empty())
+        self.stale
     }
 
     /// What a pass over the log's folded changes found ([`Recount`]),
@@ -320,5 +328,69 @@ impl Tips {
                 self.seen.remove(&clock);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // On wasm32, wasm-bindgen-test runs only #[wasm_bindgen_test] functions;
+    // this routes #[test] there, so every test runs on both targets (NOC-10).
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::*;
+
+    fn id(n: u32) -> ChangeId {
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        ChangeId(bytes)
+    }
+
+    /// Folded sealed changes whose states were read back from storage, as
+    /// at an open, wait for the one pass the next read of the tips makes:
+    /// the tips keep nothing for each of them until then (NOC-837).
+    #[test]
+    fn changes_read_back_from_storage_keep_nothing_until_the_tips_are_read() {
+        let mut tips = Tips::default();
+        for n in 0..1_000 {
+            tips.folded_sealed(id(n), None);
+        }
+        assert!(tips.needs_recount());
+        assert!(tips.unread().is_empty());
+
+        tips.unfolded(id(7));
+        assert!(tips.needs_recount());
+        assert!(tips.unread().is_empty());
+    }
+
+    /// The recount due after an open counts the changes the tips did not
+    /// keep: its heads and clock are the tips'. A change read back from
+    /// storage after that recount is kept and read on its own, with no
+    /// recount (NOC-837).
+    #[test]
+    fn the_recount_counts_what_was_not_kept_and_later_reads_are_kept_again() {
+        let mut tips = Tips::default();
+        tips.folded_sealed(id(1), None);
+        tips.folded_sealed(id(2), None);
+        let clock = Hlc::default();
+        tips.recount(Recount {
+            heads: BTreeSet::from([id(2)]),
+            floor: clock,
+            ..Recount::default()
+        });
+        assert!(!tips.needs_recount());
+        assert_eq!(tips.heads(), &BTreeSet::from([id(2)]));
+        assert_eq!(tips.seen(), clock);
+
+        tips.folded_sealed(id(3), None);
+        assert!(!tips.needs_recount());
+        assert_eq!(tips.unread(), &BTreeSet::from([id(3)]));
+        let opened = Opened {
+            dependencies: BTreeSet::from([id(2)]),
+            clock,
+        };
+        tips.read(id(3), opened);
+        assert!(tips.unread().is_empty());
+        assert_eq!(tips.heads(), &BTreeSet::from([id(3)]));
     }
 }

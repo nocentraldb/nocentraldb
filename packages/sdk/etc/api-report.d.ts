@@ -348,6 +348,7 @@ interface OpenOptions {
     lock: unknown;
     relay?: string | (() => Promise<string>);
     name?: string;
+    inMemory?: boolean;
     persistentStorage?: "on-open" | "on-request";
     ifStorageLost?: "refuse" | "open-empty";
     pairing?: "request";

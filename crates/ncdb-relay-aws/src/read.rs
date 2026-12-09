@@ -95,6 +95,7 @@ pub async fn read(
             Filter::All | Filter::Bytes(_) => query.limit((limit - rows.len()).min(1000) as i32),
         };
         let out = query.send().await.map_err(failed("read the log"))?;
+        aws.probe.scanned_log(out.scanned_count());
         for item in out.items() {
             let (entry, size, frame) = row(item)?;
             if let Filter::Bytes(max) = filter {

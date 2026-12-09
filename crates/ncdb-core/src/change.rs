@@ -29,6 +29,9 @@ pub use crate::writer_model::{WriterModel, WrongShape};
 mod fields;
 mod frame;
 mod stream;
+mod tips;
+
+pub use tips::PayloadTips;
 
 use fields::{Fields, bytes, fixed, map, text, unsigned};
 
