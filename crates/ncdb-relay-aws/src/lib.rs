@@ -10,7 +10,10 @@
 //!
 //! - `log`: PK `space`, SK `position`; `change`, `accepted_at`, `author`,
 //!   `kind`, `size`, and the frame inline as `frame` or in S3 under
-//!   `frame_key`.
+//!   `frame_key`. A control item also holds its position as
+//!   `control_position`, the sort key of the global secondary index
+//!   [`CONTROLS_INDEX`] on `space`, which therefore holds the control
+//!   items alone (NOC-660, `src/controls.rs`).
 //! - `changes`: PK `space`, SK `change`; `position`.
 //! - `spaces`: PK `space`; `head`. The item with key [`EPOCH_ITEM`] holds
 //!   the relay epoch. An item under an account's 32-byte identity holds
@@ -42,11 +45,15 @@
 //! runtime, as the conformance suite's.
 //!
 //! **What this does not do.** [`RelayStore::members_of`] reads a global
-//! secondary index, which DynamoDB keeps eventually consistent: a membership
-//! an append just wrote may be missing from it for a moment.
+//! secondary index, which DynamoDB keeps eventually consistent: a
+//! membership an append just wrote may be missing from it for a moment.
+//! [`RelayStore::read_controls_until`] reads one too, but finds from the
+//! control numbers where it lags and reads that range from the log, so it
+//! misses no control change (NOC-833 Q1).
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 use ncdb_relay::store::pairing::{
@@ -59,10 +66,12 @@ use ncdb_relay::store::{
 };
 use tokio::runtime::Handle;
 
+pub use controls::{CONTROLS_INDEX, IndexOutcome, IndexRun};
 pub use sweep::{PASS_EVERY, SweepBudget, SweepOutcome, SweepRun};
 
 mod admission;
 mod append;
+mod controls;
 mod item;
 mod keys;
 mod pairing;
@@ -85,6 +94,13 @@ pub const EPOCH_ITEM: &[u8] = b"epoch";
 /// `sweep`, which no 16-byte space id, no 32-byte account identity and not
 /// [`EPOCH_ITEM`] can be.
 pub const SWEEP_ITEM: &[u8] = b"sweep";
+
+/// The key of the reserved item in `spaces` that holds where the backfill
+/// of the control-only index stands, and whether it is done (NOC-660): the
+/// 5 bytes `index`, which no 16-byte space id, no 32-byte account identity,
+/// no identity with its one-byte suffix and neither [`EPOCH_ITEM`] nor
+/// [`SWEEP_ITEM`] can be.
+pub const INDEX_ITEM: &[u8] = b"index";
 
 /// The S3 key of a frame above [`INLINE_LIMIT`]:
 /// `frames/<space id>/<change id>`, each id in lowercase hex.
@@ -144,6 +160,13 @@ pub(crate) struct Aws {
     pub db: aws_sdk_dynamodb::Client,
     pub s3: aws_sdk_s3::Client,
     pub names: Names,
+    /// Whether this handle saw the backfill of the control-only index
+    /// done; it stays done.
+    pub indexed: AtomicBool,
+    /// What a test watches of the reads of the control-only index.
+    pub probe: controls::Probe,
+    /// What one `keys` answer's chunk read from the log for the next.
+    pub carry: controls::Carry,
 }
 
 /// A handle on the AWS backend. Its `Debug` output shows only the names.
@@ -171,7 +194,14 @@ impl AwsStore {
         runtime: Handle,
     ) -> AwsStore {
         AwsStore {
-            aws: Arc::new(Aws { db, s3, names }),
+            aws: Arc::new(Aws {
+                db,
+                s3,
+                names,
+                indexed: AtomicBool::new(false),
+                probe: controls::Probe::default(),
+                carry: controls::Carry::default(),
+            }),
             runtime,
         }
     }
@@ -223,6 +253,55 @@ impl AwsStore {
     ) -> impl Future<Output = Result<SweepRun, StoreError>> + Send + use<> {
         self.run(move |aws| async move { sweep::run(&aws, cutoff, now, budget).await })
     }
+
+    /// For tests: runs `hook` between the two reads of the control-only
+    /// index, when the first showed the index lags (NOC-833 Q1).
+    #[doc(hidden)]
+    pub fn on_index_retry<F>(&self, hook: F)
+    where
+        F: Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static,
+    {
+        self.aws.probe.set_hook(Arc::new(hook));
+    }
+
+    /// For tests: how often a read of the control-only index read the
+    /// index a second time.
+    #[doc(hidden)]
+    pub fn index_retries(&self) -> u64 {
+        self.aws.probe.retries()
+    }
+
+    /// For tests: how many ranges of the log a read of the control-only
+    /// index read to fill a gap the index left.
+    #[doc(hidden)]
+    pub fn log_range_reads(&self) -> u64 {
+        self.aws.probe.log_reads()
+    }
+
+    /// For tests: how many control entries those log ranges returned.
+    #[doc(hidden)]
+    pub fn log_entries_read(&self) -> u64 {
+        self.aws.probe.log_entries()
+    }
+
+    /// For tests: how many `log` items the reads of the log scanned, which
+    /// DynamoDB bills whether a filter returns them or not.
+    #[doc(hidden)]
+    pub fn log_items_scanned(&self) -> u64 {
+        self.aws.probe.log_scanned()
+    }
+
+    /// One bounded run of the backfill of the control-only index
+    /// (NOC-660): it continues where the last run stopped, gives the
+    /// control items of `log` written before the index their
+    /// `control_position` until `budget` is spent, and stores where it got
+    /// to. Once a run completes, `keys` reads through the index.
+    pub fn index_controls_run(
+        &self,
+        budget: SweepBudget,
+    ) -> impl Future<Output = Result<IndexRun, StoreError>> + Send + use<> {
+        self.run(move |aws| async move { controls::run(&aws, budget).await })
+    }
 }
 
 impl RelayStore for AwsStore {
@@ -256,6 +335,9 @@ impl RelayStore for AwsStore {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send {
         self.run(move |aws| async move {
+            if controls::indexed(&aws).await? {
+                return controls::read_after(&aws, space, after, limit).await;
+            }
             read::read(&aws, space, after, limit, read::Filter::Controls).await
         })
     }
@@ -268,6 +350,9 @@ impl RelayStore for AwsStore {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send {
         self.run(move |aws| async move {
+            if controls::indexed(&aws).await? {
+                return controls::read_until(&aws, space, after, until, limit).await;
+            }
             read::read(
                 &aws,
                 space,

@@ -73,6 +73,7 @@ mod browser;
 #[cfg(any(test, feature = "bridge"))]
 #[doc(hidden)]
 pub mod bridge;
+mod causal;
 mod changes;
 mod clock;
 mod date;
@@ -84,7 +85,9 @@ mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod handle;
 mod id;
+mod inline_file;
 mod keys;
 mod list;
 mod mailbox;
@@ -136,12 +139,14 @@ mod tx;
 mod value;
 mod view_report;
 
-pub use account::{AccountOrigin, Removed};
+pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
+pub use causal::{Order, Version};
 pub use changes::{Change, Changes};
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
+pub use inline_file::InlineFile;
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.
@@ -168,6 +173,8 @@ pub struct HowItWorks;
 
 #[cfg(test)]
 mod agent_tests;
+#[cfg(test)]
+mod causal_tests;
 #[cfg(test)]
 mod clear_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

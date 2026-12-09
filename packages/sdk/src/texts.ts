@@ -62,6 +62,10 @@ export const indexNamesFieldTwice = (collection: unknown, key: unknown, field: u
 export const notAComputedField = (collection: unknown, key: unknown): string =>
   `${collection}.${key}: not a computed field; declare it with nc.reach(...).`;
 
+/** `notAnInlineFile` (invalidValue): A write (space.write and its shorthands) into an nc.file with inline: true field of a value that is not such an object, before the core. */
+export const notAnInlineFile = (collection: unknown, field: unknown): string =>
+  `${collection}.${field} takes an inline file: an object of bytes, a Uint8Array, and name and type, each a text that may be left out`;
+
 /** `notATimestamp` (invalidValue): A write of an nc.timestamp() field given anything but such a Date, a string or a number included. */
 export const notATimestamp = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a valid Date from the year 1 to 9999`;
@@ -74,8 +78,15 @@ export const notASafeInteger = (collection: unknown, field: unknown): string =>
 export const indexNamesNoField = (collection: unknown, key: unknown): string =>
   `${collection}.${key}: the index names no field; give where, orderBy or both.`;
 
+/** `storedFileNotBuilt`: ncdb model build, on a model with nc.file() without the option inline: a stored file, which RFC 0022 designs and which comes with its build. */
+export const storedFileNotBuilt = (path: unknown): string =>
+  `${path}: nc.file() without inline: true declares a stored file, which is not built yet; with inline: true it holds a file of at most 256 KiB in the log (RFC 0022).`;
+
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
+
+/** `inMemoryWithName` (invalidValue): nc.open in a browser, given inMemory: true together with a name (NOC-810). */
+export const IN_MEMORY_WITH_NAME = "a database in memory takes no name: leave out name or inMemory";
 
 /** `edgeEndsNotTwo`: ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, "The form"). */
 export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>

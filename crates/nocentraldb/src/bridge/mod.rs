@@ -70,6 +70,9 @@
 //! `space.move` and `space.moves.laterEdits`, `.carryOver` and
 //! `.conflicts`; a `get` of a trace also answers `"$moved": {"space": id}`.
 //!
+//! The calls of NOC-827, the causal version of objects (RFC 0009), in
+//! `causal.rs`: `space.version` and `space.compare`.
+//!
 //! The call of NOC-315, slice 2, in `erasures.rs`: `erasures.list`
 //! `{"space": id}`, the audit of the space's erasures (RFC 0009,
 //! "Erasures").
@@ -128,6 +131,9 @@
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
 //! "notice": notice}], "askAdmins": [id], "notice": notice}`.
 //!
+//! The call of NOC-862, in `account.rs`: `account.sign` `{"context": text,
+//! "bytes": bytes}` answers the account signature's bytes.
+//!
 //! The call of NOC-582, in `account.rs`: `account.pairingFingerprint`
 //! `{"invitation": text}` answers the invitation's fingerprint as text,
 //! the member's own while it waits to be paired (Carsten, 2026-11-27,
@@ -178,6 +184,7 @@
 mod account;
 mod ad_hoc;
 mod asks;
+mod causal;
 mod delete;
 mod erase;
 mod erasures;
@@ -379,6 +386,8 @@ impl Bridge {
             "references.throughTraces" => references::through_traces(&db, args).await,
             "references.follow" => references::follow(&db, args).await,
             name if name.starts_with("space.move") => moves::call(&db, name, args).await,
+            "space.version" => causal::version(&db, args).await,
+            "space.compare" => causal::compare(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
             "account.confirmRecoveryCode" => account::confirm_recovery_code(&db, args).await,
             "account.recovered" => account::recovered(&db).await,
@@ -387,6 +396,7 @@ impl Bridge {
             "account.pairingFingerprintWords" => account::pairing_fingerprint_words(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
+            "account.sign" => account::sign(&db, args),
             name if pairing::CALLS.contains(&name) => match &self.events {
                 Some(events) => pairing::call(&db, &events.pairing, name, args),
                 None => Ok(Value::Null),

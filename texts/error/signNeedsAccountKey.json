@@ -1,0 +1,7 @@
+{
+  "id": "error.signNeedsAccountKey",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this database holds no account key, so it signs nothing for the account; only a device of the account signs",
+  "when": "Account::sign (db.account.sign) on a database that holds no account key: an agent's, a sub-agent's, or one waiting to be paired."
+}

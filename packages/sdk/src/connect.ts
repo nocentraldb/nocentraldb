@@ -10,6 +10,7 @@ import { accountEvent, accountOf } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
+import { causalOf } from "./causal.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
 import {
   type Change,
@@ -30,6 +31,7 @@ import type { Notice } from "./members.ts";
 import { membersOf, ownInvitation } from "./membership.ts";
 import { movesOf } from "./moves.ts";
 import { onNetworkReturned } from "./networkReturned.ts";
+import { checkInMemory, checkName } from "./openPlace.ts";
 import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
@@ -55,7 +57,8 @@ type Targeted = { collection: string; object: Answered };
 
 export interface Core {
   call(request: Uint8Array): Promise<Uint8Array>;
-  terminate(): void;
+  /** Stops the core; a promise, when there is one, settles once what it held, such as a browser tab's lock on the database, is free. */
+  terminate(): void | Promise<void>;
   /** Gives the core's events, such as `{event: "folded", folds}`, to `listener`. */
   listen(listener: (event: Uint8Array) => void): void;
   /**
@@ -72,18 +75,18 @@ type Written = Awaited<ReturnType<Space["write"]>>;
 type SpaceEntry = Awaited<ReturnType<Db["spaces"]["list"]>>[number];
 type Id = string;
 
-/** The rule RFC 0006 sets for a browser database's name ("The browser"). */
-const NAME = /^[a-z0-9_-]{1,64}$/;
-
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 
 /** Opens the database in the worker the package ships, or, when another tab owns it, through that tab (NOC-177; RFC 0006, "The browser"). */
 export const connectWorker = async (options: OpenOptions): Promise<Db> => {
-  checkName(options.name);
+  checkPlace(options);
   // Before the worker starts, so that no database opens with a model its
   // lock was not built from (NOC-323; RFC 0009, "Open and close").
   const outOfDate = lockOutOfDate(options.model, options.lock);
   if (outOfDate !== undefined) throw new NcError("lockOutOfDate", outOfDate);
+  // A database in memory, for an app's tests, lives in a worker of its
+  // own: no OPFS, so no tab's lock and no record of it (NOC-810).
+  if (options.inMemory === true) return connect(startWorker(), options);
   const name = options.name ?? "default";
   // Before the worker starts, so that a database the browser dropped is
   // refused, not opened empty in silence (NOC-445, storageLost.ts).
@@ -106,10 +109,10 @@ export const connectWorker = async (options: OpenOptions): Promise<Db> => {
   });
 };
 
-const checkName = (name: string | undefined) => {
-  if (name !== undefined && !NAME.test(name)) {
-    throw new NcError("invalidValue", texts.NOT_ADATABASE_NAME);
-  }
+/** Refuses what the options of `nc.open` say of where the database lives, before a core starts. */
+const checkPlace = (options: OpenOptions) => {
+  checkName(options.name);
+  checkInMemory(options);
 };
 
 /** What the lock says of the model's collections: each field's type. */
@@ -119,7 +122,7 @@ export const connect = async (
   options: OpenOptions,
 ): Promise<Db> => {
   try {
-    checkName(options.name);
+    checkPlace(options);
   } catch (error) {
     core.terminate();
     throw error;
@@ -172,7 +175,9 @@ export const connect = async (
   try {
     opened = await ask("open", {
       lock: JSON.stringify(options.lock),
-      name: options.name ?? "default",
+      ...(options.inMemory === true
+        ? { inMemory: true }
+        : { name: options.name ?? "default" }),
       relay: typeof options.relay === "function" ? true : options.relay,
       pairing: options.pairing === "request" ? true : undefined,
       recover: options.recover,
@@ -215,11 +220,12 @@ export const connect = async (
   );
   // The outbox in the page (RFC 0013, "When the page goes away: the
   // outbox"; NOC-655): replayed before the open resolves and at a takeover.
+  // A database in memory keeps no outbox: what the page held goes with it.
   const outbox = outboxOf({
     ask,
     database: options.name ?? "default",
-    storage: pageStorage(),
-    locks: pageLocks(),
+    storage: options.inMemory === true ? undefined : pageStorage(),
+    locks: options.inMemory === true ? undefined : pageLocks(),
     dropped: reports.dropped,
   });
   let replayed = outbox.replayAll().catch(() => {});
@@ -538,6 +544,7 @@ export const connect = async (
       readRichText: readRichTextOf(ask, id, nameOf, () => richText),
       ...lookupsOf(ask, id),
       ...movesOf(ask, read, id, dated),
+      ...causalOf(ask, id),
       references: referencesOf(ask, id),
       leave: async () =>
         (await ask("space.leave", { space: id })) as unknown as {
@@ -684,7 +691,9 @@ export const connect = async (
           waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
         }
         syncWaiters.clear();
-        core.terminate();
+        // Resolves once the database's lock is free, so another tab may
+        // delete it at once (NOC-830).
+        await core.terminate();
       }
     },
   };

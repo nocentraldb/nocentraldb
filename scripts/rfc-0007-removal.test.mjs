@@ -34,21 +34,17 @@ test("The errors says which error carries a removal, and what the member does wi
   }
 });
 
-test("Decisions records NOC-383 with its decision file, which the generated History lists", () => {
-  const decisions = section(read(RFC), "decisions");
-  const entry = decisions.split("\n").find((l) => l.includes("NOC-383"));
-  assert.ok(entry, "no Decisions entry for NOC-383");
-  assert.match(entry, /^- \*\*2026-11-20 · /);
-  assert.doesNotMatch(
-    entry,
-    /\bCarsten\b/,
-    "the decision log says who decided",
-  );
-  const file = entry.match(/\]\(\.\.\/\.\.\/(factory\/decisions\/[^)]+)\)/);
-  assert.ok(file, `the entry links no decision file: ${entry}`);
-  assert.ok(existsSync(file[1]), `${file[1]} is missing`);
-  assert.ok(
-    generatedHistory("0007").some((l) => l.includes(file[1])),
-    `${file[1]} is not in RFC 0007's generated History`,
-  );
+test("the generated History of RFC 0007 lists NOC-383's decision files", () => {
+  for (const file of [
+    "factory/decisions/2026-11-20-NOC-383-the-relay-hands-a-removed-member-the-control-change-that-removes-it.md",
+    "factory/decisions/2026-11-20-NOC-383-the-error-that-ends-a-removed-member-s-read-carries-its-removal-at-key-5.md",
+  ]) {
+    assert.ok(existsSync(file), `${file} is missing`);
+    assert.ok(
+      generatedHistory("0007").some(
+        (l) => l.startsWith("- 2026-11-20 · NOC-383 · ") && l.includes(file),
+      ),
+      `${file} is not in RFC 0007's generated History`,
+    );
+  }
 });

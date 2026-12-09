@@ -6,7 +6,7 @@ Which keys NoCentralDB uses, who holds them, and which audited primitives use th
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves.
+**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves. The file key and the sealed file of a stored file ([The file key](#the-file-key)) are not built yet.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0003: Keys and cryptography](https://github.com/nocentraldb/nocentraldb/discussions/126), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -35,6 +35,7 @@ The sections below define each key, who holds it and what it protects.
 - Every person who uses NoCentralDB has an **account key**. It certifies which member keys belong to the account, and it signs decisions that need a person, such as the sign-off of an erasure. The account's identity is a **recovery key** that derives from a recovery code the person keeps; it signs which account key is current.
 - Every space has a **space key**, a random symmetric key with numbered generations. Each member receives the current generation wrapped to its own member key. When a member leaves, the space key rotates to a new generation that the removed member never receives.
 - Every person whose data is marked personal has a **person key** in each space that holds such data. It encrypts that person's personal fields. Destroying it is the erasure.
+- Every stored file, an original of up to 1 GiB that sits at the relay beside the log, has a **file key** of its own: 32 random bytes that seal it in chunks. The key travels inside the field's value, in the sealed payload of a change, so the relay never holds it.
 - A change is encrypted with the space key and then signed with the author's member key. The relay checks the signature and the membership; it never holds a key that decrypts anything.
 - The primitives are Ed25519 for signatures, HPKE (RFC 9180) with X25519 to wrap keys for a member, XChaCha20-Poly1305 to encrypt content, and HKDF-SHA256 to derive subkeys.
 - The SDK creates, stores, wraps, rotates and destroys all of these keys. A developer never sees key bytes.
@@ -55,7 +56,8 @@ It does not protect against:
 - **Metadata.** The relay sees which member key is in which space, who writes when and how much, and how many members a space has. From the key material it stores, it also sees:
   - for each key envelope, the member id it is for and the generation it carries, so it knows when the space key rotates and who received each generation;
   - for each person-key record, its person-key id, its generation and the member id that wrote it, so it knows how many people have personal data in the space, and when a record is added, re-wrapped or shredded (it never learns who the person is);
-  - for each shred entry, which person-key id was destroyed, which accounts signed it off, and which members acknowledged it.
+  - for each shred entry, which person-key id was destroyed, which accounts signed it off, and which members acknowledged it;
+  - for each stored file, its file id and padded size, which member uploaded it and when, and which member loaded it when ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)).
 
   These ids sit outside the encryption on purpose: the relay needs them to serve each member its own envelopes and to keep the person-key store.
 - **A future quantum computer.** See [Not post-quantum in v1](#not-post-quantum-in-v1).
@@ -69,6 +71,7 @@ It does not protect against:
 | Recovery key | Ed25519 signing key, the account's identity | Derived from the recovery code, on the device where the code is entered | Held by no device: it is derived when needed and forgotten, and the devices keep only its public half | Sign the account key statement that names the current account key |
 | Space key | 256-bit random symmetric key, one per generation | The member that creates the space, then the member that rotates it | Wrapped to each member key in the space's key envelopes; unwrapped only inside each member | Encrypt and decrypt the space's changes |
 | Person key | 256-bit random symmetric key | The member that first writes a personal field for that person in that space | The space's person-key store, wrapped under the current space key; unwrapped only inside each member | Encrypt and decrypt that person's personal fields; destroying it erases them |
+| File key | 256-bit random symmetric key, one per stored file | The member that adds the stored file | In the reference, the value of the file's field, inside the change's sealed payload; under the person key too when the field is personal | Seal and open that one stored file |
 
 ![Which key protects which: the account key certifies member keys; a member key receives each space key generation in a key envelope; a generation encrypts the previous generations in the key chain, derives the content key and wraps the person keys; the content key encrypts a change's payload, a person key encrypts that person's personal fields inside the payload, and the member key signs the change](0003-which-key-wraps-which.svg)
 
@@ -112,7 +115,7 @@ An agent is a member like any device. It has its own member key, it appears in t
 
 A person has one account and usually several members: a laptop, a phone, the agents that run for them. The **account key** is an Ed25519 signing key that ties them together. It signs a short **member certificate** for each of the account's member keys: "member id M belongs to account A, as a device" or "as an agent". A sub-agent's certificate is signed by its parent agent instead, which never holds the account key (see [Member certificate](#member-certificate)). Other members check these certificates before they accept a new member in a space, so that "Alice's agent" is provably Alice's.
 
-The account key also signs what must come from a person rather than a device, above all the second account's sign-off of an irreversible work order such as an erasure (GENESIS.md, "Work orders for clean-ups").
+The account key also signs what must come from a person rather than a device, above all the second account's sign-off of an irreversible work order such as an erasure (GENESIS.md, "Work orders for clean-ups"). And it signs bytes an app chooses, under a context the app names, so that the app can prove to anyone who knows the account's identity that it acts for that account ([Account signature](#account-signature)).
 
 **Where it lives.** The account key is created on the person's first device and lives on every device of the account. A second device receives it, wrapped to the new device's member key, after the person confirms the pairing on a device that already holds it ([RFC 0010, "Adding a device or an agent to an account"](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)). This is the simplest for people to use in v1. Keeping it only on designated admin devices was not taken; it can come later as an option for organisations. An account key derived from a passkey was not taken either.
 
@@ -149,6 +152,12 @@ The relay cannot check what a record contains, so the store must not let any one
 So a member cannot swap a person key without every other member noticing, and cannot erase one without a second account. A member that overwrites a record with garbage can make the key unavailable to new members until another member repairs it, and the signature on the record names it. It cannot make the other members delete their copies; only a shred entry does that.
 
 Two simpler stores were not taken. Unsigned records that any member may overwrite or delete, as an opaque store, would let one member swap a key or erase it without a sign-off. Person keys only inside control changes in the log, wrapped per member, would put the key in the append-only log, where a shred can no longer destroy it.
+
+### The file key
+
+A stored file is a file of up to 1 GiB whose bytes sit in the space's file store at the relay, beside the log, not in it ([RFC 0022, "How a stored file is sealed"](0022-files-and-images.md#how-a-stored-file-is-sealed)). The member that adds it draws a **file key**: 32 random bytes from the operating system, as it draws a person key. The file key seals that one file and nothing else, through a subkey ([Sealed file](#sealed-file)). It travels in the file's **reference**, the value of the file's field, inside the change's sealed payload, as every value does ([RFC 0004, "Stored files"](0004-merge-rules-basic-types.md#stored-files)); the relay never holds it.
+
+A key of its own for each file keeps the file apart from the space key's generations: rotating the space key does not touch it, a move carries the file to another space without sealing it again ([RFC 0016, "Its files"](0016-moving-an-object.md#its-files)), and a personal file goes with its person, since the person key seals its reference ([Shredding a person's key](#shredding-a-persons-key)). A member removed from a space keeps the keys of the files whose references it received, as it keeps every change it received ([Removing a member and rotating the space key](#removing-a-member-and-rotating-the-space-key)).
 
 ## Primitives
 
@@ -216,7 +225,7 @@ Removing a member works like this:
 
 This is **eager rotation**: the space key rotates as part of the removal, because a removed member must not read anything written after its removal, even if nobody writes for a while. Rotating lazily, on the next write after a removal, was not taken.
 
-**What rotation does not do.** A removed member keeps the copy it already holds: every change, every space key generation and every person key it received before the removal. Rotation only keeps it from reading what is written afterwards. If you revoke access to a laptop or an agent that held a copy, assume that copy is still readable by whoever holds the laptop (principle 4). Two more limits follow from island mode:
+**What rotation does not do.** A removed member keeps the copy it already holds: every change, every space key generation, every person key and every file key it received before the removal. The relay no longer lets it load the space's stored files, but if it obtains a copy of the relay's bucket, it can open the files whose references it received. Rotation only keeps it from reading what is written afterwards. If you revoke access to a laptop or an agent that held a copy, assume that copy is still readable by whoever holds the laptop (principle 4). Two more limits follow from island mode:
 
 - A member that has not seen the removal yet, because it is offline or on an island, keeps writing under the old generation. The removed member can read those changes, if it can get them, until that member catches up. Every change names its generation, so the members can see which changes were written under an outdated key.
 - Two members can rotate at the same time on two islands. Both new generations are valid, and every remaining member receives envelopes for both when the islands rejoin. RFC 0008 decides which generation members then write with, and how the space leaves a generation that a removed member may hold. Every generation has an id that no member can choose, and every copy picks the same current generation. A generation is **exposed** when anyone who may hold it, through any envelope written for it, is no longer a member. When the current generation is exposed, the SDK of an admin device writes a **merge rotation** that lists every concurrent generation as previous and wraps the new key only to current members ([RFC 0008, "Two removals that rotate the key at once"](0008-membership.md#two-removals-that-rotate-the-key-at-once)). Until that merge rotation lands, members may write under a generation a removed member holds, and the SDK reports it (principle 4).
@@ -248,6 +257,8 @@ An erasure is a work order (RFC 0001, "Work orders"): one member performs it, an
 3. Every member that accepts the shred entry writes a "seen" acknowledgement at once, another control change, then deletes its local copy of the key and writes a "deleted" acknowledgement. The "deleted" acknowledgements are the evidence: the audit shows which members confirmed the shred and which never came back ([RFC 0001, "Where we want your advice"](0001-nocentraldb.md#where-we-want-your-advice), on erasure evidence). RFC 0008 defines both acknowledgements and why a shred is final when accepted ([RFC 0008, "Acknowledgement"](0008-membership.md#acknowledgement); [RFC 0008, "A shred is final when accepted"](0008-membership.md#a-shred-is-final-when-accepted)).
 4. From the shred entry on, the fold treats the person's personal fields as erased on every member, whether or not that member still holds the key. Computed fields and views therefore converge (principle 2): a member that has not deleted its copy yet does not compute a different state from the one that has.
 
+A personal stored file's reference is a personal value, so the shred makes the file unreadable at once, on every member and in the relay's backups, which never held its file key ([RFC 0022, "Erasure"](0022-files-and-images.md#erasure)).
+
 The person's fields stay in the log, in the archive and in old snapshots as ciphertext under a key that no longer exists. The signatures on those changes stay valid, because they cover the ciphertext, so the audit trail survives the erasure.
 
 **What shredding does not reach.** It cannot make anyone forget a key they already held. Concretely:
@@ -267,7 +278,7 @@ Whether destroying a key counts as erasure is for each data protection officer t
 
 [RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, and [RFC 0008](0008-membership.md) defines the control bodies that carry these structures. This section defines what a recovery key, an account key or a member key signs inside them, and what a space key derives and seals.
 
-Every hash input below starts with a context string of its own, and every field after it has a fixed length, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
+Every hash input below starts with a context string of its own, and every field after it has a fixed length, carries its length in front of it, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
 
 ### Sealed payload
 
@@ -390,6 +401,33 @@ sign-off (CBOR map, canonical)
 
 The sign-off is valid when its account holds an admin member in the space, and is not the account of the performer's certificate, as RFC 0008 requires. When the performer's account is the only one with an admin member, RFC 0008 lets another account with a writer member sign off; a reader's never does ([RFC 0008, "Roles and rights"](0008-membership.md#roles-and-rights)). It names no work order, so the relay does not learn which sealed change was one. Replaying it gains nothing: it can only authorise the same performer to shred the same person key in the same space, which happens once.
 
+### Account signature
+
+An app proves that it acts for an account by having the account key sign bytes it chooses, under a context it names, such as `"nexflow.it/agent-login"`; anyone who knows the account's identity verifies it without a database ([RFC 0009, "Accounts and devices"](0009-sdk-api.md#accounts-and-devices)). The account key signs:
+
+```text
+H("nocentraldb/account-signature" || recovery key (32 bytes) ||
+  context length (1 byte) || context || bytes length (8 bytes, big-endian) || bytes)
+```
+
+- **The context** is 1 to 64 bytes, each a printable ASCII character other than the space (0x21 to 0x7E). Its length in front of it keeps one context and its bytes apart from another context with other bytes: `"a/b"` and `"a"` with bytes that start with `/b` give different inputs.
+- **The bytes** are at most 65,536. An app that signs more signs a hash of it.
+- **The recovery key** is the account's identity, which the verifier names. It binds the signature to that identity: an account key that another recovery key's statement claims, without holding it, cannot pass the account's signatures as its own.
+
+The account key signs nothing else whose hash input starts with this context string, and every other input it signs starts with a context string of its own that is no prefix of this one, so a signature made here is never valid as a member certificate, a link statement, a shred's sign-off or any other record of this RFC, and a signature under one context is never valid under another.
+
+```text
+account signature (CBOR map, canonical)
+├── 1 statement          map, the account key statement (keys 1 to 4) that names the signing key
+└── 2 signature          64 bytes, the account key's Ed25519 signature over the hash above
+```
+
+It verifies when it is canonical CBOR with exactly these two keys; its statement's key 1 is the identity the verifier names, its statement's number is at most 2^53 − 1, and the recovery key's signature over the statement holds; the context and the bytes are within the limits above; and the account key the statement names signs the hash above. Both signatures are checked strictly: a small-order public key or point R fails, as do a non-canonical S and a non-canonical encoding. A verifier that accepts the signature answers the statement's number (key 3), the number of the account key that signed; the limit on it keeps that number exact as a TypeScript `number`, and an account replaces its account key once for each lost device, far below it.
+
+**What it does not prove.** The verifier keeps no state, so it accepts any account key a statement of the identity ever named, an older one included. After a lost device was answered with a new account key ([RFC 0010, "Losing a device"](0010-accounts.md#losing-a-device)), whoever holds the lost device can still make signatures that verify, under any context: the new account key stops it in spaces, not here. The number the verifier answers lets an app stop it too: an app that keeps the highest number it has seen for an identity, and refuses a signature with a lower one, refuses the earlier account key once it has seen a signature by the new one. The signature carries no time: an app that must refuse a replay puts a fresh challenge or a time into the bytes it signs.
+
+Test vectors pin it ([vectors/account-signature](vectors/account-signature/)).
+
 ### Person-key record
 
 The writer of a person-key record signs, with Ed25519 and its member key:
@@ -439,6 +477,32 @@ The operation carries `{1: person-key id, 2: sealed value}` as argument 1 of a s
 - **The plaintext** is the value as is, so opening it gives exactly what the field would hold unsealed. A type tag followed by raw bytes was not taken: a second encoding to specify and test.
 
 `docs/rfc/vectors/0003/personal_value.py` writes a test vector of each part, and of the operations that carry it, with independent libraries; `scripts/rfc-personal-fields.test.mjs` checks them again with Node's own primitives.
+
+### Sealed file
+
+A stored file is padded, then sealed under its file key in chunks of 64 KiB, each on its own ([RFC 0022, "Format of a sealed file"](0022-files-and-images.md#format-of-a-sealed-file)):
+
+```text
+sealed file  = header || chunk 0 || chunk 1 || ... || chunk n-1
+header       = "nocentraldb/file" (16 bytes, ASCII) || format version (1 byte, 1) ||
+               suite id (8 bytes, big-endian)                                      25 bytes
+chunk i      = nonce (24 bytes) || ciphertext || tag (16 bytes)
+chunk subkey = HKDF-SHA256(ikm = the file key, salt = none, info = "nocentraldb/file-chunk")
+associated data of chunk i = "nocentraldb/file-chunk" || header (25 bytes) ||
+                             chunk index i (8 bytes, big-endian) || last (1 byte: 1 for chunk n-1, else 0)
+plaintext of chunk i       = bytes 65,536 × i up to 65,536 × (i + 1) of the padded file
+  AEAD                     = XChaCha20-Poly1305, random nonce
+part j       = bytes 8,388,608 × j up to 8,388,608 × (j + 1) of the sealed file
+file id      = SHA-256("nocentraldb/file-id" || SHA-256(part 0) || SHA-256(part 1) || ... )
+```
+
+- **Padding.** Before sealing, the writer pads the file with zero bytes to the length the Padmé rule gives ([RFC 0022, "Padding"](0022-files-and-images.md#padding)). The reference carries the true size, so a reader cuts the padding off.
+- **Chunks.** Every chunk but the last holds 64 KiB of the padded file; the last holds the rest, 1 to 65,536 bytes, and an empty file is one empty last chunk. A sealed file whose chunks do not follow this is damaged. The associated data names each chunk's index and whether it is the last, so chunks can neither be reordered nor cut off: the STREAM construction, which age also follows. Each chunk takes a random nonce, as everything a space key seals does.
+- **The subkey** follows the rule of this RFC: no key serves two purposes, and the label `"nocentraldb/file-chunk"` is not a prefix of another label, nor another label a prefix of it. The file key seals nothing else.
+- **The file id** is a hash of the 8 MiB parts' hashes, so the relay can check it from the checksums its object store keeps for each part, without reading the bytes ([RFC 0007, "Stored files"](0007-relay.md#stored-files)). Its input starts with the context string `"nocentraldb/file-id"`, the first part's with the header.
+- **The suite** in the header is RFC 0002's suite id, so a later suite can change the primitives without a new format version.
+
+A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member whose change carried the reference.
 
 ### Key-chain subkey
 
@@ -582,22 +646,6 @@ It makes them more precise in these points:
 ## How this RFC relates to the others
 
 [RFC 0001](0001-nocentraldb.md) describes the whole design; this RFC fills in the part about keys. [RFC 0010](0010-accounts.md) builds accounts on the account key defined here. The byte layout of a change and of the log belongs to [RFC 0002](0002-change-and-log-format.md), and this RFC uses its terms without defining the bytes.
-
-## Decisions
-
-- **2026-11-11 · No passkey unlocks the browser's wrapping key in v1.** ([decision](../../factory/decisions/2026-11-11-NOC-175-the-browser-keys-sit-in-indexeddb-under-a-webcrypto-key-and-chromium-tests-them.md))
-- **2026-11-11 · A space with one account erases provisionally for 7 days.** (NOC-230)
-- **2026-11-20 · A member reads a generation with the key its control change confirms.** ([decision](../../factory/decisions/2026-11-20-NOC-389-a-member-reads-a-generation-with-the-key-its-control-change-confirms.md))
-- **2026-11-12 · The key record's format 2, the pairing invitation and a recovered key's number.** (NOC-285)
-- **2026-11-12 · A personal value is sealed under a subkey of the person key.** ([decision](../../factory/decisions/2026-11-12-NOC-244-personal-values-are-sealed-under-a-subkey-and-person-is-the-hidden-field.md))
-- **2026-11-15 · A sub-agent's invitation is version 3, and its parent signs its certificate.** ([decision](../../factory/decisions/2026-11-15-NOC-320-q1-a-sub-agent-invitation-is-version-3-of-the-invitation.md))
-- **2026-11-15 · An erasure reaches every space of the member's database where it may write.** ([decision](../../factory/decisions/2026-11-15-NOC-326-q5-a-every-space-of-this-database.md))
-- **2026-11-15 · Local ad-hoc spaces come later; synced ones first.** ([decision](../../factory/decisions/2026-11-15-NOC-320-q3-c-local-ad-hoc-spaces-come-later.md))
-- **2026-11-15 · Personal fields in copies get a person key of the ad-hoc space.** ([decision](../../factory/decisions/2026-11-15-NOC-320-q8-b-personal-copies-get-their-own-person-key.md))
-- **2026-11-15 · A sub-agent's database has no account.** ([decision](../../factory/decisions/2026-11-15-NOC-320-q11-a-sub-agent-s-database-has-no-account.md))
-- **2026-11-20 · An erasure stays a work order; 0.1's `Db::erase` is an interim call the work-order RFC will replace.** ([decision](../../factory/decisions/2026-11-20-NOC-362-erasure-is-a-work-order-0-1-s-db-erase-is-an-interim-call.md))
-- **2026-11-20 · The notices of moving data between spaces and of invitations come later.** (NOC-362)
-- **2026-11-22 · Moving an object to another space returns the notice `objectMoved`.** ([decision](../../factory/decisions/2026-11-22-NOC-447-a-moved-object-s-trace-shows-no-fields.md))
 
 ## History
 

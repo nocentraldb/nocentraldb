@@ -1,0 +1,18 @@
+{
+ "size": 65537,
+ "plaintext": "byte i = (31 i + 7) mod 256",
+ "padded": 67584,
+ "fileKey": "21b6cb0c169b41b7def110be628c47a974894f7be5a9996f9e3287280f8d4548",
+ "nonce": "first 24 bytes of SHA-256(\"noc-847 nonce <i>\")",
+ "subkey": "a26b483e3424549f1820372915530cf32fe97b562e4c8d669514442a2dfab6ea",
+ "header": "6e6f63656e7472616c64622f66696c65010000000000000001",
+ "chunks": 2,
+ "sealedSize": 67689,
+ "sealedSha256": "e74e53568f3a1bd26fcab63b90653e0e373c4d0f58582a9773a26a26251a5b6f",
+ "partHashes": [
+  "e74e53568f3a1bd26fcab63b90653e0e373c4d0f58582a9773a26a26251a5b6f"
+ ],
+ "fileId": "d7588304caa3a8347baed739debfc30a1c1ac308aec4bb2f03827de460d399a3",
+ "chunk0": "76c2923f9d684febc9c5a921af57465df5b3e6897f681bcefff2a2674409134a160f2aceb2348ed75e1671bd94c17d1f9ec146b6f600f6227e8b54d36339fa8f",
+ "lastChunkTag": "fe32e386140fa5837252eee2dce59e53"
+}

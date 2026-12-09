@@ -25,14 +25,28 @@ pub(super) struct Page {
     pub(super) last: bool,
 }
 
-/// Where a push of `space` that starts now ends: the local position of
-/// the newest change its log holds. A change written during the push waits
-/// for the next one. A refused change the fold newly accepted since, after
-/// a control change the member wrote itself, is unconfirmed again first
-/// (RFC 0008, "How the relay applies the rules").
-pub(super) fn through(inner: &mut Inner, space: SpaceId) -> Result<u64, ViewError> {
+/// Where a push of `space` that starts now reads: after the local
+/// position `after` and up to `through`.
+pub(super) struct Bounds {
+    /// Where the push starts: after the changes the relay confirmed or
+    /// refused, as far as the view knows, so a push reads only what came
+    /// since the last one, not the space's whole log (NOC-819).
+    pub(super) after: u64,
+    /// The local position of the newest change the log holds. A change
+    /// written during the push waits for the next one.
+    pub(super) through: u64,
+}
+
+/// Where a push of `space` that starts now reads. A refused change the
+/// fold newly accepted since, after a control change the member wrote
+/// itself, is unconfirmed again first (RFC 0008, "How the relay applies
+/// the rules").
+pub(super) fn bounds(inner: &mut Inner, space: SpaceId) -> Result<Bounds, ViewError> {
     again::check(inner, space)?;
-    inner.view.last_local_position(space)
+    Ok(Bounds {
+        after: inner.view.unconfirmed_after(space),
+        through: inner.view.newest_local_position()?,
+    })
 }
 
 /// The next pushes of `space`: those of the changes the relay has neither
@@ -47,7 +61,7 @@ pub(super) fn next(
 ) -> Result<Page, ViewError> {
     let read = inner
         .view
-        .unconfirmed_between(space, after, through, wire::MAX_PUSH)?;
+        .unconfirmed_to_push(space, after, through, wire::MAX_PUSH)?;
     let last = read.len() < wire::MAX_PUSH;
     let mut positions = Vec::with_capacity(read.len());
     let mut ids = Vec::with_capacity(read.len());

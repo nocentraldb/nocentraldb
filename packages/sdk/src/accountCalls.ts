@@ -161,6 +161,8 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
         readonly askAdmins: readonly string[];
         readonly notice: Notice;
       },
+    sign: async (context: string, bytes: Uint8Array): Promise<Uint8Array> =>
+      (await ask("account.sign", { context, bytes })) as Uint8Array,
   };
   events.set(account, pairing.event);
   return account;

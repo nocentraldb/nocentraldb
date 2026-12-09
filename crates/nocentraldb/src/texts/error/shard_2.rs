@@ -3,6 +3,12 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `versionOfAnotherSpace` (invalidValue): Space::compare given a version that
+/// another space gave.
+pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl std::fmt::Display) -> String {
+    format!("a version of space {space} does not compare in space {this}; compare versions in the space that gave them")
+}
+
 /// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
 /// nc.richText.edit or RichTextEdit, written into another field or object than
 /// the one its version was read from (NOC-464).
@@ -161,6 +167,13 @@ pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
 /// (throughTraces) does not list as it is now (RFC 0018, "An end that moves").
 pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
     format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
+}
+
+/// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
+/// that sets an inline file's field (nc.file({ inline: true })), when the file
+/// is larger than 256 KiB (RFC 0022, "The inline file").
+pub(crate) fn file_too_large(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("an inline file holds at most {limit} bytes (256 KiB); this one holds {size}, so nothing was written")
 }
 
 /// `noSuchCollection` (notFound): A read or a write that names a collection the

@@ -1,3 +1,15 @@
+## Format change
+
+<!-- Does this change what is stored (on a device, on the relay, in DynamoDB) or what is sent (a frame, a message)? If not, keep the line "No format change." and delete the box. -->
+<!-- If it does, CI gives the pull request the label `format` (scripts/lib/format-files.mjs lists the files). Delete "No format change." and fill in the box, in a few plain words, no code. The pull request then holds only the format change, its migration and its tests; the code that uses the new format comes in a pull request of its own. -->
+
+No format change.
+
+> **Today:** what is stored or sent now.
+> **Afterwards:** what is stored or sent after this change.
+> **Old data and old clients:** whether data written before, and apps and relays that have not updated, still work, and what they see.
+> **Rollback:** how to go back, and what happens to data written in the new format.
+
 ## Summary
 
 <!-- Short and to the point: the goal of this change, and how it reaches it. Write for a reader who knows nothing about it yet; link documents where they help, but do not assume the reader has read them. -->

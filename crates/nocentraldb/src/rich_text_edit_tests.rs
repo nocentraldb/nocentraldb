@@ -192,7 +192,23 @@ fn a_quote_whose_end_falls_inside_markup_is_anchor_inside_markup() {
 }
 
 #[test]
-fn the_three_cases_noc_614_leaves_open_are_edit_not_supported() {
+fn a_mention_in_the_middle_of_a_run_of_text_splits_it_when_the_rewritten_side_is_quoted() {
+    // Carsten, 2026-11-30, NOC-614, Q3 B.
+    let (_db, space, _) = space();
+    let mention = "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
+    let ask = task(&space, "Ask about it.");
+    let body = now(space.read_rich_text("tasks", ask, "body")).unwrap();
+    write(
+        &space,
+        ask,
+        RichTextEdit::at(body.version()).replace("Ask about", format!("Ask {mention} about")),
+    )
+    .unwrap();
+    assert_eq!(markdown(&space, ask), format!("Ask {mention} about it."));
+}
+
+#[test]
+fn the_cases_noc_614_refuses_are_edit_not_supported() {
     let (_db, space, _) = space();
     let mention = "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
     // A replacement with HTML that is no tag kept from the quote.
@@ -205,13 +221,14 @@ fn the_three_cases_noc_614_leaves_open_are_edit_not_supported() {
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::EditNotSupported);
-    // A node in the middle of a run of text.
+    // A node in the middle of a run of text whose sides both reach
+    // outside the quote.
     let ask = task(&space, "Ask about it.");
     let body = now(space.read_rich_text("tasks", ask, "body")).unwrap();
     let refused = write(
         &space,
         ask,
-        RichTextEdit::at(body.version()).replace("Ask about", format!("Ask {mention} about")),
+        RichTextEdit::at(body.version()).replace("about", format!("{mention} about")),
     )
     .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::EditNotSupported);

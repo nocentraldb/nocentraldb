@@ -1,0 +1,7 @@
+# 2026-12-07 · NOC-660 · DynamoDB's control-only index is a sparse global secondary index on log, read eventually consistent
+
+- Decided by: pm (2026-12-07, NOC-660)
+- Why: a control item carries its position a second time as `control_position`, the index's sort key, and a sealed item does not, so the index `controls` (PK space, SK `control_position`, every attribute) holds the control items alone. The append writes the attribute in the Put it already makes, so a push needs no more transaction items and still fits 32 changes. DynamoDB reads a global secondary index only eventually consistent, so a `keys` answer may miss a control change appended a moment before and move past it; the member gets it from its pull, which RFC 0007 already accepts for any entry a relay leaves out of `keys`, and `welcome` already lives with the same limit on the index `by_member`. The relay's own checks keep reading the log consistently.
+- Instead of: a strongly consistent copy of each control item in an item collection of its own, which adds a transactional write and a transaction item per control change, so a push of 32 control changes would no longer fit one transaction; a local secondary index, which cannot be added to an existing table and limits a space's log to 10 GB.
+- What this does not do: a member whose `keys` answer missed a control change opens its space only when its pull reaches that change.
+- Topics: relay, aws, rfc-0007

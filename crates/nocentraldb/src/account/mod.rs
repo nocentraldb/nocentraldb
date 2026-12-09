@@ -35,6 +35,7 @@ mod remove;
 mod renew;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod reopen_tests;
+mod signature;
 
 pub use handle::Removed;
 pub(crate) use handle::take_new_key;
@@ -42,6 +43,7 @@ pub use origin::AccountOrigin;
 pub(crate) use origin::settle;
 #[cfg(test)]
 pub(crate) use renew::{new_key, renew, statements, wrapped_to};
+pub use signature::verify_account_signature;
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

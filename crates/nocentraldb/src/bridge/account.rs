@@ -207,3 +207,15 @@ pub(super) fn space_ids(spaces: &[SpaceId]) -> Value {
             .collect(),
     )
 }
+
+/// `account.sign` `{"context": text, "bytes": bytes}`: the account
+/// signature's bytes (RFC 0009, "Accounts and devices"; NOC-862). The
+/// bytes cross the bridge only in the request; no error text carries them.
+pub(super) fn sign(db: &Db, args: &Value) -> Result<Value, Failed> {
+    let context = text(args, "context")?;
+    let bytes = match get(args, "bytes") {
+        Some(Value::Bytes(bytes)) => bytes,
+        _ => return Err(invalid(crate::texts::bridge::argument_is_bytes("bytes"))),
+    };
+    Ok(Value::Bytes(db.account().sign(context, bytes)?))
+}

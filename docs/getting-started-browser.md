@@ -182,6 +182,27 @@ const db = await nc.open({ model, lock, name: "tasks" }).catch(async (error) => 
 console.log(`spaces: ${(await db.spaces.list()).length}`);
 ```
 
+### A database for your tests
+
+Your app's tests can open a throwaway database in memory instead of one on OPFS. It takes no `name`, so a test opens as many at once as it needs, each a member of its own, and each writes, reads and syncs with a relay as a database on OPFS does:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({
+  model,
+  lock,
+  inMemory: true,
+  relay: "ws://localhost:7700",
+});
+console.log(db.durability.current().storage); // "temporary"
+await db.close();
+```
+
+It needs no OPFS, so it opens in a private window too. It is gone, with its keys and every change the relay has not confirmed, when it closes or its tab goes; `db.durability` reports its storage as `"temporary"`. Never open one for your users' data ([RFC 0009, "Open and close"](rfc/0009-sdk-api.md#open-and-close)).
+
 ## 4. Create a space and write
 
 Objects live in a space. A space is what you share: its members read and write it, and nobody else can. A write is one change in one space, signed and encrypted, and resolves when it is saved in the browser.

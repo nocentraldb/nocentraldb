@@ -79,7 +79,9 @@ pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
 /// without reporting a new epoch: pulling from 0 confirms again every
 /// change the relay still holds, and the rest is pushed again. A space the
 /// database does not hold yet is joined: its changes fold as they arrive,
-/// and its keys come with them.
+/// and its keys come with them. The changes the relay refused with
+/// `unknown_space` or `not_member`, in a space `welcome` names or, after
+/// a new epoch, in any space, are pushed again (NOC-818).
 pub(super) fn welcome(
     inner: &mut Inner,
     epoch: [u8; 16],
@@ -102,6 +104,16 @@ pub(super) fn welcome(
             inner.spaces.insert(*space, state);
         }
     }
+    // A change refused because the space or this member was missing at
+    // the relay is pushed again once the relay names the space, or in a
+    // new epoch (NOC-818).
+    let present: Vec<SpaceId> = match known != Some(epoch) {
+        true => inner.spaces.keys().copied().collect(),
+        false => spaces.to_vec(),
+    };
+    for space in present {
+        again::present(inner, space)?;
+    }
     Ok(())
 }
 
@@ -110,8 +122,10 @@ pub(super) fn welcome(
 /// joined, as from `welcome`; a space the relay had stopped is synced
 /// again, and once no space stays stopped the sync status no longer
 /// reports the removal. Returns whether the session must pull, push and
-/// subscribe to the space; a space it already follows needs nothing.
-pub(super) fn added(inner: &mut Inner, space: SpaceId) -> bool {
+/// subscribe to the space; a space it already follows needs that only
+/// when a change of it was refused because the space or this member was
+/// missing at the relay, which is pushed again now (NOC-818).
+pub(super) fn added(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
     let joined = !inner.spaces.contains_key(&space);
     if joined {
         let state = SpaceState::new(space, inner.member.key());
@@ -122,7 +136,8 @@ pub(super) fn added(inner: &mut Inner, space: SpaceId) -> bool {
     if sync.stopped.is_empty() {
         sync.removed = None;
     }
-    joined || restarted
+    let refused = again::present(inner, space)?;
+    Ok(joined || restarted || refused)
 }
 
 /// Records the head of `space` the relay told: the highest relay position
@@ -189,12 +204,14 @@ pub(super) fn entries(
     Ok(gap)
 }
 
-/// After a page or control changes of `space` that were not stored: the
-/// batch rolls back, and what its folds taught the space's state in
-/// memory is read again from the log, so the checks hold no membership,
-/// key or control change the log does not, and sync keeps the refusals
-/// the log holds. The person keys held in memory stay, as their records
-/// do; the cursor stays, so the member pulls them again.
+/// After a page, control changes or a push answer of `space` that were
+/// not stored: the batch rolls back, and what its folds taught the
+/// space's state in memory is read again from the log, so the checks hold
+/// no membership, key or control change the log does not, and sync keeps
+/// the refusals the log holds. The person keys held in memory stay, as
+/// their records do; the cursor stays, so the member pulls a page again,
+/// and the changes of a push answer stay unconfirmed, so it pushes them
+/// again.
 fn failed_page(inner: &mut Inner, space: SpaceId) {
     // A view that cannot read its log again fails the next fold too.
     let _ = inner.view.roll_back_batch();
@@ -317,17 +334,43 @@ fn folded_remote(inner: &mut Inner, space: SpaceId) {
     let _ = crate::account::reconcile(inner);
 }
 
-/// Records the results of a push of the changes `ids` of `space`. A
-/// refusal is recorded by the code [`wire::mapped_code`] maps it to, as the
-/// sync status shows it, so the relay's own text never reaches the log
-/// (NOC-188). Returns the transient code that stopped it, after which the
-/// rest stays unconfirmed. A `too_early`, the relay's answer to a finalize
-/// that came before its 7 days passed, is no refusal: the finalize, and
-/// every change after it, stay unconfirmed, since those after it may rest
-/// on it and the relay would refuse them; the space is pushed again later
-/// (RFC 0007, "The errors"; pm, NOC-234). It is returned like a transient
-/// code, but it ends only this space's push.
+/// Records the results of a push of the changes `ids` of `space`, all in
+/// one commit: a confirmation in a commit of its own waited for the disk
+/// once per change, which capped how fast a device confirms a large push
+/// (NOC-823). When they are not stored, none of them is kept, and the
+/// changes stay unconfirmed, so the member pushes them again and the relay
+/// answers them as duplicates. A refusal is recorded by the code
+/// [`wire::mapped_code`] maps it to, as the sync status shows it, so the
+/// relay's own text never reaches the log (NOC-188). Returns the transient
+/// code that stopped it, after which the rest stays unconfirmed; the
+/// results before it are kept. A `too_early`, the relay's answer to a
+/// finalize that came before its 7 days passed, is no refusal: the
+/// finalize, and every change after it, stay unconfirmed, since those
+/// after it may rest on it and the relay would refuse them; the space is
+/// pushed again later (RFC 0007, "The errors"; pm, NOC-234). It is
+/// returned like a transient code, but it ends only this space's push.
 pub(super) fn pushed(
+    inner: &mut Inner,
+    space: SpaceId,
+    ids: &[ChangeId],
+    results: Vec<Pushed>,
+) -> Result<Option<String>, ViewError> {
+    let opened = inner.view.begin_batch()?;
+    let result = record_pushed(inner, space, ids, results);
+    if !opened {
+        return result;
+    }
+    match result.and_then(|stopped| inner.view.end_batch().map(|()| stopped)) {
+        Ok(stopped) => Ok(stopped),
+        Err(error) => {
+            failed_page(inner, space);
+            Err(error)
+        }
+    }
+}
+
+/// Records the results [`pushed`] stores in one commit.
+fn record_pushed(
     inner: &mut Inner,
     space: SpaceId,
     ids: &[ChangeId],
@@ -429,3 +472,11 @@ mod tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "controls_tests.rs"]
 pub(crate) mod controls_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "pushed_tests.rs"]
+mod pushed_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "present_tests.rs"]
+mod present_tests;

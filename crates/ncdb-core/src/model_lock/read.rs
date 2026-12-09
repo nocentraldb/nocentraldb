@@ -296,6 +296,13 @@ fn kind(map: &Map<String, Value>, path: &str) -> Result<Kind, LockError> {
         "ncdb/links" => Kind::Links(list("targets")?),
         "ncdb/ref" => Kind::Ref(list("targets")?),
         "ncdb/richText" => Kind::RichText,
+        "ncdb/file" => Kind::File {
+            inline: match optional(map, "inline") {
+                None => false,
+                Some(Value::Bool(true)) => true,
+                Some(_) => return Err(error(&join(path, "inline"), texts::LOCK_EXPECTED_INLINE)),
+            },
+        },
         other => match other.split_once('/') {
             Some((namespace, name))
                 if !namespace.is_empty() && !name.is_empty() && namespace != super::BUILT_IN =>

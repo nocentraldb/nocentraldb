@@ -42,7 +42,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
     // A relay nobody listens on: the database's own sync loop goes
     // nowhere, and this session is the only one that sends.
     let db = open(ME, "ws://127.0.0.1:9").await;
-    let weak = Arc::downgrade(&db.inner);
+    let weak = Arc::downgrade(&**db.inner);
     let mut session = Session {
         ws,
         db: &weak,

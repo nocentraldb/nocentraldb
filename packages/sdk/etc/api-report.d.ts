@@ -70,6 +70,13 @@ export declare const edit: (version: RichTextVersion, edits: readonly AnchoredEd
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
 export declare const readRichTextOf: (ask: Ask, space: string, nameOf: (collection: object) => string, supported: () => boolean) => (collection: object, id: string, field: string) => Promise<RichTextReading>;
 export {};
+// file: causal.d.ts
+import type { Space } from "./db.ts";
+type Id = string;
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+export type Version = string;
+export declare const causalOf: (ask: Ask, space: Id) => Pick<Space, "version" | "compare">;
+export {};
 // file: db.d.ts
 import type { RecoveryCode } from "./account.ts";
 import type { RichTextReading } from "./anchored.ts";
@@ -93,7 +100,14 @@ type ReferenceForms = {
 type Write<T> = [T] extends [readonly (infer E)[] | undefined] ? Elements<E> : [T] extends [{
     space: Id;
     id: Id;
-} | undefined] ? Exclude<T, undefined> | ReferenceForms | null : Exclude<T, undefined> | null;
+} | undefined] ? Exclude<T, undefined> | ReferenceForms | null : [T] extends [{
+    bytes: Uint8Array;
+} | undefined] ? InlineFileWrite | null : Exclude<T, undefined> | null;
+type InlineFileWrite = {
+    bytes: Uint8Array;
+    name?: string;
+    type?: string;
+};
 type FieldsOf<C> = C extends {
     readonly "nc.collection": infer F;
 } ? F : never;
@@ -162,6 +176,8 @@ export interface Space {
         list(): Promise<ErasureEntry[]>;
         takeBack(shred: string): Promise<import("./members.ts").Notice>;
     };
+    version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
+    compare(a: import("./causal.ts").Version, b: import("./causal.ts").Version): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
     readonly status: {
         current(): SpaceStatus;
         subscribe(listener: (status: SpaceStatus) => void): Stop;
@@ -269,6 +285,7 @@ export interface Db {
     readonly account: {
         readonly identity: string | null;
         readonly origin: "created" | "paired" | "recovered" | null;
+        sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
         recoveryCode(): Promise<RecoveryCode | null>;
         recovered(): Promise<import("./members.ts").Notice | null>;
         pair(request: {
@@ -331,6 +348,7 @@ interface OpenOptions {
     lock: unknown;
     relay?: string | (() => Promise<string>);
     name?: string;
+    inMemory?: boolean;
     persistentStorage?: "on-open" | "on-request";
     ifStorageLost?: "refuse" | "open-empty";
     pairing?: "request";
@@ -441,6 +459,7 @@ export declare class NcError extends Error {
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
 export type { AnchoredEdit, RichTextEdit, RichTextReading, RichTextVersion, } from "./anchored.ts";
+export type { Version } from "./causal.ts";
 export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
@@ -635,6 +654,12 @@ type Target = {
     space: SpaceId;
     id: ObjectId;
 };
+type InlineFile = {
+    bytes: Uint8Array;
+    name?: string;
+    type: string;
+    size: number;
+};
 export declare function model<C extends Record<string, Collection<Fields, boolean>>>(collections: C): InModel<Visible<C>, C>;
 export declare function collection<F extends Fields, const I extends Indexes = Record<never, never>>(fields: F, options?: {
     computed?: Record<string, Named>;
@@ -673,6 +698,9 @@ export declare const richText: ((options?: {
     fromMarkdown: typeof fromMarkdown;
     edit: typeof edit;
 };
+export declare const file: (options?: {
+    inline?: boolean;
+}) => Field<InlineFile>;
 export declare const stream: () => Field<never>;
 export declare const reach: (..._args: unknown[]) => Named;
 export declare const view: (..._args: unknown[]) => Named;
@@ -698,6 +726,7 @@ export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
+export { verifyAccountSignature } from "./signature.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = string;
 // file: references.d.ts
@@ -721,6 +750,8 @@ export interface References {
 }
 export declare const referencesOf: (ask: Ask, space: Id) => References;
 export {};
+// file: signature.d.ts
+export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<number | null>;
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

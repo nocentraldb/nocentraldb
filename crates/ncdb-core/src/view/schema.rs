@@ -26,7 +26,7 @@ use crate::model_lock::ModelLock;
 use crate::texts;
 
 /// The tables every view has, whatever its model.
-const FIXED: &str = "
+pub(super) const FIXED: &str = "
 CREATE TABLE IF NOT EXISTS log (
     local_position INTEGER PRIMARY KEY,
     space_id BLOB NOT NULL,
@@ -212,6 +212,9 @@ pub(super) fn column_type(field: &Field) -> &'static str {
             Kind::Text | Kind::Choice(_) => "TEXT",
             Kind::Integer | Kind::Boolean | Kind::Date | Kind::Timestamp => "INTEGER",
             Kind::Float => "REAL",
+            // An inline file's column stays NULL: no index uses it, and its
+            // bytes are read from the merge state.
+            Kind::InlineFile => "BLOB",
         },
         _ => "BLOB",
     }

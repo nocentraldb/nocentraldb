@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decisionEntries, generatedHistory } from "./lib/rfc-record.mjs";
+import { generatedHistory } from "./lib/rfc-record.mjs";
 import { read, root, section } from "./lib/rfc-text.mjs";
 
 const BUDGET =
@@ -44,20 +44,13 @@ test("RFC 0007's limits state the budget once, in Large changes", () => {
   assert.equal(text.split(BUDGET).length, 2, "the sentence stands once");
 });
 
-test("RFC 0007 records the budget under Decisions and in its generated History", () => {
-  const text = read(RFC);
-  const entry = decisionEntries(text).find((e) => e.includes(DECISION));
-  assert.ok(entry, "a Decisions entry links the decision file");
-  assert.match(entry, /^- \*\*2026-11-23 · /);
-  assert.doesNotMatch(
-    entry,
-    /\b(Carsten|pm)\b/,
-    "the decision log names who decided",
-  );
+test("RFC 0007 records the budget in its generated History", () => {
   assert.ok(
-    generatedHistory("0007").some((l) =>
-      l.startsWith("- 2026-11-23 · NOC-479 · "),
+    generatedHistory("0007").some(
+      (l) =>
+        l.startsWith("- 2026-11-23 · NOC-479 · ") &&
+        l.endsWith(`factory/decisions/${DECISION}`),
     ),
-    "RFC 0007's generated History has a NOC-479 decision",
+    "RFC 0007's generated History lists the NOC-479 budget decision",
   );
 });

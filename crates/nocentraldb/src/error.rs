@@ -143,6 +143,10 @@ pub enum ErrorCode {
     /// yet. The app pairs with one scan or with the two codes (RFC 0019,
     /// "In the protocol").
     UnknownMailbox,
+    /// An inline file larger than 256 KiB, from `InlineFile::new` or a
+    /// write that sets one; nothing is written (RFC 0022, "The inline
+    /// file"). The message names the limit.
+    FileTooLarge,
 }
 
 impl Error {

@@ -25,6 +25,30 @@ export type Described = Record<
 >;
 
 const REF = "ncdb/ref";
+const FILE = "ncdb/file";
+
+/** `written`, in an inline file's field, as the bridge takes it: `{ bytes, name, type }`, without what a read adds, `size`; `name` and `type` only when given. Anything else is `invalidValue`, before the core. */
+const inlineFile = (
+  collection: string,
+  field: string,
+  written: unknown,
+): unknown => {
+  const refused = () =>
+    new NcError("invalidValue", texts.notAnInlineFile(collection, field));
+  if (typeof written !== "object" || written === null) throw refused();
+  const { bytes, name, type } = written as Record<string, unknown>;
+  if (!(bytes instanceof Uint8Array)) throw refused();
+  const sent: Record<string, unknown> = { bytes };
+  for (const [key, text] of [
+    ["name", name],
+    ["type", type],
+  ] as const) {
+    if (text === undefined) continue;
+    if (typeof text !== "string") throw refused();
+    sent[key] = text;
+  }
+  return sent;
+};
 
 /** `written`, in a reference field of an object in `space`, as `{ space, id }`: a bare object id names `space`, an object the SDK read its `$space` and `$id`. Anything else passes as it is, for the core to refuse. */
 const reference = (written: unknown, space: string): unknown => {
@@ -85,6 +109,7 @@ export const valuesOf = (described: Described, richText: () => boolean) => {
         texts.notASafeInteger(collection, field),
       );
     }
+    if (kind === FILE) return inlineFile(collection, field, written);
     const sent = toCore(kind, collection, field, written);
     return typeof sent === "string" ? sent.normalize("NFC") : sent;
   };

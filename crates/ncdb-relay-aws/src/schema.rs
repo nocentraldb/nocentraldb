@@ -1,6 +1,7 @@
 //! The backend's tables and bucket, as RFC 0007 lays them out ("Tables and
 //! keys", "How large changes go to S3"): every table on demand, binary ids
-//! and numeric positions, the index of `members` on member id, a TTL on
+//! and numeric positions, the index of `members` on member id, the
+//! control-only index of `log` (NOC-660), marked as needing no backfill, a TTL on
 //! uploads and on the pairing mailbox (RFC 0019, "In the backend"), and
 //! the lifecycle rule that deletes uploads after a
 //! day. [`create`] makes them, for the tests and for a relay on one
@@ -20,8 +21,80 @@ use aws_sdk_s3::types::{
 use ncdb_relay::store::StoreError;
 
 use crate::Names;
+use crate::controls;
 use crate::item::failed;
-use crate::keys::BY_MEMBER;
+
+/// The names of the attributes the backend writes and reads, in every
+/// table (RFC 0007, "Tables and keys"; RFC 0019, "In the backend"). They
+/// are part of the stored format: a rename here changes what an existing
+/// table holds, so every name lives here, in a file that changes only with
+/// the format (NOC-835).
+pub(crate) mod attr {
+    pub(crate) const ACCEPTED_AT: &str = "accepted_at";
+    pub(crate) const ADMISSION_KEY: &str = "admission_key";
+    pub(crate) const ANSWER: &str = "answer";
+    pub(crate) const AT_NUMBER: &str = "at_number";
+    pub(crate) const AT_POSITION: &str = "at_position";
+    pub(crate) const AT_SPACE: &str = "at_space";
+    pub(crate) const AUTHOR: &str = "author";
+    pub(crate) const CHANGE: &str = "change";
+    /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
+    /// Q1). A `keys` read tells from the numbers it gets whether the index
+    /// lags behind the log.
+    pub(crate) const CONTROL_NUMBER: &str = "control_number";
+    /// The position of a control item, which only a control item carries:
+    /// the sort key of [`super::index::CONTROLS`].
+    pub(crate) const CONTROL_POSITION: &str = "control_position";
+    /// The count of a space's control changes on its head item, so that a
+    /// read knows how many the log holds (NOC-833 Q1).
+    pub(crate) const CONTROLS: &str = "controls";
+    pub(crate) const CREATED: &str = "created";
+    pub(crate) const CURRENT: &str = "current";
+    pub(crate) const DONE: &str = "done";
+    pub(crate) const EPOCH: &str = "epoch";
+    pub(crate) const EXPIRES_AT: &str = "expires_at";
+    pub(crate) const FRAME: &str = "frame";
+    pub(crate) const FRAME_KEY: &str = "frame_key";
+    pub(crate) const GENERATION: &str = "generation";
+    pub(crate) const GUEST_SPACE: &str = "guest_space";
+    pub(crate) const HEAD: &str = "head";
+    pub(crate) const ID: &str = "id";
+    pub(crate) const IDENTITY: &str = "identity";
+    pub(crate) const ITEM: &str = "item";
+    pub(crate) const KIND: &str = "kind";
+    pub(crate) const LAST_PASS_AT: &str = "last_pass_at";
+    pub(crate) const MEMBER: &str = "member";
+    pub(crate) const NUMBER: &str = "number";
+    pub(crate) const OPEN: &str = "open";
+    pub(crate) const OWNER: &str = "owner";
+    pub(crate) const POSITION: &str = "position";
+    pub(crate) const POSTED_AT: &str = "posted_at";
+    pub(crate) const RECORD: &str = "record";
+    pub(crate) const SEALED: &str = "sealed";
+    pub(crate) const SIGNATURE: &str = "signature";
+    pub(crate) const SIZE: &str = "size";
+    pub(crate) const SPACE: &str = "space";
+    pub(crate) const SPACES: &str = "spaces";
+    pub(crate) const START_AFTER: &str = "start_after";
+    pub(crate) const START_SPACE: &str = "start_space";
+    pub(crate) const STATE: &str = "state";
+    pub(crate) const STATEMENT: &str = "statement";
+    pub(crate) const TTL: &str = "ttl";
+    pub(crate) const UNTIL: &str = "until";
+    pub(crate) const VERSION: &str = "version";
+    pub(crate) const WAIT: &str = "wait";
+    pub(crate) const WRAPPED: &str = "wrapped";
+    pub(crate) const WRITER: &str = "writer";
+}
+
+/// The names of the global secondary indexes, part of the stored format
+/// as much as the attributes are.
+pub(crate) mod index {
+    /// The index of `members` on member id.
+    pub(crate) const BY_MEMBER: &str = "by_member";
+    /// The control-only index of `log` (NOC-660).
+    pub const CONTROLS: &str = "controls";
+}
 
 /// A key attribute: its name, whether it is binary or a number, and
 /// whether it is the partition or the sort key.
@@ -38,27 +111,27 @@ fn tables(names: &Names) -> Vec<(&str, Vec<Key>)> {
         (
             &names.log,
             vec![
-                binary("space", Hash),
-                ("position", ScalarAttributeType::N, Range),
+                binary(attr::SPACE, Hash),
+                (attr::POSITION, ScalarAttributeType::N, Range),
             ],
         ),
         (
             &names.changes,
-            vec![binary("space", Hash), binary("change", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::CHANGE, Range)],
         ),
-        (&names.spaces, vec![binary("space", Hash)]),
+        (&names.spaces, vec![binary(attr::SPACE, Hash)]),
         (
             &names.members,
-            vec![binary("space", Hash), binary("member", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::MEMBER, Range)],
         ),
         (
             &names.person_keys,
-            vec![binary("space", Hash), binary("id", Range)],
+            vec![binary(attr::SPACE, Hash), binary(attr::ID, Range)],
         ),
-        (&names.uploads, vec![binary("id", Hash)]),
+        (&names.uploads, vec![binary(attr::ID, Hash)]),
         (
             &names.pairing,
-            vec![binary("identity", Hash), binary("item", Range)],
+            vec![binary(attr::IDENTITY, Hash), binary(attr::ITEM, Range)],
         ),
     ]
 }
@@ -99,17 +172,30 @@ pub async fn create(
         if table == names.members {
             create = create.global_secondary_indexes(by_member()?);
         }
+        if table == names.log {
+            create = create
+                .attribute_definitions(
+                    AttributeDefinition::builder()
+                        .attribute_name(attr::CONTROL_POSITION)
+                        .attribute_type(ScalarAttributeType::N)
+                        .build()
+                        .map_err(built)?,
+                )
+                .global_secondary_indexes(controls_index()?);
+        }
         create.send().await.map_err(failed("create a table"))?;
     }
     for table in tables(names).into_iter().map(|(table, _)| table) {
         active(db, table).await?;
     }
+    // The log is new and empty: nothing is left to backfill.
+    controls::mark_done(db, &names.spaces).await?;
     for table in [&names.uploads, &names.pairing] {
         db.update_time_to_live()
             .table_name(table)
             .time_to_live_specification(
                 TimeToLiveSpecification::builder()
-                    .attribute_name("ttl")
+                    .attribute_name(attr::TTL)
                     .enabled(true)
                     .build()
                     .map_err(built)?,
@@ -125,17 +211,17 @@ pub async fn create(
 /// the member is current.
 fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
     GlobalSecondaryIndex::builder()
-        .index_name(BY_MEMBER)
+        .index_name(index::BY_MEMBER)
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name("member")
+                .attribute_name(attr::MEMBER)
                 .key_type(KeyType::Hash)
                 .build()
                 .map_err(built)?,
         )
         .key_schema(
             KeySchemaElement::builder()
-                .attribute_name("space")
+                .attribute_name(attr::SPACE)
                 .key_type(KeyType::Range)
                 .build()
                 .map_err(built)?,
@@ -143,7 +229,36 @@ fn by_member() -> Result<GlobalSecondaryIndex, StoreError> {
         .projection(
             Projection::builder()
                 .projection_type(ProjectionType::Include)
-                .non_key_attributes("current")
+                .non_key_attributes(attr::CURRENT)
+                .build(),
+        )
+        .build()
+        .map_err(built)
+}
+
+/// The control-only index of `log` (NOC-660): on space id, sorted by
+/// `control_position`, which only a control item carries, with every
+/// attribute, so that `keys` reads the frames from the index itself.
+fn controls_index() -> Result<GlobalSecondaryIndex, StoreError> {
+    GlobalSecondaryIndex::builder()
+        .index_name(index::CONTROLS)
+        .key_schema(
+            KeySchemaElement::builder()
+                .attribute_name(attr::SPACE)
+                .key_type(KeyType::Hash)
+                .build()
+                .map_err(built)?,
+        )
+        .key_schema(
+            KeySchemaElement::builder()
+                .attribute_name(attr::CONTROL_POSITION)
+                .key_type(KeyType::Range)
+                .build()
+                .map_err(built)?,
+        )
+        .projection(
+            Projection::builder()
+                .projection_type(ProjectionType::All)
                 .build(),
         )
         .build()

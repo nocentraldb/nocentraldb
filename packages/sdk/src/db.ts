@@ -36,12 +36,17 @@ interface Elements<E> {
 /** What a reference field takes besides `{ space, id }` (RFC 0018, "One function, two cases"): an object the SDK read, of which it takes `$space` and `$id`, or a bare object id, which names the written object's own space. */
 type ReferenceForms = { readonly $space: Id; readonly $id: Id } | Id;
 
-/** What a write takes for a field that reads as `T`: the value, `null` to clear it, for a reference also `ReferenceForms`, or for a set or many links `nc.add` / `nc.remove`. */
+/** What a write takes for a field that reads as `T`: the value, `null` to clear it, for a reference also `ReferenceForms`, for an inline file `InlineFileWrite`, or for a set or many links `nc.add` / `nc.remove`. */
 type Write<T> = [T] extends [readonly (infer E)[] | undefined]
   ? Elements<E>
   : [T] extends [{ space: Id; id: Id } | undefined]
     ? Exclude<T, undefined> | ReferenceForms | null
-    : Exclude<T, undefined> | null;
+    : [T] extends [{ bytes: Uint8Array } | undefined]
+      ? InlineFileWrite | null
+      : Exclude<T, undefined> | null;
+
+/** What an inline file's field takes: its bytes, and its name and media type, which may be left out (RFC 0009, "Field operations per field type"). */
+type InlineFileWrite = { bytes: Uint8Array; name?: string; type?: string };
 
 /** The fields of the collection `C`, as its brand carries them. */
 type FieldsOf<C> = C extends { readonly "nc.collection": infer F } ? F : never;
@@ -162,6 +167,19 @@ export interface Space {
     /** Takes the provisional erasure `shred` back within its 7 days, and gives `takenBack`: only an admin of the performer's account may, others are refused with `notAllowed`; a shred that is final, decided or not of this space is refused with `invalidValue` (RFC 0009, "Erasing a person"; Carsten, 2026-11-15, NOC-326). */
     takeBack(shred: string): Promise<import("./members.ts").Notice>;
   };
+  /**
+   * The causal version of the objects with these ids in this space (RFC 0009, "The causal version of objects"): of the changes this copy folded that write one of them, those that no other of them happened after. A change writes an object when it creates, updates, deletes or restores it, or holds any operation on one of its fields. An id this copy holds no change of adds nothing, so objects with no change give the empty version.
+   * It covers the objects named, not those they link or reference, and only the changes this copy holds; a change the copy holds but did not fold, parked or rejected, counts for nothing. Each call walks the space's log.
+   */
+  version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
+  /**
+   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds parked or rejected; after sync the same call may answer. Two members that folded the same changes answer the same.
+   * A version of another space, or a text that is no version, is refused with `invalidValue`.
+   */
+  compare(
+    a: import("./causal.ts").Version,
+    b: import("./causal.ts").Version,
+  ): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
   /** What this space holds that a read does not show, as a report (RFC 0009, "Sync and status"). */
   readonly status: {
     /** The report as it is now. */
@@ -375,6 +393,8 @@ export interface Db {
     readonly identity: string | null;
     /** How this database came to its account: `"created"` where it drew the account, so the app seeds its first data here; `"paired"` after a pairing, so the account's data reaches it through sync; `"recovered"` after `recover`. `null` while the database waits to be paired (RFC 0010, "The account space"; NOC-586). */
     readonly origin: "created" | "paired" | "recovered" | null;
+    /** Signs `bytes`, at most 65,536, with the account key under `context`, 1 to 64 printable ASCII characters other than the space such as `"nexflow.it/agent-login"`, and gives the account signature, which `nc.verifyAccountSignature` checks against `identity` (RFC 0009, "Accounts and devices"). A context or bytes outside their limits fail with `invalidValue`; a database that holds no account key, a paired agent's, a sub-agent's or one waiting to be paired, with `notAllowed`. */
+    sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
     /** The recovery code while the person has not confirmed they stored it, else `null`; shown again on every open until then. */
     recoveryCode(): Promise<RecoveryCode | null>;
     /** `accountRecovered` on the open that recovered the account with `recover`, else `null`. */
@@ -469,6 +489,8 @@ interface OpenOptions {
   relay?: string | (() => Promise<string>);
   /** Which database: 1 to 64 of a–z, 0–9, `-` and `_`; `"default"` when left out. */
   name?: string;
+  /** `true`: a throwaway database for an app's tests, in the worker's memory with its keys: no OPFS, no `name`, no lock between tabs, gone when it closes or its tab goes, so several are open at once. `db.durability` reports `"temporary"`. Every change no relay confirmed goes with it, so never for a user's data. With `name`, it fails with `invalidValue` (RFC 0009, "Open and close"; NOC-810). */
+  inMemory?: boolean;
   /** `"on-open"`, the default: ask the browser for persistent storage on open, without waiting; `"on-request"`: only when the app calls `db.durability.requestPersistent()` (RFC 0006). */
   persistentStorage?: "on-open" | "on-request";
   /** What `nc.open` does when this browser had the database open before and the browser has since dropped its files, as Chromium does with a private window's OPFS after ten minutes with no database open: `"refuse"`, the default, fails with `storageLost`; `"open-empty"` opens an empty copy under the same member keys (RFC 0006, NOC-445). */

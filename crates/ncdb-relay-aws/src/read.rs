@@ -8,6 +8,7 @@ use ncdb_relay::store::{Entry, Position, StoreError};
 
 use crate::Aws;
 use crate::item::{Item, b, failed, get_b, get_id, get_n, get_s, n};
+use crate::schema::attr;
 
 /// Which entries a read returns.
 #[derive(Clone, Copy)]
@@ -26,26 +27,26 @@ pub enum Filter {
 }
 
 /// Where an entry's frame is.
-enum Frame {
+pub(crate) enum Frame {
     Inline(Vec<u8>),
     S3(String),
 }
 
 /// An entry as its `log` item holds it: every field, and where its frame
 /// is.
-fn row(item: &Item) -> Result<(Entry, u64, Frame), StoreError> {
+pub(crate) fn row(item: &Item) -> Result<(Entry, u64, Frame), StoreError> {
     let entry = Entry {
-        position: get_n(item, "log", "position")?,
-        change: ChangeId(get_id(item, "log", "change")?),
-        accepted_at: get_n(item, "log", "accepted_at")?,
-        author: MemberId(get_id(item, "log", "author")?),
-        kind: Kind(get_n(item, "log", "kind")?),
+        position: get_n(item, "log", attr::POSITION)?,
+        change: ChangeId(get_id(item, "log", attr::CHANGE)?),
+        accepted_at: get_n(item, "log", attr::ACCEPTED_AT)?,
+        author: MemberId(get_id(item, "log", attr::AUTHOR)?),
+        kind: Kind(get_n(item, "log", attr::KIND)?),
         frame: Vec::new(),
     };
-    let size = get_n(item, "log", "size")?;
-    let frame = match get_s(item, "frame_key") {
+    let size = get_n(item, "log", attr::SIZE)?;
+    let frame = match get_s(item, attr::FRAME_KEY) {
         Some(key) => Frame::S3(key.to_owned()),
-        None => Frame::Inline(get_b(item, "log", "frame")?),
+        None => Frame::Inline(get_b(item, "log", attr::FRAME)?),
     };
     Ok((entry, size, frame))
 }
@@ -72,8 +73,8 @@ pub async fn read(
             .db
             .query()
             .table_name(&aws.names.log)
-            .expression_attribute_names("#space", "space")
-            .expression_attribute_names("#position", "position")
+            .expression_attribute_names("#space", attr::SPACE)
+            .expression_attribute_names("#position", attr::POSITION)
             .expression_attribute_values(":space", b(&space.0))
             .consistent_read(true)
             .set_exclusive_start_key(start.take());
@@ -89,11 +90,12 @@ pub async fn read(
         query = match filter {
             Filter::Controls | Filter::ControlsUntil(_) => query
                 .filter_expression("#kind = :control")
-                .expression_attribute_names("#kind", "kind")
+                .expression_attribute_names("#kind", attr::KIND)
                 .expression_attribute_values(":control", n(Kind::CONTROL.0)),
             Filter::All | Filter::Bytes(_) => query.limit((limit - rows.len()).min(1000) as i32),
         };
         let out = query.send().await.map_err(failed("read the log"))?;
+        aws.probe.scanned_log(out.scanned_count());
         for item in out.items() {
             let (entry, size, frame) = row(item)?;
             if let Filter::Bytes(max) = filter {
@@ -112,6 +114,15 @@ pub async fn read(
             _ => break,
         }
     }
+    with_frames(aws, rows).await
+}
+
+/// The entries of `rows`, each with its frame, loaded from S3 where its
+/// item holds only the key.
+pub(crate) async fn with_frames(
+    aws: &Aws,
+    rows: Vec<(Entry, Frame)>,
+) -> Result<Vec<Entry>, StoreError> {
     let mut entries = Vec::with_capacity(rows.len());
     for (mut entry, frame) in rows {
         entry.frame = match frame {

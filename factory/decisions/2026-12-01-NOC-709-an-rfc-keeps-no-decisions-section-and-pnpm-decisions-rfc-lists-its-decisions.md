@@ -1,0 +1,7 @@
+# 2026-12-01 · NOC-709 · An RFC keeps no "Decisions" section: `pnpm decisions --rfc NNNN` lists its decisions from the decision log
+
+- Decided by: Carsten, 2026-12-01, on NOC-709 (option 1)
+- Why: the hand-written "Decisions" list was the same merge hot spot History had been: each pull request that decided something about an RFC added a line at its end, so two such pull requests conflicted, and a push to resolve that dismisses the owner's approval. The decision log already holds each decision with its date, ticket and link, one file each, and the generated History lists every decision whose topics name the RFC. A pull request that changes a decided RFC now adds the decision's file with the RFC's topic and nothing else; the README's former steps 2 and 3 are one step. A withdrawn decision gets a new file that supersedes it. `scripts/lib/rfc-record.mjs` refuses a "Decisions" section. RFC 0010 keeps its section until its follow-up, since an open pull request changes it. Each line that named only a ticket got a decision file, or its file gained the RFC's topic.
+- Instead of: generating "Decisions" separately from files marked as decided after publication (option 2), a new field and more tooling for a distinction readers rarely need; keeping the hand-written list and its conflicts (option 3)
+- Topics: factory, rfc, decision-log, docs
+- Supersedes: 2026-11-19-NOC-362-a-decided-rfc-records-later-decisions-under-decisions-and-history.md

@@ -175,8 +175,9 @@ const concurrency = (job) => ({
   group: `ci-${job}-${PER_RUN}`,
   "cancel-in-progress": PR_ONLY,
 });
-// Each job keeps its own Cargo cache: `github.job` is the job's id.
-const CARGO_KEY = `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock')")}`;
+// Each job keeps its own Cargo cache: `github.job` is the job's id. The root
+// Cargo.toml holds the profiles: a new one saves a new entry (NOC-875).
+const CARGO_KEY = `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml')")}`;
 // Dependabot proposes updates for the SHA-pinned actions only, resolving each
 // pin together with its version comment. npm and cargo are left out on
 // purpose (see docs/repository.md): adding one changes this declared list.
@@ -473,7 +474,7 @@ const checks = [
     name: "bounds each part's Cargo target cache: its own exact key, no restore-keys fallback",
     check: (ctx) => {
       // actions/cache saves only on a key miss, so one entry holds at most
-      // one build per job, toolchain and lockfile. A restore-keys fallback
+      // one build per job, toolchain, lockfile and root manifest. A restore-keys fallback
       // would seed every new entry with the previous target/ and let it grow.
       for (const job of WORK_JOBS) {
         const cargo = caches(ctx, job).filter((cache) =>
@@ -495,10 +496,15 @@ const checks = [
           [...STEPS, cargoStep(ctx), "with", "key"],
           `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml')")}`,
         ),
+      "leaves the profiles in Cargo.toml out of the key": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, cargoStep(ctx), "with", "key"],
+          `cargo-${gh("runner.os")}-${gh("github.job")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock')")}`,
+        ),
       "shares one Cargo cache between the parts": (ctx) =>
         ctx.doc.setIn(
           [...STEPS, cargoStep(ctx), "with", "key"],
-          `cargo-${gh("runner.os")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock')")}`,
+          `cargo-${gh("runner.os")}-${gh("hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml')")}`,
         ),
       "caches target/ twice": (ctx) =>
         ctx.doc.addIn(STEPS, structuredClone(steps(ctx)[cargoStep(ctx)])),

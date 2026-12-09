@@ -1,6 +1,7 @@
 //! The sessions of the app's pages (RFC 0020, "State in the core" and
 //! "Calls, events and subscriptions over Tauri's IPC").
 
+use std::future::Future;
 use std::time::{Duration, Instant};
 
 use nocentraldb::bridge::Databases;
@@ -176,6 +177,12 @@ fn a_call_still_in_flight_when_the_page_reloads_is_answered() {
     assert_eq!(host.call("main", next, 1, call), Ok(()));
 }
 
+/// How much longer than the hold a close may take: the time a runner busy
+/// with the other tests takes to wake the waiting thread once the hold is
+/// over, a few timer ticks (15.6 ms each on Windows). Nothing else runs
+/// between the hold's end and the close's.
+const MARGIN: Duration = Duration::from_millis(500);
+
 #[test]
 fn a_close_waits_for_the_pages_writes_and_no_longer_than_the_hold() {
     let dir = Dir::new("closing");
@@ -184,26 +191,27 @@ fn a_close_waits_for_the_pages_writes_and_no_longer_than_the_hold() {
     let (writes, written) = opened(&host, "main", "main", "notes");
     let (_silent, silent) = opened(&host, "side", "side", "notes");
 
-    // A page that writes and says so: the close goes on at once.
-    let start = Instant::now();
+    // The page says it wrote, but the write it sent before has not
+    // arrived: the close waits for it, here the whole hold and no longer.
     let closing = host.closing(Some("main"));
-    let asked = written.until(|all| {
-        all.iter()
-            .any(|v| field(v, "event") == Some(&text("closing")))
-    });
-    let ask = asked
-        .iter()
-        .find(|v| field(v, "event") == Some(&text("closing")))
-        .unwrap();
-    let Some(Value::Unsigned(number)) = field(ask, "closing") else {
-        panic!("{ask:?}")
-    };
+    let number = asked(&written, 1);
+    host.flushed("main", writes, 2, number).unwrap();
+    let waited = timed(&runtime, closing);
+    assert!(waited >= HOLD && waited < HOLD + MARGIN, "{waited:?}");
     host.call("main", writes, 1, request(2, "spaces.create", map(&[])))
         .unwrap();
-    host.flushed("main", writes, 2, *number).unwrap();
-    runtime.block_on(closing);
-    assert!(start.elapsed() < HOLD, "{:?}", start.elapsed());
     assert!(field(&written.answer(2), "ok").is_some());
+
+    // A page that writes and says so: once its write is answered, however
+    // long that takes the runner, the close goes on without the hold.
+    let closing = host.closing(Some("main"));
+    let number = asked(&written, 2);
+    host.call("main", writes, 3, request(3, "spaces.create", map(&[])))
+        .unwrap();
+    host.flushed("main", writes, 4, number).unwrap();
+    assert!(field(&written.answer(3), "ok").is_some());
+    let waited = timed(&runtime, closing);
+    assert!(waited < HOLD, "{waited:?}");
     assert!(
         silent
             .all()
@@ -213,13 +221,26 @@ fn a_close_waits_for_the_pages_writes_and_no_longer_than_the_hold() {
     );
 
     // A page that never says so: the quit waits the hold, no longer.
+    let waited = timed(&runtime, host.closing(None));
+    assert!(waited >= HOLD && waited < HOLD + MARGIN, "{waited:?}");
+}
+
+/// The number of the `nth` close `received`'s page was asked to write for.
+fn asked(received: &Received, nth: usize) -> u64 {
+    let closing = |v: &&Value| field(v, "event") == Some(&text("closing"));
+    let all = received.until(|all| all.iter().filter(closing).count() >= nth);
+    let ask = all.iter().filter(closing).nth(nth - 1).unwrap();
+    let Some(Value::Unsigned(number)) = field(ask, "closing") else {
+        panic!("{ask:?}")
+    };
+    *number
+}
+
+/// How long `close` takes, from its start: the hold counts from there.
+fn timed(runtime: &tokio::runtime::Runtime, close: impl Future<Output = ()>) -> Duration {
     let start = Instant::now();
-    runtime.block_on(host.closing(None));
-    let waited = start.elapsed();
-    assert!(
-        waited >= HOLD && waited < HOLD + Duration::from_millis(500),
-        "{waited:?}"
-    );
+    runtime.block_on(close);
+    start.elapsed()
 }
 
 fn wait_until(ready: impl Fn() -> bool) {

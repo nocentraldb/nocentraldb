@@ -27,9 +27,12 @@
 //! move's later edits, and the tips once after a reopen. The memory of a
 //! log so grows with its number of changes, not with their bytes: each
 //! change costs one entry of about 150 bytes, which names its author by a
-//! number, its position, its author sequence, and its node among the
-//! tips' heads with its dependencies as a slice, about 400 bytes in all
-//! (NOC-518).
+//! number, its position and its author sequence: about 320 bytes in all
+//! after a reopen (NOC-691).
+//! A change folded while the log is in memory also keeps its node among
+//! the tips' heads, with its dependencies as a slice (NOC-518); a change
+//! whose state was read back from storage keeps none, unless it is a head
+//! (NOC-820).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +43,7 @@ mod entry;
 mod frames;
 mod sequences;
 mod state;
+mod tips_recount;
 
 pub use frames::{Frames, Held, NoFrames};
 
@@ -475,7 +479,10 @@ impl Log {
         };
         let entry = &mut self.entries[index];
         let folded = |state: &Option<State>| matches!(state, Some(State::Folded { .. }));
-        if folded(&entry.state) {
+        // A change folded before and after, with other parked operations,
+        // keeps its dependencies and its clock: the tips stay as they are.
+        let refolded = folded(&entry.state) && matches!(state, State::Folded { .. });
+        if folded(&entry.state) && !refolded {
             self.tips.unfolded(id);
         }
         if let Some(old) = &entry.state {
@@ -489,7 +496,7 @@ impl Log {
             self.parked.remove(&position);
         }
         entry.state = Some(state);
-        if folded(&entry.state) {
+        if folded(&entry.state) && !refolded {
             match entry.held().filter(|_| entry.kind == Kind::CONTROL) {
                 Some(control) => self.tips.folded_control(entry.id, control.header()),
                 None => self.tips.folded_sealed(entry.id, opened),
@@ -509,13 +516,20 @@ impl Log {
     /// A folded sealed change whose state was read back from storage, and
     /// so whose payload the log has not read, is opened with `checks`
     /// once, here, read from `frames` when the log released it; one that
-    /// does not open is left out until it does.
+    /// does not open is left out until it does. After a reopen, one pass
+    /// over the log opens them all and keeps only what the next change
+    /// takes, and counts again after a change it read is un-folded
+    /// (NOC-820).
     pub fn tips(&mut self, checks: &impl Checks, frames: &mut impl Frames) -> &Tips {
+        if self.tips.needs_recount() {
+            self.recount_tips(checks, frames);
+            return &self.tips;
+        }
         for id in self.tips.unread().clone() {
             let Some(change) = self.change(id, frames) else {
                 continue;
             };
-            if let Ok(payload) = checks.open(&change) {
+            if let Ok(payload) = checks.open_tips(&change) {
                 let opened = Opened {
                     dependencies: payload.dependencies,
                     clock: payload.clock,

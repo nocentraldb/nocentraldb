@@ -20,6 +20,11 @@ pub(crate) fn recover_open_database(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app already: recover opens a database no page holds open")
 }
 
+/// `bridgeIdsIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: space.version given ids that are not such a list.
+pub(crate) const IDS_IS_ALIST: &str =
+    "ids is a list of object ids";
+
 /// `bridgeArgumentIsABool` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a request whose option, such as personal or local of
 /// spaces.createAdHoc, is not a boolean.
@@ -58,6 +63,12 @@ pub(crate) const NOT_AFIELD_VALUE: &str =
 /// without a Secret Service.
 pub(crate) const TAURI_KEY_STORE_UNAVAILABLE: &str =
     "the platform keystore is unavailable: on Linux, a Tauri app needs a running Secret Service, such as GNOME Keyring or KWallet, and in a Flatpak its manifest grants org.freedesktop.secrets";
+
+/// `bridgeNotAnInlineFile` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write into an nc.file({ inline: true }) field of a value
+/// that is neither such a map nor null.
+pub(crate) const NOT_AN_INLINE_FILE: &str =
+    "an inline file is a map of bytes, a byte string, and optionally name and type, each a text";
 
 /// `bridgePairingAnswers` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: account.acceptPairing (request.accept) given answers that

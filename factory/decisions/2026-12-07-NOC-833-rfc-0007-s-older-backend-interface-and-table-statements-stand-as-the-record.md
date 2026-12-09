@@ -1,0 +1,7 @@
+# 2026-12-07 · NOC-833 · RFC 0007's older backend interface and table statements stand as the record
+
+- Decided by: Carsten (2026-12-07, NOC-833 Q2)
+- Why: NOC-660 gave RFC 0007's "The backend interface" and "Tables and keys" their first sidecar lines, and the design review (round 1 of PR #680, group D) found about 50 statements that describe what the relays already do but cite references whose words do not hold the detail: the contracts of `append`, `read`, `head` and `find`, `HeadMoved` and `Duplicate(position)`, dense positions, the atomic duplicate check, byte-for-byte frames, read-your-writes, a restore's new epoch, the per-backend cells of the conditional append, the unique index on (space, change id), the conditional person-key put, the `statements` and `admissions` cells, the 8 KiB line, the notifier with `LISTEN`/`NOTIFY`, the attributes of `log`, `changes`, `spaces`, `person_keys`, `uploads` and `connections`, `by_member`'s order and projection, the generation graph, an upload's conditions and its TTL in seconds, and the 100-item transaction with its retries. They stand as written, with this file as what decided them.
+- Instead of: going through them one by one in a later batch, which would hold PR #680 or leave its sidecar lines marked as partly covered.
+- What this does not do: it decides nothing new about the relay. A later change to one of those statements needs its own decision, as any change to a decided RFC does.
+- Topics: relay, aws, rfc-0007, factory

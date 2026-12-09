@@ -8,10 +8,12 @@ use super::Bridge;
 mod account;
 mod account_identity;
 mod account_origin;
+mod account_signature;
 mod ad_hoc;
 // Waits on another thread for the SDK's answer, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod admission;
+mod causal;
 mod dates;
 mod edges;
 mod erase;
@@ -20,6 +22,7 @@ mod fields;
 mod find;
 mod find_equal;
 mod fingerprint_words;
+mod inline_files;
 mod later_edits;
 mod members;
 mod moves;

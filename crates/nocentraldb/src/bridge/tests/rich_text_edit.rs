@@ -115,6 +115,37 @@ fn an_edit_replaces_inserts_after_and_appends_in_order() {
 }
 
 #[test]
+fn a_mention_in_the_middle_of_a_run_of_text_splits_it_when_the_rewritten_side_is_quoted() {
+    // Carsten, 2026-11-30, NOC-614, Q3 B: split only when the side
+    // rewritten lies inside the quote; refused otherwise.
+    let mention = "[@](ncdb:0123456789abcdef0123456789abcdef/fedcba9876543210fedcba9876543210)";
+    let (mut bridge, space, id) = task_with("Ask about it.");
+    let at = version(&read(&mut bridge, &space, &id));
+    let refused = edit(&at, vec![replace("about", &format!("{mention} about"))]);
+    assert_eq!(
+        code(
+            &mut bridge,
+            "write",
+            update(&space, &id, map(&[("body", refused)]))
+        ),
+        "editNotSupported"
+    );
+    let split = edit(
+        &at,
+        vec![replace("Ask about", &format!("Ask {mention} about"))],
+    );
+    ok(
+        &mut bridge,
+        "write",
+        update(&space, &id, map(&[("body", split)])),
+    );
+    assert_eq!(
+        body(&mut bridge, &space, &id),
+        text(&format!("Ask {mention} about it."))
+    );
+}
+
+#[test]
 fn each_refusal_answers_its_code() {
     let (mut bridge, space, id) = task_with("Ship it.\n\nShip it. On **Friday**.");
     let at = version(&read(&mut bridge, &space, &id));
