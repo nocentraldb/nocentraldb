@@ -38,6 +38,12 @@
 # Chromium on the package built above, as a person uses it, on pull
 # requests that touch the app or the TypeScript SDK.
 #
+# NOC-879: the same job runs the Rust SDK from an app's own crate, the
+# example apps/tasks-rust-browser, built for wasm32 with wasm-bindgen on the
+# runner (apps/tasks-rust-browser/build.mjs), in a dedicated worker in
+# Chromium, Firefox and WebKit, one step each, against the local relay, on
+# pull requests that touch the app, the Rust SDK or the relay.
+#
 # NOC-319: the same job runs the landing page's live demo in Chromium
 # (scripts/site-demo/): the site is built on the runner with the demo's
 # assets from the package built above, and a page in the image loads it
@@ -66,6 +72,7 @@ on:
       - "scripts/sdk-keys/**"
       - "scripts/sdk-browser/**"
       - "apps/tasks-ts/**"
+      - "apps/tasks-rust-browser/**"
       - "site/**"
       - "scripts/site-demo/**"
       - ".github/workflows/browser-view.yml"
@@ -194,6 +201,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/sdk-browser/peer.mjs
 
+      # The example app crate on the Rust SDK and the relay it syncs with,
+      # in target/tasks-rust-browser (apps/tasks-rust-browser/build.mjs);
+      # built even when a build above failed.
+      - name: The Rust SDK's example app crate, built on the runner
+        if: ${{ !cancelled() }}
+        run: node apps/tasks-rust-browser/build.mjs
+
       # The site with the landing page's demo, in site/dist
       # (scripts/site-demo/build.mjs): the demo's assets from the package
       # built above, then the site; run even when a build above failed.
@@ -280,6 +294,35 @@ jobs:
           -e SDK_BROWSER_PREBUILT=1
           "$PLAYWRIGHT_IMAGE"
           node --test 'apps/tasks-ts/e2e/*.e2e.mjs'
+
+      # The Rust SDK's example app crate built above, once in each engine;
+      # each runs even when a step above failed.
+      - name: The Rust SDK's example app crate in Chromium
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --ipc=host
+          -v "$PWD:/work" -w /work
+          -e TASKS_RUST_BROWSER_PREBUILT=1 -e SDK_BROWSER_ENGINE=chromium
+          "$PLAYWRIGHT_IMAGE"
+          node --test 'apps/tasks-rust-browser/e2e/*.e2e.mjs'
+
+      - name: The Rust SDK's example app crate in Firefox
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --ipc=host
+          -v "$PWD:/work" -w /work
+          -e TASKS_RUST_BROWSER_PREBUILT=1 -e SDK_BROWSER_ENGINE=firefox
+          "$PLAYWRIGHT_IMAGE"
+          node --test 'apps/tasks-rust-browser/e2e/*.e2e.mjs'
+
+      - name: The Rust SDK's example app crate in WebKit
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --ipc=host
+          -v "$PWD:/work" -w /work
+          -e TASKS_RUST_BROWSER_PREBUILT=1 -e SDK_BROWSER_ENGINE=webkit
+          "$PLAYWRIGHT_IMAGE"
+          node --test 'apps/tasks-rust-browser/e2e/*.e2e.mjs'
 
       # The landing page's live demo on the site built above; run even when
       # a step above failed.

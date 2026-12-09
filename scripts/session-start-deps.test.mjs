@@ -52,7 +52,14 @@ function run({ dir, bin }, env = { CLAUDE_CODE_REMOTE: "true" }) {
   const result = spawnSync(process.execPath, [script], {
     cwd: dir,
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: process.env.HOME, ...env },
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+      // The script also writes the cloud session's cargo config (NOC-838);
+      // keep it in the fixture, never in the real cargo home.
+      CARGO_HOME: join(dir, "cargo-home"),
+      ...env,
+    },
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout + result.stderr;

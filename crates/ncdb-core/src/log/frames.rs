@@ -16,6 +16,15 @@ pub trait Frames {
     /// keeps none. A store that cannot read it records the error for its
     /// caller and gives `None`.
     fn stored(&mut self, space: SpaceId, id: ChangeId) -> Option<Change>;
+
+    /// Gives `each` every change of `space` the store keeps, with its id,
+    /// in the order the log appended them, in one scan of the store
+    /// (NOC-855), and says whether it gave them all. A store that cannot
+    /// keeps the default, which gives none; the caller then reads each
+    /// change it needs with [`Frames::stored`].
+    fn scan(&mut self, _space: SpaceId, _each: &mut dyn FnMut(ChangeId, Change)) -> bool {
+        false
+    }
 }
 
 /// A fold reads frames from the store it folds into: [`Fold::stored`].

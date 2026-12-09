@@ -160,11 +160,27 @@ fn value_into<W: Write<Error = Infallible>>(encoder: &mut Encoder<W>, value: Opt
 /// checked by the same canonical decoding as the whole map would be; the
 /// map's and the array's own heads, and the order of the keys, here.
 pub(super) fn decode(bytes: &[u8]) -> Option<Payload> {
+    decode_with(bytes, operations_of)
+}
+
+/// [`decode`] without the operations (NOC-855): every entry is checked as
+/// [`decode`] checks it, key 4's array head and each of its items as
+/// canonical CBOR too, but no item is decoded as an operation. The payload
+/// it gives holds no operations.
+pub(super) fn decode_without_operations(bytes: &[u8]) -> Option<Payload> {
+    decode_with(bytes, operations_skipped)
+}
+
+/// The payload map read entry by entry, key 4's array by `operations`.
+fn decode_with(
+    bytes: &[u8],
+    operations: impl Fn(&[u8], &mut Decoder<'_>) -> Option<Vec<Operation>>,
+) -> Option<Payload> {
     let mut decoder = Decoder::new(bytes);
     let entries = decoder.map().ok()??;
     canonical_head(bytes, 0, decoder.position(), |e| e.map(entries))?;
     let mut fields = BTreeMap::new();
-    let mut operations = None;
+    let mut read = None;
     let mut previous = None;
     for _ in 0..entries {
         let at = decoder.position();
@@ -175,7 +191,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Payload> {
         }
         previous = Some(key);
         if key == 4 {
-            operations = Some(operations_of(bytes, &mut decoder)?);
+            read = Some(operations(bytes, &mut decoder)?);
             continue;
         }
         let start = decoder.position();
@@ -186,14 +202,20 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Payload> {
     if decoder.position() != bytes.len() {
         return None;
     }
-    Payload::of(fields, operations?).ok()
+    Payload::of(fields, read?).ok()
+}
+
+/// The head of key 4's array, canonical, and the count of its items.
+fn operations_head(bytes: &[u8], decoder: &mut Decoder<'_>) -> Option<u64> {
+    let at = decoder.position();
+    let count = decoder.array().ok()??;
+    canonical_head(bytes, at, decoder.position(), |e| e.array(count))?;
+    Some(count)
 }
 
 /// The operations of key 4's array, each decoded on its own.
 fn operations_of(bytes: &[u8], decoder: &mut Decoder<'_>) -> Option<Vec<Operation>> {
-    let at = decoder.position();
-    let count = decoder.array().ok()??;
-    canonical_head(bytes, at, decoder.position(), |e| e.array(count))?;
+    let count = operations_head(bytes, decoder)?;
     // Each operation takes at least a byte: no more than are left.
     let left = bytes.len() - decoder.position();
     let mut operations = Vec::with_capacity(usize::try_from(count).ok()?.min(left));
@@ -205,6 +227,18 @@ fn operations_of(bytes: &[u8], decoder: &mut Decoder<'_>) -> Option<Vec<Operatio
         operations.push(Operation::from_value(value).ok()?);
     }
     Some(operations)
+}
+
+/// Key 4's array item by item, each checked by the same canonical
+/// decoding as [`operations_of`] gives it, none decoded as an operation.
+fn operations_skipped(bytes: &[u8], decoder: &mut Decoder<'_>) -> Option<Vec<Operation>> {
+    let count = operations_head(bytes, decoder)?;
+    for _ in 0..count {
+        let start = decoder.position();
+        decoder.skip().ok()?;
+        cbor::decode_at(&bytes[start..decoder.position()], PAYLOAD_DEPTH + 2).ok()?;
+    }
+    Some(Vec::new())
 }
 
 /// `Some` when `bytes[start..end]` is the canonical head `write` writes.

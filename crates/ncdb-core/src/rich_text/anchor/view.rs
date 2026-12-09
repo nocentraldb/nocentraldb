@@ -195,6 +195,10 @@ pub(super) struct Old {
     pub(super) children: Vec<Old>,
     /// Where each of its atoms sits, when its content is inline.
     pub(super) atoms: Vec<At>,
+    /// Which of its atoms lie inside the quote of the edit, when its
+    /// content is inline and the edit's lookup placed them
+    /// ([`super::split::mark`]).
+    pub(super) quote: Option<std::ops::Range<usize>>,
 }
 
 /// Where an atom sits in the document.
@@ -241,6 +245,7 @@ fn element_of<T: ReadTxn>(txn: &T, element: XmlElementRef, index: u32) -> Old {
         index,
         children: Vec::new(),
         atoms: Vec::new(),
+        quote: None,
     };
     let Some(attrs) = attrs(txn, &element, &name) else {
         return old;

@@ -1,0 +1,7 @@
+{
+  "id": "ts.inMemoryWithName",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "a database in memory takes no name: leave out name or inMemory",
+  "when": "nc.open in a browser, given inMemory: true together with a name (NOC-810)."
+}

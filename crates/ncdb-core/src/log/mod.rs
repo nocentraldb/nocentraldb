@@ -529,7 +529,7 @@ impl Log {
             let Some(change) = self.change(id, frames) else {
                 continue;
             };
-            if let Ok(payload) = checks.open(&change) {
+            if let Ok(payload) = checks.open_tips(&change) {
                 let opened = Opened {
                     dependencies: payload.dependencies,
                     clock: payload.clock,

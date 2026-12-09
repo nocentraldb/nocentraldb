@@ -22,6 +22,11 @@
 // engine, so the `view` job stays near ten minutes and every engine still
 // runs every test.
 //
+// NOC-879: the same job runs the Rust SDK from an app's own crate in the
+// browser (apps/tasks-rust-browser), built for wasm32 on the runner, in
+// Chromium, Firefox and WebKit, one step each, whenever a pull request
+// touches the app, the Rust SDK or the relay.
+//
 // NOC-319: the same job runs the landing page's live demo in Chromium
 // (scripts/site-demo/): the site is built on the runner with the demo's
 // assets from the SDK built above, whenever a pull request touches the
@@ -51,6 +56,8 @@ const LONG_DIR = "scripts/sdk-browser/long";
 const LONG_TESTS = `${LONG_DIR}/*.test.mjs`;
 const WASM_RUNNER = "moon exec repo:wasm-runner";
 const APP_TESTS = "apps/tasks-ts/e2e/*.e2e.mjs";
+const RUST_APP_BUILD = "node apps/tasks-rust-browser/build.mjs";
+const RUST_APP_TESTS = "apps/tasks-rust-browser/e2e/*.e2e.mjs";
 const DEMO_BUILD = "node scripts/site-demo/build.mjs";
 const DEMO_TESTS = "scripts/site-demo/*.test.mjs";
 
@@ -350,6 +357,83 @@ runWorkflowChecks({
             all.findIndex((s) => s.run?.includes(APP_TESTS)),
             1,
           );
+        },
+      },
+    },
+    {
+      name: "the Rust SDK's example app crate runs in the image in every engine, built on the runner, on app and SDK changes",
+      check: (ctx) => {
+        const all = steps(ctx);
+        const build = all.findIndex((s) => s.run?.includes(RUST_APP_BUILD));
+        assert.ok(build >= 0, "the app's crate is not built on the runner");
+        assert.match(
+          all[build].if ?? "",
+          /^\$\{\{ !cancelled\(\) \}\}$/,
+          "a failed build above skips the app's build",
+        );
+        for (const engine of SDK_ENGINES) {
+          const test = all.findIndex(
+            (s) =>
+              s.run?.includes("docker run") &&
+              s.run.includes(RUST_APP_TESTS) &&
+              s.run.includes(`SDK_BROWSER_ENGINE=${engine}`),
+          );
+          assert.ok(test > build, `the app does not run in ${engine}`);
+          assert.match(
+            all[test].if ?? "",
+            /^\$\{\{ !cancelled\(\) \}\}$/,
+            `a failed step above skips the app in ${engine}`,
+          );
+          assert.match(all[test].run, /"\$PLAYWRIGHT_IMAGE"/);
+          assert.match(all[test].run, /TASKS_RUST_BROWSER_PREBUILT=1/);
+        }
+        const paths = ctx.workflow.on?.pull_request?.paths ?? [];
+        for (const path of [
+          "apps/tasks-rust-browser/**",
+          "crates/nocentraldb/**",
+          "crates/ncdb-relay-server/**",
+        ]) {
+          assert.ok(paths.includes(path), `changes of ${path} do not run it`);
+        }
+      },
+      mutants: {
+        "no build of the app's crate": (ctx) => {
+          const all = jobSteps(ctx);
+          all.splice(
+            all.findIndex((s) => s.run?.includes(RUST_APP_BUILD)),
+            1,
+          );
+        },
+        "the app's build skipped after a failure above": (ctx) => {
+          delete jobSteps(ctx).find((s) => s.run?.includes(RUST_APP_BUILD)).if;
+        },
+        "the app rebuilds in the image": (ctx) => {
+          const run = jobSteps(ctx).find((s) =>
+            s.run?.includes(RUST_APP_TESTS),
+          );
+          run.run = run.run.replace("TASKS_RUST_BROWSER_PREBUILT=1", "X=1");
+        },
+        "no WebKit run of the app": (ctx) => {
+          const all = jobSteps(ctx);
+          all.splice(
+            all.findIndex(
+              (s) =>
+                s.run?.includes(RUST_APP_TESTS) &&
+                s.run.includes("SDK_BROWSER_ENGINE=webkit"),
+            ),
+            1,
+          );
+        },
+        "the app in Firefox skipped after a failure above": (ctx) => {
+          delete jobSteps(ctx).find(
+            (s) =>
+              s.run?.includes(RUST_APP_TESTS) &&
+              s.run.includes("SDK_BROWSER_ENGINE=firefox"),
+          ).if;
+        },
+        "app changes do not run it": (ctx) => {
+          const paths = ctx.workflow.on.pull_request.paths;
+          paths.splice(paths.indexOf("apps/tasks-rust-browser/**"), 1);
         },
       },
     },
