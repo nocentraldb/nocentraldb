@@ -7,7 +7,8 @@ statement and the signature's map.
 The recovery key derives from the seed 0x22 * 32 and the account key from the
 seed 0x11 * 32 (as in docs/rfc/vectors/0003 and 0010); a second account key,
 under statement number 2, from 0x33 * 32; another account's recovery key from
-0x44 * 32.
+0x44 * 32. The cases `valid-largest-number` and `number-too-large` give the
+first account key statements numbered 2^53 - 1 and 2^53.
 
 It writes:
   signed-input.hex   the hash input of case `valid`, before SHA-256
@@ -17,9 +18,11 @@ It writes:
                        context <the context, as text>
                        bytes <hex>
                        signature <hex>
-                       valid true | false
-                     A verifier must answer `valid` for each. A context
-                     written `<64 x a>` or `<65 x a>` is that many letters a.
+                       number <the statement's number> | none
+                     A verifier must answer `number` for each: the number
+                     of the account key statement that signed, or none
+                     when the signature does not verify. A context written
+                     `<64 x a>` or `<65 x a>` is that many letters a.
 
 The gates do not run this script; the SDKs' tests check the committed files.
 
@@ -99,55 +102,64 @@ valid = sign(account, first, ctx, challenge)
 cases = []
 
 
-def case(name, ident, context, data, signature, ok):
-    cases.append((name, ident, context, data, signature, ok))
+def case(name, ident, context, data, signature, number):
+    cases.append((name, ident, context, data, signature, number))
 
 
-case("valid", identity.hex(), ctx.decode(), challenge, valid, True)
+case("valid", identity.hex(), ctx.decode(), challenge, valid, 1)
 case("valid-empty-bytes", identity.hex(), "a", b"",
-     sign(account, first, b"a", b""), True)
+     sign(account, first, b"a", b""), 1)
 case("valid-renewed-key", identity.hex(), ctx.decode(), challenge,
-     sign(renewed, second, ctx, challenge), True)
+     sign(renewed, second, ctx, challenge), 2)
+# The largest number a statement may carry, 2^53 - 1, which a TypeScript
+# number holds exactly; one more does not verify.
+largest = 2**53 - 1
+case("valid-largest-number", identity.hex(), ctx.decode(), challenge,
+     sign(account, statement(recovery, raw(account), largest), ctx, challenge),
+     largest)
 long_context = b"a" * 64
 long_bytes = bytes(i % 251 for i in range(65536))
 case("valid-at-the-limits", identity.hex(), "<64 x a>", long_bytes,
-     sign(account, first, long_context, long_bytes), True)
+     sign(account, first, long_context, long_bytes), 1)
+case("number-too-large", identity.hex(), ctx.decode(), challenge,
+     sign(account, statement(recovery, raw(account), largest + 1), ctx,
+          challenge), None)
 
 case("other-context", identity.hex(), "nexflow.it/agent-logout", challenge,
-     valid, False)
+     valid, None)
 case("other-bytes", identity.hex(), ctx.decode(), challenge[:31] + b"\x00",
-     valid, False)
-case("other-identity", raw(other).hex(), ctx.decode(), challenge, valid, False)
+     valid, None)
+case("other-identity", raw(other).hex(), ctx.decode(), challenge, valid, None)
 # The context's bytes moved into the bytes: the lengths keep them apart.
 shifted = sign(account, first, b"nexflow.it", b"/agent-login" + challenge)
 case("context-moved-into-bytes", identity.hex(), ctx.decode(),
-     challenge, shifted, False)
+     challenge, shifted, None)
 # Another recovery key states the account key, without holding it, and
 # presents the account's signature under its own identity.
 claimed = statement(other, raw(account), 1)
 case("claimed-account-key", raw(other).hex(), ctx.decode(), challenge,
-     canonical({1: claimed, 2: cbor2.loads(valid)[2]}), False)
+     canonical({1: claimed, 2: cbor2.loads(valid)[2]}), None)
 broken = dict(first)
 broken[4] = bytes([first[4][0] ^ 1]) + first[4][1:]
 case("bad-statement-signature", identity.hex(), ctx.decode(), challenge,
-     canonical({1: broken, 2: cbor2.loads(valid)[2]}), False)
+     canonical({1: broken, 2: cbor2.loads(valid)[2]}), None)
 case("extra-key", identity.hex(), ctx.decode(), challenge,
-     canonical({**cbor2.loads(valid), 3: 0}), False)
+     canonical({**cbor2.loads(valid), 3: 0}), None)
 noncanonical = bytes([0xA2, 0x02]) + valid[valid.index(b"\x02X@") + 1:] \
     + bytes([0x01]) + valid[2:valid.index(b"\x02X@")]
 assert cbor2.loads(noncanonical) == cbor2.loads(valid)
 assert noncanonical != valid
 case("not-canonical", identity.hex(), ctx.decode(), challenge, noncanonical,
-     False)
+     None)
 case("context-too-long", identity.hex(), "<65 x a>", challenge,
-     sign(account, first, long_context, challenge), False)
+     sign(account, first, long_context, challenge), None)
 case("context-with-space", identity.hex(), "nexflow.it agent", challenge,
-     valid, False)
+     valid, None)
 case("bytes-too-long", identity.hex(), ctx.decode(), long_bytes + b"\x00",
-     valid, False)
+     valid, None)
 case("identity-uppercase", identity.hex().upper(), ctx.decode(), challenge,
-     valid, False)
-case("truncated", identity.hex(), ctx.decode(), challenge, valid[:-1], False)
+     valid, None)
+case("truncated", identity.hex(), ctx.decode(), challenge, valid[:-1], None)
 # The identity point as recovery key and account key, with R the identity
 # point and S zero: a verifier that does not refuse small-order keys and
 # points accepts both signatures.
@@ -155,15 +167,15 @@ small = bytes([1]) + bytes(31)
 weak_signature = small + bytes(32)
 weak = {1: small, 2: small, 3: 1, 4: weak_signature}
 case("small-order-keys", small.hex(), ctx.decode(), challenge,
-     canonical({1: weak, 2: weak_signature}), False)
+     canonical({1: weak, 2: weak_signature}), None)
 
 (HERE / "signed-input.hex").write_text(
     signed_input(identity, ctx, challenge).hex() + "\n"
 )
 blocks = []
-for name, ident, context, data, signature, ok in cases:
+for name, ident, context, data, signature, number in cases:
     blocks.append(
         f"case {name}\nidentity {ident}\ncontext {context}\nbytes {data.hex()}\n"
-        f"signature {signature.hex()}\nvalid {'true' if ok else 'false'}\n"
+        f"signature {signature.hex()}\nnumber {'none' if number is None else number}\n"
     )
 (HERE / "cases.txt").write_text("\n".join(blocks))
