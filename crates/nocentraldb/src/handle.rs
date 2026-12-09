@@ -18,8 +18,6 @@
 //! [`Db`]: crate::Db
 
 use std::ops::Deref;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 
 use crate::db::Inner;
@@ -30,9 +28,11 @@ pub(crate) type Shared = Arc<Open>;
 /// An open database, as the app's handles share it.
 pub(crate) struct Open {
     inner: Arc<Mutex<Inner>>,
-    /// Stops the sync thread, once one runs.
+    /// Stops the sync thread, once one runs. A mutex, not a `OnceLock`,
+    /// keeps the handles `UnwindSafe` and `RefUnwindSafe` whatever it
+    /// holds.
     #[cfg(not(target_arch = "wasm32"))]
-    sync: OnceLock<Stop>,
+    sync: Mutex<Option<Stop>>,
 }
 
 impl Open {
@@ -41,14 +41,17 @@ impl Open {
         Arc::new(Open {
             inner: Arc::new(Mutex::new(inner)),
             #[cfg(not(target_arch = "wasm32"))]
-            sync: OnceLock::new(),
+            sync: Mutex::new(None),
         })
     }
 
     /// Keeps `stop`, which the last handle's drop runs.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn stops_with(&self, stop: Stop) {
-        let _ = self.sync.set(stop);
+        *self
+            .sync
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(stop);
     }
 }
 
@@ -63,8 +66,12 @@ impl Deref for Open {
 impl Drop for Open {
     fn drop(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(stop) = self.sync.take() {
-            stop.run();
+        {
+            let sync = self.sync.get_mut();
+            let stop = sync.unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+            if let Some(stop) = stop {
+                stop.run();
+            }
         }
         // `inner` is dropped after this: with the sync thread gone, this
         // is its last owner, so the database closes here.
