@@ -103,3 +103,13 @@ async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
         Some("nocentraldb-sync")
     );
 }
+
+/// The handles stay unwind safe, as they were before the handles shared
+/// a stop of the sync thread: an app may hold them across
+/// `catch_unwind`.
+#[test]
+fn the_handles_stay_unwind_safe() {
+    fn unwind_safe<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    unwind_safe::<crate::Db>();
+    unwind_safe::<crate::Space>();
+}
