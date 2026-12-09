@@ -14,6 +14,7 @@ use ncdb_core::ids::ChangeId as CoreChangeId;
 
 use super::{SyncReport, SyncStatus, status};
 use crate::db::{Inner, lock};
+use crate::handle::Shared;
 use crate::id::ChangeId;
 
 type Slot = Mutex<Option<Waker>>;
@@ -71,7 +72,7 @@ impl Same for SyncStatus {
 /// Whatever may change it calls [`Notify::notify`]. Dropping the stream
 /// stops it.
 struct Follow<T, F> {
-    inner: Arc<Mutex<Inner>>,
+    inner: Shared,
     slot: Arc<Slot>,
     last: Option<T>,
     read: F,
@@ -98,10 +99,7 @@ where
 }
 
 /// Follows what `read` reads of the database `inner`; see [`Follow`].
-pub(crate) fn follow<T, F>(
-    inner: &Arc<Mutex<Inner>>,
-    read: F,
-) -> impl Stream<Item = T> + Unpin + use<T, F>
+pub(crate) fn follow<T, F>(inner: &Shared, read: F) -> impl Stream<Item = T> + Unpin + use<T, F>
 where
     T: Clone + Same + Unpin,
     F: Fn(&Inner) -> T + Unpin,
@@ -121,7 +119,7 @@ where
 /// [`Notify::notify`], as for [`Follow`].
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) struct Watch<T> {
-    inner: Weak<Mutex<Inner>>,
+    inner: Weak<crate::handle::Open>,
     slot: Arc<Slot>,
     last: T,
     read: Box<dyn Fn(&Inner) -> T + Send>,
@@ -159,7 +157,7 @@ impl<T: Clone + Same> Watch<T> {
 /// now, which it returns; see [`Watch`].
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) fn watch<T: Clone>(
-    inner: &Arc<Mutex<Inner>>,
+    inner: &Shared,
     read: impl Fn(&Inner) -> T + Send + 'static,
 ) -> (T, Watch<T>) {
     let mut locked = lock(inner);

@@ -17,7 +17,6 @@
 
 use std::fmt;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
 
 use ncdb_core::membership::{Certificate, MemberKind, Role as CoreRole};
 use ncdb_core::pairing::{self as core, CheckError, LinkStatement};
@@ -27,6 +26,7 @@ use zeroize::Zeroizing;
 
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
+use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys::{self, Keys};
 use crate::members::invitation::Form;
@@ -452,7 +452,7 @@ pub struct RecoveryCode {
     challenge: [usize; 2],
     /// The database that keeps the code, which `confirm` tells to forget
     /// it.
-    db: Option<Arc<Mutex<Inner>>>,
+    db: Option<Shared>,
 }
 
 /// Two different positions from 1 to 12, in order, picked uniformly from
@@ -478,7 +478,7 @@ fn pick_challenge() -> [usize; 2] {
 }
 
 impl RecoveryCode {
-    pub(crate) fn new(code: CoreCode, db: Option<Arc<Mutex<Inner>>>) -> RecoveryCode {
+    pub(crate) fn new(code: CoreCode, db: Option<Shared>) -> RecoveryCode {
         RecoveryCode {
             code,
             challenge: pick_challenge(),

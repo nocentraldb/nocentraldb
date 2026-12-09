@@ -5,7 +5,6 @@
 //! fingerprint words, and pairs the new device only when both match.
 
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
@@ -16,6 +15,7 @@ use super::{Message, Received, ask, refused, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode};
+use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys;
 use crate::members::{Fingerprint, Notice};
@@ -46,7 +46,7 @@ pub struct PairedThroughRelay {
 /// the two positions of [`IncomingPairing::challenge`] when it handed out
 /// this object.
 pub struct IncomingPairing {
-    db: Arc<Mutex<Inner>>,
+    db: Shared,
     received: Received,
     challenge: [usize; 2],
 }
@@ -82,7 +82,7 @@ impl Account<'_> {
 }
 
 /// The requests the database holds now, each with new positions to ask.
-pub(crate) fn listed(inner: &Arc<Mutex<Inner>>, received: Vec<Received>) -> Vec<IncomingPairing> {
+pub(crate) fn listed(inner: &Shared, received: Vec<Received>) -> Vec<IncomingPairing> {
     received
         .into_iter()
         .map(|received| IncomingPairing {
@@ -129,11 +129,11 @@ impl PairingRequests<'_> {
 
 /// Keeps the device following the mailbox while it is held: one follower
 /// of the requests.
-pub(crate) struct Following(Arc<Mutex<Inner>>);
+pub(crate) struct Following(Shared);
 
 impl Following {
     /// One more follower of the requests of the database `inner`.
-    pub(crate) fn new(inner: &Arc<Mutex<Inner>>) -> Following {
+    pub(crate) fn new(inner: &Shared) -> Following {
         let mut locked = lock(inner);
         if let Some(sync) = locked.sync.as_mut() {
             sync.mailbox.followers += 1;
@@ -144,7 +144,7 @@ impl Following {
 
     /// The database it follows the requests of.
     #[cfg(any(test, feature = "bridge"))]
-    pub(crate) fn inner(&self) -> &Arc<Mutex<Inner>> {
+    pub(crate) fn inner(&self) -> &Shared {
         &self.0
     }
 }
@@ -162,7 +162,7 @@ impl Drop for Following {
 /// A stream of the open requests that keeps the device following.
 struct Followed {
     stream: Box<dyn Stream<Item = Vec<Received>> + Unpin + Send>,
-    inner: Arc<Mutex<Inner>>,
+    inner: Shared,
     #[allow(dead_code)]
     following: Following,
 }
@@ -205,7 +205,7 @@ impl IncomingPairing {
     /// `challenge`, as the bridge holds them; `None` once it closed.
     #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn find(
-        inner: &Arc<Mutex<Inner>>,
+        inner: &Shared,
         id: [u8; 16],
         challenge: [usize; 2],
     ) -> Option<IncomingPairing> {

@@ -195,7 +195,7 @@ impl View {
         written_at: Option<u64>,
         kept: &RefCell<Kept>,
     ) -> Result<(Vec<Appended>, Vec<derive::Touched>), Error> {
-        let tx = self.conn.savepoint()?;
+        let tx = super::write::begin(&mut self.conn)?;
         let mut appended = Vec::with_capacity(changes.len());
         let mut touched = Vec::with_capacity(changes.len());
         for change in changes {
