@@ -415,7 +415,7 @@ It verifies when it is canonical CBOR with exactly these two keys; its statement
 
 **What it does not prove.** The verifier keeps no state, so it accepts any account key a statement of the identity ever named, an older one included. After a lost device was answered with a new account key ([RFC 0010, "Losing a device"](0010-accounts.md#losing-a-device)), whoever holds the lost device can still make signatures that verify, under any context: the new account key stops it in spaces, not here. The number the verifier answers lets an app stop it too: an app that keeps the highest number it has seen for an identity, and refuses a signature with a lower one, refuses the earlier account key once it has seen a signature by the new one. The signature carries no time: an app that must refuse a replay puts a fresh challenge or a time into the bytes it signs.
 
-`docs/rfc/vectors/account-signature/generate.py` writes test vectors for it with independent libraries.
+`docs/rfc/vectors/account-signature/generate.py` writes test vectors for it.
 
 ### Person-key record
 
