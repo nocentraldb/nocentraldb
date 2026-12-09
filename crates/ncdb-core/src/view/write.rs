@@ -68,39 +68,78 @@ mod tests {
             .unwrap()
     }
 
+    /// Runs `write` on a connection to a new database with a table `t`:
+    /// it begins a write transaction, reads `t`, calls `between`, which has
+    /// another connection insert into `t` meanwhile, then inserts into `t`
+    /// and commits. Checks that both inserts commit.
+    fn read_then_write(
+        name: &str,
+        write: impl FnOnce(&mut Connection, &dyn Fn()) -> rusqlite::Result<()>,
+    ) {
+        let file = File(
+            std::env::temp_dir().join(format!("ncdb-write-{}-{name}.sqlite", std::process::id())),
+        );
+        let mut first = connect(&file);
+        first.execute_batch("CREATE TABLE t (x)").unwrap();
+        let second = std::sync::Mutex::new(Some(connect(&file)));
+        let other = std::sync::Mutex::new(None);
+        let between = || {
+            let second = second.lock().unwrap().take().expect("called once");
+            let (began, ready) = mpsc::channel();
+            *other.lock().unwrap() = Some(std::thread::spawn(move || {
+                began.send(()).unwrap();
+                second.execute("INSERT INTO t VALUES (2)", []).map(|_| ())
+            }));
+            ready.recv().unwrap();
+            // The other connection tries to write meanwhile.
+            std::thread::sleep(Duration::from_millis(100));
+        };
+
+        let written = write(&mut first, &between);
+
+        let other = other.lock().unwrap().take().expect("between ran");
+        let other = other.join().unwrap();
+        written.expect("the first write commits");
+        other.expect("the other write commits after the first");
+        assert_eq!(count(&first), 2);
+    }
+
     /// A write transaction that reads, then writes, while another
     /// connection commits a write in between (NOC-892): begun DEFERRED,
     /// its write failed at once with "database is locked", since it read
     /// a snapshot the other's commit made stale, and no wait helps then.
     #[test]
     fn a_write_that_read_first_is_not_failed_by_a_commit_in_between() {
-        let file = File(std::env::temp_dir().join(format!(
-            "ncdb-write-{}-read-then-write.sqlite",
-            std::process::id()
-        )));
-        let mut first = connect(&file);
-        first.execute_batch("CREATE TABLE t (x)").unwrap();
-        let mut second = connect(&file);
-
-        let tx = begin(&mut first).unwrap();
-        assert_eq!(count(&tx), 0);
-        let (began, ready) = mpsc::channel();
-        let other = std::thread::spawn(move || {
-            began.send(()).unwrap();
-            let tx = begin(&mut second)?;
-            tx.execute("INSERT INTO t VALUES (2)", [])?;
+        read_then_write("write", |conn, between| {
+            let tx = begin(conn)?;
+            assert_eq!(count(&tx), 0);
+            between();
+            tx.execute("INSERT INTO t VALUES (1)", [])?;
             tx.commit()
         });
-        ready.recv().unwrap();
-        // The other connection tries to write meanwhile.
-        std::thread::sleep(Duration::from_millis(100));
-        let written = tx
-            .execute("INSERT INTO t VALUES (1)", [])
-            .and_then(|_| tx.commit());
+    }
 
-        let other = other.join().unwrap();
-        written.expect("the first write commits");
-        other.expect("the second write commits after the first");
-        assert_eq!(count(&first), 2);
+    /// The same for a batch's transaction (NOC-755).
+    #[test]
+    fn a_batch_that_read_first_is_not_failed_by_a_commit_in_between() {
+        read_then_write("batch", |conn, between| {
+            begin_batch(conn)?;
+            assert_eq!(count(conn), 0);
+            between();
+            conn.execute("INSERT INTO t VALUES (1)", [])?;
+            conn.execute_batch("COMMIT")
+        });
+    }
+
+    /// The same for the transaction an open runs in.
+    #[test]
+    fn an_open_that_read_first_is_not_failed_by_a_commit_in_between() {
+        read_then_write("open", |conn, between| {
+            let tx = begin_open(conn)?;
+            assert_eq!(count(&tx), 0);
+            between();
+            tx.execute("INSERT INTO t VALUES (1)", [])?;
+            tx.commit()
+        });
     }
 }
