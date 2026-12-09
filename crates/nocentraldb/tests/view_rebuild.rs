@@ -138,9 +138,20 @@ fn a_read_during_a_rebuild_of_several_pages_returns_before_the_rebuild_ends() {
     let (space, first) = thousand_projects(&dir);
 
     let db = now(Db::open(options(&dir, LOCK))).unwrap();
-    assert!(db.view().current().rebuild.is_some(), "no rebuild runs");
-    // Let the rebuild thread start folding its pages.
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    // Wait until the rebuild thread has folded its first page, with no fixed
+    // sleep that a fast build could outrun: each look at the status waits
+    // for one page at most. The test sleeps between looks, so that it does
+    // not take the lock back from the rebuild thread itself.
+    loop {
+        let status = db.view().current();
+        let progress = status
+            .rebuild
+            .expect("the status waited for the whole rebuild");
+        if progress.folded > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let atlas = now(db.spaces().get(space)).unwrap();
     let read = now(atlas.get("projects", first)).unwrap().unwrap();
 
