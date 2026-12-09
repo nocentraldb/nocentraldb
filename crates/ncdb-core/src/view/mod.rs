@@ -287,7 +287,7 @@ impl View {
     ) -> Result<View, Error> {
         let model = Model::from_lock_with(lock, registry).map_err(Error::Invalid)?;
         write::prepare(&conn)?;
-        let tx = conn.unchecked_transaction()?;
+        let tx = write::begin_open(&conn)?;
         crate::open_marks::mark("view.pragmas");
         // A rebuild cut off by a close starts again (NOC-227).
         schema::drop_staging(&tx)?;

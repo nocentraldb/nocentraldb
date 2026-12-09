@@ -19,7 +19,7 @@ impl View {
         if !self.conn.is_autocommit() {
             return Ok(false);
         }
-        self.conn.execute_batch("BEGIN")?;
+        super::write::begin_batch(&self.conn)?;
         Ok(true)
     }
 

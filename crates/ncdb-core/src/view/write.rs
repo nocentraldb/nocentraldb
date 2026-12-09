@@ -1,7 +1,7 @@
 //! Where every write transaction of the view begins, and how the view's
 //! connection is set up.
 
-use rusqlite::{Connection, Savepoint};
+use rusqlite::{Connection, Savepoint, Transaction};
 
 /// Sets up `conn` for the view: WAL mode, `synchronous = FULL` and
 /// `secure_delete` on (RFC 0006, "Desktop and mobile" and "What the view
@@ -22,6 +22,18 @@ pub(super) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 /// of it, which rolls back alone.
 pub(super) fn begin(conn: &mut Connection) -> rusqlite::Result<Savepoint<'_>> {
     conn.savepoint()
+}
+
+/// Begins the write transaction of a batch on `conn`, which
+/// [`View::end_batch`](super::View::end_batch) commits.
+pub(super) fn begin_batch(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("BEGIN")
+}
+
+/// Begins the write transaction an open runs in, on `conn`, which the open
+/// keeps after.
+pub(super) fn begin_open(conn: &Connection) -> rusqlite::Result<Transaction<'_>> {
+    conn.unchecked_transaction()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
