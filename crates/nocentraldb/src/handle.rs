@@ -1,0 +1,86 @@
+//! What every handle the app holds of an open database shares: [`Db`],
+//! [`Space`](crate::Space), a subscription's stream and the others. When
+//! the app drops the last of them, the database closes before that drop
+//! returns (NOC-889): the sync thread stops and lets go of it first, so
+//! the dropping thread drops the database's state, and SQLite closes its
+//! file there. A reopen of the same directory right after finds the file
+//! free.
+//!
+//! The background work holds only a weak reference to the state and takes
+//! a strong one for each step. Without the stop, the step running when the
+//! app let go was the last owner, and the database closed on the sync
+//! thread some milliseconds after the app's drop returned.
+//!
+//! [`Db`]: crate::Db
+
+use std::ops::Deref;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
+
+use crate::db::Inner;
+
+/// A handle of the app to an open database.
+pub(crate) type Shared = Arc<Open>;
+
+/// An open database, as the app's handles share it.
+pub(crate) struct Open {
+    inner: Arc<Mutex<Inner>>,
+    /// Stops the sync thread, once one runs.
+    #[cfg(not(target_arch = "wasm32"))]
+    sync: OnceLock<Stop>,
+}
+
+impl Open {
+    /// A handle to the database `inner`.
+    pub(crate) fn new(inner: Inner) -> Shared {
+        Arc::new(Open {
+            inner: Arc::new(Mutex::new(inner)),
+            #[cfg(not(target_arch = "wasm32"))]
+            sync: OnceLock::new(),
+        })
+    }
+
+    /// Keeps `stop`, which the last handle's drop runs.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn stops_with(&self, stop: Stop) {
+        let _ = self.sync.set(stop);
+    }
+}
+
+impl Deref for Open {
+    type Target = Arc<Mutex<Inner>>;
+
+    fn deref(&self) -> &Arc<Mutex<Inner>> {
+        &self.inner
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(stop) = self.sync.take() {
+            stop.run();
+        }
+        // `inner` is dropped after this: with the sync thread gone, this
+        // is its last owner, so the database closes here.
+    }
+}
+
+/// How the last handle stops a thread that works on the database: it
+/// tells the thread to stop, and waits until the thread ended.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct Stop {
+    /// Dropped to tell the thread to stop.
+    pub(crate) stop: tokio::sync::oneshot::Sender<()>,
+    pub(crate) thread: std::thread::JoinHandle<()>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Stop {
+    fn run(self) {
+        let Stop { stop, thread } = self;
+        drop(stop);
+        let _ = thread.join();
+    }
+}

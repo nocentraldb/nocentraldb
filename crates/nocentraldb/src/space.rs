@@ -4,7 +4,6 @@
 //! reads from it.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
 
 use ncdb_core::change::{Change, WriterModel};
 use ncdb_core::checks::SealChecks;
@@ -17,6 +16,7 @@ use ncdb_core::view::View;
 
 use crate::db::{Db, Inner, SpaceState, lock};
 use crate::error::{Error, ErrorCode, storage};
+use crate::handle::Shared;
 use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::list::SpaceModel;
 use crate::members::{Members, holds};
@@ -35,7 +35,7 @@ pub struct Spaces<'a> {
 /// The calls of one space, from [`Spaces::create`] or [`Spaces::get`].
 #[derive(Clone)]
 pub struct Space {
-    inner: Arc<Mutex<Inner>>,
+    inner: Shared,
     id: SpaceId,
 }
 
@@ -252,7 +252,7 @@ impl Space {
     /// A handle on a space the database holds, without the checks of
     /// [`Spaces::get`]: pairing adds a device to the account space with it,
     /// and the sync tests read a space of another model.
-    pub(crate) fn handle(inner: Arc<Mutex<Inner>>, id: SpaceId) -> Space {
+    pub(crate) fn handle(inner: Shared, id: SpaceId) -> Space {
         Space { inner, id }
     }
 
@@ -261,7 +261,7 @@ impl Space {
         self.id
     }
 
-    pub(crate) fn inner(&self) -> &Arc<Mutex<Inner>> {
+    pub(crate) fn inner(&self) -> &Shared {
         &self.inner
     }
 

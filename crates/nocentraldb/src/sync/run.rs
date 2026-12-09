@@ -22,6 +22,9 @@ use tokio::sync::watch;
 use super::session::{End, session};
 use super::{Connection, SyncState};
 use crate::db::{Inner, lock};
+use crate::handle::Shared;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::handle::Stop;
 use crate::relay::Relay;
 use crate::texts::part::RELAY_URL_FAILED;
 
@@ -51,8 +54,9 @@ fn longest(page: bool) -> Duration {
 }
 
 /// Starts syncing the database `inner` with `relay`; `page` says whether
-/// a page opened it (`OpenOptions::page`).
-pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay, page: bool) {
+/// a page opened it (`OpenOptions::page`). Natively, the app's last
+/// handle stops the thread and waits for it to end (`crate::handle`).
+pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
     let (wake, receiver) = watch::channel(());
     let (back, returned) = watch::channel(());
     let (pause, paused) = watch::channel(false);
@@ -83,21 +87,37 @@ pub(crate) fn start(inner: &Arc<Mutex<Inner>>, relay: Relay, page: bool) {
         let _ = super::apply::load(&mut inner);
         ncdb_core::open_marks::mark("sync.cursors");
     }
-    let db = Arc::downgrade(inner);
+    let db = Arc::downgrade(&**inner);
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest));
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
         let started = runtime.map(|runtime| {
             std::thread::Builder::new()
                 .name("nocentraldb-sync".into())
-                .spawn(move || runtime.block_on(run(db, relay, signals, longest)))
+                .spawn(move || {
+                    // A stop drops the loop where it waits, which is never
+                    // while it holds the database: each step takes it and
+                    // lets go of it without waiting in between.
+                    runtime.block_on(async {
+                        tokio::select! {
+                            () = run(db, relay, signals, longest) => {}
+                            _ = stopped => {}
+                        }
+                    });
+                    // Work the runtime still runs, such as a name lookup
+                    // on its blocking pool, holds nothing of the database
+                    // and is not waited for.
+                    runtime.shutdown_background();
+                })
         });
-        if !matches!(started, Ok(Ok(_))) {
-            set(inner, Connection::Offline, Some("unavailable".into()));
+        match started {
+            Ok(Ok(thread)) => inner.stops_with(Stop { stop, thread }),
+            _ => set(inner, Connection::Offline, Some("unavailable".into())),
         }
     }
 }
