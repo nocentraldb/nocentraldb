@@ -106,6 +106,14 @@ mod rebuild {
     /// How many frames of the log the rebuild folds while it holds the lock.
     const PAGE: usize = 128;
 
+    /// How long the rebuild thread rests between two pages. std's mutex is
+    /// not fair: a thread that only yields takes the lock again before a
+    /// waiting thread wakes, so reads, writes and the sync would wait for
+    /// the whole rebuild (NOC-895). The rest gives a waiting thread the time
+    /// to wake and take the lock.
+    #[cfg(not(target_arch = "wasm32"))]
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
     /// Runs the rebuild of the database `inner`'s view, when one runs. It
     /// stops once the rebuild ends, fails or the database is dropped. A
     /// rebuild that fails stays reported and starts again at the next open.
@@ -125,7 +133,7 @@ mod rebuild {
                 .name("nocentraldb-rebuild".into())
                 .spawn(move || {
                     while matches!(stopped.try_recv(), Err(TryRecvError::Empty)) && page(&db) {
-                        std::thread::yield_now();
+                        std::thread::sleep(PAUSE);
                     }
                 });
             if let Ok(thread) = started {
