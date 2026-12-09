@@ -86,12 +86,13 @@ const LABEL_ENV = {
   NUMBER: gh("github.event.pull_request.number"),
   HAS: gh("contains(github.event.pull_request.labels.*.name, 'format')"),
 };
+const READ_ONLY = `echo "::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand"`;
 const LABEL_RUN = `needs=$(node scripts/check-format-files.mjs --diff-file "$RUNNER_TEMP/pr.diff" --needs-label)
 if [ "$needs" = true ] && [ "$HAS" != true ]; then
-  gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format"
+  gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format" || { ${READ_ONLY}; exit 1; }
 fi
 if [ "$needs" = false ] && [ "$HAS" = true ]; then
-  gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format"
+  gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format" || { ${READ_ONLY}; exit 1; }
 fi
 `;
 
@@ -269,7 +270,7 @@ runWorkflowChecks({
  * Runs the label step's script from the repository root on `diff`, with a
  * fake `gh` that records each call; returns its status and the calls.
  */
-const runLabel = (t, diff, has) => {
+const runLabel = (t, diff, has, { refuse = false } = {}) => {
   const temp = mkdtempSync(join(tmpdir(), "format-label-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   writeFileSync(join(temp, "pr.diff"), diff);
@@ -277,7 +278,7 @@ const runLabel = (t, diff, has) => {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/bash\nprintf '%s\\n' "$*" >> "${join(temp, "calls")}"\n`,
+    `#!/bin/bash\nprintf '%s\\n' "$*" >> "${join(temp, "calls")}"\n${refuse ? "echo 'HTTP 403: Resource not accessible by integration' >&2\nexit 1\n" : ""}`,
   );
   chmodSync(join(bin, "gh"), 0o755);
   writeFileSync(join(temp, "calls"), "");
@@ -302,6 +303,7 @@ const runLabel = (t, diff, has) => {
   );
   return {
     status: result.status,
+    stdout: result.stdout,
     stderr: result.stderr,
     calls: readFileSync(join(temp, "calls"), "utf8").trim(),
   };
@@ -338,5 +340,19 @@ test("the label step changes nothing when the label already agrees", (t) => {
     const run = runLabel(t, diff, has);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(run.calls, "");
+  }
+});
+
+test("the label step fails with a clear error when the token may not write, as on a fork's pull request", (t) => {
+  for (const [diff, has] of [
+    [FORMAT_DIFF, false],
+    [OTHER_DIFF, true],
+  ]) {
+    const run = runLabel(t, diff, has, { refuse: true });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(
+      run.stdout,
+      /^::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand$/m,
+    );
   }
 });
