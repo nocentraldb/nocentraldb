@@ -11,6 +11,10 @@
 //! app let go was the last owner, and the database closed on the sync
 //! thread some milliseconds after the app's drop returned.
 //!
+//! The drop does not wait when it runs on the sync thread itself, for
+//! example in a waker the sync thread wakes: the sync thread then closes
+//! the database once its step ends.
+//!
 //! [`Db`]: crate::Db
 
 use std::ops::Deref;
@@ -81,6 +85,9 @@ impl Stop {
     fn run(self) {
         let Stop { stop, thread } = self;
         drop(stop);
-        let _ = thread.join();
+        // A thread cannot wait for itself to end.
+        if thread.thread().id() != std::thread::current().id() {
+            let _ = thread.join();
+        }
     }
 }
