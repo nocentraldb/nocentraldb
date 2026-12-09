@@ -17,7 +17,8 @@
 #   over 10 MiB instead of reading it (the label is then set by hand);
 # - uses no secret but the workflow's token, and may write pull requests
 #   alone;
-# - adds or removes the label `format` and touches no other.
+# - adds or removes the label `format` and touches no other, and fails with
+#   an error that says to set it by hand when its token may not write.
 #
 # scripts/format-label-workflow.test.mjs asserts these rules, with mutants,
 # and runs the label step.
@@ -64,8 +65,8 @@ jobs:
         run: |
           needs=$(node scripts/check-format-files.mjs --diff-file "$RUNNER_TEMP/pr.diff" --needs-label)
           if [ "$needs" = true ] && [ "$HAS" != true ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format" || { echo "::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand"; exit 1; }
           fi
           if [ "$needs" = false ] && [ "$HAS" = true ]; then
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format" || { echo "::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand"; exit 1; }
           fi

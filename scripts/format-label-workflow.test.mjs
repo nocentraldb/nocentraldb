@@ -15,7 +15,8 @@
 //   install, on the diff text it reads through the API;
 // - it uses no secret but the workflow's token, and its only write
 //   permission is `pull-requests: write`;
-// - it touches no label but `format`;
+// - it touches no label but `format`, and fails with an error that says to
+//   set it by hand when its token may not write;
 // - it refuses a diff over a size bound instead of reading it.
 //
 // Every action is pinned by SHA. Each check also rejects its mutants
