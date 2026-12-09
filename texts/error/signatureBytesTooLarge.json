@@ -1,0 +1,7 @@
+{
+  "id": "error.signatureBytesTooLarge",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the bytes to sign are {size} bytes, more than the limit of {limit}; sign a hash of them instead",
+  "when": "Account::sign (db.account.sign) with more than 65,536 bytes."
+}

@@ -285,6 +285,7 @@ export interface Db {
     readonly account: {
         readonly identity: string | null;
         readonly origin: "created" | "paired" | "recovered" | null;
+        sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
         recoveryCode(): Promise<RecoveryCode | null>;
         recovered(): Promise<import("./members.ts").Notice | null>;
         pair(request: {
@@ -725,6 +726,7 @@ export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
+export { verifyAccountSignature } from "./signature.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = string;
 // file: references.d.ts
@@ -748,6 +750,8 @@ export interface References {
 }
 export declare const referencesOf: (ask: Ask, space: Id) => References;
 export {};
+// file: signature.d.ts
+export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<number | null>;
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";

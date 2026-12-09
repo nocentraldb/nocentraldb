@@ -131,6 +131,9 @@
 //! `{"member": id, "recover": words}` answers `{"removed": [{"space": id,
 //! "notice": notice}], "askAdmins": [id], "notice": notice}`.
 //!
+//! The call of NOC-862, in `account.rs`: `account.sign` `{"context": text,
+//! "bytes": bytes}` answers the account signature's bytes.
+//!
 //! The call of NOC-582, in `account.rs`: `account.pairingFingerprint`
 //! `{"invitation": text}` answers the invitation's fingerprint as text,
 //! the member's own while it waits to be paired (Carsten, 2026-11-27,
@@ -393,6 +396,7 @@ impl Bridge {
             "account.pairingFingerprintWords" => account::pairing_fingerprint_words(args),
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
+            "account.sign" => account::sign(&db, args),
             name if pairing::CALLS.contains(&name) => match &self.events {
                 Some(events) => pairing::call(&db, &events.pairing, name, args),
                 None => Ok(Value::Null),
