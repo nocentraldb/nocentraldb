@@ -245,10 +245,57 @@ async fn measure(dir: &Path, relay: &str, space: &str, more: &str) -> Result<(),
     device::synced(&laptop).await?;
     report("after a first sync", base);
     if more > 0 {
-        let written = import::write(&on, more, 1).await?;
+        let each = write_each(&on, more).await?;
         device::synced(&laptop).await?;
         report(&format!("after {more} more writes"), base);
-        println!("writes a second, the {}", rate(more, &written));
+        let took: f64 = each.iter().map(|d| d.as_secs_f64()).sum();
+        println!("writes a second, the {more}: {:.1}/s", more as f64 / took);
+        print_windows(&each);
     }
     Ok(())
+}
+
+/// The writes after open timed in windows (NOC-855): the first write on
+/// its own, then the rate over each `STEP` writes.
+const STEP: usize = 100;
+
+/// Writes `more` records, one to a change, and gives how long each took.
+async fn write_each(
+    space: &nocentraldb::Space,
+    more: u64,
+) -> Result<Vec<std::time::Duration>, String> {
+    let mut each = Vec::with_capacity(more as usize);
+    for i in 0..more {
+        let start = Instant::now();
+        space
+            .write(|tx| {
+                tx.create("tasks", import::fields(i))?;
+                Ok(())
+            })
+            .await
+            .map_err(|e| format!("write {i}: {e}"))?;
+        each.push(start.elapsed());
+    }
+    Ok(each)
+}
+
+fn print_windows(each: &[std::time::Duration]) {
+    let Some(first) = each.first() else { return };
+    println!(
+        "the first write after open took {:.0} ms",
+        first.as_secs_f64() * 1000.0
+    );
+    for (n, window) in each[1..].chunks(STEP).enumerate() {
+        let took: f64 = window.iter().map(|d| d.as_secs_f64()).sum();
+        let slowest = window
+            .iter()
+            .max()
+            .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        println!(
+            "  writes {:>4}..{:<4} {:>7.1}/s   slowest {slowest:.1} ms",
+            1 + n * STEP,
+            1 + n * STEP + window.len(),
+            window.len() as f64 / took
+        );
+    }
 }

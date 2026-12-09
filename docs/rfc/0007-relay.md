@@ -376,8 +376,10 @@ All checks live in one relay core, a Rust crate that every deployment links: a W
 pub trait RelayStore {
     /// Append `entries` at positions head + 1, head + 2, ... if and only if the
     /// space's head is still `expected_head`, and apply `effects` (membership
-    /// table updates, person-key record deletions for shred entries) in the
-    /// same atomic step. Returns `HeadMoved(actual)` when another append got
+    /// table updates, the one space of an account the relay does not list,
+    /// the identity's highest statement number, its count of spaces created
+    /// under its admission) in the same atomic step. Returns
+    /// `HeadMoved(actual)` when another append got
     /// there first; the core then re-checks and retries. A change id that is
     /// already in the space's log is never appended twice: `Duplicate(position)`.
     async fn append(

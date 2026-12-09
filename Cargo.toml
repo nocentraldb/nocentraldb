@@ -32,12 +32,26 @@ ncdb-relay-lambda = { path = "crates/ncdb-relay-lambda" }
 ncdb-relay-aws = { path = "crates/ncdb-relay-aws" }
 nocentraldb = { path = "crates/nocentraldb", version = "=0.5.0" }
 
-# Debug and test builds keep only line tables, not full debug info: panics
-# and backtraces still name file and line, and a full `pnpm gates`, which
-# builds every crate natively and for wasm32, fits an agent container's disk
-# (NOC-279). Full debug info filled more than 27 GiB and ran out of space.
+# Debug and test builds keep only line tables, not full debug info, so panics
+# and backtraces still name file and line (NOC-279). A full `pnpm gates`,
+# which builds every crate natively and for wasm32, still grows `target/` to
+# about 56 GiB with this profile. A cloud session's start therefore writes a
+# cargo config with incremental compilation and debug info off, which keeps
+# it near 15.2 GiB (NOC-838; docs/repository.md, "Disk space").
 [profile.dev]
 debug = "line-tables-only"
+
+# The wasm32 tests of ncdb-core (its task test-wasm) build without debug
+# info. With line tables each test binary is about 33 MB, and the runner
+# reads and rewrites all of it before the first test runs: without them it
+# is about 5 MB and starts in 0.7 s instead of 1.8 s, which over some 200
+# binaries is most of the task's time (NOC-629). Panics still name file and
+# line; a test binary holds those without debug info. The profile inherits
+# everything else from dev, the per-package overrides below included, and
+# builds into its own directory, so the other wasm32 builds keep theirs.
+[profile.wasm-test]
+inherits = "dev"
+debug = 0
 
 # Debug tests spend most of their time in signature checks, key agreement and
 # hashing. Optimizing only these crates keeps the core's own code unoptimized,

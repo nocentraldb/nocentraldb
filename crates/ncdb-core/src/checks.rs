@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::change::{Change, HeaderFields, Kind, Payload};
+use crate::change::{Change, HeaderFields, Kind, Payload, PayloadTips};
 use crate::envelope;
 use crate::ids::{ChangeId, MemberId, SpaceId};
 use crate::keys::{MemberKey, MemberPublicKey, SpaceKey};
@@ -363,6 +363,16 @@ impl Checks for SealChecks {
             .space_key(change.header().key_generation)
             .ok_or(Stop::Rejected(RejectReason::NoKey))?;
         Ok(seal::open(change, &author, key)?)
+    }
+
+    /// With the generation's [`SealChecks::space_key`] only, as
+    /// [`Checks::open`]; the signature, checked when the change was
+    /// folded, is not checked again (NOC-859).
+    fn open_tips(&self, change: &Change) -> Result<PayloadTips, Stop> {
+        let key = self
+            .space_key(change.header().key_generation)
+            .ok_or(Stop::Rejected(RejectReason::NoKey))?;
+        Ok(seal::open_tips(change, key)?)
     }
 
     /// Without opening the change while its generation has had one key

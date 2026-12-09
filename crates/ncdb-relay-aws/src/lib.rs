@@ -284,6 +284,13 @@ impl AwsStore {
         self.aws.probe.log_entries()
     }
 
+    /// For tests: how many `log` items the reads of the log scanned, which
+    /// DynamoDB bills whether a filter returns them or not.
+    #[doc(hidden)]
+    pub fn log_items_scanned(&self) -> u64 {
+        self.aws.probe.log_scanned()
+    }
+
     /// One bounded run of the backfill of the control-only index
     /// (NOC-660): it continues where the last run stopped, gives the
     /// control items of `log` written before the index their
@@ -328,6 +335,9 @@ impl RelayStore for AwsStore {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Entry>, StoreError>> + Send {
         self.run(move |aws| async move {
+            if controls::indexed(&aws).await? {
+                return controls::read_after(&aws, space, after, limit).await;
+            }
             read::read(&aws, space, after, limit, read::Filter::Controls).await
         })
     }

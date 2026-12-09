@@ -1,0 +1,142 @@
+//! What the example does, through the public Rust SDK (RFC 0009): it opens
+//! a database, writes tasks, reads them through the declared index
+//! `byStatus`, and waits for the relay and for streams.
+
+use std::future::poll_fn;
+use std::pin::Pin;
+
+use futures_core::Stream;
+use nocentraldb::{Connection, Db, Error, IncomingPairing, ObjectId, OpenOptions, SpaceId, Value};
+
+/// The schema of `apps/tasks-rust`: one collection, `tasks`, with a
+/// `title` and a `status` of `open` or `done`, and the index `byStatus`.
+pub const LOCK: &str = include_str!("../../tasks-rust/model.lock.json");
+
+const TASKS: &str = "tasks";
+const BY_STATUS: &str = "byStatus";
+/// How many tasks a list reads.
+const PAGE: usize = 200;
+
+/// Why a call failed: the SDK's error code, then its message, so that the
+/// page can tell `UnknownMailbox` from other failures.
+pub type Failed = String;
+
+/// The text of an SDK error.
+pub fn failed(error: Error) -> Failed {
+    format!("{:?}: {error}", error.code())
+}
+
+/// Opens this device's database in memory, syncing with `relay` when one
+/// is given; with `pairing`, as a new device that waits to be paired.
+pub async fn open(relay: Option<&str>, pairing: bool) -> Result<Db, Failed> {
+    let mut options = OpenOptions::new(LOCK).in_memory();
+    if let Some(url) = relay {
+        options = options.relay(url);
+    }
+    if pairing {
+        options = options.pairing();
+    }
+    Db::open(options).await.map_err(failed)
+}
+
+/// Adds an open task titled `title` to `space`.
+pub async fn add(db: &Db, space: SpaceId, title: &str) -> Result<ObjectId, Failed> {
+    let space = db.spaces().get(space).await.map_err(failed)?;
+    let written = space
+        .write(|tx| {
+            tx.create(
+                TASKS,
+                [("title", Value::from(title)), ("status", "open".into())],
+            )?;
+            Ok(())
+        })
+        .await
+        .map_err(failed)?;
+    Ok(written.ids[0])
+}
+
+/// The titles of the open tasks of every space, in title order, read
+/// through the index `byStatus`.
+pub async fn open_titles(db: &Db) -> Result<Vec<String>, Failed> {
+    let query = db.index(TASKS, BY_STATUS).map_err(failed)?.take(PAGE);
+    titles(&db.find(query).await.map_err(failed)?.items)
+}
+
+/// The titles of the open tasks among `items`, in their order.
+fn titles(items: &[nocentraldb::Object]) -> Result<Vec<String>, Failed> {
+    let mut titles = Vec::new();
+    for task in items {
+        if task.get::<&str>("status").map_err(failed)? == Some("open") {
+            let title = task.get::<&str>("title").map_err(failed)?;
+            titles.push(title.unwrap_or("").to_owned());
+        }
+    }
+    Ok(titles)
+}
+
+/// Waits until the database is connected and the relay confirmed every
+/// change it wrote.
+pub async fn until_synced(db: &Db) {
+    let mut sync = db.sync().subscribe();
+    while let Some(status) = next(&mut sync).await {
+        if status.connection == Connection::Connected && status.unconfirmed == 0 {
+            return;
+        }
+    }
+}
+
+/// Waits until the index lists an open task titled `title`.
+pub async fn until_listed(db: &Db, title: &str) -> Result<(), Failed> {
+    let query = db.index(TASKS, BY_STATUS).map_err(failed)?.take(PAGE);
+    let mut pages = db.subscribe(query);
+    while let Some(page) = next(&mut pages).await {
+        if titles(&page.map_err(failed)?.items)?
+            .iter()
+            .any(|t| t == title)
+        {
+            return Ok(());
+        }
+    }
+    Err("the subscription ended".to_owned())
+}
+
+/// The pairing requests in the account's mailbox, as a device of the
+/// account follows them (RFC 0019, "In the SDK"): the relay holds the
+/// account's mailbox while a device follows it, so a new device can post
+/// its request only then.
+pub type Requests = Box<dyn Stream<Item = Vec<IncomingPairing>> + Unpin>;
+
+/// Follows the account's pairing requests until the stream is dropped.
+pub fn follow_pairing(db: &Db) -> Result<Requests, Failed> {
+    let account = db.account();
+    let requests = account.pairing_requests().map_err(failed)?;
+    Ok(Box::new(requests.subscribe()))
+}
+
+/// Waits for the next pairing request `requests` brings, and accepts it
+/// with the two of `words` its challenge asks for: the words the new
+/// device shows, which a person types. Returns how many spaces the new
+/// device was added to.
+pub async fn accept_pairing(requests: &mut Requests, words: &[String]) -> Result<usize, Failed> {
+    while let Some(list) = next(requests).await {
+        let Some(request) = list.into_iter().next() else {
+            continue;
+        };
+        let [first, second] = request.challenge();
+        let typed = |at: usize| words.get(at - 1).map_or("", String::as_str);
+        let accepted = request
+            .accept([typed(first), typed(second)])
+            .await
+            .map_err(failed)?;
+        return Ok(accepted.added.len());
+    }
+    Err("the requests ended".to_owned())
+}
+
+/// The next item of `stream`.
+async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
+    poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

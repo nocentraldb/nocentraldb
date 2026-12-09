@@ -10,6 +10,7 @@
 //! the edit is refused.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
@@ -35,6 +36,9 @@ pub(super) fn parse_first(markdown: &str) -> Option<Vec<Block>> {
 pub(super) struct Read {
     pub(super) blocks: Vec<Block>,
     pub(super) ncdb: Vec<String>,
+    /// Where each atom of the blocks starts in the Markdown, in document
+    /// order: the atoms of a whole-block tag as one.
+    pub(super) offsets: Vec<usize>,
 }
 
 /// What `markdown` reads as, each sentinel in it the next of the kept tags
@@ -49,9 +53,12 @@ pub(super) fn read(markdown: &str, units: &[Unit]) -> Option<Read> {
         ncdb: Vec::new(),
         units: units.to_vec(),
         next: 0,
+        offsets: Vec::new(),
+        here: 0,
     };
-    for event in Parser::new_ext(markdown, options()) {
-        reader.event(event)?;
+    for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
+        reader.here = range.start;
+        reader.event(event, &markdown[range.clone()], range)?;
     }
     reader.close_implicit();
     if reader.next != units.len() {
@@ -62,6 +69,7 @@ pub(super) fn read(markdown: &str, units: &[Unit]) -> Option<Read> {
         (true, Kind::Blocks(blocks)) => Some(Read {
             blocks,
             ncdb: reader.ncdb,
+            offsets: reader.offsets,
         }),
         _ => None,
     }
@@ -106,14 +114,7 @@ impl Frame {
     fn block(self) -> Block {
         let content = match self.kind {
             Kind::Blocks(blocks) => Content::Blocks(blocks),
-            Kind::Inline { mut atoms, .. } => {
-                // A fenced code block's text ends with the line break
-                // before its closing fence.
-                if self.name == "codeBlock" && matches!(atoms.last(), Some(Atom::Char('\n', _))) {
-                    atoms.pop();
-                }
-                Content::Inline(atoms)
-            }
+            Kind::Inline { atoms, .. } => Content::Inline(atoms),
         };
         Block {
             name: self.name,
@@ -134,10 +135,23 @@ struct Reader {
     /// The kept tags, and how many of them the sentinels read so far.
     units: Vec<Unit>,
     next: usize,
+    /// Where each atom read so far starts in the Markdown.
+    offsets: Vec<usize>,
+    /// Where the next atom starts.
+    here: usize,
+}
+
+/// Where each character of `text` starts, when `source`, which starts at
+/// `start`, holds it as it is; otherwise where `source` starts.
+fn places(text: &str, source: &str, start: usize) -> Vec<usize> {
+    let at = source.find(text).map(|at| start + at);
+    text.char_indices()
+        .map(|(k, _)| at.map_or(start, |at| at + k))
+        .collect()
 }
 
 impl Reader {
-    fn event(&mut self, event: Event<'_>) -> Option<()> {
+    fn event(&mut self, event: Event<'_>, source: &str, range: Range<usize>) -> Option<()> {
         match event {
             Event::Start(tag) => self.start(tag)?,
             Event::End(tag) => self.end(tag)?,
@@ -147,7 +161,9 @@ impl Reader {
                     return None;
                 }
                 let marks = if code { Vec::new() } else { self.marks.clone() };
-                for c in text.chars() {
+                let at = places(&text, source, range.start);
+                for (c, at) in text.chars().zip(at) {
+                    self.here = at;
                     match c {
                         SENTINEL => self.kept()?,
                         c => self.push_atom(Atom::Char(c, marks.iter().cloned().collect())),
@@ -158,7 +174,9 @@ impl Reader {
             Event::Code(text) => {
                 let mut marks: super::view::Marks = self.marks.iter().cloned().collect();
                 marks.insert(Mark::Code);
-                for c in text.chars() {
+                let at = places(&text, source, range.start);
+                for (c, at) in text.chars().zip(at) {
+                    self.here = at;
                     self.push_atom(Atom::Char(c, marks.clone()));
                 }
             }
@@ -250,7 +268,16 @@ impl Reader {
                 }
             }
             TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock => {
-                let frame = self.frames.pop()?;
+                let mut frame = self.frames.pop()?;
+                // A fenced code block's text ends with the line break
+                // before its closing fence.
+                if frame.name == "codeBlock"
+                    && let Kind::Inline { atoms, .. } = &mut frame.kind
+                    && matches!(atoms.last(), Some(Atom::Char('\n', _)))
+                {
+                    atoms.pop();
+                    self.offsets.pop();
+                }
                 self.push_block(frame.block());
             }
             TagEnd::TableHead => {
@@ -363,7 +390,10 @@ impl Reader {
                 }
             }
             // A block inside inline content: no rendering writes one.
-            Kind::Inline { atoms, .. } => atoms.push(Atom::Opaque),
+            Kind::Inline { atoms, .. } => {
+                atoms.push(Atom::Opaque);
+                self.offsets.push(self.here);
+            }
         }
     }
 
@@ -375,6 +405,7 @@ impl Reader {
         }
         if let Kind::Inline { atoms, .. } = &mut self.frames.last_mut().expect("a frame").kind {
             atoms.push(atom);
+            self.offsets.push(self.here);
         }
     }
 }
