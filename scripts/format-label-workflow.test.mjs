@@ -4,10 +4,13 @@
 // among the pull requests he approves. The `changes` check fails a pull
 // request whose label and format changes disagree.
 //
-// It runs on pull_request_target, so that it may write a label on a pull
-// request from a fork too, and is therefore held to what makes that safe:
+// It runs on pull_request, like every other workflow (NOC-870): GitHub blocks
+// pull_request_target on public repositories by default. A fork's pull
+// request gets a read-only token there, so its label is set by hand. The
+// workflow may still write a label on the repository's own pull requests,
+// and is held to:
 //
-// - it checks out the base branch only, never the pull request's code, and
+// - it checks out the base commit only, never the pull request's code, and
 //   runs only the base's scripts/check-format-files.mjs, with node and no
 //   install, on the diff text it reads through the API;
 // - it uses no secret but the workflow's token, and its only write
@@ -97,18 +100,18 @@ runWorkflowChecks({
   clone,
   checks: [
     {
-      name: "runs on pull_request_target when the pull request's code changes, and on nothing else",
+      name: "runs on pull_request when the pull request's code changes, and on nothing else",
       check: (ctx) => {
         assert.deepEqual(workflow(ctx).on, {
-          pull_request_target: { types: ["opened", "synchronize", "reopened"] },
+          pull_request: { types: ["opened", "synchronize", "reopened"] },
         });
       },
       mutants: {
-        "also on pull_request": (ctx) =>
-          ctx.doc.setIn(["on", "pull_request"], null),
+        "also on pull_request_target": (ctx) =>
+          ctx.doc.setIn(["on", "pull_request_target"], null),
         "also on labeled": (ctx) =>
           ctx.doc.setIn(
-            ["on", "pull_request_target", "types"],
+            ["on", "pull_request", "types"],
             ["opened", "synchronize", "reopened", "labeled"],
           ),
       },
@@ -134,11 +137,12 @@ runWorkflowChecks({
       },
     },
     {
-      name: "checks out the base branch only, without keeping the token",
+      name: "checks out the base commit only, without keeping the token",
       check: (ctx) => {
         const index = checkoutStep(ctx);
         assert.equal(index, 0, "the checkout is not the first step");
         assert.deepEqual(steps(ctx)[index].with, {
+          ref: gh("github.event.pull_request.base.sha"),
           "persist-credentials": false,
         });
         const text = ctx.doc.toString();
@@ -149,6 +153,8 @@ runWorkflowChecks({
         }
       },
       mutants: {
+        "checks out the event's merge ref": (ctx) =>
+          ctx.doc.deleteIn([...STEPS, checkoutStep(ctx), "with", "ref"]),
         "checks out the head": (ctx) =>
           ctx.doc.setIn(
             [...STEPS, checkoutStep(ctx), "with", "ref"],
