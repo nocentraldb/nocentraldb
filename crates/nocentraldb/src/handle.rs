@@ -12,9 +12,12 @@
 //! app let go was the last owner, and the database closed on that thread
 //! some milliseconds after the app's drop returned.
 //!
-//! The drop does not wait for the thread it runs on, for example in a
-//! waker the sync thread wakes: that thread then closes the database once
-//! its step ends.
+//! The drop does not wait when it runs on one of those threads, for
+//! example in a waker the sync thread wakes while it holds the database:
+//! it tells every thread to stop, and the last of them to let go of the
+//! database closes it once its step ends. Waiting there could wait forever
+//! for the rebuild thread, which may wait for the database the sync thread
+//! holds.
 //!
 //! [`Db`]: crate::Db
 
@@ -70,8 +73,13 @@ impl Drop for Open {
         {
             let threads = self.threads.get_mut();
             let threads = std::mem::take(threads.unwrap_or_else(|poisoned| poisoned.into_inner()));
+            // A drop on one of these threads may hold the database, which
+            // another of them waits for: it tells every thread to stop and
+            // waits for none.
+            let here = std::thread::current().id();
+            let wait = threads.iter().all(|stop| stop.thread.thread().id() != here);
             for stop in threads {
-                stop.run();
+                stop.run(wait);
             }
         }
         // `inner` is dropped after this: with the threads gone, this is its
@@ -90,11 +98,11 @@ pub(crate) struct Stop {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Stop {
-    fn run(self) {
+    /// Tells the thread to stop, and waits until it ended when `wait`.
+    fn run(self, wait: bool) {
         let Stop { stop, thread } = self;
         drop(stop);
-        // A thread cannot wait for itself to end.
-        if thread.thread().id() != std::thread::current().id() {
+        if wait {
             let _ = thread.join();
         }
     }
