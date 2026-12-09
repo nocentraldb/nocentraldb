@@ -15,8 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 
+pub(crate) use crate::lock::lock;
 use ncdb_core::change::WriterModel;
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Clock;
@@ -654,14 +655,6 @@ impl Opened {
         ncdb_core::open_marks::mark("db.sync_start");
         Ok(db)
     }
-}
-
-/// The database's state. A panic while it was held leaves it as the last
-/// SQLite transaction left it, so the lock is taken back.
-pub(crate) fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
-    inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]

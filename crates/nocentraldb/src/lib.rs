@@ -90,6 +90,7 @@ mod id;
 mod inline_file;
 mod keys;
 mod list;
+mod lock;
 mod mailbox;
 mod members;
 mod move_back;
