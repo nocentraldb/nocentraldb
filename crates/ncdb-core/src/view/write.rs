@@ -24,3 +24,71 @@ pub(super) fn begin(conn: &mut Connection) -> rusqlite::Result<Savepoint<'_>> {
     conn.savepoint()
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A file for the test's database, removed with its journals.
+    struct File(PathBuf);
+
+    impl Drop for File {
+        fn drop(&mut self) {
+            for suffix in ["", "-wal", "-shm"] {
+                let mut path = self.0.clone().into_os_string();
+                path.push(suffix);
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    fn connect(file: &File) -> Connection {
+        let conn = Connection::open(&file.0).unwrap();
+        prepare(&conn).unwrap();
+        conn
+    }
+
+    fn count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// A write transaction that reads, then writes, while another
+    /// connection commits a write in between (NOC-892): begun DEFERRED,
+    /// its write failed at once with "database is locked", since it read
+    /// a snapshot the other's commit made stale, and no wait helps then.
+    #[test]
+    fn a_write_that_read_first_is_not_failed_by_a_commit_in_between() {
+        let file = File(std::env::temp_dir().join(format!(
+            "ncdb-write-{}-read-then-write.sqlite",
+            std::process::id()
+        )));
+        let mut first = connect(&file);
+        first.execute_batch("CREATE TABLE t (x)").unwrap();
+        let mut second = connect(&file);
+
+        let tx = begin(&mut first).unwrap();
+        assert_eq!(count(&tx), 0);
+        let (began, ready) = mpsc::channel();
+        let other = std::thread::spawn(move || {
+            began.send(()).unwrap();
+            let tx = begin(&mut second)?;
+            tx.execute("INSERT INTO t VALUES (2)", [])?;
+            tx.commit()
+        });
+        ready.recv().unwrap();
+        // The other connection tries to write meanwhile.
+        std::thread::sleep(Duration::from_millis(100));
+        let written = tx
+            .execute("INSERT INTO t VALUES (1)", [])
+            .and_then(|_| tx.commit());
+
+        let other = other.join().unwrap();
+        written.expect("the first write commits");
+        other.expect("the second write commits after the first");
+        assert_eq!(count(&first), 2);
+    }
+}
