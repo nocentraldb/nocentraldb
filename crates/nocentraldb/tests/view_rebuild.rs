@@ -7,7 +7,7 @@
 
 mod support;
 
-use nocentraldb::{Db, ErrorCode, OpenOptions, Value};
+use nocentraldb::{Db, ErrorCode, ObjectId, OpenOptions, SpaceId, Value};
 use support::{LOCK, TempDir, now, ready, rebuilt};
 
 /// The database's file in the directory `data`, and its write-ahead log,
@@ -29,6 +29,24 @@ fn with_note() -> String {
         1,
     )
     .replacen(r#""version": 1"#, r#""version": 2"#, 1)
+}
+
+/// Writes 1,000 projects into a new space of the database in `dir`, under
+/// [`with_note`], so that reopening it under [`LOCK`] rebuilds the view in
+/// several pages. Gives the space and the first project.
+fn thousand_projects(dir: &TempDir) -> (SpaceId, ObjectId) {
+    let db = now(Db::open(options(dir, &with_note()))).unwrap();
+    let space = now(db.spaces().create()).unwrap();
+    let mut first = None;
+    for n in 0..1000 {
+        let written = now(space.write(|tx| {
+            tx.create("projects", [("name", Value::from(format!("p{n}")))])?;
+            Ok(())
+        }))
+        .unwrap();
+        first.get_or_insert(written.ids[0]);
+    }
+    (space.id(), first.unwrap())
 }
 
 #[test]
@@ -90,17 +108,7 @@ fn a_rollback_rebuilds_the_view_in_the_background_and_reports_how_far_it_is() {
 #[test]
 fn a_database_dropped_during_a_rebuild_is_closed_when_the_drop_returns() {
     let dir = TempDir::new("view-rebuild-drop");
-    {
-        let db = now(Db::open(options(&dir, &with_note()))).unwrap();
-        let space = now(db.spaces().create()).unwrap();
-        for n in 0..1000 {
-            now(space.write(|tx| {
-                tx.create("projects", [("name", Value::from(format!("p{n}")))])?;
-                Ok(())
-            }))
-            .unwrap();
-        }
-    }
+    thousand_projects(&dir);
     let wal = dir.join("data").join(WAL);
     for round in 0..5 {
         let db = now(Db::open(options(&dir, LOCK)))
@@ -127,20 +135,7 @@ fn a_database_dropped_during_a_rebuild_is_closed_when_the_drop_returns() {
 #[test]
 fn a_read_during_a_rebuild_of_several_pages_returns_before_the_rebuild_ends() {
     let dir = TempDir::new("view-rebuild-read");
-    let (space, first) = {
-        let db = now(Db::open(options(&dir, &with_note()))).unwrap();
-        let space = now(db.spaces().create()).unwrap();
-        let mut first = None;
-        for n in 0..1000 {
-            let written = now(space.write(|tx| {
-                tx.create("projects", [("name", Value::from(format!("p{n}")))])?;
-                Ok(())
-            }))
-            .unwrap();
-            first.get_or_insert(written.ids[0]);
-        }
-        (space.id(), first.unwrap())
-    };
+    let (space, first) = thousand_projects(&dir);
 
     let db = now(Db::open(options(&dir, LOCK))).unwrap();
     assert!(db.view().current().rebuild.is_some(), "no rebuild runs");
