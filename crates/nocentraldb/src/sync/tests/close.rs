@@ -45,10 +45,13 @@ async fn a_dropped_database_is_closed_when_the_drop_returns() {
     }
 }
 
+/// The sync status's stream, boxed.
+type Statuses = Box<dyn Stream<Item = SyncStatus> + Send + Unpin>;
+
 /// Drops the database and its stream when woken, and records the thread
 /// that woke it and that the drop returned.
 struct DropOnWake {
-    held: Mutex<Option<(crate::Db, Box<dyn Stream<Item = SyncStatus> + Send + Unpin>)>>,
+    held: Mutex<Option<(crate::Db, Statuses)>>,
     dropped_on: Mutex<Option<String>>,
 }
 
@@ -76,15 +79,13 @@ async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
     let dir = TempDir::new();
     let db = open_at(&dir, &relay.url()).await;
     synced(&db).await;
-    let mut stream: Box<dyn Stream<Item = SyncStatus> + Send + Unpin> =
-        Box::new(db.sync().subscribe());
+    let mut stream: Statuses = Box::new(db.sync().subscribe());
     let waker = Arc::new(DropOnWake {
         held: Mutex::new(None),
         dropped_on: Mutex::new(None),
     });
-    let ignore = Waker::from(Arc::new(Ignore));
     // The first poll yields the status at once.
-    let first = Pin::new(&mut stream).poll_next(&mut Context::from_waker(&ignore));
+    let first = Pin::new(&mut stream).poll_next(&mut Context::from_waker(Waker::noop()));
     assert!(first.is_ready());
     let pending =
         Pin::new(&mut stream).poll_next(&mut Context::from_waker(&Waker::from(waker.clone())));
@@ -101,10 +102,4 @@ async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
         waker.dropped_on.lock().unwrap().as_deref(),
         Some("nocentraldb-sync")
     );
-}
-
-struct Ignore;
-
-impl Wake for Ignore {
-    fn wake(self: Arc<Self>) {}
 }
