@@ -4925,6 +4925,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasks-rust-browser"
+version = "0.5.0"
+dependencies = [
+ "futures-core",
+ "js-sys",
+ "nocentraldb",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "tauri"
 version = "2.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
