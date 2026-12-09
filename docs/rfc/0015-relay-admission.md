@@ -70,7 +70,7 @@ admission, version 2
 
 Its signature covers the canonical map of every key but 5, under the context string `"nocentraldb/relay-admission-2"`, so a signature of one version never verifies as the other's. As text it is `ncdb-admit-2:` and unpadded base64url. A relay accepts both versions. An issuer writes version 1 when it sets no file limit, so admissions and tools from before keep working, and no limit has one encoding: a version 2 without key 6 is refused with `malformed`, as any bytes that are not an admission's canonical map are. A relay that knows only version 1 refuses version 2, so an operator upgrades the relay before the app's backend issues admissions with a file limit.
 
-`docs/rfc/vectors/0015/` holds two admissions of version 1, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them. Test vectors in [`docs/rfc/vectors/0015/`](vectors/0015/) pin version 2, among them a version 2 without key 6, which a relay refuses with `malformed`.
+`docs/rfc/vectors/0015/` holds two admissions of version 1, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them.
 
 An admission need not prove that its presenter holds the identity: it admits only geneses whose certificate names that identity, so a stolen admission gives its thief nothing.
 
