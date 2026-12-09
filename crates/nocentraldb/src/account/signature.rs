@@ -28,6 +28,9 @@ const CONTEXT: &[u8] = b"nocentraldb/account-signature";
 const MAX_CONTEXT: usize = 64;
 /// The most bytes an account signature signs.
 const MAX_BYTES: usize = 65_536;
+/// The largest statement number an account signature verifies under,
+/// 2^53 - 1, which a TypeScript `number` holds exactly (NOC-868).
+const MAX_NUMBER: u64 = (1 << 53) - 1;
 
 impl Account<'_> {
     /// Signs `bytes` with the account key under `context`, such as
@@ -89,42 +92,41 @@ fn signature(
     cbor::encode(&map)
 }
 
-/// Whether `signature` is an account signature of the account whose
-/// identity is `identity`, its recovery key as 64 lowercase hex digits,
-/// over `bytes` under `context` (RFC 0003, "Account signature"; RFC 0009,
-/// "Accounts and devices"). It needs no database and never fails: an
+/// The number of the account key statement that signed `signature`, when
+/// it is an account signature of the account whose identity is
+/// `identity`, its recovery key as 64 lowercase hex digits, over `bytes`
+/// under `context` (RFC 0003, "Account signature"; RFC 0009, "Accounts and
+/// devices"); otherwise `None`. It needs no database and never fails: an
 /// identity, a context or bytes outside their form, or a signature that
-/// does not read, answer `false`. Both signatures in it are checked
-/// strictly.
+/// does not read, answer `None`. Both signatures in it are checked
+/// strictly, and a statement numbered above 2^53 - 1 does not verify.
 ///
 /// It keeps no state, so it accepts any account key a statement of the
-/// identity ever named, one replaced after a device was lost included.
+/// identity ever named, one replaced after a device was lost included. The
+/// number tells them apart: 1 for the account's first account key, higher
+/// for each later one, so an app that keeps the highest number it has seen
+/// for an identity refuses a signature with a lower one (NOC-868).
 pub fn verify_account_signature(
     identity: &str,
     context: &str,
     bytes: &[u8],
     signature: &[u8],
-) -> bool {
-    let Some(identity) = identity_of(identity) else {
-        return false;
-    };
+) -> Option<u64> {
+    let identity = identity_of(identity)?;
     if !context_holds(context) || bytes.len() > MAX_BYTES {
-        return false;
+        return None;
     }
-    let Some((statement, signed)) = parts(signature) else {
-        return false;
-    };
-    if statement.recovery_key != identity || !statement.verify() {
-        return false;
+    let (statement, signed) = parts(signature)?;
+    if statement.recovery_key != identity || statement.number > MAX_NUMBER || !statement.verify() {
+        return None;
     }
-    let Ok(key) = VerifyingKey::from_bytes(&statement.account_key) else {
-        return false;
-    };
+    let key = VerifyingKey::from_bytes(&statement.account_key).ok()?;
     key.verify_strict(
         &digest(&identity, context, bytes),
         &Signature::from_bytes(&signed),
     )
-    .is_ok()
+    .ok()
+    .map(|()| statement.number)
 }
 
 /// The statement and the Ed25519 signature of an account signature's

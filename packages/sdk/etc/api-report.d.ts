@@ -750,7 +750,7 @@ export interface References {
 export declare const referencesOf: (ask: Ask, space: Id) => References;
 export {};
 // file: signature.d.ts
-export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<boolean>;
+export declare const verifyAccountSignature: (identity: string, context: string, bytes: Uint8Array, signature: Uint8Array) => Promise<number | null>;
 // file: status.d.ts
 export interface SpaceStatus {
     readonly role: "reader" | "writer" | "admin" | "removed";
