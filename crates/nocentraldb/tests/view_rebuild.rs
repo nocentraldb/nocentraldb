@@ -10,6 +10,10 @@ mod support;
 use nocentraldb::{Db, ErrorCode, OpenOptions, Value};
 use support::{LOCK, TempDir, now, ready, rebuilt};
 
+/// The database's file in the directory `data`, and its write-ahead log,
+/// which the last connection to close removes.
+const WAL: &str = "nocentraldb.sqlite-wal";
+
 fn options(dir: &TempDir, lock: &str) -> OpenOptions {
     OpenOptions::new(lock)
         .path(dir.join("data"))
@@ -78,4 +82,41 @@ fn a_rollback_rebuilds_the_view_in_the_background_and_reports_how_far_it_is() {
     assert_eq!(read.get::<&str>("name").unwrap(), Some("p0"));
     let unknown = read.get::<&str>("note").unwrap_err();
     assert_eq!(unknown.code(), ErrorCode::NotFound);
+}
+
+/// Dropping the last handle while a rebuild runs closes the database
+/// before the drop returns (NOC-893): the rebuild thread stops and lets go
+/// of it, so a reopen of the same directory at once finds the file free.
+#[test]
+fn a_database_dropped_during_a_rebuild_is_closed_when_the_drop_returns() {
+    let dir = TempDir::new("view-rebuild-drop");
+    {
+        let db = now(Db::open(options(&dir, &with_note()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        for n in 0..1000 {
+            now(space.write(|tx| {
+                tx.create("projects", [("name", Value::from(format!("p{n}")))])?;
+                Ok(())
+            }))
+            .unwrap();
+        }
+    }
+    let wal = dir.join("data").join(WAL);
+    for round in 0..5 {
+        let db = now(Db::open(options(&dir, LOCK)))
+            .unwrap_or_else(|error| panic!("round {round}: the reopen failed: {error}"));
+        assert!(
+            db.view().current().rebuild.is_some(),
+            "round {round}: no rebuild runs"
+        );
+        // The rebuild thread is folding a page when the app drops the
+        // database. Reading the status here would wait for the rebuild's
+        // lock, so the test only lets it start.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(db);
+        assert!(
+            !wal.exists(),
+            "round {round}: the database is still open after its drop"
+        );
+    }
 }
