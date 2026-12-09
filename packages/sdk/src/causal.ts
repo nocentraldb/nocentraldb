@@ -10,7 +10,7 @@ type Id = string;
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
 
 /**
- * The causal version of objects of one space: the text `space.version` gives, `v1.` and unpadded base64url of the space id and the ids of the latest changes that write the objects. The same changes give the same text on every member, in both SDKs. The app stores it as text in the object it derives, and reads nothing else from it.
+ * The causal version of objects of one space: the text `space.version` gives, `v1.` and unpadded base64url of the space id and the ids of the latest changes that write the objects. The same read changes give the same text on every member, in both SDKs; a change a copy holds but cannot read yet counts like one it has not received, so an app compares versions with `space.compare`, not by their text. The app stores it as text in the object it derives, and reads nothing else from it.
  */
 export type Version = string;
 

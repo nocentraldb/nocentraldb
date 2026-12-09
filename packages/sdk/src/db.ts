@@ -169,11 +169,11 @@ export interface Space {
   };
   /**
    * The causal version of the objects with these ids in this space (RFC 0009, "The causal version of objects"): of the changes this copy folded that write one of them, those that no other of them happened after. A change writes an object when it creates, updates, deletes or restores it, or holds any operation on one of its fields. An id this copy holds no change of adds nothing, so objects with no change give the empty version.
-   * It covers the objects named, not those they link or reference, and only the changes this copy holds; a change the copy holds but did not fold, parked or rejected, counts for nothing. Each call walks the space's log.
+   * It covers the objects named, not those they link or reference, and only the changes this copy holds and can read; a change the copy holds but cannot read yet, parked because it needs a newer SDK or rejected while it waits for its key, counts like one it has not received, so the same read changes give the same text on every member, and an app compares versions with `compare`, not by their text. Each call walks the space's log.
    */
   version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
   /**
-   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds parked or rejected; after sync the same call may answer. Two members that folded the same changes answer the same.
+   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds but cannot read yet; after sync, an upgrade or the key, the same call may answer. Two members that hold and can read the same changes answer the same.
    * A version of another space, or a text that is no version, is refused with `invalidValue`.
    */
   compare(

@@ -17,9 +17,11 @@ use crate::space::Space;
 /// The causal version of objects of one space: what the app stores in the
 /// object it derives from them, as its text. Its text is `v1.` and
 /// unpadded base64url of the space id and the ids of the latest changes
-/// that write the objects, sorted by their bytes; the same changes give
-/// the same text on every member, in both SDKs. The app reads nothing
-/// else from it.
+/// that write the objects, sorted by their bytes; the same read changes
+/// give the same text on every member, in both SDKs. A change a copy
+/// holds but cannot read yet counts like one it has not received, so an
+/// app compares versions with [`Space::compare`], not by their text. The
+/// app reads nothing else from it.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Version(causal::Version);
 
@@ -89,8 +91,11 @@ impl Space {
     /// so objects with no change give the empty version.
     ///
     /// It covers the objects named, not those they link or reference, and
-    /// only the changes this copy holds. A change the copy holds but did
-    /// not fold, parked or rejected, counts for nothing. Each call walks
+    /// only the changes this copy holds and can read. A change the copy
+    /// holds but cannot read yet, parked because it needs a newer core or
+    /// rejected while it waits for its key, counts like one it has not
+    /// received, so another copy that reads it can give another version
+    /// until this one gets the upgrade or the key. Each call walks
     /// the space's log. A space this copy no longer holds is refused with
     /// `NotFound`.
     pub async fn version(&self, ids: &[ObjectId]) -> Result<Version, Error> {
@@ -104,10 +109,10 @@ impl Space {
     }
 
     /// How version `a` stands to version `b`, from the changes this copy
-    /// holds: two members that folded the same changes answer the same. A
-    /// copy that holds one of the changes it needs parked or rejected
-    /// answers `Unknown` until it folds it; it never answers otherwise
-    /// than a copy that folded it.
+    /// holds: two members that hold and can read the same changes answer
+    /// the same. A copy that holds one of the changes it needs but cannot
+    /// read it yet answers `Unknown` until it folds it; it never answers
+    /// otherwise than a copy that folded it.
     /// A version of another space is refused with `InvalidValue`, and a
     /// space this copy no longer holds with `NotFound`.
     pub async fn compare(&self, a: &Version, b: &Version) -> Result<Order, Error> {
