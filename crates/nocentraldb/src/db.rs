@@ -30,6 +30,7 @@ use ncdb_core::view::{Model, View};
 
 use crate::durability::Storage;
 use crate::error::{Error, ErrorCode, storage};
+use crate::handle::{Open, Shared};
 use crate::keys::{self, Keys, SecretStore, Secrets};
 use crate::space::Spaces;
 use crate::subscribe::Watcher;
@@ -42,7 +43,7 @@ use crate::options::Place;
 /// One member's copy of all its spaces on this device.
 #[derive(Clone)]
 pub struct Db {
-    pub(crate) inner: Arc<Mutex<Inner>>,
+    pub(crate) inner: Shared,
 }
 
 impl std::fmt::Debug for Db {
@@ -567,7 +568,7 @@ impl Db {
         ncdb_core::open_marks::mark("db.moving");
         Ok(Opened {
             db: Db {
-                inner: Arc::new(Mutex::new(inner)),
+                inner: Open::new(inner),
             },
             relay: options.relay,
             page: options.page,

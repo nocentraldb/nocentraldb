@@ -16,6 +16,7 @@ mod admission;
 mod auth;
 mod backoff;
 mod causal;
+mod close;
 mod codes;
 mod compacted;
 mod compacting;
