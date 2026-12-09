@@ -657,7 +657,6 @@ impl Opened {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     #[cfg(target_arch = "wasm32")]
