@@ -41,7 +41,7 @@ impl View {
         space: SpaceId,
         copies: &[AdHocCopy],
     ) -> Result<(), Error> {
-        let tx = self.conn.savepoint()?;
+        let tx = super::write::begin(&mut self.conn)?;
         {
             let mut insert = tx.prepare(
                 "INSERT INTO ad_hoc_copies (space_id, copy_id, source_space_id, source_id)
