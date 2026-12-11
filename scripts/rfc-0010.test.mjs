@@ -163,10 +163,16 @@ test("the options not taken still stand in the text", () => {
     ["24 words of the seed", /twenty-four words|24 words/i],
     ["base32 characters", /base32/],
     ["a recovery member", /recovery member/],
-    [
-      "a key backup at the relay",
-      /backup of the space keys|space keys at the relay/,
-    ],
+    // NOC-498 took the space-key backup at the relay, which RFC 0010 had
+    // not taken; its own options not taken stand in its place (NOC-501).
+    ["a backup of every space by default", /every space by default/],
+    ["a backup narrowed to onlyMember spaces", /Narrowing the backup/],
+    ["Argon2id's 2 GiB setting", /2 GiB/],
+    ["HKDF alone for the backup key", /Nor was HKDF alone/],
+    ["a random salt at the relay", /random salt kept at the relay/],
+    ["a backup of every generation", /Backing up every generation/],
+    ["a backup of the opt-in's generation only", /generation of the opt-in/],
+    ["a restored device that adds itself back", /add itself back/],
     ["no shared record", /no shared record/i],
     ["a relay mailbox", /mailbox/],
     ["a PAKE", /PAKE|password-authenticated/],
