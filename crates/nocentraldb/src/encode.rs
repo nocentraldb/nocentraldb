@@ -34,6 +34,9 @@ pub(crate) struct Site<'a> {
     pub(crate) name: &'a str,
     pub(crate) space: CoreSpaceId,
     pub(crate) author: MemberId,
+    /// The node names the field's vocabulary declares, when it is rich
+    /// text (RFC 0013, "The first content").
+    pub(crate) nodes: &'a std::collections::BTreeSet<String>,
 }
 
 impl Site<'_> {
@@ -299,7 +302,7 @@ impl Site<'_> {
         let mut nonce = [0u8; 8];
         getrandom::fill(&mut nonce).expect("the platform's secure random generator failed");
         let client = ncdb_core::rich_text::client_id(&self.author, &nonce);
-        let update = ncdb_core::rich_text::anchor::from_markdown(markdown, client)
+        let update = ncdb_core::rich_text::anchor::from_markdown(markdown, self.nodes, client)
             .ok_or_else(|| self.invalid())?;
         self.rich_text(field, state, &update, client, nonce)
     }

@@ -15,12 +15,17 @@ mod rich_text_support;
 #[allow(dead_code)]
 mod doc;
 
+use std::collections::BTreeSet;
+
 use ncdb_core::rich_text::anchor::from_markdown;
 use ncdb_core::rich_text::read::{Mention, markdown, mentions, tree};
 use ncdb_plugin::Data;
 use serde_json::Value as Json;
 
 use rich_text_support::harness::client;
+
+/// A vocabulary that declares no node.
+const NONE: BTreeSet<String> = BTreeSet::new();
 
 const TABLE: &str = include_str!("vectors/rich-text/from-markdown.json");
 
@@ -50,8 +55,12 @@ fn data(json: &Json) -> Data {
 fn every_case_of_the_table_reads_as_its_document() {
     for case in table("cases") {
         let name = case["name"].as_str().expect("a name");
-        let written = from_markdown(case["markdown"].as_str().expect("Markdown"), client(0))
-            .unwrap_or_else(|| panic!("{name}: refused"));
+        let written = from_markdown(
+            case["markdown"].as_str().expect("Markdown"),
+            &NONE,
+            client(0),
+        )
+        .unwrap_or_else(|| panic!("{name}: refused"));
         let state = doc::fold(&[written]);
         assert_eq!(tree(&state), data(&case["tree"]), "{name}");
         assert_eq!(
@@ -92,13 +101,13 @@ fn every_refused_case_of_the_table_writes_nothing() {
     for case in table("refused") {
         let name = case["name"].as_str().expect("a name");
         let markdown = case["markdown"].as_str().expect("Markdown");
-        assert_eq!(from_markdown(markdown, client(0)), None, "{name}");
+        assert_eq!(from_markdown(markdown, &NONE, client(0)), None, "{name}");
     }
 }
 
 #[test]
 fn the_document_is_written_under_the_client_id_given() {
-    let written = from_markdown("Hello.", client(3)).expect("written");
+    let written = from_markdown("Hello.", &NONE, client(3)).expect("written");
     let shape = ncdb_core::rich_text::update::read(&written).expect("an update");
     assert!(!shape.runs.is_empty());
     assert!(shape.runs.iter().all(|run| run.range.client == client(3)));

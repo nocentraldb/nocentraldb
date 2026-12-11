@@ -552,6 +552,7 @@ impl<'a> Transaction<'a> {
                 name,
                 space,
                 author,
+                nodes: self.model.nodes(collection, name),
             };
             let seal = sealed_for.get(&key).map(|id| (persons.key(*id), *id));
             operations.extend(site.encode(field, &state, intent, seal)?);

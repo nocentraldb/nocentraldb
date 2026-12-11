@@ -280,7 +280,13 @@ pub(crate) fn update(
     let written = inner
         .agent
         .versions
-        .edit(&version, &mut moved, &edit.edits, now)
+        .edit(
+            &version,
+            &mut moved,
+            inner.model.nodes(collection, field),
+            &edit.edits,
+            now,
+        )
         .map_err(refused)?;
     inner.agent.leases.insert(key.clone(), moved);
     inner.agent.fields.insert(version, (key, now));

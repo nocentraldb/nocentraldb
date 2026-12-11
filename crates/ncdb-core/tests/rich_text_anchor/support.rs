@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
+
 use ncdb_core::ids::{ObjectId, SpaceId};
 use ncdb_core::rich_text::anchor::{Anchored, Error, FieldKey, Reading, Versions, Written};
 use ncdb_core::rich_text::read::{markdown, tree};
@@ -24,6 +26,8 @@ pub const OBJECT: ObjectId = ObjectId([0x11; 16]);
 pub const LIMIT: u64 = 60_000;
 /// The clock of the reads and edits, in milliseconds.
 pub const NOW: u64 = 1_000_000;
+/// A vocabulary that declares no node.
+pub const NONE: BTreeSet<String> = BTreeSet::new();
 
 pub fn key() -> FieldKey {
     FieldKey {
@@ -181,6 +185,8 @@ pub fn holds(data: &Data, needle: &str) -> bool {
 pub struct Agent {
     pub versions: Versions,
     pub lease: Lease,
+    /// The node names the field's vocabulary declares.
+    pub nodes: BTreeSet<String>,
 }
 
 impl Agent {
@@ -188,6 +194,7 @@ impl Agent {
         Agent {
             versions: Versions::new(LIMIT),
             lease: lease(),
+            nodes: BTreeSet::new(),
         }
     }
 
@@ -197,7 +204,7 @@ impl Agent {
 
     pub fn edit(&mut self, reading: &Reading, edits: &[Anchored]) -> Result<Written, Error> {
         self.versions
-            .edit(&reading.version, &mut self.lease, edits, NOW)
+            .edit(&reading.version, &mut self.lease, &self.nodes, edits, NOW)
     }
 }
 

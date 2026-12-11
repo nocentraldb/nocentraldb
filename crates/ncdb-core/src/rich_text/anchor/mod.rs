@@ -39,7 +39,7 @@ mod parse;
 mod split;
 mod view;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 pub use first::from_markdown;
@@ -243,11 +243,13 @@ impl Versions {
         }
     }
 
-    /// Makes `edits`, in order, at `version` through `lease`, at `now`.
+    /// Makes `edits`, in order, at `version` through `lease`, at `now`;
+    /// `nodes` are the node names the field's vocabulary declares.
     pub fn edit(
         &mut self,
         version: &Version,
         lease: &mut Lease,
+        nodes: &BTreeSet<String>,
         edits: &[Anchored],
         now: u64,
     ) -> Result<Written, Error> {
@@ -281,7 +283,7 @@ impl Versions {
         }
         let mut updates = Vec::with_capacity(edits.len());
         for (k, edit) in edits.iter().enumerate() {
-            updates.push(apply::one(&doc, &root, k, edit)?);
+            updates.push(apply::one(&doc, &root, k, edit, nodes)?);
         }
         let update = yrs::merge_updates_v1(&updates).map_err(|_| Error::Unsupported { edit: 0 })?;
         let adds = super::update::read(&update)

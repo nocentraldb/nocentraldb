@@ -11,6 +11,8 @@
 //! replacement does not keep their tags, the edit is refused: the core
 //! would otherwise write more than the agent changed.
 
+use std::collections::BTreeSet;
+
 use yrs::types::xml::XmlFragment;
 use yrs::{Doc, ReadTxn, StateVector, Transact, XmlFragmentRef};
 
@@ -29,6 +31,7 @@ pub(super) fn one(
     root: &XmlFragmentRef,
     k: usize,
     edit: &Anchored,
+    nodes: &BTreeSet<String>,
 ) -> Result<Vec<u8>, Error> {
     let unsupported = Error::Unsupported { edit: k };
     let state = doc
@@ -62,26 +65,27 @@ pub(super) fn one(
             if !kept::same(markdown, &old_tags, &replaced, &new_tags) {
                 return Err(unsupported);
             }
-            let read_back = read(&kept::mask(markdown, &old_tags), &units).ok_or(unsupported)?;
+            let read_back =
+                read(&kept::mask(markdown, &old_tags), &units, nodes).ok_or(unsupported)?;
             if !blocks_eq(&held, &read_back.blocks) {
                 return Err(unsupported);
             }
             let quote = kept::masked(found.range.start - region.start, &old_tags)
                 ..kept::masked(found.range.end - region.start, &old_tags);
             split::mark(&mut touched, &read_back.offsets, &quote);
-            let new = read(&kept::mask(&replaced, &new_tags), &units).ok_or(unsupported)?;
+            let new = read(&kept::mask(&replaced, &new_tags), &units, nodes).ok_or(unsupported)?;
             let new = links(new, &read_back.ncdb, k)?;
             diff::blocks(&mut txn, root, &touched, &new, old[found.first].index)
                 .map_err(|_| unsupported)?;
         }
         Anchored::InsertAfter { quote, markdown } => {
             let found = found(&parts, quote, k)?;
-            let new = read(markdown, &[]).ok_or(unsupported)?;
+            let new = read(markdown, &[], nodes).ok_or(unsupported)?;
             let new = links(new, &[], k)?;
             write_blocks(&mut txn, root, found.last as u32 + 1, &new).map_err(|_| unsupported)?;
         }
         Anchored::Append { markdown } => {
-            let new = read(markdown, &[]).ok_or(unsupported)?;
+            let new = read(markdown, &[], nodes).ok_or(unsupported)?;
             let new = links(new, &[], k)?;
             let end = root.len(&txn);
             write_blocks(&mut txn, root, end, &new).map_err(|_| unsupported)?;

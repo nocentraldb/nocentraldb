@@ -9,7 +9,7 @@
 //! images and anything else the rendering never writes read as nothing:
 //! the edit is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
@@ -26,8 +26,8 @@ pub(super) fn options() -> Options {
 /// holds something the core does not write from Markdown or an `ncdb:`
 /// link that is no mention's form, such as one without both ids, so that
 /// a malformed mention is refused instead of written as a plain link.
-pub(super) fn parse_first(markdown: &str) -> Option<Vec<Block>> {
-    read(markdown, &[]).and_then(|read| read.ncdb.is_empty().then_some(read.blocks))
+pub(super) fn parse_first(markdown: &str, nodes: &BTreeSet<String>) -> Option<Vec<Block>> {
+    read(markdown, &[], nodes).and_then(|read| read.ncdb.is_empty().then_some(read.blocks))
 }
 
 /// What Markdown reads as: its blocks, and the destination of each
@@ -43,8 +43,10 @@ pub(super) struct Read {
 
 /// What `markdown` reads as, each sentinel in it the next of the kept tags
 /// `units`, or `None` when it holds something the core does not write from
-/// Markdown, or not one sentinel for each tag.
-pub(super) fn read(markdown: &str, units: &[Unit]) -> Option<Read> {
+/// Markdown, or not one sentinel for each tag. `nodes` are the node names
+/// the field's vocabulary declares.
+pub(super) fn read(markdown: &str, units: &[Unit], nodes: &BTreeSet<String>) -> Option<Read> {
+    let _ = nodes;
     let mut reader = Reader {
         frames: vec![Frame::blocks("doc", BTreeMap::new())],
         marks: Vec::new(),
