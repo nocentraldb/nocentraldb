@@ -11,7 +11,10 @@
 //! attribute the rendering does not show: the diff never touches them. A
 //! node or mark outside the vocabulary, which the rendering shows as an
 //! HTML tag, reads as opaque; in the blocks a quote touches, it reads as
-//! kept ([`super::kept`]) when the replacement keeps its tag as it is.
+//! kept ([`super::kept`]) when the replacement keeps its tag as it is. A
+//! block node the field's vocabulary declares, without content or
+//! attributes, reads as itself ([`writable`]), so an edit adds, moves and
+//! drops it as it does a rule (NOC-903).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -102,6 +105,21 @@ const CONTAINERS: [&str; 10] = [
     "tableHeader",
     "tableCell",
 ];
+
+/// The node names the Markdown rendering writes in their own forms; any
+/// other node reads as a tag.
+const RENDERED: [&str; 4] = ["horizontalRule", "hardBreak", "mention", "ncFile"];
+
+/// Whether an empty block tag named `name` is written as its node: the
+/// field's vocabulary, `nodes`, declares the name, and the rendering
+/// writes a node of that name as a tag (RFC 0013, "The first content",
+/// "Parts outside the vocabulary"; NOC-903).
+pub(super) fn writable(name: &str, nodes: &BTreeSet<String>) -> bool {
+    nodes.contains(name)
+        && !TEXTBLOCKS.contains(&name)
+        && !CONTAINERS.contains(&name)
+        && !RENDERED.contains(&name)
+}
 
 impl Block {
     /// Whether the Markdown loses this block: an empty paragraph among
@@ -222,18 +240,28 @@ pub(super) enum At {
 
 /// The blocks of the document's root, or `None` when the root holds
 /// something other than elements, which TipTap never writes there.
-pub(super) fn root<T: ReadTxn>(txn: &T, root: &impl XmlFragment) -> Option<Vec<Old>> {
+/// `nodes` are the node names the field's vocabulary declares.
+pub(super) fn root<T: ReadTxn>(
+    txn: &T,
+    root: &impl XmlFragment,
+    nodes: &BTreeSet<String>,
+) -> Option<Vec<Old>> {
     let mut out = Vec::new();
     for (index, child) in root.children(txn).enumerate() {
         let XmlOut::Element(element) = child else {
             return None;
         };
-        out.push(element_of(txn, element, index as u32));
+        out.push(element_of(txn, element, index as u32, nodes));
     }
     Some(out)
 }
 
-fn element_of<T: ReadTxn>(txn: &T, element: XmlElementRef, index: u32) -> Old {
+fn element_of<T: ReadTxn>(
+    txn: &T,
+    element: XmlElementRef,
+    index: u32,
+    nodes: &BTreeSet<String>,
+) -> Old {
     let name = element.tag().to_string();
     let mut old = Old {
         block: Block {
@@ -262,15 +290,16 @@ fn element_of<T: ReadTxn>(txn: &T, element: XmlElementRef, index: u32) -> Old {
             let XmlOut::Element(child) = child else {
                 return old;
             };
-            let child = element_of(txn, child, index as u32);
+            let child = element_of(txn, child, index as u32, nodes);
             if !(drops_empty(&name) && child.block.invisible()) {
                 children.push(child);
             }
         }
         old.block.content = Content::Blocks(children.iter().map(|c| c.block.clone()).collect());
         old.children = children;
-    } else if matches!(name.as_str(), "horizontalRule" | "hardBreak" | "mention")
-        && element.len(txn) == 0
+    } else if element.len(txn) == 0
+        && (matches!(name.as_str(), "horizontalRule" | "hardBreak" | "mention")
+            || (writable(&name, nodes) && element.attributes(txn).next().is_none()))
     {
         old.block.content = Content::Leaf;
     }
@@ -384,7 +413,9 @@ fn inline<T: ReadTxn>(txn: &T, element: &XmlElementRef, code: bool) -> (Vec<Atom
                 }
             }
             XmlOut::Element(inner) => {
-                let old = element_of(txn, inner, child);
+                // Only a block is written as its tag: an inline node of
+                // a declared name stays opaque.
+                let old = element_of(txn, inner, child, &BTreeSet::new());
                 let leaf = matches!(old.block.content, Content::Leaf)
                     && matches!(old.block.name.as_str(), "hardBreak" | "mention");
                 match leaf && !code {
