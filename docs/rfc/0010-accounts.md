@@ -284,9 +284,9 @@ sealed key: the 32-byte space key of that generation, sealed with HPKE in base m
             to the backup key, with
             info = "nocentraldb/space-backup" || space id (16 bytes) ||
                    generation id (8 bytes, big-endian) || identity (32 bytes)
-            bytes: the X-Wing encapsulated key (1,120 bytes), then the ciphertext
-                   of the space key and its tag (48 bytes), as RFC 0019 lays out
-                   its sealed request
+            bytes: the X-Wing encapsulated key (1,120 bytes) first, then the
+                   ciphertext of the space key and its tag (48 bytes), in the
+                   order RFC 0019 uses for its sealed request
 ```
 
 **A rotation updates it.** When a device of the account that is a member of a backed-up space learns a newer generation, it writes the backup again for the new heads. Removing the account's last member from the space removes the backup at the relay. Backing up every generation was not taken: the backup would grow with each rotation, for keys the key chain already holds. Nor was backing up only the generation of the opt-in, which would stop opening the space at its first removal.
@@ -401,6 +401,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 - **2026-12-09 · A recovered device reads a backed-up space only, shows it as `restored` with no role, and writes there once an admin adds it.** ([decision](../../factory/decisions/2026-12-09-NOC-816-a-recovered-device-reads-a-backed-up-space-only-shows-it-as-restored-and-writes-once-an-admin-adds-it.md))
 - **2026-12-09 · A space-key backup is a canonical CBOR map signed under "nocentraldb/space-backup", and each sealed key's `info` binds its space, generation and identity.** ([decision](../../factory/decisions/2026-12-09-NOC-816-a-space-key-backup-is-a-signed-canonical-cbor-map-and-each-sealed-key-binds-its-space-generation-and-identity.md))
 - **2026-12-09 · An account is not a person, and no directory finds an account by name, address or phone number.** ([decision](../../factory/decisions/2026-12-09-NOC-816-rfc-0010-states-that-an-account-is-not-a-person.md); [decision](../../factory/decisions/2026-12-09-NOC-816-rfc-0010-states-that-no-directory-finds-an-account-by-name-address-or-phone-number.md))
+- **2026-12-11 · A sealed key in the space-key backup is the X-Wing encapsulated key followed by the ciphertext and tag, in RFC 0019's order.** ([decision](../../factory/decisions/2026-12-11-NOC-904-a-sealed-key-in-the-space-key-backup-is-the-x-wing-encapsulated-key-followed-by-the-ciphertext-and-tag.md))
 
 ## History
 
