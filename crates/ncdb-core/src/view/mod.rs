@@ -47,6 +47,7 @@ mod rebuild;
 mod receive_changes;
 mod refold;
 mod relay;
+mod relay_elsewhere;
 #[cfg(ncdb_rich_text)]
 mod rich_text_fold;
 #[cfg(ncdb_rich_text)]
@@ -118,6 +119,10 @@ pub struct View {
     /// local position up to which the relay confirmed or refused every
     /// change of the space (NOC-819). A space missing here starts at 0.
     unconfirmed_after: BTreeMap<SpaceId, u64>,
+    /// SQLite's data version when the view last read the relay's answers
+    /// that other connections to its file committed (NOC-913); none
+    /// before the first read.
+    answers_seen_at: Option<i64>,
 }
 
 impl fmt::Debug for View {
@@ -339,6 +344,7 @@ impl View {
             fold_work: FoldWork::default(),
             kept: kept::Kept::default(),
             unconfirmed_after: BTreeMap::new(),
+            answers_seen_at: None,
         })
     }
 

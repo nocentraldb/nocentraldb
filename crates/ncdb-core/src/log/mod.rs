@@ -368,6 +368,25 @@ impl Log {
         true
     }
 
+    /// The changes of the log the relay has neither confirmed nor
+    /// refused, as far as the log knows, in local order. None when every
+    /// author's count of unconfirmed changes is 0, so a log that waits for
+    /// no answer walks nothing.
+    pub fn unanswered(&self) -> Vec<ChangeId> {
+        if self
+            .relay_counts
+            .values()
+            .all(|counts| counts.unconfirmed == 0)
+        {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .filter(|entry| !entry.confirmed && entry.refusal.is_none())
+            .map(|entry| entry.id)
+            .collect()
+    }
+
     /// Records when the member wrote a change the log holds, in
     /// milliseconds since the Unix epoch. Returns `false`, and records
     /// nothing, when the log does not hold the change.
