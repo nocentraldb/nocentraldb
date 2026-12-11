@@ -78,15 +78,6 @@ impl Model {
             if !personal.is_empty() {
                 model.personal.insert(name.clone(), personal);
             }
-            let nodes: BTreeMap<String, BTreeSet<String>> = collection
-                .fields
-                .iter()
-                .filter(|(_, f)| !f.vocabulary.nodes.is_empty())
-                .map(|(field, f)| (field.clone(), f.vocabulary.nodes.clone()))
-                .collect();
-            if !nodes.is_empty() {
-                model.nodes.insert(name.clone(), nodes);
-            }
             for (index, i) in &collection.indexes {
                 let keys = i
                     .fields

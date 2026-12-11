@@ -17,7 +17,7 @@ mod doc;
 
 use std::collections::BTreeSet;
 
-use ncdb_core::rich_text::anchor::from_markdown;
+use ncdb_core::rich_text::anchor::from_markdown_with as from_markdown;
 use ncdb_core::rich_text::read::{markdown, tree};
 
 use doc::{N, el, p, s, t};

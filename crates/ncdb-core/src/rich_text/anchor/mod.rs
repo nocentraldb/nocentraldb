@@ -42,7 +42,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-pub use first::from_markdown;
+pub use first::{from_markdown, from_markdown_with};
 
 use yrs::updates::decoder::Decode;
 use yrs::{ClientID, Doc, OffsetKind, Options, ReadTxn, Transact, Update};
@@ -243,9 +243,22 @@ impl Versions {
         }
     }
 
+    /// Makes `edits`, in order, at `version` through `lease`, at `now`, in
+    /// a field whose vocabulary declares no node: [`Versions::edit_with`]
+    /// with none.
+    pub fn edit(
+        &mut self,
+        version: &Version,
+        lease: &mut Lease,
+        edits: &[Anchored],
+        now: u64,
+    ) -> Result<Written, Error> {
+        self.edit_with(version, lease, &BTreeSet::new(), edits, now)
+    }
+
     /// Makes `edits`, in order, at `version` through `lease`, at `now`;
     /// `nodes` are the node names the field's vocabulary declares.
-    pub fn edit(
+    pub fn edit_with(
         &mut self,
         version: &Version,
         lease: &mut Lease,

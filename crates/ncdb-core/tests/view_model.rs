@@ -72,8 +72,6 @@ fn the_view_model_holds_the_model_id_version_collections_fields_and_indexes_of_t
         reserved: None,
         // Nor has it an edge collection (RFC 0018, "`nc.edge`").
         edges: Default::default(),
-        // Nor a rich-text field with a vocabulary (RFC 0013).
-        nodes: Default::default(),
         indexes: vec![
             index("project", "byName", &[("name", Ascending)], 0),
             index("task", "byName", &[("title", Ascending)], 0),

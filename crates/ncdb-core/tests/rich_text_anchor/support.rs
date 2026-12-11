@@ -26,8 +26,6 @@ pub const OBJECT: ObjectId = ObjectId([0x11; 16]);
 pub const LIMIT: u64 = 60_000;
 /// The clock of the reads and edits, in milliseconds.
 pub const NOW: u64 = 1_000_000;
-/// A vocabulary that declares no node.
-pub const NONE: BTreeSet<String> = BTreeSet::new();
 
 pub fn key() -> FieldKey {
     FieldKey {
@@ -204,7 +202,7 @@ impl Agent {
 
     pub fn edit(&mut self, reading: &Reading, edits: &[Anchored]) -> Result<Written, Error> {
         self.versions
-            .edit(&reading.version, &mut self.lease, &self.nodes, edits, NOW)
+            .edit_with(&reading.version, &mut self.lease, &self.nodes, edits, NOW)
     }
 }
 

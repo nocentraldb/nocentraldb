@@ -7,7 +7,7 @@
 //! through [`Model::from_lock`]. It is a working name of the core, not the
 //! SDK's API.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ncdb_plugin::{Data, ErasedField, Outcome, WriteError, Written};
@@ -58,12 +58,6 @@ pub struct Model {
     /// `edge` in the lock (RFC 0018, "`nc.edge`"): the SDK derives an edge's id from
     /// its ends and refuses an update of an end.
     pub edges: BTreeMap<String, [String; 2]>,
-    /// The node names each rich-text field's vocabulary declares, by
-    /// collection and field, for the fields that declare one: a first
-    /// document and an anchored edit write an empty block tag of such a
-    /// name as that node (RFC 0013, "The first content", "Parts outside
-    /// the vocabulary").
-    pub nodes: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
 }
 
 /// What the view keeps of a shipped model besides its collections.
@@ -314,16 +308,6 @@ impl Model {
             .edges
             .retain(|collection, _| app.edges.contains_key(collection));
         model
-    }
-
-    /// The node names the vocabulary of the field `name` of `collection`
-    /// declares; none for a field that declares no vocabulary.
-    pub fn nodes(&self, collection: &str, name: &str) -> &BTreeSet<String> {
-        static NONE: BTreeSet<String> = BTreeSet::new();
-        self.nodes
-            .get(collection)
-            .and_then(|fields| fields.get(name))
-            .unwrap_or(&NONE)
     }
 
     /// Whom the field `name` of `collection` is about, if it is personal.

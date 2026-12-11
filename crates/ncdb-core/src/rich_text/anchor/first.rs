@@ -12,13 +12,25 @@ use super::diff::write_blocks;
 use super::parse::parse_first;
 
 /// The document `markdown` reads as, written into an empty document under
+/// the client id `client`, as one Yjs update in encoding v1, for a field
+/// whose vocabulary declares no node: [`from_markdown_with`] with none.
+pub fn from_markdown(markdown: &str, client: u64) -> Option<Vec<u8>> {
+    from_markdown_with(markdown, &BTreeSet::new(), client)
+}
+
+/// The document `markdown` reads as, written into an empty document under
 /// the client id `client`, as one Yjs update in encoding v1, where `nodes`
 /// are the node names the field's vocabulary declares; `None` when
 /// the Markdown holds something the core does not write from Markdown,
-/// such as HTML, an image or an `ncdb:` link that is no mention's form
-/// `[@](ncdb:<space id>/<object id>)`. The caller writes it as an operation 5 into
-/// a field that holds no content.
-pub fn from_markdown(markdown: &str, nodes: &BTreeSet<String>, client: u64) -> Option<Vec<u8>> {
+/// such as HTML other than an empty block tag of a name `nodes` declares,
+/// an image or an `ncdb:` link that is no mention's form
+/// `[@](ncdb:<space id>/<object id>)`. The caller writes it as an
+/// operation 5 into a field that holds no content.
+pub fn from_markdown_with(
+    markdown: &str,
+    nodes: &BTreeSet<String>,
+    client: u64,
+) -> Option<Vec<u8>> {
     let blocks = parse_first(markdown, nodes)?;
     let doc = Doc::with_options(Options {
         client_id: ClientID::new(client),

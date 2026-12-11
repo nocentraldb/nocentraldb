@@ -283,10 +283,10 @@ pub(crate) fn update(
     let written = inner
         .agent
         .versions
-        .edit(
+        .edit_with(
             &version,
             &mut moved,
-            inner.model.nodes(collection, field),
+            inner.vocabularies.nodes(collection, field),
             &edit.edits,
             now,
         )

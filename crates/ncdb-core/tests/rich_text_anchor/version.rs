@@ -9,7 +9,7 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 use ncdb_core::rich_text::anchor::{Error, Version, Versions};
 
 use crate::doc::{p, t};
-use crate::support::{Field, LIMIT, NONE, NOW, key, lease, replace};
+use crate::support::{Field, LIMIT, NOW, key, lease, replace};
 
 fn field() -> Field {
     Field::new(vec![p(vec![t("We ship on Friday.")])])
@@ -37,7 +37,6 @@ fn a_version_is_held_until_its_time_limit_passes_after_its_last_use() {
         .edit(
             &reading.version,
             &mut lease,
-            &NONE,
             &[replace("Friday", "Monday")],
             NOW + LIMIT - 1,
         )
@@ -49,7 +48,6 @@ fn a_version_is_held_until_its_time_limit_passes_after_its_last_use() {
         .edit(
             &reading.version,
             &mut lease,
-            &NONE,
             &[replace("Monday", "Tuesday")],
             NOW + 2 * LIMIT - 2,
         )
@@ -59,7 +57,6 @@ fn a_version_is_held_until_its_time_limit_passes_after_its_last_use() {
         versions.edit(
             &reading.version,
             &mut lease,
-            &NONE,
             &[replace("Tuesday", "Wednesday")],
             NOW + 3 * LIMIT - 2
         ),
@@ -77,7 +74,6 @@ fn a_refused_edit_does_not_hold_the_version_longer() {
         versions.edit(
             &reading.version,
             &mut lease,
-            &NONE,
             &[replace("Saturday", "Sunday")],
             NOW + LIMIT - 1,
         ),
@@ -87,7 +83,6 @@ fn a_refused_edit_does_not_hold_the_version_longer() {
         versions.edit(
             &reading.version,
             &mut lease,
-            &NONE,
             &[replace("Friday", "Monday")],
             NOW + LIMIT
         ),
@@ -99,13 +94,7 @@ fn a_refused_edit_does_not_hold_the_version_longer() {
 fn a_version_the_cache_never_held_is_unknown() {
     let mut versions = Versions::new(LIMIT);
     assert_eq!(
-        versions.edit(
-            &Version([1; 16]),
-            &mut lease(),
-            &NONE,
-            &[replace("a", "b")],
-            NOW
-        ),
+        versions.edit(&Version([1; 16]), &mut lease(), &[replace("a", "b")], NOW),
         Err(Error::VersionUnknown)
     );
 }

@@ -139,6 +139,7 @@ mod texts;
 mod tx;
 mod value;
 mod view_report;
+mod vocabulary;
 
 pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
