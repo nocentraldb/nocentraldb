@@ -5,17 +5,21 @@
 //! as a mention, its scheme in any case; any other `ncdb:` link is refused,
 //! in a first document (NOC-536, NOC-612) and where an edit writes it
 //! (NOC-574). A tag the edit keeps reads as the sentinel of
-//! [`super::kept`], and as that tag's atoms or block; any other HTML,
-//! images and anything else the rendering never writes read as nothing:
-//! the edit is refused.
+//! [`super::kept`], and as that tag's atoms or block. An empty block tag
+//! in the form the rendering writes for a node without content or
+//! attributes, `<name></name>`, reads as that node where a block may
+//! stand, when the field's vocabulary declares the name and the rendering
+//! writes a node of that name as a tag (NOC-903); inline, in a heading or
+//! in a table cell it is refused. Any other HTML, images and anything else
+//! the rendering never writes read as nothing: the edit is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 use super::kept::{SENTINEL, Unit};
-use super::view::{Atom, Block, Content, Mark, drops_empty, is_id};
+use super::view::{Atom, Block, Content, Mark, drops_empty, is_id, writable};
 
 /// The Markdown extensions the rendering writes.
 pub(super) fn options() -> Options {
@@ -26,8 +30,8 @@ pub(super) fn options() -> Options {
 /// holds something the core does not write from Markdown or an `ncdb:`
 /// link that is no mention's form, such as one without both ids, so that
 /// a malformed mention is refused instead of written as a plain link.
-pub(super) fn parse_first(markdown: &str) -> Option<Vec<Block>> {
-    read(markdown, &[]).and_then(|read| read.ncdb.is_empty().then_some(read.blocks))
+pub(super) fn parse_first(markdown: &str, nodes: &BTreeSet<String>) -> Option<Vec<Block>> {
+    read(markdown, &[], nodes).and_then(|read| read.ncdb.is_empty().then_some(read.blocks))
 }
 
 /// What Markdown reads as: its blocks, and the destination of each
@@ -43,9 +47,14 @@ pub(super) struct Read {
 
 /// What `markdown` reads as, each sentinel in it the next of the kept tags
 /// `units`, or `None` when it holds something the core does not write from
-/// Markdown, or not one sentinel for each tag.
-pub(super) fn read(markdown: &str, units: &[Unit]) -> Option<Read> {
+/// Markdown, or not one sentinel for each tag. `nodes` are the node names
+/// the field's vocabulary declares.
+pub(super) fn read(markdown: &str, units: &[Unit], nodes: &BTreeSet<String>) -> Option<Read> {
     let mut reader = Reader {
+        nodes,
+        tag: None,
+        html: None,
+        refused: false,
         frames: vec![Frame::blocks("doc", BTreeMap::new())],
         marks: Vec::new(),
         links: Vec::new(),
@@ -61,7 +70,7 @@ pub(super) fn read(markdown: &str, units: &[Unit]) -> Option<Read> {
         reader.event(event, &markdown[range.clone()], range)?;
     }
     reader.close_implicit();
-    if reader.next != units.len() {
+    if reader.next != units.len() || reader.refused || reader.tag.is_some() {
         return None;
     }
     let root = reader.frames.pop()?;
@@ -124,7 +133,15 @@ impl Frame {
     }
 }
 
-struct Reader {
+struct Reader<'a> {
+    /// The node names the field's vocabulary declares.
+    nodes: &'a BTreeSet<String>,
+    /// The name of an empty block tag opened inline and not closed yet.
+    tag: Option<String>,
+    /// The text of the HTML block being read.
+    html: Option<String>,
+    /// Whether a node of an empty block tag stands where no block may.
+    refused: bool,
     frames: Vec<Frame>,
     marks: Vec<Mark>,
     /// For each open link, its destination and where its text starts.
@@ -150,9 +167,15 @@ fn places(text: &str, source: &str, start: usize) -> Vec<usize> {
         .collect()
 }
 
-impl Reader {
+impl Reader<'_> {
     fn event(&mut self, event: Event<'_>, source: &str, range: Range<usize>) -> Option<()> {
+        // An empty block tag holds nothing between its two tags.
+        if self.tag.is_some() && !matches!(event, Event::InlineHtml(_)) {
+            return None;
+        }
         match event {
+            Event::InlineHtml(html) => self.inline_html(&html)?,
+            Event::Html(html) => self.html.as_mut()?.push_str(&html),
             Event::Start(tag) => self.start(tag)?,
             Event::End(tag) => self.end(tag)?,
             Event::Text(text) => {
@@ -239,6 +262,7 @@ impl Reader {
                 self.open(Frame::blocks(name, none()));
                 self.frames.push(Frame::inline("paragraph", none(), true));
             }
+            Tag::HtmlBlock => self.html = Some(String::new()),
             Tag::Emphasis => self.marks.push(Mark::Italic),
             Tag::Strong => self.marks.push(Mark::Bold),
             Tag::Strikethrough => self.marks.push(Mark::Strike),
@@ -279,6 +303,11 @@ impl Reader {
                     self.offsets.pop();
                 }
                 self.push_block(frame.block());
+            }
+            TagEnd::HtmlBlock => {
+                let html = self.html.take()?;
+                let name = empty_tag(html.trim()).filter(|name| writable(name, self.nodes))?;
+                self.push_block(leaf(name, BTreeMap::new()));
             }
             TagEnd::TableHead => {
                 self.header = false;
@@ -381,6 +410,7 @@ impl Reader {
     fn push_block(&mut self, block: Block) {
         self.close_implicit();
         let block = self.kept_block(block);
+        let block = self.node_block(block);
         let top = self.frames.last_mut().expect("the root frame stays");
         let drops = drops_empty(&top.name);
         match &mut top.kind {
@@ -417,7 +447,52 @@ fn is_ncdb(href: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("ncdb:"))
 }
 
-impl Reader {
+impl Reader<'_> {
+    /// An inline HTML tag: the opening or the closing tag of an empty
+    /// block tag of a declared name; anything else is refused.
+    fn inline_html(&mut self, html: &str) -> Option<()> {
+        match self.tag.take() {
+            None => {
+                let name = html.strip_prefix('<')?.strip_suffix('>')?;
+                if !(is_name(name) && writable(name, self.nodes)) {
+                    return None;
+                }
+                self.tag = Some(name.to_owned());
+            }
+            Some(name) => {
+                if html != format!("</{name}>") {
+                    return None;
+                }
+                self.push_atom(Atom::Node(leaf(&name, BTreeMap::new())));
+            }
+        }
+        Some(())
+    }
+
+    /// A paragraph that holds only the node of an empty block tag reads as
+    /// that node, except in a table cell, whose paragraph reads on one
+    /// line; such a node anywhere else is refused.
+    fn node_block(&mut self, block: Block) -> Block {
+        let Content::Inline(atoms) = &block.content else {
+            return block;
+        };
+        let tag = |atom: &Atom| matches!(atom, Atom::Node(node) if !is_inline_node(&node.name));
+        if !atoms.iter().any(tag) {
+            return block;
+        }
+        let cell = matches!(self.top().name.as_str(), "tableCell" | "tableHeader");
+        if block.name == "paragraph"
+            && !cell
+            && let [Atom::Node(node)] = atoms.as_slice()
+        {
+            // The node holds no atom: the paragraph's one atom goes.
+            self.offsets.pop();
+            return node.clone();
+        }
+        self.refused = true;
+        block
+    }
+
     /// A paragraph that holds only a kept tag that is a whole block reads
     /// as that block.
     fn kept_block(&self, block: Block) -> Block {
@@ -434,6 +509,26 @@ impl Reader {
         }
         block
     }
+}
+
+/// The name of `element` when it is an empty tag, `<name></name>`.
+pub(super) fn empty_tag(element: &str) -> Option<&str> {
+    let rest = element.strip_prefix('<')?;
+    let end = rest.find('>')?;
+    let name = &rest[..end];
+    (is_name(name) && rest[end..] == format!("></{name}>")).then_some(name)
+}
+
+/// Whether `name` is a tag name as CommonMark reads one: an ASCII letter,
+/// then ASCII letters, digits and hyphens.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Whether a node of `name` is one the Markdown writes inline.
+fn is_inline_node(name: &str) -> bool {
+    matches!(name, "hardBreak" | "mention")
 }
 
 fn leaf(name: &str, attrs: BTreeMap<&'static str, String>) -> Block {
