@@ -114,6 +114,14 @@ async fn a_second_pairing_adds_the_space_a_first_one_failed_on() {
     crate::account::create(&mut crate::db::lock(&laptop.inner)).unwrap();
     let spaces = administered(&laptop);
     assert_eq!(spaces.len(), 3);
+    // The relay is cut off once it confirmed the spaces, so that no
+    // `added` of it lifts the stop below while the test pairs.
+    synced(&laptop).await;
+    relay.proxy.cut();
+    eventually("the laptop lost the relay", || {
+        laptop.sync().current().connection != crate::sync::Connection::Connected
+    })
+    .await;
     let last = *spaces.last().unwrap();
     let stop = |stopped: bool| {
         let mut inner = crate::db::lock(&laptop.inner);
