@@ -120,3 +120,20 @@ async fn a_sync_started_after_another_handle_confirmed_counts_the_confirmation()
         round(&relay, &dir, &a, &space, &beside).await;
     }
 }
+
+/// nexus-flow's repro (NXS-320): the first handle creates a space, and a
+/// second handle that syncs opens at once, while the first pushes it. The
+/// confirmation can land after the second handle's view read the log and
+/// before its sync loaded the cursors; the stall then lasts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handle_opened_while_another_pushes_counts_the_confirmations() {
+    let relay = LocalRelay::start().await;
+    let dir = TempDir::new();
+    let a = open_at(&dir, Some(&relay.url())).await;
+    synced(&a).await;
+    for _ in 0..20 {
+        a.spaces().create().await.unwrap();
+        let b = open_at(&dir, Some(&relay.url())).await;
+        synced(&b).await;
+    }
+}
