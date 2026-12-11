@@ -47,6 +47,7 @@ mod moves;
 mod network_back;
 mod newest_model;
 mod origin;
+mod pair_again;
 mod pairing;
 mod pairing_mailbox;
 mod pairing_mailbox_lapse;

@@ -78,6 +78,15 @@ impl Account<'_> {
     /// waiting to be paired itself, is refused with `NotAllowed`, as is an
     /// invitation whose member already has an account; an invitation that
     /// asks to be paired as the other kind is `InvalidValue`.
+    ///
+    /// Pairing the same member again, when its answer was lost or a space
+    /// failed, counts each space where the member already is a member
+    /// under a certificate of this account's key as done, adds it to the
+    /// spaces it is still missing from and returns a fresh answer; `added`
+    /// lists only the spaces this call added. A member of one of the
+    /// spaces under another account's certificate is refused with
+    /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
+    /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
         let (answer, certified, plan) = {
             let mut inner = self.db.lock();
@@ -135,6 +144,7 @@ impl Account<'_> {
                     crate::texts::error::PAIRED_AS_OTHER_KIND,
                 ));
             }
+            let account_key = key.verifying_key().to_bytes();
             let answer = core::PairingAnswer::build(key, statement, &invitation.key, kind, old)
                 .map_err(|_| {
                     Error::new(
@@ -159,7 +169,9 @@ impl Account<'_> {
                     // an admitted space (NOC-283).
                     crate::account::create(&mut inner)?;
                     crate::account::reconcile(&mut inner)?;
-                    spaces_to_join(&inner)?
+                    let mut plan = spaces_to_join(&inner)?;
+                    plan.add = missing(&inner, plan.add, &invitation.key, account_key, kind)?;
+                    plan
                 }
                 MemberKind::Agent | MemberKind::SubAgent => Plan::default(),
             };
@@ -363,6 +375,40 @@ fn spaces_to_join(inner: &Inner) -> Result<Plan, Error> {
     plan.ask_admins.sort();
     plan.ask_admins.dedup();
     Ok(plan)
+}
+
+/// The spaces of `add` the member of `key` is still missing from. A
+/// space where it is a member under a certificate of this account's key
+/// `account_key`, of the kind it is paired as, is done; one where it is a
+/// member under any other certificate refuses the whole pairing with
+/// `AlreadyMember`, before any space is added (RFC 0010, "Adding a device
+/// or an agent to an account"; NOC-907).
+fn missing(
+    inner: &Inner,
+    add: Vec<(SpaceId, bool)>,
+    key: &ncdb_core::keys::MemberPublicKey,
+    account_key: [u8; 32],
+    kind: MemberKind,
+) -> Result<Vec<(SpaceId, bool)>, Error> {
+    let mut missing = Vec::with_capacity(add.len());
+    for (space, app) in add {
+        let resolved = inner.spaces[&space.0].checks.resolved();
+        match resolved.member(key.id()) {
+            Some(state) if state.role.is_some() => {
+                let ours = state.certificate.account_key == account_key
+                    && state.certificate.kind == kind
+                    && state.key == *key;
+                if !ours {
+                    return Err(Error::new(
+                        ErrorCode::AlreadyMember,
+                        crate::texts::error::ALREADY_MEMBER,
+                    ));
+                }
+            }
+            _ => missing.push((space, app)),
+        }
+    }
+    Ok(missing)
 }
 
 impl PairKind {
