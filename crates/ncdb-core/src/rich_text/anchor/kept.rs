@@ -12,13 +12,18 @@
 //! on a kept tag, so the edit leaves the element, its attributes and what
 //! it holds untouched. An edit that drops, changes, adds or moves a tag
 //! keeps the tags apart, and is refused.
+//!
+//! An empty block tag of a name the field's vocabulary declares, which
+//! stands alone as a block, is no kept tag: the parser reads it as its
+//! node, and an edit adds, moves or drops it (NOC-903).
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
-use super::parse::options;
-use super::view::{Atom, Content, Old};
+use super::parse::{empty_tag, options};
+use super::view::{Atom, Content, Old, writable};
 
 /// The character a tag reads as in the Markdown the parser reads back.
 pub(super) const SENTINEL: char = '\u{FDD0}';
@@ -32,15 +37,20 @@ pub(super) enum Unit {
 }
 
 /// The ranges of the tags of `markdown`, in order, or `None` when its HTML
-/// is not whole elements, or it holds the sentinel.
-pub(super) fn tags(markdown: &str) -> Option<Vec<Range<usize>>> {
+/// is not whole elements, or it holds the sentinel. An empty block tag of
+/// a name `nodes` declares, alone as a block, is none ([`node_block`]).
+pub(super) fn tags(markdown: &str, nodes: &BTreeSet<String>) -> Option<Vec<Range<usize>>> {
     if markdown.contains(SENTINEL) {
         return None;
     }
+    let events: Vec<(Event<'_>, Range<usize>)> = Parser::new_ext(markdown, options())
+        .into_offset_iter()
+        .collect();
     let mut out: Vec<Range<usize>> = Vec::new();
     let mut open: Vec<&str> = Vec::new();
     let mut start = 0;
-    for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
+    let mut opened = 0;
+    for (i, (event, range)) in events.iter().enumerate() {
         let (Event::Html(_) | Event::InlineHtml(_)) = event else {
             continue;
         };
@@ -61,12 +71,16 @@ pub(super) fn tags(markdown: &str) -> Option<Vec<Range<usize>>> {
             } else {
                 if open.is_empty() {
                     start = range.start + at;
+                    opened = i;
                 }
                 open.push(name);
             }
             at += len;
             if closing && open.is_empty() {
                 let end = range.start + at;
+                if node_block(&markdown[start..end], &events, opened, i, nodes) {
+                    continue;
+                }
                 match out.last_mut() {
                     Some(last) if last.end == start => last.end = end,
                     _ => out.push(start..end),
@@ -75,6 +89,44 @@ pub(super) fn tags(markdown: &str) -> Option<Vec<Range<usize>>> {
         }
     }
     open.is_empty().then_some(out)
+}
+
+/// Whether `element`, which events `opened` to `closed` of `events` hold,
+/// is an empty block tag of a name `nodes` declares, alone as a block: an
+/// HTML block of its own, or the whole of a paragraph or a list item's
+/// text. The parser reads exactly such a tag as its node.
+fn node_block(
+    element: &str,
+    events: &[(Event<'_>, Range<usize>)],
+    opened: usize,
+    closed: usize,
+    nodes: &BTreeSet<String>,
+) -> bool {
+    if !empty_tag(element).is_some_and(|name| writable(name, nodes)) {
+        return false;
+    }
+    let before = opened.checked_sub(1).map(|k| &events[k].0);
+    let after = events.get(closed + 1).map(|(event, _)| event);
+    match &events[opened].0 {
+        Event::Html(html) => {
+            opened == closed
+                && html.trim() == element
+                && matches!(before, Some(Event::Start(Tag::HtmlBlock)))
+                && matches!(after, Some(Event::End(TagEnd::HtmlBlock)))
+        }
+        Event::InlineHtml(_) => {
+            closed == opened + 1
+                && matches!(
+                    before,
+                    Some(Event::Start(Tag::Paragraph | Tag::Item) | Event::TaskListMarker(_))
+                )
+                && matches!(
+                    after,
+                    Some(Event::End(TagEnd::Paragraph | TagEnd::Item) | Event::Start(Tag::List(_)))
+                )
+        }
+        _ => false,
+    }
 }
 
 /// The tag `source` starts with: its name, whether it closes, and its

@@ -39,7 +39,7 @@ pub(super) fn one(
         .encode_state_as_update_v1(&StateVector::default());
     let parts = Parts::new(read::parts(&state));
     let mut txn = doc.transact_mut();
-    let old = view::root(&txn, root).ok_or(unsupported)?;
+    let old = view::root(&txn, root, nodes).ok_or(unsupported)?;
     if old.len() != parts.spans.len() {
         return Err(unsupported);
     }
@@ -60,8 +60,8 @@ pub(super) fn one(
                 .collect();
             let units = kept::keep(&mut touched);
             let held: Vec<Block> = touched.iter().map(|o| o.block.clone()).collect();
-            let old_tags = kept::tags(markdown).ok_or(unsupported)?;
-            let new_tags = kept::tags(&replaced).ok_or(unsupported)?;
+            let old_tags = kept::tags(markdown, nodes).ok_or(unsupported)?;
+            let new_tags = kept::tags(&replaced, nodes).ok_or(unsupported)?;
             if !kept::same(markdown, &old_tags, &replaced, &new_tags) {
                 return Err(unsupported);
             }
