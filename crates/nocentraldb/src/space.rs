@@ -392,7 +392,13 @@ fn write_made(
         .get(&space)
         .map_or(&no_keys, |state| &state.person_keys);
     let mut persons = crate::personal::Persons::new(held);
-    let (operations, ids) = tx.operations(&inner.view, space, member.id(), &mut persons)?;
+    let (operations, ids) = tx.operations(
+        &inner.view,
+        space,
+        member.id(),
+        &mut persons,
+        &inner.vocabularies,
+    )?;
     let drawn = persons.drawn;
     let collections: BTreeSet<String> = operations.iter().map(|op| op.collection.clone()).collect();
     allowed(inner)?;

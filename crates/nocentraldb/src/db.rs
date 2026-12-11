@@ -63,6 +63,9 @@ pub(crate) struct Inner {
     /// id and version: while a rebuild runs, `model` is the one the
     /// serving tables were folded by, narrowed to the app's lock (NOC-779).
     pub(crate) writer: WriterModel,
+    /// The node names each rich-text field's vocabulary declares in that
+    /// lock (RFC 0013, "The first content"; NOC-903).
+    pub(crate) vocabularies: Arc<crate::vocabulary::Vocabularies>,
     pub(crate) member: Secrets,
     /// What the database holds of its account: the account key, an
     /// agent's certificate, or nothing while it waits to be paired.
@@ -537,6 +540,7 @@ impl Db {
                 id: lock.model.id.0,
                 version: lock.model.version,
             },
+            vocabularies: Arc::new(crate::vocabulary::Vocabularies::of(&lock)),
             member: keys.member,
             account: keys.account,
             code: keys.code,

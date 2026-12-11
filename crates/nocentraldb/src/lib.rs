@@ -139,6 +139,7 @@ mod texts;
 mod tx;
 mod value;
 mod view_report;
+mod vocabulary;
 
 pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
@@ -214,6 +215,8 @@ mod rich_text_field_tests;
 mod rich_text_from_markdown_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_move_tests;
+#[cfg(all(test, ncdb_rich_text))]
+mod rich_text_nodes_tests;
 #[cfg(test)]
 mod shorthand_tests;
 #[cfg(test)]
