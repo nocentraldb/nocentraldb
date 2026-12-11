@@ -166,7 +166,10 @@ impl RichTextEdit {
     /// Replaces the Markdown `quote` with the Markdown `replacement`. A
     /// quote that spans several blocks may also add, remove or reorder
     /// whole blocks within it; a block's type changes only when the
-    /// replacement changes it.
+    /// replacement changes it. A replacement may add, move or drop an
+    /// empty block tag, `<name></name>` on its own, when the field's
+    /// vocabulary declares the name; any other tag it adds, moves or drops
+    /// is refused with `EditNotSupported`.
     pub fn replace(mut self, quote: impl Into<String>, replacement: impl Into<String>) -> Self {
         self.edits.push(Anchored::Replace {
             quote: quote.into(),

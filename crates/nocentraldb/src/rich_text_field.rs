@@ -82,8 +82,10 @@ impl RichText {
     /// `create` or on a field nothing was written to or whose every block
     /// was deleted; on a field with content the write is refused with
     /// `RichTextNotEmpty`, as replacing a document others may be editing
-    /// would overwrite their edits. Markdown the core does not write a
-    /// document from, such as HTML or an image, is refused with
+    /// would overwrite their edits. An empty block tag, `<name></name>`
+    /// on its own, is written as that node when the field's vocabulary
+    /// declares the name. Markdown the core does not write a document
+    /// from, such as other HTML or an image, is refused with
     /// `InvalidValue`. An app that imports a document writes it once this
     /// way and edits it from then on.
     pub fn from_markdown(markdown: impl Into<String>) -> Value {
