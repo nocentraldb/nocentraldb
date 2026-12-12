@@ -15,9 +15,15 @@ const PAGES = [
   "packages/sdk/README.md",
 ];
 
-/** The prose of a Markdown text: without code blocks and code spans. */
+/**
+ * The prose of a Markdown text: without code blocks and code spans, and
+ * without "from 0.X on", which dates when something shipped.
+ */
 const prose = (markdown) =>
-  markdown.replace(/```[^\n]*\n[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
+  markdown
+    .replace(/```[^\n]*\n[\s\S]*?```/g, "")
+    .replace(/`[^`\n]+`/g, "")
+    .replace(/\bfrom 0\.\d+ on\b/g, "");
 
 /** The body of the level-2 section with this heading, or undefined. */
 function section(markdown, heading) {
@@ -46,7 +52,7 @@ test("the Tauri guide takes the plugin and the SDK of 0.5 from the registries", 
     guide.includes("npm install @nocentraldb/sdk@beta"),
     "the SDK is not installed from npm's beta",
   );
-  assert.doesNotMatch(guide, /next beta|Until then|Its alphas/);
+  assert.doesNotMatch(guide, /next beta|path dependency|Its alphas/);
 });
 
 test("the browser guide's list of what it does not do yet names nothing 0.5 ships", () => {

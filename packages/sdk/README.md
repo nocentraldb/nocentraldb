@@ -2,7 +2,7 @@
 
 The TypeScript SDK of [NoCentralDB](https://nocentraldb.io), a local-first database for apps where people and agents work on the same data. Every member works on its own full copy, under its own keys, and the relay in the middle cannot read any of it.
 
-NoCentralDB 0.2 is a pre-release: names and formats can still change before 1.0. In 0.2 this SDK runs in the browser, in Chromium, Firefox and Safari, with its database on the origin private file system (OPFS); in Node.js it comes later. On a server or in an agent, use the Rust SDK, `nocentraldb`. [Getting started](https://nocentraldb.io/docs/) says what 0.2 does and does not do yet.
+NoCentralDB 0.5 is a pre-release: names and formats can still change before 1.0. In 0.5 this SDK runs in the browser, in Chromium, Firefox and Safari, with its database on the origin private file system (OPFS); in Node.js it comes later. On a server or in an agent, use the Rust SDK, `nocentraldb`. [Getting started](https://nocentraldb.io/docs/) says what 0.5 does and does not do yet.
 
 ## Install
 
