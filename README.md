@@ -2,7 +2,7 @@
 
 A local-first database for apps where people and agents work on the same data. Everyone works on their own copy, under their own keys, and the server in the middle cannot read any of it.
 
-> **NoCentralDB 0.5 is a pre-release.** The Rust SDK, the TypeScript SDK in the browser and in Tauri apps, and the relay work today, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) says what 0.5 does and does not do yet, and its two guides take you to a first synced app. We still want your feedback on the design while changes are cheap (see the [RFCs](docs/rfc/README.md)).
+> **NoCentralDB 0.5 is a pre-release.** The Rust SDK, the TypeScript SDK in the browser and in Tauri apps, and the relay work today, and names and formats can still change before 1.0. [Getting started](https://nocentraldb.io/docs/) takes you from the install to a first query, and the guides to a first synced app. The project is at an early stage, so changes are still cheap: use the current version, and tell us in a [GitHub issue](https://github.com/nocentraldb/nocentraldb/issues) what does not work well and what is missing.
 
 ## What it is for
 
@@ -152,9 +152,9 @@ db.sync.current(); // { connection: "connected", unconfirmed: 0, ... }
 
 ## Contributing
 
-NoCentralDB is designed in the open. The contributions we want most right now: build with 0.5 and tell us where it breaks, and give feedback on the RFCs, telling us about your app and where the design would break for you, as [Giving feedback](docs/rfc/README.md#giving-feedback) describes.
+NoCentralDB is at an early stage, and the contribution we want most right now is your experience: build your app with the current version, and tell us in a [GitHub issue](https://github.com/nocentraldb/nocentraldb/issues) what does not work well and what is missing, with what your app needs. While the project is young, such changes still make sense.
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) says what we ask for, from RFC feedback to bug reports and offers to take a roadmap milestone, and what a pull request needs.
+- [CONTRIBUTING.md](CONTRIBUTING.md) says what we ask for, from bug reports to offers to take a roadmap milestone, and what a pull request needs.
 - [docs/repository.md](docs/repository.md) explains the repository: its layout, the tools to install and the gates every change passes.
 - Agents are welcome under the [AI policy](.github/AI_POLICY.md).
 - Report vulnerabilities privately, as the [security policy](.github/SECURITY.md) describes.
