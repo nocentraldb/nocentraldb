@@ -56,6 +56,19 @@ fn place(options: OpenOptions) -> OpenOptions {
     options.in_memory()
 }
 
+/// Deletes this device's closed database with its keys; with
+/// `discard_unconfirmed`, also when it holds changes no relay confirmed.
+#[cfg(target_arch = "wasm32")]
+pub async fn delete(discard_unconfirmed: bool) -> Result<(), Failed> {
+    let options = nocentraldb::DeleteDatabase {
+        discard_unconfirmed,
+        ..nocentraldb::DeleteDatabase::default()
+    };
+    nocentraldb::delete_browser_database_with(NAME, options)
+        .await
+        .map_err(failed)
+}
+
 /// Adds an open task titled `title` to `space`.
 pub async fn add(db: &Db, space: SpaceId, title: &str) -> Result<ObjectId, Failed> {
     let space = db.spaces().get(space).await.map_err(failed)?;

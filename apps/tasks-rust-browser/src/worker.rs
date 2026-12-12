@@ -52,6 +52,17 @@ impl Device {
         })
     }
 
+    /// Deletes this device's closed database with its keys (`close` it
+    /// first); with `discard_unconfirmed`, also when it holds changes no
+    /// relay confirmed.
+    #[wasm_bindgen(js_name = deleteDatabase)]
+    pub fn delete_database(discard_unconfirmed: bool) -> Promise {
+        promise(async move {
+            tasks::delete(discard_unconfirmed).await?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
     /// This device's invitation, as text.
     pub fn invitation(&self) -> Promise {
         let db = self.db.clone();

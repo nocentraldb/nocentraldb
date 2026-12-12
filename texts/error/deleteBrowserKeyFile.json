@@ -1,0 +1,7 @@
+{
+  "id": "error.deleteBrowserKeyFile",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a browser database keeps its keys in IndexedDB, so delete_browser_database_with takes no key_file",
+  "when": "delete_browser_database_with given a DeleteDatabase whose key_file is set; nothing is deleted."
+}

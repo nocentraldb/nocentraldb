@@ -63,6 +63,38 @@ pub async fn delete_database_with(
     delete_at(path.as_ref(), &options, &keys::store::platform)
 }
 
+/// In a browser, on wasm32: deletes the closed database `name` that
+/// [`OpenOptions::browser`](crate::OpenOptions::browser) opens, with its
+/// keys (RFC 0009, "Deleting a database"): its file on OPFS and its key
+/// records in IndexedDB. It follows [`delete_database`]'s rules: a database
+/// that holds changes no relay confirmed fails with `InvalidValue`, and
+/// [`delete_browser_database_with`] discards them; one this worker has
+/// open fails with `InvalidValue`; one that does not exist resolves, and
+/// what is left of it is deleted. It runs in a dedicated Web Worker. While
+/// another tab of the origin holds the SDK's storage on OPFS it fails with
+/// `StorageFailed`. Nothing is deleted when it fails.
+#[cfg(target_arch = "wasm32")]
+pub async fn delete_browser_database(name: &str) -> Result<(), Error> {
+    delete_browser_database_with(name, DeleteDatabase::default()).await
+}
+
+/// In a browser, on wasm32: deletes the closed database `name` as
+/// [`delete_browser_database`] does, with `options`. A browser database
+/// keeps its keys in IndexedDB, so a `key_file` fails with `InvalidValue`.
+#[cfg(target_arch = "wasm32")]
+pub async fn delete_browser_database_with(
+    name: &str,
+    options: DeleteDatabase,
+) -> Result<(), Error> {
+    if options.key_file.is_some() {
+        return Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::DELETE_BROWSER_KEY_FILE,
+        ));
+    }
+    crate::browser::delete(name, options.discard_unconfirmed).await
+}
+
 /// What gives the keystore the database's keys are in.
 pub(crate) type Store<'a> = dyn Fn() -> Result<Box<dyn SecretStore>, keyring_core::Error> + 'a;
 
