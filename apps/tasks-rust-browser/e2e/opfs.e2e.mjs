@@ -64,7 +64,9 @@ const rejection = async (promise) => {
   try {
     await promise;
   } catch (error) {
-    return error.message.replace(/^page\.evaluate: Error: /, "");
+    // Chromium and WebKit write "page.evaluate: Error: ", Firefox
+    // "page.evaluate: ".
+    return error.message.replace(/^page\.evaluate: (Error: )?/, "");
   }
   assert.fail("the call resolved");
 };
