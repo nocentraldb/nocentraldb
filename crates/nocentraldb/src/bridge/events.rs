@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::task::Poll;
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use ncdb_core::cbor::{self, Key, Value};
 
@@ -14,6 +15,7 @@ use crate::id::{ChangeId, SpaceId};
 use crate::list::{SpaceInfo, SpaceModel};
 use crate::status::SpaceStatus;
 use crate::subscribe::FoldFeed;
+use crate::sync::time::sleep;
 use crate::sync::{Connection, SyncStatus, Watch};
 use crate::view_report::ViewStatus;
 
@@ -42,6 +44,11 @@ pub struct Events {
     /// the open requests the SDK follows (NOC-732).
     pub(super) pairing: super::pairing::Pairing,
 }
+
+/// How often the events look again for the relay's answers that another
+/// handle of the same file recorded (NOC-914). Each look reads SQLite's
+/// data version once per watch, and the counts only when it changed.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 
 /// The guarded value of `mutex`, poisoned or not.
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -170,35 +177,42 @@ impl Events {
     }
 
     /// Resolves when a message waits to be taken, or the database closed.
+    /// Another handle of the same file can record the relay's answers
+    /// without waking this one, so the watches look again every
+    /// [`LOOK_AGAIN`] (NOC-914).
     pub fn wait(&self) -> impl std::future::Future<Output = ()> + use<> {
         let events = self.clone();
+        let mut timer = Box::pin(sleep(LOOK_AGAIN));
         std::future::poll_fn(move |cx| {
-            if events.sync().changed(cx.waker()) {
+            if events.changed(cx) {
                 return Poll::Ready(());
             }
-            if events
-                .list()
-                .as_ref()
-                .is_some_and(|watch| watch.changed(cx.waker()))
-            {
-                return Poll::Ready(());
-            }
-            if guard(&events.durability).changed(cx.waker())
-                || guard(&events.view).changed(cx.waker())
-                || events.asks.changed(events.session, cx)
-                || events.pairing.changed(cx.waker())
-            {
-                return Poll::Ready(());
-            }
-            if events
-                .spaces()
-                .values()
-                .any(|watch| watch.changed(cx.waker()))
-            {
-                return Poll::Ready(());
+            while timer.as_mut().poll(cx).is_ready() {
+                timer.set(sleep(LOOK_AGAIN));
+                if events.changed(cx) {
+                    return Poll::Ready(());
+                }
             }
             events.feed.poll_wait(cx)
         })
+    }
+
+    /// Whether a watch, an ask or pairing has a message to take; each
+    /// wakes `cx` on its next change.
+    fn changed(&self, cx: &mut Context<'_>) -> bool {
+        self.sync().changed(cx.waker())
+            || self
+                .list()
+                .as_ref()
+                .is_some_and(|watch| watch.changed(cx.waker()))
+            || guard(&self.durability).changed(cx.waker())
+            || guard(&self.view).changed(cx.waker())
+            || self.asks.changed(self.session, cx)
+            || self.pairing.changed(cx.waker())
+            || self
+                .spaces()
+                .values()
+                .any(|watch| watch.changed(cx.waker()))
     }
 
     /// Whether the database these events follow is closed.

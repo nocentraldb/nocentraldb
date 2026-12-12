@@ -14,7 +14,7 @@ const ME: Who = 1;
 
 /// The database of `ME` at `dir`, syncing with the relay at `url` when one
 /// is given. Every handle at `dir` reads `ME`'s keys from one key file.
-async fn open_at(dir: &TempDir, url: Option<&str>) -> Db {
+pub(crate) async fn open_at(dir: &TempDir, url: Option<&str>) -> Db {
     let key_file = dir.0.join("member.key");
     if !key_file.exists() {
         let keys = Keys::of_account(Secrets::new([ME; 32], [ME ^ 0x80; 32]), account());
@@ -30,7 +30,7 @@ async fn open_at(dir: &TempDir, url: Option<&str>) -> Db {
     Db::open(options).await.expect("the test lock opens")
 }
 
-async fn write(space: &Space, title: &str) {
+pub(crate) async fn write(space: &Space, title: &str) {
     space
         .write(|tx| {
             tx.create("tasks", [("title", Value::from(title))])?;
@@ -40,7 +40,7 @@ async fn write(space: &Space, title: &str) {
         .unwrap();
 }
 
-async fn offline(db: &Db) {
+pub(crate) async fn offline(db: &Db) {
     eventually("offline", || {
         db.sync().current().connection == Connection::Offline
     })
