@@ -42,7 +42,8 @@ test("the start page installs, sets up a database, writes and queries, in that o
 });
 
 test("the start page names no version and lists nothing that is not built", () => {
-  const text = prose(page);
+  // Above Go further, whose last link leads to the page of what is not built.
+  const text = prose(page.slice(0, page.indexOf("\n## Go further\n")));
   assert.deepEqual(text.match(/\b\d+\.\d+(?:\.\d+)?\b/g) ?? [], []);
   assert.doesNotMatch(text, /pre-release|does not do yet|not built/i);
   assert.doesNotMatch(page, /^:::/m, "no note box");

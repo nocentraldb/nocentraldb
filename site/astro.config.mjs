@@ -11,6 +11,22 @@ import { REPO_DOCS } from "./src/repo-docs.mjs";
 // release-notes/index.json (NOC-361, NOC-917).
 const { npm, cargo } = currentInstallLines(new URL("../", import.meta.url));
 
+// The rendered docs after the details: the guides and browser pages, then
+// the use cases, the FAQ and the glossary.
+const rest = REPO_DOCS.filter(
+  (doc) => doc.file !== "spaces-and-invitations.md",
+);
+const split = rest.findIndex((doc) => doc.file === "use-cases.md");
+const guides = rest.slice(0, split);
+const reference = rest.slice(split);
+
+/** The sidebar entry of the doc rendered from docs/`file`. */
+const repoDoc = (file) => {
+  const doc = REPO_DOCS.find((d) => d.file === file);
+  if (!doc) throw new Error(`no rendered doc ${file}`);
+  return { label: doc.label, slug: doc.slug };
+};
+
 export default defineConfig({
   site: "https://nocentraldb.io",
   output: "static",
@@ -62,16 +78,23 @@ export default defineConfig({
           attrs: { [key]: name, content },
         })),
       ],
+      // The details after Getting started, in the owner's order of
+      // 2026-12-12 (NOC-917): a larger schema in the overview; inviting
+      // devices, agents and people; setting up a relay; how a change flows.
+      // Then the guides and the rest of the docs rendered from docs/
+      // (NOC-361), and what is not built yet.
       sidebar: [
         { label: "Getting started", slug: "docs" },
         { label: "Overview", slug: "docs/how-it-works" },
-        // The docs rendered from docs/, the two guides first (NOC-361).
-        ...REPO_DOCS.slice(0, 2).map(({ label, slug }) => ({ label, slug })),
-        {
-          label: "Concepts",
-          items: [{ autogenerate: { directory: "docs/concepts" } }],
-        },
-        ...REPO_DOCS.slice(2).map(({ label, slug }) => ({ label, slug })),
+        { label: "Spaces and members", slug: "docs/concepts/spaces" },
+        repoDoc("spaces-and-invitations.md"),
+        { label: "The relay", slug: "docs/concepts/relay" },
+        { label: "Set up a relay", slug: "docs/relay-setup" },
+        { label: "Copies and convergence", slug: "docs/concepts/convergence" },
+        { label: "Erasing a person", slug: "docs/concepts/erasure" },
+        ...guides.map(({ label, slug }) => ({ label, slug })),
+        { label: "Not built yet", slug: "docs/not-built-yet" },
+        ...reference.map(({ label, slug }) => ({ label, slug })),
         { label: "API", slug: "docs/api" },
         { label: API_REFERENCE.label, slug: API_REFERENCE.slug },
         { label: "RFCs", slug: "docs/rfcs" },

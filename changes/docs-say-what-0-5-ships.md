@@ -3,4 +3,4 @@ type: internal
 tickets: [NOC-917]
 components: [sdk-ts, sdk-rust]
 ---
-The README and the docs start page describe 0.5 instead of 0.2: their install lines name 0.5.0-beta.2, and the start page names what 0.3, 0.4 and 0.5 added, from pairing through the relay to files in a field, and the Tauri plugin.
+The docs start page goes from what NoCentralDB is for straight to install, a first database, writes and queries, with no version in its prose; the details follow in the sidebar, with new pages to set up a relay and for what is not built yet, and the README, the guides and the npm README name 0.5.
