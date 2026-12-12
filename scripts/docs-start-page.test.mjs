@@ -72,9 +72,7 @@ test("the start page's code opens a database, writes records and queries them", 
 
 test("Go further points to the details in the sidebar's order", () => {
   const further = body.slice(body.indexOf("\n## Go further\n"));
-  const links = [...further.matchAll(/\]\((\/docs\/[^)#]*)/g)].map(
-    (m) => m[1],
-  );
+  const links = [...further.matchAll(/\]\((\/docs\/[^)#]*)/g)].map((m) => m[1]);
   assert.deepEqual(links, [
     "/docs/how-it-works/",
     "/docs/guides/spaces-and-invitations/",
