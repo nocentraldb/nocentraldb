@@ -1,9 +1,13 @@
 //! Pushing again a change the relay refused (RFC 0008, "How the relay
-//! applies the rules"; RFC 0002, "A
-//! change the relay refuses after the member folded it"). A member does
-//! not push a refused change to the relay again, except when its own fold
-//! newly accepts it after a control change arrived: a concurrent change
-//! may have made the revocation behind the refusal ineffective.
+//! applies the rules"; RFC 0002, "A change the relay refuses after the
+//! member folded it"; RFC 0007, "The errors"). A member pushes a refused
+//! change to the relay again in two cases. Its own fold newly accepts it
+//! after a control change arrived: a concurrent change may have made the
+//! revocation behind the refusal ineffective. Or the code said nothing
+//! against the change, and the relay may take it now: `unknown_space` and
+//! `not_member` once the relay names the space or its epoch changes
+//! (NOC-818), `unsupported_suite` on each new connection, which may reach
+//! an upgraded relay (NOC-844).
 //!
 //! The sync state keeps each refused change and whether the fold has
 //! rejected it since the refusal. When a rejected one is folded again, its
@@ -11,11 +15,6 @@
 //! relay refuses it again, the refusal is recorded again, and only another
 //! newly accepting fold pushes it: nothing loops. The rejections seen are
 //! kept in memory; a database that opens takes those its log holds.
-//!
-//! Some codes say nothing against the change itself, and their refusals
-//! are forgotten when the relay may take the change now: `unknown_space`
-//! and `not_member` once the relay names the space or its epoch changes
-//! (NOC-818), `unsupported_suite` on each new connection (NOC-844).
 
 use ncdb_core::ids::{ChangeId, SpaceId};
 use ncdb_core::log::State;
