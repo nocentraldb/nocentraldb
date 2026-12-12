@@ -88,6 +88,26 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
+        let prepared = self.prepare(kind, invitation)?;
+        let answer = prepared.answer.clone();
+        let (added, ask_admins) = self.commit(prepared).await?;
+        Ok(Paired {
+            answer,
+            added,
+            ask_admins,
+        })
+    }
+
+    /// Everything [`Account::pair`] checks and builds before it adds the
+    /// member anywhere: the answer and the spaces to add it to. Every
+    /// refusal of `pair` comes from here, so a caller that sends the answer
+    /// first, as [`Account::pair_through_relay`] does, sends none that
+    /// would be refused (NOC-927).
+    pub(crate) fn prepare(
+        &self,
+        kind: PairKind,
+        invitation: &Invitation,
+    ) -> Result<Prepared, Error> {
         let (answer, certified, plan) = {
             let mut inner = self.db.lock();
             let keys::Account::Holds { key, statement } = &inner.account else {
@@ -177,6 +197,20 @@ impl Account<'_> {
             };
             (PairingAnswer(answer), certified, plan)
         };
+        Ok(Prepared {
+            answer,
+            certified,
+            plan,
+        })
+    }
+
+    /// Adds the member of a prepared pairing to its spaces: the spaces it
+    /// added it to that the app sees, each with its notice, and those whose
+    /// admins the app asks.
+    pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
+        let Prepared {
+            certified, plan, ..
+        } = prepared;
         let options = || AddMember {
             role: Role::Admin,
             fingerprint: None,
@@ -189,11 +223,7 @@ impl Account<'_> {
                 added.push((space, Notice::DEVICE_ADDED));
             }
         }
-        Ok(Paired {
-            answer,
-            added,
-            ask_admins: plan.ask_admins,
-        })
+        Ok((added, plan.ask_admins))
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -326,6 +356,21 @@ impl Account<'_> {
 /// The spaces a new device of the account joins when this device pairs
 /// it, and those whose admins the app asks (RFC 0010, "Which spaces a new
 /// device joins").
+/// A pairing [`Account::prepare`] checked and built, which
+/// [`Account::commit`] adds to the spaces.
+pub(crate) struct Prepared {
+    /// The answer for the new member.
+    pub(crate) answer: PairingAnswer,
+    /// The new member's invitation, with the certificate the answer carries.
+    certified: Invitation,
+    /// The spaces to add it to and those whose admins the app asks.
+    plan: Plan,
+}
+
+/// The spaces a pairing added the member to, each with its notice, and
+/// those whose admins the app asks.
+pub(crate) type Added = (Vec<(SpaceId, Notice)>, Vec<SpaceId>);
+
 #[derive(Default)]
 struct Plan {
     /// Each space where this device is an admin, and whether it is an app

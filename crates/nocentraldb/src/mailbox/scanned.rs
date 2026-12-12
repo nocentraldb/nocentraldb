@@ -26,9 +26,11 @@ impl Account<'_> {
     /// relay; with `PairingExpired` when the new device no longer waits for
     /// an answer from this account; and with `UnknownMailbox` when the
     /// relay does not serve the account. A database that syncs with no
-    /// relay is `NotAllowed`. Pairing adds the new device to the spaces
-    /// before the relay takes the answer, as [`Account::pair`] does before
-    /// the app hands its answer over.
+    /// relay is `NotAllowed`. It adds the new device to the spaces only
+    /// once the relay took the answer, so a refused answer leaves it in
+    /// none. When adding fails after that, the new device holds the answer
+    /// and is missing from spaces: [`Account::pair`] with the same
+    /// invitation adds it to those, and its answer is not needed (NOC-927).
     pub async fn pair_through_relay(
         &self,
         kind: PairKind,
@@ -38,7 +40,10 @@ impl Account<'_> {
         // The device follows the mailbox while it sends the answer: only a
         // follower may send one (RFC 0019, "Who reads and who posts").
         let _following = Following::new(&self.db.inner);
-        let paired = self.pair(kind, invitation).await?;
+        // The answer goes out before anything is added: the relay takes it
+        // only while the scanned member waits for this account, so a code
+        // scanned by mistake makes nobody a member (NOC-927).
+        let prepared = self.prepare(kind, invitation)?;
         let identity = match &self.db.lock().account {
             keys::Account::Holds { statement, .. } => statement.recovery_key,
             _ => {
@@ -48,23 +53,23 @@ impl Account<'_> {
                 ));
             }
         };
-        let sealed = core::seal_answer(&invitation.key, &identity, &paired.answer.0.to_bytes())
+        let sealed = core::seal_answer(&invitation.key, &identity, &prepared.answer.0.to_bytes())
             .map_err(|_| {
-                Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
-                )
-            })?;
+            Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
+            )
+        })?;
         let message = Message::SendPairing {
             member: invitation.key.id().0,
             sealed: sealed.to_vec(),
         };
         match ask(&self.db.inner, message).await? {
             Answer::Error { code, .. } => Err(refused(&code)),
-            _ => Ok(PairedThroughRelay {
-                added: paired.added,
-                ask_admins: paired.ask_admins,
-            }),
+            _ => {
+                let (added, ask_admins) = self.commit(prepared).await?;
+                Ok(PairedThroughRelay { added, ask_admins })
+            }
         }
     }
 }
