@@ -2,7 +2,6 @@
 
 title: Erasing a person
 description: Erasing a person destroys the keys of their personal fields.
-sidebar: { order: 4 }
 ---
 
 The schema marks **personal fields**. Each is encrypted with one key per person per space, the person key. To **erase** a person, a member destroys that person's keys in every space of its database where it may write. Erasing needs the **sign-off** of a second account; in a space with only one account, the erasure is provisional for 7 days and can be taken back. The audit trail of who changed what survives it, and every member can read which erasures happened, from `space.erasures`.

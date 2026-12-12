@@ -2,7 +2,6 @@
 
 title: Spaces and members
 description: The unit of sharing, membership and keys.
-sidebar: { order: 1 }
 ---
 
 A **space** is the unit of sharing, membership and keys. Every object belongs to exactly one space. Fine-grained rights come from many small spaces.
