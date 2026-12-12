@@ -30,7 +30,7 @@ where
     future_to_promise(async move { call.await.map_err(rejected) })
 }
 
-/// This device's database, in memory.
+/// This device's database, on OPFS.
 #[wasm_bindgen]
 pub struct Device {
     db: Db,

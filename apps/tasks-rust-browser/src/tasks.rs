@@ -26,10 +26,15 @@ pub fn failed(error: Error) -> Failed {
     format!("{:?}: {error}", error.code())
 }
 
-/// Opens this device's database in memory, syncing with `relay` when one
-/// is given; with `pairing`, as a new device that waits to be paired.
+/// The name of the example's database in a browser.
+pub const NAME: &str = "tasks";
+
+/// Opens this device's database, syncing with `relay` when one is given;
+/// with `pairing`, as a new device that waits to be paired. In a browser
+/// it lives on OPFS under [`NAME`], so a reload opens the same device;
+/// natively, for the tests, in memory.
 pub async fn open(relay: Option<&str>, pairing: bool) -> Result<Db, Failed> {
-    let mut options = OpenOptions::new(LOCK).in_memory();
+    let mut options = place(OpenOptions::new(LOCK));
     if let Some(url) = relay {
         options = options.relay(url);
     }
@@ -37,6 +42,18 @@ pub async fn open(relay: Option<&str>, pairing: bool) -> Result<Db, Failed> {
         options = options.pairing();
     }
     Db::open(options).await.map_err(failed)
+}
+
+/// Where the database lives: on OPFS in a browser.
+#[cfg(target_arch = "wasm32")]
+fn place(options: OpenOptions) -> OpenOptions {
+    options.browser(NAME)
+}
+
+/// Where the database lives: in memory natively, for the tests.
+#[cfg(not(target_arch = "wasm32"))]
+fn place(options: OpenOptions) -> OpenOptions {
+    options.in_memory()
 }
 
 /// Adds an open task titled `title` to `space`.

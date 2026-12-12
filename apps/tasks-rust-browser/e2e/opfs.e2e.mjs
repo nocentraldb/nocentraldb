@@ -55,12 +55,15 @@ const tab = async (context) => {
   return { page, call, reload, errors };
 };
 
-/** The error message `promise` rejects with; fails when it resolves. */
+/**
+ * The message the worker's call behind `promise` rejected with, which
+ * starts with the SDK's error code; fails when it resolves.
+ */
 const rejection = async (promise) => {
   try {
     await promise;
   } catch (error) {
-    return error.message;
+    return error.message.replace(/^page\.evaluate: Error: /, "");
   }
   assert.fail("the call resolved");
 };
