@@ -44,6 +44,7 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay-server/src/main.rs",
   // The Rust SDK.
   "crates/nocentraldb/src/browser/mod.rs",
+  "crates/nocentraldb/src/browser/open.rs",
   "crates/nocentraldb/src/bridge/account.rs",
   "crates/nocentraldb/src/bridge/erase.rs",
   "crates/nocentraldb/src/bridge/erasures.rs",
