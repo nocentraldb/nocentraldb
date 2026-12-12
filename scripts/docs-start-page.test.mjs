@@ -1,62 +1,87 @@
-// The docs start page, site/src/content/docs/docs/index.md (NOC-917): it says
-// what the current beta, 0.5, does, from the release notes of 0.3.0, 0.4.0
-// and 0.5.0, names no older release, and its install lines name the current
-// beta, 0.5.0-beta.2, as the landing page's do.
+// The docs start page, site/src/content/docs/docs/index.md (NOC-917, the
+// owner's direction of 2026-12-12): a reader's first page says briefly what
+// NoCentralDB is for, then installs it, sets up a database, writes records
+// and queries them, each step runnable (scripts/page-snippets.test.mjs
+// type-checks its code). It names no version in its prose and keeps no
+// pre-release note and no list of what is not built yet, which has a page of
+// its own among the details. Its install lines are rendered from
+// release-notes/index.json (site/src/install.mjs), so the page holds them
+// in their plain form. It ends by pointing to the details, in the sidebar's
+// order.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const PAGE = "site/src/content/docs/docs/index.md";
 const page = readFileSync(PAGE, "utf8");
+const body = page.slice(page.indexOf("\n---\n", 4) + 5);
 
-/** The body of the level-2 section with this heading, or undefined. */
-function section(markdown, heading) {
-  const start = markdown.indexOf(`\n## ${heading}\n`);
-  if (start < 0) return undefined;
-  const body = markdown.slice(start + heading.length + 5);
-  const end = body.search(/\n## /);
-  return end < 0 ? body : body.slice(0, end);
-}
+/** The prose of a Markdown text: without code blocks and code spans. */
+const prose = (markdown) =>
+  markdown.replace(/```[^\n]*\n[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
 
-test("the start page is about 0.5 and names no older release", () => {
-  const description = page.match(/^description: (.+)$/m)?.[1] ?? "";
-  assert.match(description, /0\.5/);
-  assert.ok(section(page, "What 0.5 does"), 'no section "What 0.5 does"');
-  assert.ok(
-    section(page, "What it does not do yet"),
-    'no section "What it does not do yet"',
-  );
-  const old = page.match(/\b0\.[1-4](?:\.\d+)?(?:-beta\.\d+)?\b/g) ?? [];
-  assert.deepEqual(old, [], "the page still names an older release");
+/** The level-2 headings, in order. */
+const headings = [...body.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+
+test("the start page opens with what NoCentralDB is for", () => {
+  const first = body.trim().split("\n\n")[0];
+  assert.doesNotMatch(first, /^#|^:::/, "the page opens with a paragraph");
+  assert.match(first, /local-first database/);
+  assert.match(first, /people and agents/);
+  assert.match(first, /relay/);
 });
 
-test("the start page's install lines name the current beta, 0.5.0-beta.2", () => {
+test("the start page installs, sets up a database, writes and queries, in that order", () => {
+  assert.deepEqual(headings, [
+    "Install",
+    "Set up a database",
+    "Write records",
+    "Query them",
+    "Go further",
+  ]);
+});
+
+test("the start page names no version and lists nothing that is not built", () => {
+  const text = prose(page);
+  assert.deepEqual(text.match(/\b\d+\.\d+(?:\.\d+)?\b/g) ?? [], []);
+  assert.doesNotMatch(text, /pre-release|does not do yet|not built/i);
+  assert.doesNotMatch(page, /^:::/m, "no note box");
+});
+
+test("the start page installs both SDKs and builds the lock", () => {
   for (const line of [
-    "npm install @nocentraldb/sdk@beta",
-    "cargo add nocentraldb@0.5.0-beta.2",
-    "cargo install ncdb --version 0.5.0-beta.2",
+    "npm install @nocentraldb/sdk",
+    "cargo add nocentraldb",
+    "npx ncdb model build",
   ])
-    assert.ok(page.includes(line), `the page does not name ${line}`);
+    assert.ok(page.includes(line), `the page does not run ${line}`);
 });
 
-test("What 0.5 does names what 0.3, 0.4 and 0.5 added", () => {
-  const body = section(page, "What 0.5 does") ?? "";
-  // Each from the release notes: pairing through the relay (0.4.0), files in
-  // a field (0.5.0), proving an account (0.5.0), databases in memory for
-  // browser tests (0.5.0), the causal version (0.5.0), deleting a database
-  // (0.4.0), comparing two locks (0.3.0), and the Tauri plugin (0.2.0, which
-  // the page did not name yet).
-  for (const name of [
-    "requestPairing",
-    "waitForPairing",
-    "nc.file({ inline: true })",
-    "db.account.sign",
-    "nc.verifyAccountSignature",
-    "inMemory: true",
-    "space.version",
-    "nc.deleteDatabase",
-    "ncdb model check --against",
-    "tauri-plugin-nocentraldb",
+test("the start page's code opens a database, writes records and queries them", () => {
+  for (const call of [
+    "nc.model(",
+    "nc.open(",
+    "db.spaces.create()",
+    ".write(",
+    "db.find(",
+    "db.subscribe(",
   ])
-    assert.ok(body.includes(name), `What 0.5 does does not name ${name}`);
+    assert.ok(page.includes(call), `the page's code has no ${call}`);
+});
+
+test("Go further points to the details in the sidebar's order", () => {
+  const further = body.slice(body.indexOf("\n## Go further\n"));
+  const links = [...further.matchAll(/\]\((\/docs\/[^)#]*)/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(links, [
+    "/docs/how-it-works/",
+    "/docs/guides/spaces-and-invitations/",
+    "/docs/relay-setup/",
+    "/docs/concepts/convergence/",
+    "/docs/guides/rust/",
+    "/docs/guides/browser/",
+    "/docs/guides/tauri/",
+    "/docs/not-built-yet/",
+  ]);
 });
