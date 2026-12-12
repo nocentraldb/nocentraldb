@@ -668,7 +668,7 @@ Not taken:
 
 ## Agreement with GENESIS.md and RFC 0001
 
-This RFC follows GENESIS.md and RFC 0001: the relay holds no keys and checks only signatures and membership; every reader, a cloud agent included, is a member with its own key; a sub-agent gets an ad-hoc space; work orders that cannot be undone need a second account; shredding leaves signatures intact; the SDK manages keys; and only audited, widely used primitives are combined.
+This RFC follows GENESIS.md and RFC 0001: the relay holds no keys and checks only signatures and membership; every reader, a cloud agent included, is a member with its own key; a sub-agent gets an ad-hoc space; work orders that cannot be undone need a second account; shredding leaves signatures intact; the SDK manages keys; and primitives are combined, not invented. Three crates have no audit that we know of, and the owner accepted them for the space-key backup: `argon2`, `x-wing` and `ml-kem`.
 
 It makes them more precise in these points:
 
