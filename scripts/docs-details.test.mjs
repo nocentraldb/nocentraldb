@@ -94,3 +94,18 @@ test("Not built yet holds the list the start page no longer carries, with no ver
   assert.deepEqual(prose(page).match(/\b0\.\d+\b/g) ?? [], []);
   assert.match(page, /\/docs\/concepts\/erasure\//);
 });
+
+test("the API page names no release, and no docs page keeps a sidebar order", () => {
+  const api = read(`${DOCS}/api.md`);
+  assert.deepEqual(prose(api).match(/\b0\.\d+\b/g) ?? [], []);
+  for (const page of ["spaces", "relay", "convergence", "erasure"])
+    assert.doesNotMatch(
+      read(`${DOCS}/concepts/${page}.md`),
+      /^sidebar:/m,
+      `concepts/${page}.md keeps a sidebar order the sidebar no longer reads`,
+    );
+});
+
+test("the docs carry no RFC page", () => {
+  assert.throws(() => read(`${DOCS}/rfcs.md`), /ENOENT/);
+});

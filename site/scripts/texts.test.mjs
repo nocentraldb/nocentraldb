@@ -70,12 +70,18 @@ test("getting started links the guides, and the limits are on their own page", (
     assert.ok(html.includes(`href="${guide}"`), guide);
 });
 
-test("the RFC list holds every RFC in docs/rfc", () => {
-  const rfcs = readdirSync(join(dist, "..", "..", "docs", "rfc")).filter((f) =>
-    /^\d{4}-.*\.md$/.test(f),
-  );
+// The docs no longer invite comments on the RFCs (the owner, 2026-12-12,
+// NOC-917): the RFC page is gone, and its old address leads to the RFC
+// index in the repository.
+test("the docs have no RFC page, and its old address leads to the RFC index", () => {
   const page = readFileSync(join(dist, "docs/rfcs/index.html"), "utf8");
-  for (const rfc of rfcs) assert.ok(page.includes(rfc), rfc);
+  assert.ok(
+    page.includes(
+      "https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/README.md",
+    ),
+    "a redirect to the RFC index",
+  );
+  assert.doesNotMatch(page, /feedback/i);
 });
 
 test("the relay page names the two relays 0.2 ships", () => {
@@ -185,6 +191,7 @@ test("the sidebar lists the details in the owner's order after Getting started",
     "Getting started in a Tauri app",
   ]);
   assert.ok(links.includes("Not built yet"), "a page of what is not built yet");
+  assert.ok(!links.includes("RFCs"), "no RFC page in the sidebar");
 });
 
 test("How NoCentralDB works runs one example, projects, tasks and people, through the decisions", () => {
