@@ -168,8 +168,9 @@ impl OpenOptions {
     ///
     /// One tab at a time: the Rust SDK has no tab handover. The worker that
     /// opens a database holds the SDK's storage on OPFS, which every
-    /// browser database of the origin shares, until the worker ends; an
-    /// open or a delete in another tab of the origin meanwhile fails with
+    /// browser database of the origin shares, and gives it back when the
+    /// last `Db` handle of its last browser database is dropped; an open
+    /// or a delete in another tab of the origin meanwhile fails with
     /// `StorageFailed`. A worker cannot ask for persistent storage, so the
     /// app's page asks with `navigator.storage.persist()`.
     #[cfg(target_arch = "wasm32")]

@@ -10,7 +10,7 @@ The worker opens the database on OPFS with `OpenOptions::browser("tasks")`, its 
 
 ## What it cannot do
 
-It runs in one tab at a time. The Rust SDK has no tab handover: the worker that opens a database holds the SDK's storage on OPFS, which every browser database of the origin shares, until the worker ends. Meanwhile a second tab's open fails with `StorageFailed`. A worker cannot ask the browser for persistent storage, and the page does not ask, so the browser may evict the database under storage pressure.
+It runs in one tab at a time. The Rust SDK has no tab handover: the worker that opens a database holds the SDK's storage on OPFS, which every browser database of the origin shares, and gives it back when its last database is dropped, as the worker's `close` does. Meanwhile a second tab's open fails with `StorageFailed`. A worker cannot ask the browser for persistent storage, and the page does not ask, so the browser may evict the database under storage pressure.
 
 ## What you need
 

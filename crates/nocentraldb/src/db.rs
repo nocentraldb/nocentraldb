@@ -314,6 +314,24 @@ impl Db {
     pub async fn open(options: OpenOptions) -> Result<Db, Error> {
         #[cfg(target_arch = "wasm32")]
         if let Place::Browser { name } = options.place()? {
+            // A failed open leaves no database of the worker open, so it
+            // gives the storage back, as a dropped one does (NOC-922 Q3 B).
+            let page = options.page;
+            let opened = Db::open_browser(options, name).await;
+            if opened.is_err() && !page {
+                crate::delete::release_if_idle();
+            }
+            return opened;
+        }
+        let opened = Db::open_with(options, None, &keys::store::platform)?;
+        opened.finish().await
+    }
+
+    /// Opens the browser database `name` on OPFS (RFC 0009, "The Rust
+    /// SDK").
+    #[cfg(target_arch = "wasm32")]
+    async fn open_browser(options: OpenOptions, name: String) -> Result<Db, Error> {
+        {
             let code = options.recovery_code()?;
             let drawn = std::cell::Cell::new(false);
             // The TypeScript SDK refuses a lost database on its page
@@ -329,12 +347,10 @@ impl Db {
             .await?;
             ncdb_core::open_marks::mark("db.place");
             placed.drawn = drawn.get();
-            return Db::open_placed(options, None, &keys::store::platform, Some(placed))?
+            Db::open_placed(options, None, &keys::store::platform, Some(placed))?
                 .finish()
-                .await;
+                .await
         }
-        let opened = Db::open_with(options, None, &keys::store::platform)?;
-        opened.finish().await
     }
 
     /// Opens the database with keys from `store` in place of the
@@ -454,7 +470,11 @@ impl Db {
             Place::Browser { .. } => {
                 let placed = placed.expect("Db::open prepares a browser database first");
                 let file = PathBuf::from(&placed.path);
-                held = Some(crate::delete::hold(file.clone()));
+                let release = match options.page {
+                    true => crate::delete::Release::Never,
+                    false => crate::delete::Release::WhenIdle,
+                };
+                held = Some(crate::delete::hold(file.clone(), release));
                 let view = open_view(&file, &placed.keys.member)?;
                 (
                     view,

@@ -18,4 +18,4 @@ drop(db);
 nocentraldb::delete_browser_database("tasks").await?;
 ```
 
-It runs in one tab at a time: the worker holds the origin's storage on OPFS until it ends, and another tab's open fails with `StorageFailed`. A database whose files the browser dropped while it kept the keys fails with `StorageLost`; delete it and open a new one.
+It runs in one tab at a time: while a worker has a browser database open, it holds the origin's storage on OPFS, and another tab's open fails with `StorageFailed`; dropping the last `Db` gives the storage back. A database whose files the browser dropped while it kept the keys fails with `StorageLost`; delete it and open a new one.

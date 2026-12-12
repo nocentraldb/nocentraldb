@@ -92,7 +92,9 @@ pub async fn delete_browser_database_with(
             crate::texts::error::DELETE_BROWSER_KEY_FILE,
         ));
     }
-    crate::browser::delete(name, options.discard_unconfirmed).await
+    let deleted = crate::browser::delete(name, options.discard_unconfirmed).await;
+    release_if_idle();
+    deleted
 }
 
 /// What gives the keystore the database's keys are in.
@@ -107,7 +109,20 @@ fn open() -> MutexGuard<'static, BTreeMap<PathBuf, usize>> {
 }
 
 /// A database's directory held open until this is dropped.
-pub(crate) struct Held(PathBuf);
+pub(crate) struct Held(PathBuf, Release);
+
+/// Whether the last browser database a worker drops gives the SDK's
+/// storage on OPFS back, so another tab of the origin can open (Carsten,
+/// 2026-12-12, NOC-922 Q3 B).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) enum Release {
+    /// It keeps the storage: a native database, or one the bridge opened,
+    /// whose worker gives the storage back itself (NOC-352).
+    Never,
+    /// It gives the storage back: a browser database the Rust SDK opened.
+    WhenIdle,
+}
 
 impl Drop for Held {
     fn drop(&mut self) {
@@ -118,14 +133,35 @@ impl Drop for Held {
                 open.remove(&self.0);
             }
         }
+        if self.1 == Release::WhenIdle {
+            release_when_idle(&open);
+        }
     }
 }
 
-/// Holds the database at `key` open, as a browser database's path is.
+/// Holds the browser database at `key` open; `release` says what its last
+/// drop does with the storage.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn hold(key: PathBuf) -> Held {
+pub(crate) fn hold(key: PathBuf, release: Release) -> Held {
     *open().entry(key.clone()).or_default() += 1;
-    Held(key)
+    Held(key, release)
+}
+
+/// Gives the SDK's storage on OPFS back when this worker has no browser
+/// database open (NOC-922 Q3 B): after the last one is dropped, after a
+/// delete, and after an open that failed.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn release_if_idle() {
+    release_when_idle(&open());
+}
+
+fn release_when_idle(open: &BTreeMap<PathBuf, usize>) {
+    #[cfg(target_arch = "wasm32")]
+    if open.is_empty() {
+        crate::browser::release();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = open;
 }
 
 /// `InvalidValue` when the database at `key` is open in this process.
@@ -152,7 +188,7 @@ pub(crate) fn create_and_hold(dir: &Path) -> Result<Held, Error> {
         .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_UNCREATABLE, &error))?;
     let dir = PathBuf::from(keys::store::user(dir)?);
     *open.entry(dir.clone()).or_default() += 1;
-    Ok(Held(dir))
+    Ok(Held(dir, Release::Never))
 }
 
 /// Deletes the closed database in `dir` as `how` says: first its files,
