@@ -3,7 +3,7 @@
 //! durability events of this one report the new unconfirmed count soon
 //! after, though nothing changed through this handle.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ncdb_core::cbor::Value;
 
@@ -43,20 +43,30 @@ async fn the_status_and_durability_events_follow_what_another_handle_confirmed()
     taken(&events);
     assert_eq!(bridge.db.as_ref().unwrap().sync().current().unconfirmed, 1);
 
+    // The events wait before the first handle syncs, so only a look on
+    // their own can see what it confirmed. The timeout wakes the wait
+    // too, so the test bounds when the events came, not the timeout.
+    let waiting = tokio::spawn(async move {
+        let (mut sync, mut durability) = (None, None);
+        let _ = tokio::time::timeout(Duration::from_secs(10), async {
+            while sync != Some(0) || durability != Some(0) {
+                events.wait().await;
+                let now = taken(&events);
+                sync = unconfirmed(&now, "sync", "status").or(sync);
+                durability = unconfirmed(&now, "durability", "durability").or(durability);
+            }
+        })
+        .await;
+        (Instant::now(), sync, durability)
+    });
     relay.proxy.restore();
     synced(&a).await;
-    let (mut sync, mut durability) = (None, None);
-    let waited = tokio::time::timeout(Duration::from_secs(10), async {
-        while sync != Some(0) || durability != Some(0) {
-            events.wait().await;
-            let now = taken(&events);
-            sync = unconfirmed(&now, "sync", "status").or(sync);
-            durability = unconfirmed(&now, "durability", "durability").or(durability);
-        }
-    })
-    .await;
+    let confirmed = Instant::now();
+    let (came, sync, durability) = waiting.await.unwrap();
+    assert_eq!((sync, durability), (Some(0), Some(0)));
     assert!(
-        waited.is_ok(),
-        "no events with 0 unconfirmed changes in time: sync {sync:?}, durability {durability:?}"
+        came.saturating_duration_since(confirmed) < Duration::from_secs(2),
+        "the events came {:?} after the confirmation",
+        came.saturating_duration_since(confirmed)
     );
 }
