@@ -59,8 +59,8 @@ pub enum ErrorCode {
     /// In a browser: the browser dropped the database's files on OPFS
     /// while IndexedDB kept its keys, as Chromium does with a private
     /// window's OPFS. Nothing opens; the app deletes the database with
-    /// `delete_browser_database` and opens a new one, a new device of the
-    /// account (RFC 0009, "The Rust SDK"; NOC-891).
+    /// `delete_browser_database` and opens a new one, a new device
+    /// (RFC 0009, "The Rust SDK"; NOC-891).
     StorageLost,
     /// The invitation's account is new to this database, and no
     /// fingerprint of it was passed to `members().add`. The error's

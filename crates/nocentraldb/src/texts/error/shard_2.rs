@@ -51,7 +51,7 @@ pub(crate) fn move_rich_text_other_account(id: impl std::fmt::Display, name: imp
 /// `deleteBrowserKeyFile` (invalidValue): delete_browser_database_with given a
 /// DeleteDatabase whose key_file is set; nothing is deleted.
 pub(crate) const DELETE_BROWSER_KEY_FILE: &str =
-    "a browser database keeps its keys in IndexedDB, so delete_browser_database_with takes no key_file";
+    "a browser database keeps its keys in IndexedDB, so delete_browser_database_with takes no key file";
 
 /// `takeBackNotAllowed` (notAllowed): Erasures::take_back by a member that is
 /// not an admin of the account that performed the erasure (NOC-325).
