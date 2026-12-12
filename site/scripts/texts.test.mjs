@@ -54,17 +54,21 @@ test("no docs page says that 0.2's parts are only designed", () => {
   }
 });
 
-test("getting started says what 0.2 is and links both guides", () => {
+test("getting started says what 0.5 is and links the guides", () => {
   const words = text("docs/index.html");
   for (const fact of [
-    "0.2",
+    "0.5",
     "Chromium, Firefox and Safari",
     "storageUnavailable",
     "waitingForTab",
   ])
     assert.ok(words.includes(fact), fact);
   const html = readFileSync(join(dist, "docs/index.html"), "utf8");
-  for (const guide of ["/docs/guides/rust/", "/docs/guides/browser/"])
+  for (const guide of [
+    "/docs/guides/rust/",
+    "/docs/guides/browser/",
+    "/docs/guides/tauri/",
+  ])
     assert.ok(html.includes(`href="${guide}"`), guide);
 });
 
@@ -101,7 +105,7 @@ test("the docs use the glossary's terms", () => {
   assert.deepEqual(found, []);
 });
 
-test("getting started says what work orders are, that 0.2 runs none, and that erasure has its own path", () => {
+test("getting started says what work orders are, that 0.5 runs none, and that erasure has its own path", () => {
   const words = text("docs/index.html");
   assert.match(
     words,
@@ -111,10 +115,10 @@ test("getting started says what work orders are, that 0.2 runs none, and that er
     words,
     /compaction, which moves old history into a signed, encrypted archive/,
   );
-  assert.match(words, /0\.2 runs none of them/);
+  assert.match(words, /0\.5 runs none of them/);
   assert.match(
     words,
-    /Erasing a person, which also needs a second account['’]s sign-off, works in 0\.2 through its own path, in both SDKs/,
+    /Erasing a person, which also needs a second account['’]s sign-off, works in 0\.5 through its own path, in both SDKs/,
   );
   const html = readFileSync(join(dist, "docs/index.html"), "utf8");
   assert.ok(
