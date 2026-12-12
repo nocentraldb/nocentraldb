@@ -24,6 +24,7 @@ NoCentralDB is designed in the open. Each RFC here describes one part of the des
 | [0019](0019-pairing-through-the-relay.md) | Pairing a device through the relay: an account's pairing mailbox, and the fingerprint as words |
 | [0020](0020-tauri.md) | Tauri apps: the core runs natively in the app's Rust process, and the page reaches it through a plugin |
 | [0022](0022-files-and-images.md) | Files and images, as a field type and as embeds in rich text |
+| [0023](0023-an-invitation-from-another-account.md) | An invitation from another account reaches the inviting account through the relay (draft) |
 
 ## Giving feedback
 
