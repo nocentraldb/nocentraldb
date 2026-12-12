@@ -16,7 +16,7 @@ use web_sys::CryptoKey;
 
 use super::indexeddb::IndexedDb;
 use super::{
-    Records, Stored, from_records, generate, load_or_create, open, refuse_lost, replace, seal,
+    Lost, Records, Stored, from_records, generate, load_or_create, open, refuse_lost, replace, seal,
 };
 use crate::error::{Error, ErrorCode};
 use crate::keys::Keys;
@@ -316,8 +316,12 @@ async fn a_record_that_opens_to_another_format_fails() {
 async fn indexeddb_a_database_opened_twice_reads_the_same_keys() {
     let name = fresh("twice");
 
-    let first = load_or_create(&name, false, Keys::generate).await.unwrap();
-    let second = load_or_create(&name, true, Keys::generate).await.unwrap();
+    let first = load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
+    let second = load_or_create(&name, true, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
 
     assert!(same(&first, &second));
 }
@@ -326,7 +330,9 @@ async fn indexeddb_a_database_opened_twice_reads_the_same_keys() {
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_holds_the_wrapping_key_and_the_sealed_record_under_their_names() {
     let name = fresh("layout");
-    let keys = load_or_create(&name, false, Keys::generate).await.unwrap();
+    let keys = load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
 
     // The layout NOC-210 A gives: the database `nocentraldb/<name>`, its
     // object store `keys`, and the two records under these keys.
@@ -345,7 +351,9 @@ async fn indexeddb_holds_the_wrapping_key_and_the_sealed_record_under_their_name
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
     let name = fresh("gone");
-    load_or_create(&name, false, Keys::generate).await.unwrap();
+    load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
     IndexedDb::open(&name)
         .await
         .unwrap()
@@ -353,7 +361,7 @@ async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
         .await
         .unwrap();
 
-    let refused = load_or_create(&name, true, Keys::generate)
+    let refused = load_or_create(&name, true, Lost::OpenEmpty, Keys::generate)
         .await
         .err()
         .expect("refused");
@@ -368,10 +376,10 @@ async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
 #[test]
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_two_database_names_hold_different_keys() {
-    let first = load_or_create(&fresh("one"), false, Keys::generate)
+    let first = load_or_create(&fresh("one"), false, Lost::OpenEmpty, Keys::generate)
         .await
         .unwrap();
-    let second = load_or_create(&fresh("two"), false, Keys::generate)
+    let second = load_or_create(&fresh("two"), false, Lost::OpenEmpty, Keys::generate)
         .await
         .unwrap();
 

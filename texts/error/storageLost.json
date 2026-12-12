@@ -1,0 +1,7 @@
+{
+  "id": "error.storageLost",
+  "kind": "error",
+  "code": "storageLost",
+  "text": "the browser dropped this database's files on OPFS and kept its keys; delete it with delete_browser_database and open a new one",
+  "when": "Db::open with OpenOptions::browser, in a browser, of a database whose file on OPFS is gone while IndexedDB still holds its keys; nothing opens."
+}

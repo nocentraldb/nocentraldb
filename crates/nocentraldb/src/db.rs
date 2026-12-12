@@ -316,7 +316,13 @@ impl Db {
         if let Place::Browser { name } = options.place()? {
             let code = options.recovery_code()?;
             let drawn = std::cell::Cell::new(false);
-            let mut placed = crate::browser::place(&name, || {
+            // The TypeScript SDK refuses a lost database on its page
+            // (NOC-445), so the bridge's opens leave it to the page.
+            let lost = match options.page {
+                true => crate::browser::Lost::OpenEmpty,
+                false => crate::browser::Lost::Refuse,
+            };
+            let mut placed = crate::browser::place_with(&name, lost, || {
                 drawn.set(true);
                 options.new_keys(code.as_ref())
             })

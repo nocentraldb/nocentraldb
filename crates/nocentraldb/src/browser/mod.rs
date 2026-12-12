@@ -2,7 +2,7 @@
 //! owner decided NOC-231): on the Origin Private File System, through the
 //! core's `opfs-sahpool` VFS, in a dedicated Web Worker.
 //!
-//! [`place`] prepares the database named `name`: the file
+//! [`place_with`] prepares the database named `name`: the file
 //! `/<name>/nocentraldb.sqlite` in the pool, as a native database is
 //! `nocentraldb.sqlite` in its directory, with two slots reserved for it
 //! and its journal; its keys from IndexedDB under the same name, new ones
@@ -24,7 +24,9 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::durability::Storage;
 use crate::error::{Error, ErrorCode};
-use crate::keys::{Keys, browser::load_or_create};
+use crate::keys::Keys;
+pub(crate) use crate::keys::browser::Lost;
+use crate::keys::browser::load_or_create;
 
 /// The file of a database, inside its name's directory, as natively.
 const FILE: &str = "nocentraldb.sqlite";
@@ -73,8 +75,19 @@ pub(crate) fn release() -> bool {
 /// the VFS, reserves its slots, and takes its keys from IndexedDB. Where
 /// OPFS is missing it refuses with `StorageUnavailable`, before it creates
 /// keys.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) async fn place(name: &str, new: impl FnOnce() -> Keys) -> Result<Placed, Error> {
+    place_with(name, Lost::OpenEmpty, new).await
+}
+
+/// Prepares the database named `name` as [`place`] does; keys kept in
+/// IndexedDB for a database whose file is gone are refused with
+/// `StorageLost`, or open an empty copy, as `lost` says.
+pub(crate) async fn place_with(
+    name: &str,
+    lost: Lost,
+    new: impl FnOnce() -> Keys,
+) -> Result<Placed, Error> {
     valid_name(name)?;
     if install().await.map_err(refused)? == Vfs::Memory {
         return Err(Error::new(
@@ -88,7 +101,7 @@ pub(crate) async fn place(name: &str, new: impl FnOnce() -> Keys) -> Result<Plac
     ncdb_core::open_marks::mark("place.exists");
     reserve(SLOTS).await.map_err(refused)?;
     ncdb_core::open_marks::mark("place.reserve");
-    let keys = load_or_create(name, existed, new).await?;
+    let keys = load_or_create(name, existed, lost, new).await?;
     ncdb_core::open_marks::mark("place.keys");
     let storage = match persisted().await {
         true => Storage::Persistent,
