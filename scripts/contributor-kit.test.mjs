@@ -203,7 +203,7 @@ test("the RFC index lists every RFC and says where feedback goes", () => {
   );
 });
 
-test("the issue chooser disables blank issues and links security, discussions and the RFC", () => {
+test("the issue chooser disables blank issues and links security and discussions, not RFC feedback", () => {
   const config = yaml(CHOOSER);
   assert.equal(config.blank_issues_enabled, false);
   const links = config.contact_links;
@@ -216,8 +216,11 @@ test("the issue chooser disables blank issues and links security, discussions an
   const repo = "https://github.com/nocentraldb/nocentraldb";
   assert.ok(urls.includes(`${repo}/security/advisories/new`));
   assert.ok(urls.includes(`${repo}/discussions`));
+  // The chooser is the landing page's feedback entry: feedback from use, not
+  // comments on the RFCs (the owner, 2026-12-12, NOC-920).
   assert.ok(
-    urls.includes(`${repo}/blob/main/docs/rfc/README.md#giving-feedback`),
+    !urls.some((url) => url.includes("docs/rfc/")),
+    "the chooser links RFC feedback",
   );
 });
 
