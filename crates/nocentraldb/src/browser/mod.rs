@@ -17,6 +17,9 @@
 #[cfg(test)]
 mod tests;
 
+mod open;
+pub(crate) use open::open;
+
 use js_sys::{Promise, Reflect};
 use ncdb_core::view::browser::{InstallError, Storage as Vfs, exists, install, remove, reserve};
 use wasm_bindgen::JsValue;

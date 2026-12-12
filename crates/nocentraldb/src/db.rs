@@ -216,10 +216,10 @@ pub(crate) const DATABASE_FILE: &str = "nocentraldb.sqlite";
 
 /// A browser database `Db::open` prepared; none exists natively.
 #[cfg(target_arch = "wasm32")]
-type Placed = crate::browser::Placed;
+pub(crate) type Placed = crate::browser::Placed;
 /// A browser database `Db::open` prepared; none exists natively.
 #[cfg(not(target_arch = "wasm32"))]
-enum Placed {}
+pub(crate) enum Placed {}
 
 /// What gives the keystore a database at a path keeps its keys in: the
 /// platform's, or a test's.
@@ -314,43 +314,10 @@ impl Db {
     pub async fn open(options: OpenOptions) -> Result<Db, Error> {
         #[cfg(target_arch = "wasm32")]
         if let Place::Browser { name } = options.place()? {
-            // A failed open leaves no database of the worker open, so it
-            // gives the storage back, as a dropped one does (NOC-922 Q3 B).
-            let page = options.page;
-            let opened = Db::open_browser(options, name).await;
-            if opened.is_err() && !page {
-                crate::delete::release_if_idle();
-            }
-            return opened;
+            return crate::browser::open(options, name).await;
         }
         let opened = Db::open_with(options, None, &keys::store::platform)?;
         opened.finish().await
-    }
-
-    /// Opens the browser database `name` on OPFS (RFC 0009, "The Rust
-    /// SDK").
-    #[cfg(target_arch = "wasm32")]
-    async fn open_browser(options: OpenOptions, name: String) -> Result<Db, Error> {
-        {
-            let code = options.recovery_code()?;
-            let drawn = std::cell::Cell::new(false);
-            // The TypeScript SDK refuses a lost database on its page
-            // (NOC-445), so the bridge's opens leave it to the page.
-            let lost = match options.page {
-                true => crate::browser::Lost::OpenEmpty,
-                false => crate::browser::Lost::Refuse,
-            };
-            let mut placed = crate::browser::place_with(&name, lost, || {
-                drawn.set(true);
-                options.new_keys(code.as_ref())
-            })
-            .await?;
-            ncdb_core::open_marks::mark("db.place");
-            placed.drawn = drawn.get();
-            Db::open_placed(options, None, &keys::store::platform, Some(placed))?
-                .finish()
-                .await
-        }
     }
 
     /// Opens the database with keys from `store` in place of the
@@ -404,7 +371,7 @@ impl Db {
 
     /// Opens the database at the place the options name; a browser
     /// database comes `placed` already, since preparing it waits.
-    fn open_placed(
+    pub(crate) fn open_placed(
         options: OpenOptions,
         given: Option<Keys>,
         store: &Store<'_>,
@@ -649,7 +616,7 @@ impl Db {
 
 /// A database `Db::open_placed` opened, which [`Opened::finish`] hands
 /// the app.
-struct Opened {
+pub(crate) struct Opened {
     db: Db,
     relay: Option<crate::relay::Relay>,
     /// Whether a page opened the database (`OpenOptions::page`).
@@ -664,7 +631,7 @@ impl Opened {
     /// origin back when that fails (NOC-586), then starts the background
     /// work: a rebuild of the view (RFC 0009, step 4), and the sync with a
     /// relay.
-    async fn finish(self) -> Result<Db, Error> {
+    pub(crate) async fn finish(self) -> Result<Db, Error> {
         let Opened {
             db,
             relay,
