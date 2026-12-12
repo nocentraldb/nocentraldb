@@ -29,6 +29,9 @@ mod moves;
 mod references;
 mod refs;
 mod through;
+// Two handles on one file, one of them syncing with a relay (NOC-914).
+#[cfg(not(target_arch = "wasm32"))]
+mod beside;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
