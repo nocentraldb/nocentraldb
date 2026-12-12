@@ -2,7 +2,6 @@
 
 title: The relay
 description: A server that stores and forwards changes it cannot read.
-sidebar: { order: 2 }
 ---
 
 The **relay** checks signatures and membership, appends signed, encrypted changes to a space's log and hands them out from a cursor. It holds no keys and folds nothing, so it cannot read content.

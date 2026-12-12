@@ -31,7 +31,13 @@ export default defineConfig({
   site: "https://nocentraldb.io",
   output: "static",
   // The erasure page moved from /shredding/ (owner, 2026-11-20, Q5); old links still arrive.
-  redirects: { "/docs/concepts/shredding/": "/docs/concepts/erasure/" },
+  // The RFC page is gone (the owner, 2026-12-12, NOC-917); its address leads
+  // to the RFC index in the repository.
+  redirects: {
+    "/docs/concepts/shredding/": "/docs/concepts/erasure/",
+    "/docs/rfcs/":
+      "https://github.com/nocentraldb/nocentraldb/blob/main/docs/rfc/README.md",
+  },
   // Inline every stylesheet, so a built page also renders where only the
   // HTML file is served, such as a phone preview of the draft.
   build: { inlineStylesheets: "always" },
@@ -97,7 +103,6 @@ export default defineConfig({
         ...reference.map(({ label, slug }) => ({ label, slug })),
         { label: "API", slug: "docs/api" },
         { label: API_REFERENCE.label, slug: API_REFERENCE.slug },
-        { label: "RFCs", slug: "docs/rfcs" },
       ],
       // A shell command sits in a plain frame: the terminal frame's empty
       // title bar took a third of a one-line command's height (D1, NOC-360).

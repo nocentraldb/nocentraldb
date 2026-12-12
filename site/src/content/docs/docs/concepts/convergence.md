@@ -2,7 +2,6 @@
 
 title: Copies and convergence
 description: A full copy on every member, and the same state on all of them.
-sidebar: { order: 3 }
 ---
 
 Every member keeps the complete encrypted log of each space it belongs to and **folds** it, that is, applies each change in turn, into a local SQLite view. Reads are local; they never wait for the network.
