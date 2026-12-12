@@ -421,5 +421,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Where to go next
 
 - [apps/tasks-rust](../apps/tasks-rust/README.md) runs all of this from the command line, with a test that runs two devices end to end.
+- [apps/tasks-rust-browser](../apps/tasks-rust-browser/README.md) runs the same calls from an app's own crate in a browser, on wasm32. It opens its database on OPFS with `OpenOptions::browser("tasks")`, so a reload keeps the device, and runs in one tab at a time.
 - [RFC 0009](rfc/0009-sdk-api.md) describes every call, error and report.
 - [The FAQ](faq.md) answers what the relay sees, how conflicts merge and how the schema changes.
