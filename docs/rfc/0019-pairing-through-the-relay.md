@@ -372,7 +372,7 @@ Each change is written into that RFC's text in its own pull request, as [How a d
 
 - **RFC 0003:** the mailbox seed and key, the mailbox record, and the `info` labels `"nocentraldb/pairing-request"` and `"nocentraldb/pairing-answer"` join "Formats of what keys sign and derive"; the fingerprint's words join "Account fingerprint".
 - **RFC 0007:** the messages and the two error codes of [In the protocol](#in-the-protocol), the checks of [Who reads and who posts](#who-reads-and-who-posts) in "What the relay checks", the mailbox's metadata in "What the relay sees", the interface of [In the backend](#in-the-backend), and the table `pairing` on AWS.
-- **RFC 0009:** `waitForPairing`, `pairThroughRelay`, `requestPairing`, `pairingRequests` with `challenge()` and `accept(answers)`, `pairingFingerprintWords`, `fingerprintWords`, `Fingerprint::words()` and the errors `pairingDeclined`, `pairingExpired` and `unknownMailbox` join "Accounts and devices", "Errors" and "Public names".
+- **RFC 0009:** `waitForPairing`, `pairThroughRelay`, `requestPairing`, `pairingRequests` with `challenge()` and `accept(answers)`, the agent's `spaces` in `pairThroughRelay` and `accept`, with `pair_agent_through_relay` and `accept_agent` in Rust, `pairingFingerprintWords`, `fingerprintWords`, `Fingerprint::words()` and the errors `pairingDeclined`, `pairingExpired` and `unknownMailbox` join "Accounts and devices", "Errors" and "Public names".
 - **RFC 0010:** pairing gains the two new ways beside the two codes; the sentence that a mailbox at the relay was not taken becomes what this RFC decides; "What the relay learns" gains the mailbox; "The fingerprint" gains the words, and its sentence against words names the recovery code's list.
 
 ## Follow-up tickets
