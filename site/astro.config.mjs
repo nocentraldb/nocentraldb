@@ -73,7 +73,6 @@ export default defineConfig({
         ...REPO_DOCS.slice(2).map(({ label, slug }) => ({ label, slug })),
         { label: "API", slug: "docs/api" },
         { label: API_REFERENCE.label, slug: API_REFERENCE.slug },
-        { label: "RFCs", slug: "docs/rfcs" },
       ],
       // A shell command sits in a plain frame: the terminal frame's empty
       // title bar took a third of a one-line command's height (D1, NOC-360).

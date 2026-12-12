@@ -1,0 +1,39 @@
+name: Feedback from use
+description: You used NoCentralDB. Tell us what did not work well and what is missing.
+labels: ["needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying NoCentralDB. It is early stage, so changes are still cheap and your feedback matters most now. Something that breaks with an error goes into a *Bug report* instead.
+
+        Found a security problem? Do not file it here: report it privately, see [SECURITY.md](https://github.com/nocentraldb/nocentraldb/blob/main/.github/SECURITY.md).
+  - type: textarea
+    id: what-you-built
+    attributes:
+      label: What you used it for
+      description: Optional. The app or agent you built, or what you tried, in a few lines.
+    validations:
+      required: false
+  - type: textarea
+    id: did-not-work-well
+    attributes:
+      label: What did not work well?
+      description: What was hard, slow, confusing or surprising, and where.
+    validations:
+      required: false
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing?
+      description: "What you needed and did not find: a call, a field type, a guide, a platform."
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: ncdb version
+      description: Optional. The version you used.
+      placeholder: 0.5.0-beta.1
+    validations:
+      required: false

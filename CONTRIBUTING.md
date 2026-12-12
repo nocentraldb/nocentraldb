@@ -1,13 +1,14 @@
 # Contributing to NoCentralDB
 
-Thank you for considering it. NoCentralDB is designed in the open and is young: nothing is released yet, and the design in [RFC 0001](docs/rfc/0001-nocentraldb.md) is still cheap to change. We prefer a few careful contributions to many quick ones.
+Thank you for considering it. NoCentralDB is designed in the open and is early stage: its betas are on npm and crates.io, and the design in [RFC 0001](docs/rfc/0001-nocentraldb.md) is still cheap to change. We prefer a few careful contributions to many quick ones.
 
 ## What we ask for
 
-1. **Feedback on the RFCs.** This is the contribution we want most right now. Tell us about your app, your situation and where the design would break for you, in GitHub Discussions, category [*RFC feedback*](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback): a reply in the RFC's own discussion, or a new discussion when your point needs room of its own. [Giving feedback](docs/rfc/README.md#giving-feedback) says how, and [What happens to your feedback](docs/rfc/README.md#what-happens-to-your-feedback) says how a point becomes a change to an RFC's text, a ticket or an answer. We read every reply, answer within a week, and publish a summary of what changed in the next draft. To change the text of an RFC itself, open a pull request against its file under `docs/rfc/`.
+1. **Feedback from using the current version.** This is the contribution we want most right now. Build something with it, then tell us what did not work well and what is missing, through the *Feedback from use* issue form. It matters most now, while changes are still cheap.
 2. **Bug reports with a reproduction**, through the *Bug report* issue form. The most useful ones name the RFC promise the software breaks (the RFC number and section) and say whether you would help fix it. Links to your merged work in other open-source projects help us judge a report quickly; they are never required.
-3. **Offers to take a milestone** from the RFC roadmap, through the *Offer to take a milestone* issue form. A milestone starts as a conversation about the approach, not as a pull request.
-4. **Pull requests for issues labelled `help wanted`** (or `good first issue`). These issues carry written acceptance criteria; your pull request meets them.
+3. **RFC feedback** on the design itself. Tell us about your app, your situation and where the design would break for you, in GitHub Discussions, category [*RFC feedback*](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback): a reply in the RFC's own discussion, or a new discussion when your point needs room of its own. [Giving feedback](docs/rfc/README.md#giving-feedback) says how, and [What happens to your feedback](docs/rfc/README.md#what-happens-to-your-feedback) says how a point becomes a change to an RFC's text, a ticket or an answer. We read every reply, answer within a week, and publish a summary of what changed in the next draft. To change the text of an RFC itself, open a pull request against its file under `docs/rfc/`.
+4. **Offers to take a milestone** from the RFC roadmap, through the *Offer to take a milestone* issue form. A milestone starts as a conversation about the approach, not as a pull request.
+5. **Pull requests for issues labelled `help wanted`** (or `good first issue`). These issues carry written acceptance criteria; your pull request meets them.
 
 Anything else starts as an issue or a discussion first. A pull request without one is closed, typo fixes excepted. Questions and ideas go to GitHub Discussions. Security problems never go into a public issue: see [SECURITY.md](.github/SECURITY.md).
 

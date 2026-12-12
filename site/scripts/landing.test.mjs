@@ -379,7 +379,11 @@ test("the close's API card describes the SDK's calls, without a version", () => 
 // The owner, 2026-12-12 (NOC-920): invite people to use the current version
 // and give feedback through issues, not to comment on the RFCs.
 test("the close invites the visitor to use the current version, with no version number", () => {
-  const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+  // the invitation: heading, text and cards, before the actions and the licence
+  const close = html.slice(
+    html.indexOf('<div class="closing__cta'),
+    html.indexOf('class="btn-row close-actions'),
+  );
   const heading = /<h2 id="close-h"[^>]*>([^<]*)</.exec(close);
   assert.ok(heading, "the close has no heading");
   assert.match(heading[1], /current version/i);
@@ -399,7 +403,7 @@ test("the close's primary button opens the issue chooser, not Discussions", () =
   const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
   assert.match(
     close,
-    /<a class="btn btn--primary" href="https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\/new\/choose"/,
+    /<a class="btn btn--primary[^"]*" href="https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\/new\/choose"/,
   );
   assert.ok(!close.includes("/discussions"), "the close links Discussions");
 });
