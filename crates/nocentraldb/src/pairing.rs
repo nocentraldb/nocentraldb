@@ -88,9 +88,12 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
-        let prepared = self.prepare(kind, invitation)?;
-        let answer = prepared.answer.clone();
-        let (added, ask_admins) = self.commit(prepared).await?;
+        let Prepared {
+            answer,
+            certified,
+            plan,
+        } = self.prepare(kind, invitation)?;
+        let (added, ask_admins) = self.add(&certified, plan).await?;
         Ok(Paired {
             answer,
             added,
@@ -208,9 +211,11 @@ impl Account<'_> {
     /// added it to that the app sees, each with its notice, and those whose
     /// admins the app asks.
     pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
-        let Prepared {
-            certified, plan, ..
-        } = prepared;
+        self.add(&prepared.certified, prepared.plan).await
+    }
+
+    /// Adds the certified member to the spaces of `plan`.
+    async fn add(&self, certified: &Invitation, plan: Plan) -> Result<Added, Error> {
         let options = || AddMember {
             role: Role::Admin,
             fingerprint: None,
@@ -218,7 +223,7 @@ impl Account<'_> {
         let mut added = Vec::new();
         for (space, app) in plan.add {
             let handle = Space::handle(self.db.inner.clone(), space);
-            handle.members().add(&certified, options()).await?;
+            handle.members().add(certified, options()).await?;
             if app {
                 added.push((space, Notice::DEVICE_ADDED));
             }
