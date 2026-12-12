@@ -137,3 +137,57 @@ async fn a_handle_opened_while_another_pushes_counts_the_confirmations() {
         synced(&b).await;
     }
 }
+
+/// The first handle sees a new relay epoch and forgets its relay
+/// positions, as `welcome` does (NOC-915): every change it had confirmed
+/// counts as unconfirmed again, on the handle opened beside it too. A
+/// change it confirms again in the new epoch counts as confirmed on both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handle_counts_the_positions_another_handle_forgot_on_a_new_epoch() {
+    let relay = LocalRelay::start().await;
+    let dir = TempDir::new();
+    let (a, space) = first_handle(&relay, &dir).await;
+    let again = space
+        .write(|tx| {
+            tx.create("tasks", [("title", Value::from("confirmed again"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    synced(&a).await;
+    relay.proxy.cut();
+    offline(&a).await;
+    let b = open_at(&dir, None).await;
+    assert_eq!(
+        b.sync().current().unconfirmed,
+        0,
+        "the second handle reads the log"
+    );
+
+    {
+        let mut inner = a.lock();
+        inner.view.forget_relay_positions().unwrap();
+        inner.view.set_relay_epoch([0xe7; 16]).unwrap();
+    }
+    let forgotten = a.sync().current().unconfirmed;
+    assert!(
+        forgotten > 1,
+        "the first handle forgot {forgotten} positions"
+    );
+    assert_eq!(
+        b.sync().current().unconfirmed,
+        forgotten,
+        "the second handle counts the forgotten positions"
+    );
+
+    a.lock()
+        .view
+        .confirm(space.id().0, again.change.0, 1)
+        .unwrap();
+    assert_eq!(a.sync().current().unconfirmed, forgotten - 1);
+    assert_eq!(
+        b.sync().current().unconfirmed,
+        forgotten - 1,
+        "the second handle counts the confirmation of the new epoch"
+    );
+}
