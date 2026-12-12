@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { currentInstallLines } from "../src/install.mjs";
+import { currentInstallLines, withInstallLines } from "../src/install.mjs";
 import { REPO_DOCS } from "../src/repo-docs.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -114,8 +114,16 @@ test("the sidebar lists every rendered doc, the two guides first", () => {
   );
 });
 
-test("every docs page and its Markdown copy install the current npm line", () => {
-  const { npm } = currentInstallLines(new URL(`file://${repo}/`));
+test("every docs page and its Markdown copy install the current npm and cargo lines", () => {
+  const { npm, cargo } = currentInstallLines(new URL(`file://${repo}/`));
+  const current = withInstallLines(
+    [
+      "cargo add nocentraldb@0.0.0",
+      "cargo install ncdb --version 0.0.0",
+      "cargo install ncdb-relay-server --version 0.0.0",
+    ].join("\n"),
+    { npm, cargo },
+  ).split("\n");
   const stale = [];
   for (const [page, text] of html) {
     if (!page.startsWith("docs/")) continue;
@@ -123,11 +131,23 @@ test("every docs page and its Markdown copy install the current npm line", () =>
     for (const [where, words] of [
       [page, text],
       [copy, existsSync(copy) ? readFileSync(copy, "utf8") : ""],
-    ])
+    ]) {
       for (const m of words.matchAll(
         /npm install @nocentraldb\/sdk(@[\w.-]+)?/g,
       ))
         if (m[0] !== npm) stale.push(`${where}: ${m[0]}`);
+      // Only code blocks: a sentence may name `cargo install ncdb` as a tool.
+      const blocks = where.endsWith(".md")
+        ? [...words.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+        : [...words.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)];
+      const code = blocks
+        .map((b) => b[1].replace(/<\/div>/g, "\n").replace(/<[^>]+>/g, ""))
+        .join("\n");
+      for (const m of code.matchAll(
+        /cargo (?:add nocentraldb|install (?:ncdb-relay-server|ncdb))(?:@[\w.-]+| --version [\w.-]+| --git \S+(?: --tag \S+)?)?(?![\w.-])/g,
+      ))
+        if (!current.includes(m[0])) stale.push(`${where}: ${m[0]}`);
+    }
   }
   assert.deepEqual(stale, []);
 });

@@ -3,12 +3,13 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLlmsTxt from "starlight-llms-txt";
 import { API_REFERENCE } from "./src/api-reference.mjs";
-import { currentInstallLines, expressiveNpmLine } from "./src/install.mjs";
+import { currentInstallLines, expressiveInstallLines } from "./src/install.mjs";
 import { OG_IMAGES, ogTags } from "./src/og.mjs";
 import { REPO_DOCS } from "./src/repo-docs.mjs";
 
-// The SDK's npm line in the docs follows release-notes/index.json (NOC-361).
-const { npm } = currentInstallLines(new URL("../", import.meta.url));
+// The SDK's npm line and the cargo lines in the docs follow
+// release-notes/index.json (NOC-361, NOC-917).
+const { npm, cargo } = currentInstallLines(new URL("../", import.meta.url));
 
 export default defineConfig({
   site: "https://nocentraldb.io",
@@ -79,7 +80,7 @@ export default defineConfig({
       // title bar took a third of a one-line command's height (D1, NOC-360).
       expressiveCode: {
         defaultProps: { frame: "code" },
-        plugins: [expressiveNpmLine({ npm })],
+        plugins: [expressiveInstallLines({ npm, cargo })],
       },
       plugins: [starlightLlmsTxt()],
     }),
