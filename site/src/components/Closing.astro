@@ -1,18 +1,23 @@
 ---
 // The close: row 1 of footer.closing (Landing.astro), which is flooded yellow
 // edge to edge (the kit's .ground-brand on the footer itself), with the way into
-// the docs, the feedback button and the use cases.
+// the docs, the feedback button and the use cases. It invites the visitor to
+// use the current version and to tell us through an issue what does not work
+// well and what is missing (the owner, 2026-12-12, NOC-920).
 const docs = [
   ["Getting started", "Install, describe a model, open a database.", "/docs/"],
   ["Concepts", "Spaces, the relay, convergence.", "/docs/concepts/spaces/"],
-  ["API", "The SDK's main calls in 0.2.", "/docs/api/"],
-  ["RFCs", "The whole design, open for your feedback.", "/docs/rfcs/"],
+  ["API", "The SDK's main calls.", "/docs/api/"],
 ];
 ---
 
 <div class="closing__cta">
   <div class="section-head">
-    <h2 id="close-h">Build with 0.2, then tell us where it breaks</h2>
+    <h2 id="close-h">Use the current version, then tell us what is missing</h2>
+    <p>
+      NoCentralDB is early stage, so changes are still cheap and feedback matters most now. Open an issue for what does
+      not work well and for what is missing.
+    </p>
   </div>
   <div class="grid doc-cards">
     {
@@ -25,7 +30,7 @@ const docs = [
     }
   </div>
   <div class="btn-row close-actions">
-    <a class="btn btn--primary" href="https://github.com/nocentraldb/nocentraldb/discussions">Share your feedback</a>
+    <a class="btn btn--primary" href="https://github.com/nocentraldb/nocentraldb/issues/new/choose">Share your feedback</a>
     <a class="link" href="https://github.com/nocentraldb/nocentraldb/blob/main/CONTRIBUTING.md">Contribute</a>
     <a class="link" href="https://github.com/nocentraldb/nocentraldb/labels/good%20first%20issue">Good first issues</a>
     <a class="link" href="/docs/use-cases/">See the use cases</a>
@@ -66,10 +71,20 @@ const docs = [
     align-items: center;
     gap: var(--s-4) var(--s-7);
   }
+  /* the three cards fill the row on a desktop */
+  @media (min-width: 1024px) {
+    .doc-cards > .card {
+      grid-column: auto / span 4;
+    }
+  }
   /* two by two below a desktop, so the close stays one screen on a phone */
   @media (max-width: 1023px) {
     .doc-cards > .card {
       grid-column: auto / span 6;
+    }
+    /* a card alone on the last row takes the whole row */
+    .doc-cards > .card:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
   @media (max-width: 639px) {

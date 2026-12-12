@@ -1,48 +1,31 @@
 ---
 
 title: Getting started
-description: What NoCentralDB 0.2 does, and the two guides that build a first app on it.
+description: What NoCentralDB is for, and a first database to install, set up, write to and query.
 ---
 
-:::note[Release 0.2 is a pre-release]
-NoCentralDB 0.2 is the second planned release, and names and formats can still change before 1.0. This page says what 0.2 does and what it does not do yet.
-:::
+NoCentralDB is a local-first database for apps where people and agents work on the same data. Every member, a person's device or an agent, keeps a full copy of the spaces it belongs to, under its own keys, and reads and writes it without waiting for the network. Members exchange their changes through a relay that stores and forwards them encrypted and cannot read them.
 
-## What 0.2 does
+## Install
 
-- **The Rust SDK,** the crate `nocentraldb`: spaces, members and invitations; sync through a relay, and island mode; accounts, with pairing, a recovery code and removing a device; erasure of a person; ad-hoc spaces for sub-agents; moving objects to another space; rich text, which agents edit by quoting it.
-- **The TypeScript SDK in the browser,** the package `@nocentraldb/sdk`: the same calls. It runs in Chromium, Firefox and Safari, and several tabs of an app share one database. `@nocentraldb/tiptap` puts a TipTap editor on a rich-text field.
-- **The relay,** locally on SQLite (`ncdb-relay`) or serverless on AWS, with DynamoDB and S3.
-- **`ncdb model build`,** which turns the model you write in TypeScript into `model.lock.json`. It comes with `@nocentraldb/sdk` (`npx ncdb`) and from crates.io.
-
-## What it does not do yet
-
-- **Node.js and native mobile apps.** The TypeScript SDK runs in a browser only; on a server or in an agent, use the Rust SDK.
-- **Streams.** Their field type is reserved in the schema and waits for its RFC.
-- **Work orders.** Clean-up and maintenance jobs that one member does and another member checks: a second device for a job that can be undone, a second account for one that cannot. The main one is compaction, which moves old history into a signed, encrypted archive so a space's log stays small. 0.2 runs none of them. Erasing a person, which also needs a second account's sign-off, works in 0.2 through its own path, in both SDKs ([Erasing a person](/docs/concepts/erasure/)).
-- **Private windows.** A private window of Firefox or Safari has no origin private file system (OPFS), so `nc.open` refuses with `storageUnavailable`. In Chromium's private window the database is deleted when the window closes.
-- **A frozen tab in Safari.** On a phone, Safari can freeze a hidden tab before it gives the database's storage back. The visible tab's writes then wait until that tab runs again, and `db.durability` reports `waitingForTab`.
-
-## Start with a guide
-
-In 0.2 the guides build your first app inside a clone of the repository, with `ncdb` and the Rust SDK from the clone. Each guide starts with one database and ends with members syncing through a relay:
-
-- [Getting started with the Rust SDK](/docs/guides/rust/), with [apps/tasks-rust](https://github.com/nocentraldb/nocentraldb/blob/main/apps/tasks-rust/README.md) as the finished app.
-- [Getting started in the browser](/docs/guides/browser/), with [apps/tasks-ts](https://github.com/nocentraldb/nocentraldb/blob/main/apps/tasks-ts/README.md) as the finished page.
-
-The beta of the TypeScript SDK is on npm, and the Rust SDK and `ncdb` are on crates.io:
+For a web app, install the TypeScript SDK from npm. It brings the command-line tool `ncdb` with it:
 
 ```sh
 npm install @nocentraldb/sdk@beta
-cargo add nocentraldb@0.2.0-beta.2
-cargo install ncdb --version 0.2.0-beta.2
 ```
 
-## A first look at the code
+For a native app, a server or an agent, add the Rust SDK, and install `ncdb` from crates.io:
 
-You describe the model once, in TypeScript:
+```sh
+cargo add nocentraldb@0.5.0-beta.2
+cargo install ncdb --version 0.5.0-beta.2
+```
 
-```ts
+## Set up a database
+
+Describe your data once, in a TypeScript module `model.ts`. Every query runs through an index the model declares:
+
+```ts model.ts
 import { nc } from "@nocentraldb/sdk";
 
 export const model = nc.model({
@@ -61,11 +44,27 @@ export const model = nc.model({
 });
 ```
 
-`ncdb model build` turns it into `model.lock.json`, which the core and both SDKs read. Then you open a database and write:
+Build `model.lock.json` from it, in the folder that holds `model.ts`. The core and both SDKs read the lock, and the build refuses a change that clients on the previous lock could not keep. The app's `package.json` needs `"type": "module"`:
+
+```sh
+npx ncdb model build
+```
+
+Open the database with the model and the lock. On its first open it creates this member's keys; the SDK keeps them, so your code never handles one:
 
 ```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "./model";
+
 const lock: unknown = await (await fetch("/model.lock.json")).json();
-const db = await nc.open({ model, lock, relay: "wss://relay.example.com" });
+const db = await nc.open({ model, lock });
+```
+
+## Write records
+
+Records live in a space, the unit of sharing. One `write` is one signed, encrypted change, and it resolves once the change is in the local copy:
+
+```ts
 const project = await db.spaces.create();
 
 await project.write((tx) => {
@@ -74,7 +73,34 @@ await project.write((tx) => {
     status: "open",
     priority: 1,
   });
+  tx.create(model.tasks, {
+    title: "Ship the beta",
+    status: "open",
+    priority: 2,
+  });
 });
 ```
 
-A `write` resolves once the change is in the local log and the view, before the relay has it. Read on in [Concepts](/docs/concepts/spaces/), and see [Browser apps and durability](/docs/browser-durability/) for what a browser copy keeps.
+## Query them
+
+A query names a declared index and returns a page in the index's order, with a cursor for the next page. A subscription calls you again whenever a change may alter the page:
+
+```ts
+const open = model.tasks.indexes.byStatusPriority.where("open").take(50);
+
+const page = await db.find(open);
+for (const task of page.items) console.log(task.priority, task.title);
+
+const stop = db.subscribe(open, (fresh) => console.log(fresh.items.length));
+```
+
+Neither waits for the network. To sync with other members, pass the relay's URL to `nc.open`, as `relay: "wss://relay.example.com"`; without it, the database stays on this device.
+
+## Go further
+
+- [How NoCentralDB works](/docs/how-it-works/) builds a larger model, with several collections, links, references and personal fields, and the decisions you make on the way.
+- [Spaces and invitations](/docs/guides/spaces-and-invitations/) adds your own devices and agents, and shares the same spaces or only selected ones with other people.
+- [Set up a relay](/docs/relay-setup/) runs one locally and on AWS.
+- [Copies and convergence](/docs/concepts/convergence/) follows a change from the write through the relay to the other members, and how concurrent changes merge.
+- The guides build a whole app: [in Rust](/docs/guides/rust/), [in the browser](/docs/guides/browser/) and [in a Tauri app](/docs/guides/tauri/).
+- [Not built yet](/docs/not-built-yet/) lists what is still to come.

@@ -149,6 +149,95 @@ The backend is where an account's identity meets your app's user, so it keeps a 
 
 An invitation flows from the joining member to an admin, never the other way: an admin's device adds a member only with that member's invitation, and only a device that holds the space key can write the add. The backend holds no space key, so it can never add anyone. It carries invitations from one user's devices to another user's.
 
+## Add your own devices and agents
+
+A person's devices and agents share one account. A new one joins the account by **pairing**: a device of the account confirms it and signs its certificate ([RFC 0010, "Adding a device or an agent to an account"](rfc/0010-accounts.md#adding-a-device-or-an-agent-to-an-account)). A new device joins every space where a device of the account is an admin, with the role the account's devices hold there, so the person finds their data on it; the SDK returns one notice per space, because it changes who can read. An agent joins no space by pairing: you add it to the spaces its task needs, and no more.
+
+Through the relay, the new device needs no scan. It opens for pairing and asks the account, by the account's identity, which the app gives it, for example from its backend's directory. It shows its fingerprint words while it waits:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({
+  model,
+  lock,
+  name: "notes",
+  relay: "wss://relay.example.com",
+  pairing: "request",
+});
+
+const identity = await (await fetch("/me/account")).text();
+const request = await db.account.requestPairing({ identity });
+console.log(request.fingerprintWords.join(" "));
+const { notices } = await request.completed;
+console.log(notices.length);
+```
+
+A device of the account follows the requests. The person types two of the new device's words, at the positions the SDK picks, and the device accepts:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "notes", relay: "wss://relay.example.com" });
+
+const stop = db.account.pairingRequests().subscribe(async (requests) => {
+  const [chosen] = requests;
+  if (!chosen) return;
+  const [first, second] = chosen.challenge();
+  const { added, askAdmins } = await chosen.accept([
+    prompt(`Word ${first} on the new ${chosen.kind}`) ?? "",
+    prompt(`Word ${second} on the new ${chosen.kind}`) ?? "",
+  ]);
+  console.log(`added to ${added.length} spaces, ask ${askAdmins.length} admins`);
+});
+console.log(typeof stop);
+```
+
+Where the device of the account has a camera, one scan does it. The new device waits for an answer from the account and shows its invitation as a QR code:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({
+  model,
+  lock,
+  name: "notes",
+  relay: "wss://relay.example.com",
+  pairing: "request",
+});
+
+const identity = await (await fetch("/me/account")).text();
+const wait = await db.account.waitForPairing({ identity });
+console.log(String(await db.invitation())); // the text to show as a QR code
+await wait.completed;
+```
+
+The device of the account scans it and answers through the relay with `pairThroughRelay`. An agent prints its invitation instead of showing a code, so the device of the account pairs it from that text, with `kind: "agent"`, and then adds it to the one project its task needs:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "notes", relay: "wss://relay.example.com" });
+
+const text = prompt("The agent's invitation") ?? "";
+const invitation = nc.invitation(text);
+await db.account.pairThroughRelay({ kind: "agent", invitation });
+
+const project = await db.spaces.create();
+const { notice } = await project.members.add(invitation, { role: "writer" });
+console.log(notice.text);
+```
+
+The agent reads that project and nothing else of the account. To share with people of other accounts, add them as the next sections do.
+
 ## Invite someone to a project
 
 Ana invites Ben by his e-mail address. Her device asks the backend for Ben's invitations, one per device, and adds them all:

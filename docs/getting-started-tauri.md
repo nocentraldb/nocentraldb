@@ -4,7 +4,7 @@ This guide shows how to build a desktop app with [Tauri](https://tauri.app) and 
 
 In a Tauri app the database does not live in the WebView. The core runs natively in the app's Rust process, on native SQLite and the platform keystore, as the Rust SDK runs it. The page uses the TypeScript SDK as in a browser, and the plugin `tauri-plugin-nocentraldb` carries its calls to the core. [RFC 0020](rfc/0020-tauri.md) describes the design. [Getting started in the browser](getting-started-browser.md) covers everything the page does beyond opening the database: queries, members, pairing and erasure work the same way in a Tauri app.
 
-NoCentralDB 0.1 is a pre-release, and the plugin comes after it. Names and formats can still change before 1.0.
+NoCentralDB 0.5 is a pre-release: names and formats can still change before 1.0.
 
 ## What you need
 
@@ -19,8 +19,12 @@ NoCentralDB 0.1 is a pre-release, and the plugin comes after it. Names and forma
   - On Linux, a running Secret Service, such as GNOME Keyring or KWallet. A desktop session usually has one. A bare window manager or a container may not.
 - Tauri 2.13.0. The plugin pins `tauri` exactly, so your app uses this release too.
 - Two packages of the same NoCentralDB release:
-  - The crate `tauri-plugin-nocentraldb`. It reaches crates.io with NoCentralDB's next beta. Until then, take it from a clone of this repository as a path dependency.
-  - The npm package `@nocentraldb/sdk`, whose subpath `@nocentraldb/sdk/tauri` the page imports. Its alphas carry the subpath.
+  - The crate `tauri-plugin-nocentraldb`, from crates.io.
+  - The npm package `@nocentraldb/sdk`, whose subpath `@nocentraldb/sdk/tauri` the page imports, from npm:
+
+    ```sh
+    npm install @nocentraldb/sdk@beta
+    ```
 
 ## 1. Make a Tauri app
 
@@ -40,10 +44,10 @@ In `src-tauri/Cargo.toml`, pin `tauri` to the plugin's release and add the plugi
 ```toml
 [dependencies]
 tauri = { version = "=2.13.0" }
-tauri-plugin-nocentraldb = { path = "../../nocentraldb/crates/tauri-plugin-nocentraldb" }
+tauri-plugin-nocentraldb = "=0.5.0-beta.2"
 ```
 
-Once the crate is on crates.io, take it as `tauri-plugin-nocentraldb = "=<version>"`, with the version of `@nocentraldb/sdk` your page uses.
+Take the plugin at the version of `@nocentraldb/sdk` your page uses: the plugin refuses a page of another SDK release.
 
 Add the plugin in the app's `main`, in `src-tauri/src/main.rs` or the `run` function of `src-tauri/src/lib.rs`:
 

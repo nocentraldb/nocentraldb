@@ -10,18 +10,22 @@ import { REPO_DOCS, repoDocEntry } from "./repo-docs.mjs";
 
 /**
  * The docs loader. `starlight` loads Starlight's own pages; `npmLine` gives
- * the npm line the pages show for the repository at a root (install.mjs).
+ * the install lines the pages show for the repository at a root, the npm
+ * line and the cargo line (install.mjs).
  */
 export const docsWithRepoLoader = ({
   starlight = docsLoader(),
-  npmLine = (root) => currentInstallLines(root).npm,
+  npmLine = (root) => {
+    const { npm, cargo } = currentInstallLines(root);
+    return `${npm}\n${cargo}`;
+  },
 } = {}) => ({
   name: "ncdb-docs-loader",
   async load(context) {
     const root = new URL("../", context.config.root);
     // Astro keeps a page's rendered HTML until its file changes; the npm
-    // line in it follows release-notes/index.json, so a new one renders
-    // every page again.
+    // and cargo lines in it follow release-notes/index.json, so a new one
+    // renders every page again.
     const npm = npmLine(root);
     if (context.meta.get("npm") !== npm) {
       context.store.clear();
