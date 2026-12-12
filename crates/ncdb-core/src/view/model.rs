@@ -293,10 +293,10 @@ impl Model {
         for (collection, fields) in &mut model.collections {
             fields.retain(|name, _| named(collection, name));
             for (name, field) in fields.iter_mut() {
-                if let Some(options) = app.field(collection, name).and_then(choice_kind) {
-                    if let Some(kind @ Kind::Choice(_)) = field_kind(field) {
-                        *kind = options.clone();
-                    }
+                if let Some(options) = app.field(collection, name).and_then(choice_kind)
+                    && let Some(kind @ Kind::Choice(_)) = field_kind(field)
+                {
+                    *kind = options.clone();
                 }
             }
         }
