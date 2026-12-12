@@ -6,7 +6,7 @@ components: [core, sdk-rust, sdk-ts]
 ---
 ## Symptom
 
-An app that opened its database with an older `model.lock.json`, after a newer one had opened it, read a choice option only the newer lock lists as a plain known string. In Rust, `get::<&str>("status")` gave `"shipped"`, an option the app's own lock does not list. A write of that option was accepted too.
+An app that opened its database with an older `model.lock.json`, after a newer one had opened it, read a choice option only the newer lock lists as a plain known string. In Rust, `get::<&str>("status")` gave `"shipped"`, an option the app's own lock does not list.
 
 ## When
 
