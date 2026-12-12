@@ -120,7 +120,10 @@ async fn each_welcome_pushes_again_what_an_unsupported_suite_refused() {
     let codes = ["unsupported_suite", "author_not_member"];
     let (_relay, db, space, ids) = refused_with([1; 16], codes).await;
     let mut inner = lock(&db.inner);
-    assert!(!added(&mut inner, space).unwrap(), "added pushes nothing again");
+    assert!(
+        !added(&mut inner, space).unwrap(),
+        "added pushes nothing again"
+    );
     assert!(still_refused(&inner, space, ids[0]));
 
     // A new connection, to the same epoch, that names no space.
