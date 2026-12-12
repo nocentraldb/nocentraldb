@@ -3,7 +3,7 @@
 // "designed" or "not built", every page uses the glossary's terms, and the
 // docs name the limits of 0.2.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -68,12 +68,15 @@ test("getting started says what 0.2 is and links both guides", () => {
     assert.ok(html.includes(`href="${guide}"`), guide);
 });
 
-test("the RFC list holds every RFC in docs/rfc", () => {
-  const rfcs = readdirSync(join(dist, "..", "..", "docs", "rfc")).filter((f) =>
-    /^\d{4}-.*\.md$/.test(f),
+// The owner, 2026-12-12 (NOC-920): the site no longer invites comments on the
+// RFCs. A concept page may still link an RFC as the source of a rule.
+test("the docs have no RFC page and no RFC entry in the sidebar", () => {
+  assert.ok(
+    !existsSync(join(dist, "docs/rfcs/index.html")),
+    "the RFC page is still built",
   );
-  const page = readFileSync(join(dist, "docs/rfcs/index.html"), "utf8");
-  for (const rfc of rfcs) assert.ok(page.includes(rfc), rfc);
+  const page = readFileSync(join(dist, "docs/index.html"), "utf8");
+  assert.ok(!page.includes('href="/docs/rfcs/"'), "the sidebar links the RFCs");
 });
 
 test("the relay page names the two relays 0.2 ships", () => {

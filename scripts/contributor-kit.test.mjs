@@ -27,6 +27,7 @@ const yaml = (path) => parse(read(path));
 
 const ISSUE_FORMS = [
   ".github/ISSUE_TEMPLATE/bug_report.yml",
+  ".github/ISSUE_TEMPLATE/feedback.yml",
   ".github/ISSUE_TEMPLATE/milestone_offer.yml",
 ];
 const DISCUSSION_FORM = ".github/DISCUSSION_TEMPLATE/rfc-feedback.yml";
@@ -130,6 +131,39 @@ test("the bug report requires what happened, a reproduction, version, OS and com
   assert.ok(!required(f["help-fix"].attributes.options[0]));
   const asked = JSON.stringify(form).toLowerCase();
   assert.ok(!/full name|affiliation/.test(asked), "never ask for identity");
+});
+
+// The owner, 2026-12-12 (NOC-920): people use the current version and tell us,
+// through issues, what does not work well and what is missing.
+test("the feedback form asks what did not work well and what is missing", () => {
+  const form = yaml(".github/ISSUE_TEMPLATE/feedback.yml");
+  assert.deepEqual(form.labels, ["needs triage"]);
+  const labels = form.body
+    .filter((e) => e.type !== "markdown")
+    .map((e) => e.attributes.label);
+  assert.ok(labels.includes("What did not work well?"), labels.join(", "));
+  assert.ok(labels.includes("What is missing?"), labels.join(", "));
+  const asked = JSON.stringify(form).toLowerCase();
+  assert.ok(!/full name|affiliation/.test(asked), "never ask for identity");
+});
+
+test("CONTRIBUTING.md wants feedback from use through issues most, before RFC feedback", () => {
+  const text = read("CONTRIBUTING.md");
+  const asks = /\n## What we ask for\n([\s\S]*?)(?=\n## )/.exec(text);
+  assert.ok(asks, "CONTRIBUTING.md has no What we ask for section");
+  const first = asks[1].split("\n").find((line) => line.startsWith("1. "));
+  assert.ok(first, "the list has no first item");
+  assert.match(first, /current version/i);
+  assert.match(first, /issue/i);
+  assert.match(first, /want most/i);
+  assert.doesNotMatch(first, /RFC/);
+  const rfc = asks[1].split("\n").find((line) => /RFC feedback/.test(line));
+  assert.ok(rfc, "the list no longer names RFC feedback");
+  assert.doesNotMatch(rfc, /want most/i);
+});
+
+test("CONTRIBUTING.md does not say that nothing is released", () => {
+  assert.doesNotMatch(read("CONTRIBUTING.md"), /nothing is released/i);
 });
 
 test("the milestone offer asks for milestone, experience, approach and time frame", () => {

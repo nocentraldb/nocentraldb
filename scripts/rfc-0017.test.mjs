@@ -188,14 +188,9 @@ test("the decision log holds one file per decision of RFC 0017", () => {
   }
 });
 
-test("the RFC lists name RFC 0017 without calling it a draft", () => {
+test("the RFC index names RFC 0017 without calling it a draft", () => {
   const index = read("docs/rfc/README.md");
   const row = index.split("\n").find((l) => l.startsWith("| [0017]"));
   assert.ok(row, "the RFC index has no row for RFC 0017");
   assert.doesNotMatch(row, /draft/);
-  const site = read("site/src/content/docs/docs/rfcs.md");
-  const item = site.split("\n").find((l) => l.includes("[RFC 0017: "));
-  assert.ok(item, "the site's RFC list has no item for RFC 0017");
-  assert.match(item, /\/docs\/rfc\/0017-/);
-  assert.doesNotMatch(item, /draft/);
 });

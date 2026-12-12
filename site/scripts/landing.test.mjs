@@ -105,13 +105,10 @@ test("the code section shows installing and the task model in seven tabs", () =>
 });
 test("the close sits on the yellow ground and links to the docs and the use cases", () => {
   assert.match(html, /<footer[^>]*class="[^"]*closing/);
-  assert.ok(html.includes("Build with 0.2, then tell us where it breaks"));
   for (const href of [
     'href="/docs/"',
     'href="/docs/api/"',
-    'href="/docs/rfcs/"',
     'href="/docs/use-cases/"',
-    "/discussions",
   ])
     assert.ok(html.includes(href), href);
   assert.ok(html.includes("Initiated by nxsflow."));
@@ -364,7 +361,7 @@ test("the hero's second button leads to the docs, not the RFCs", () => {
 test("the close invites the visitor to contribute, beside the feedback", () => {
   const close = html.slice(html.indexOf("<footer"));
   for (const href of [
-    "https://github.com/nocentraldb/nocentraldb/discussions",
+    "https://github.com/nocentraldb/nocentraldb/issues/new/choose",
     "https://github.com/nocentraldb/nocentraldb/blob/main/CONTRIBUTING.md",
     "https://github.com/nocentraldb/nocentraldb/labels/good%20first%20issue",
   ])
@@ -373,12 +370,44 @@ test("the close invites the visitor to contribute, beside the feedback", () => {
   assert.match(close, />Good first issues</);
 });
 
-test("the close's API card describes the calls 0.2 ships, not a design", () => {
+test("the close's API card describes the SDK's calls, without a version", () => {
   const close = html.slice(html.indexOf("<footer"));
   assert.ok(!close.includes("designs them"));
-  assert.ok(
-    close.replaceAll("&#39;", "'").includes("The SDK's main calls in 0.2."),
+  assert.ok(close.replaceAll("&#39;", "'").includes("The SDK's main calls."));
+});
+
+// The owner, 2026-12-12 (NOC-920): invite people to use the current version
+// and give feedback through issues, not to comment on the RFCs.
+test("the close invites the visitor to use the current version, with no version number", () => {
+  const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+  const heading = /<h2 id="close-h"[^>]*>([^<]*)</.exec(close);
+  assert.ok(heading, "the close has no heading");
+  assert.match(heading[1], /current version/i);
+  assert.ok(!close.includes("Build with 0.2"), "the 0.2 heading is gone");
+  const text = close.replace(/<[^>]*>/g, " ");
+  assert.doesNotMatch(text, /\b\d+\.\d+\b/, "the close names a version");
+});
+
+test("the close says NoCentralDB is early stage, so feedback matters most now", () => {
+  const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+  const text = close.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /early stage/i);
+  assert.match(text, /feedback matters most now/i);
+});
+
+test("the close's primary button opens the issue chooser, not Discussions", () => {
+  const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+  assert.match(
+    close,
+    /<a class="btn btn--primary" href="https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\/new\/choose"/,
   );
+  assert.ok(!close.includes("/discussions"), "the close links Discussions");
+});
+
+test("the close has no RFC card and no link to the RFC page", () => {
+  const close = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+  assert.ok(!close.includes("/docs/rfcs/"), "the close links the RFC page");
+  assert.ok(!close.includes("<h3>RFCs</h3>"), "the close has an RFC card");
 });
 
 test("no landing text says NoCentralDB does not exist yet", () => {
