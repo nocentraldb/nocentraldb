@@ -12,7 +12,7 @@ Which keys NoCentralDB uses, who holds them, and which audited primitives use th
 
 GENESIS.md reserves crypto, key handling and formats for the owner, and the owner decided everything this RFC says. It builds on the change of [RFC 0002](0002-change-and-log-format.md) and uses its terms without defining the bytes: a change's **header** is the part the relay can read, its **payload** the part only members can read, and a **control change** (kind 1) is a signed change whose body the relay reads because it needs it to check membership, serve key envelopes or delete a person-key record. Each choice below says why it was made and, where a reader would ask, which options were not taken.
 
-We do not design a new protocol or a new primitive. Every construction here is published, widely deployed and implemented by a maintained Rust crate. Our work is to combine them correctly and to say plainly where the combination stops protecting you.
+We do not design a new protocol or a new primitive. Every construction of v1 here is published, widely deployed and implemented by a maintained Rust crate; the space-key backup's additions are named under [Primitives](#primitives). Our work is to combine them correctly and to say plainly where the combination stops protecting you.
 
 ## The ideas behind this RFC
 
@@ -25,7 +25,7 @@ You do not need to know cryptography to follow this RFC. These ideas carry it:
 - **Devices and the person behind them.** Each device and each agent has its own member key. A person's account key vouches for which member keys belong to that person, so a new device needs no new identity. A recovery code the person keeps restores the account when every device is lost.
 - **Deriving keys instead of storing more.** Where the design needs a key for one narrow purpose, it derives it from an existing key with a fixed recipe (HKDF), so that purposes never mix and nothing extra has to be stored.
 - **Erasing by destroying a key.** Personal fields are encrypted with a key of their own per person and space, the person key. Encrypted copies may sit on many devices and in backups. Once every member destroys that one small key, all those copies become unreadable, except where someone kept the key ([Shredding a person's key](#shredding-a-persons-key)). This is how erasure works.
-- **Proven building blocks only.** Every primitive here is published and widely used, and [Primitives](#primitives) names each one, with the audits it has had and the ones it lacks.
+- **Proven building blocks only.** Every primitive of v1 is published and widely used, and [Primitives](#primitives) names each one, with the audits it has had and the ones it lacks, and the space-key backup's additions.
 
 The sections below define each key, who holds it and what it protects.
 
