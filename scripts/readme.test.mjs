@@ -1,6 +1,6 @@
 // Asserts the shape of the README (NOC-61): it opens with a status that says
-// NoCentralDB 0.5 is a pre-release (NOC-361, NOC-917) and links Getting
-// started and the RFCs, then has the
+// NoCentralDB 0.5 is a pre-release (NOC-361, NOC-917), links Getting
+// started and asks for reports through GitHub issues, then has the
 // sections "What it is for", "Install", "Code examples" and "Contributing", in
 // that order; its install lines name the current beta, 0.5.0-beta.2, and no
 // older release (NOC-917); and every code identifier in its examples appears in the code of
@@ -70,7 +70,7 @@ const rfcCode = globSync("docs/rfc/*.md", { cwd: root })
   .join("\n");
 const rfcWords = new Set(rfcCode.match(IDENTIFIER));
 
-test("the README opens with 0.5's status, linking Getting started and the RFCs", () => {
+test("the README opens with 0.5's status, linking Getting started and the issues", () => {
   const readme = read("README.md");
   const top = readme.slice(0, readme.indexOf("\n## "));
   const disclaimer = top
@@ -84,7 +84,25 @@ test("the README opens with 0.5's status, linking Getting started and the RFCs",
   assert.match(disclaimer, /0\.5 is a pre-release/);
   assert.doesNotMatch(disclaimer, /not (yet )?(released|a product)/i);
   assert.match(disclaimer, /\]\(https:\/\/nocentraldb\.io\/docs\/\)/);
-  assert.match(disclaimer, /\]\(docs\/rfc\/README\.md\)/);
+  // It asks for reports on what works badly or is missing, through GitHub
+  // issues, not for comments on the RFCs (the owner, 2026-12-12, NOC-917).
+  assert.match(
+    disclaimer,
+    /\]\(https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\)/,
+  );
+  assert.doesNotMatch(disclaimer, /RFC|feedback on the design/);
+});
+
+test("Contributing asks for reports through GitHub issues, not for RFC comments", () => {
+  const body = section(read("README.md"), "Contributing");
+  assert.ok(body, "the README has no section Contributing");
+  assert.match(
+    body,
+    /\]\(https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\)/,
+  );
+  assert.doesNotMatch(body, /RFC|Giving feedback/);
+  for (const link of ["](CONTRIBUTING.md)", "](docs/repository.md)"])
+    assert.ok(body.includes(link), link);
 });
 
 test("the README has its sections in order", () => {
