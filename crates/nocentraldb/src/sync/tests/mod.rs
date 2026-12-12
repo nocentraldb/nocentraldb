@@ -15,7 +15,7 @@ mod added;
 mod admission;
 mod auth;
 mod backoff;
-mod beside;
+pub(crate) mod beside;
 mod causal;
 mod close;
 mod codes;
