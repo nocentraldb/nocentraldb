@@ -37,8 +37,8 @@ async fn a_change_refused_with_unsupported_suite_reaches_the_relay_once_it_is_up
     upgraded.proxy.cut();
     upgraded.proxy.lead_to(upgraded.addr);
     upgraded.proxy.restore();
-    let status = synced(&db).await;
-    assert_eq!(status.refused, 0, "no change stays refused");
+    eventually("no change stays refused", || db.sync().current().refused == 0).await;
+    synced(&db).await;
     let log = upgraded.log(space.id().0).await;
     assert!(log.contains(&written.change.0), "the change reached the relay");
 }
