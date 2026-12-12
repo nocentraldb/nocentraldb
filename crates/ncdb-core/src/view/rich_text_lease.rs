@@ -94,7 +94,7 @@ impl View {
         avoid: &[u64],
     ) -> Result<Lease, Error> {
         self.conn.execute(TABLE, [])?;
-        let tx = self.conn.savepoint()?;
+        let tx = super::write::begin(&mut self.conn)?;
         // A preferred id that is no SQLite integer is no id the table holds.
         let prefer = prefer.and_then(|client| i64::try_from(client).ok());
         let free: Option<(i64, Vec<u8>, i64)> = {

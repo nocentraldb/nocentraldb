@@ -169,11 +169,11 @@ export interface Space {
   };
   /**
    * The causal version of the objects with these ids in this space (RFC 0009, "The causal version of objects"): of the changes this copy folded that write one of them, those that no other of them happened after. A change writes an object when it creates, updates, deletes or restores it, or holds any operation on one of its fields. An id this copy holds no change of adds nothing, so objects with no change give the empty version.
-   * It covers the objects named, not those they link or reference, and only the changes this copy holds; a change the copy holds but did not fold, parked or rejected, counts for nothing. Each call walks the space's log.
+   * It covers the objects named, not those they link or reference, and only the changes this copy holds and can read; a change the copy holds but cannot read yet, parked because it needs a newer SDK or rejected while it waits for its key, counts like one it has not received, so the same read changes give the same text on every member, and an app compares versions with `compare`, not by their text. Each call walks the space's log.
    */
   version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
   /**
-   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds parked or rejected; after sync the same call may answer. Two members that folded the same changes answer the same.
+   * How version `a` stands to version `b`, from the changes this copy holds: `"before"` when `b` holds changes `a` misses, `"after"` the other way round, `"equal"` when both name the same changes, `"concurrent"` when each misses changes of the other, and `"unknown"` when this copy does not hold a change one of them names, or the walk between them needs a dependency it does not hold, or holds but cannot read yet; after sync, an upgrade or the key, the same call may answer. Two members that hold and can read the same changes answer the same.
    * A version of another space, or a text that is no version, is refused with `invalidValue`.
    */
   compare(
@@ -393,6 +393,8 @@ export interface Db {
     readonly identity: string | null;
     /** How this database came to its account: `"created"` where it drew the account, so the app seeds its first data here; `"paired"` after a pairing, so the account's data reaches it through sync; `"recovered"` after `recover`. `null` while the database waits to be paired (RFC 0010, "The account space"; NOC-586). */
     readonly origin: "created" | "paired" | "recovered" | null;
+    /** Signs `bytes`, at most 65,536, with the account key under `context`, 1 to 64 printable ASCII characters other than the space such as `"nexflow.it/agent-login"`, and gives the account signature, which `nc.verifyAccountSignature` checks against `identity` (RFC 0009, "Accounts and devices"). A context or bytes outside their limits fail with `invalidValue`; a database that holds no account key, a paired agent's, a sub-agent's or one waiting to be paired, with `notAllowed`. */
+    sign(context: string, bytes: Uint8Array): Promise<Uint8Array>;
     /** The recovery code while the person has not confirmed they stored it, else `null`; shown again on every open until then. */
     recoveryCode(): Promise<RecoveryCode | null>;
     /** `accountRecovered` on the open that recovered the account with `recover`, else `null`. */
@@ -487,6 +489,8 @@ interface OpenOptions {
   relay?: string | (() => Promise<string>);
   /** Which database: 1 to 64 of a–z, 0–9, `-` and `_`; `"default"` when left out. */
   name?: string;
+  /** `true`: a throwaway database for an app's tests, in the worker's memory with its keys: no OPFS, no `name`, no lock between tabs, gone when it closes or its tab goes, so several are open at once. `db.durability` reports `"temporary"`. Every change no relay confirmed goes with it, so never for a user's data. With `name`, it fails with `invalidValue` (RFC 0009, "Open and close"; NOC-810). */
+  inMemory?: boolean;
   /** `"on-open"`, the default: ask the browser for persistent storage on open, without waiting; `"on-request"`: only when the app calls `db.durability.requestPersistent()` (RFC 0006). */
   persistentStorage?: "on-open" | "on-request";
   /** What `nc.open` does when this browser had the database open before and the browser has since dropped its files, as Chromium does with a private window's OPFS after ten minutes with no database open: `"refuse"`, the default, fails with `storageLost`; `"open-empty"` opens an empty copy under the same member keys (RFC 0006, NOC-445). */

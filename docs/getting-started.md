@@ -2,7 +2,7 @@
 
 This guide builds a small task list on NoCentralDB's Rust SDK, the crate `nocentraldb`. You start with one database on one device. Then you share a space with a second device through a relay that cannot read it, pair a second device of your own account, and keep the account's recovery code.
 
-NoCentralDB 0.2 is a pre-release: this guide uses only what 0.2 ships, and names and formats can still change before 1.0. Every Rust snippet below is compiled by the repository's tests, so the guide cannot drift from the SDK.
+NoCentralDB 0.5 is a pre-release: this guide uses only what 0.5 ships, and names and formats can still change before 1.0. Every Rust snippet below is compiled by the repository's tests, so the guide cannot drift from the SDK.
 
 For a finished app that does all of this from the command line, see [apps/tasks-rust](../apps/tasks-rust/README.md). [RFC 0009](rfc/0009-sdk-api.md) describes every call. For the TypeScript SDK in a web page, see [the browser guide](getting-started-browser.md).
 
@@ -10,7 +10,7 @@ For a finished app that does all of this from the command line, see [apps/tasks-
 
 - A recent stable Rust. The repository tests with the version in `rust-toolchain.toml`.
 - Node.js 24 or later and pnpm, to build the model's lock.
-- A clone of this repository. In 0.2 you build your app inside it, in a folder under `apps/`, as [apps/tasks-rust](../apps/tasks-rust/README.md) does: `ncdb`, which builds the lock, comes from the clone, and so does the Rust SDK. Both are also on crates.io, as [Getting started](https://nocentraldb.io/docs/) shows.
+- A clone of this repository. In 0.5 you build your app inside it, in a folder under `apps/`, as [apps/tasks-rust](../apps/tasks-rust/README.md) does: `ncdb`, which builds the lock, comes from the clone, and so does the Rust SDK. Both are also on crates.io, as [Getting started](https://nocentraldb.io/docs/) shows.
 
 ## 1. Make the app
 

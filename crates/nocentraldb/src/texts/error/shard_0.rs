@@ -54,6 +54,13 @@ pub(crate) fn role_required(role: impl std::fmt::Display, doing: impl std::fmt::
     format!("only {role} of the space {doing}")
 }
 
+/// `signatureContext` (invalidValue): Account::sign (db.account.sign) with a
+/// context that is empty, longer than 64 bytes, or holds a character outside
+/// 0x21 to 0x7E.
+pub(crate) fn signature_context(limit: impl std::fmt::Display) -> String {
+    format!("a signature's context is 1 to {limit} printable ASCII characters other than the space")
+}
+
 /// `databaseHeld` (storageFailed): nc.open in a browser, when OPFS refuses the
 /// database: most often another tab holds it; the reason follows.
 pub(crate) fn database_held(error: impl std::fmt::Display) -> String {
@@ -137,6 +144,12 @@ pub(crate) const KEY_FILE_FORMAT: &str =
 /// carries the fingerprint a person compares.
 pub(crate) const UNKNOWN_ACCOUNT: &str =
     "the invitation's account is new to this database: pass its fingerprint once a person compared it";
+
+/// `signatureBytesTooLarge` (invalidValue): Account::sign (db.account.sign)
+/// with more than 65,536 bytes.
+pub(crate) fn signature_bytes_too_large(size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {
+    format!("the bytes to sign are {size} bytes, more than the limit of {limit}; sign a hash of them instead")
+}
 
 /// `webCryptoFailed` (storageFailed): nc.open in a browser when WebCrypto fails
 /// to make the wrapping key or to seal the key record: what failed, and the

@@ -4,8 +4,6 @@
 //! account answers with a sealed answer that the new device opens, checks
 //! against the identity it asked, and completes the pairing with.
 
-use std::sync::{Arc, Mutex};
-
 use ncdb_core::mailbox as core;
 use ncdb_core::membership::MemberKind;
 use ncdb_core::pairing::PairingAnswer as CoreAnswer;
@@ -15,6 +13,7 @@ use super::{Message, Outcome, Outgoing, ask, refused, settle, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode};
+use crate::handle::Shared;
 use crate::keys;
 use crate::members::Notice;
 use crate::pairing::PairingAnswer;
@@ -27,7 +26,7 @@ const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A request or a wait this database holds open at the relay.
 pub(super) struct Pending {
-    db: Arc<Mutex<Inner>>,
+    db: Shared,
     identity: [u8; 32],
     id: [u8; 16],
     outcome: watch::Receiver<Option<Outcome>>,
@@ -102,7 +101,7 @@ impl Pending {
     /// Sends `message`, a request or a wait for the account `identity`, and
     /// holds it open with the request id and the until the relay gave it.
     pub(super) async fn post(
-        db: &Arc<Mutex<Inner>>,
+        db: &Shared,
         identity: [u8; 32],
         message: Message,
     ) -> Result<(Pending, Timestamp), Error> {

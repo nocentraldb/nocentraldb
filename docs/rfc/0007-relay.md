@@ -8,7 +8,7 @@ It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page]
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. The protocol, the relay core and the SQLite backend for local runs are built in `crates/ncdb-relay`. The AWS backend is built in `crates/ncdb-relay-aws` and `crates/ncdb-relay-lambda`, with its infrastructure in `infra/aws`, and deployed in the account NoCentralDb-Prod ([Deploying the relay to AWS](../relay-deploy.md)). The Postgres backend is not built, nor are changes exchanged directly between members in island mode, nor compaction, whose error is only reserved.
+**At 0.1.** Partly built. The protocol, the relay core and the SQLite backend for local runs are built in `crates/ncdb-relay`. The AWS backend is built in `crates/ncdb-relay-aws` and `crates/ncdb-relay-lambda`, with its infrastructure in `infra/aws`, and deployed in the account NoCentralDb-Prod ([Deploying the relay to AWS](../relay-deploy.md)). The Postgres backend is not built, nor are changes exchanged directly between members in island mode, nor compaction, whose error is only reserved. Stored files ([Stored files](#stored-files)) are not built.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0007: The relay protocol and its AWS backend](https://github.com/nocentraldb/nocentraldb/discussions/147), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -97,6 +97,10 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `ok` | relay → member | 2 req |
 | `upload` | member → relay | 2 req, 3 space, 4 size |
 | `upload` | relay → member | 2 req, 3 id, 4 url |
+| `put-backup` | member → relay | 2 req, 3 backup |
+| `delete-backup` | member → relay | 2 req, 3 space |
+| `backups` | member → relay | 2 req, 3 certificate, 4 after |
+| `backups` | relay → member | 2 req, 3 backups, 4 next |
 | `admit` | member → relay | 2 req, 3 admission |
 | `ping` | member → relay | 2 req |
 | `pong` | relay → member | 2 req |
@@ -110,6 +114,20 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `entry` | 1 position, 2 accepted at, 3 frame or download | An element of `entries`' entries, and of `keys`' envelopes, chain and controls; `error`'s removal, always with its frame |
 | `download` | 1 url, 2 size | An entry's key 3, in place of a frame's bytes |
 | `record` | 1 person-key id, 2 generation, 3 writer member id, 4 wrapped, 5 signature | An element of `person-keys`' and `put-person-keys`' records |
+| `part` | 1 n, 2 url | An element of `file-upload`'s parts |
+
+The requests of stored files ([Stored files](#stored-files)) take their keys by the same rule:
+
+| Message | Direction | Keys after key 1 |
+| --- | --- | --- |
+| `file-upload` | member → relay | 2 req, 3 space, 4 id, 5 size |
+| `file-upload` | relay → member | 2 req, 3 parts, 4 stored |
+| `file-commit` | member → relay | 2 req, 3 space, 4 id |
+| `file-commit` | relay → member | 2 req |
+| `file-fetch` | member → relay | 2 req, 3 space, 4 id |
+| `file-fetch` | relay → member | 2 req, 3 url, 4 size |
+| `file-copy` | member → relay | 2 req, 3 from, 4 to, 5 id |
+| `file-copy` | relay → member | 2 req |
 
 So a push of two frames, the second through an upload, is `{1: "push", 2: 7, 3: space id, 4: [frame bytes, {1: upload id}]}`, and its answer `{1: "pushed", 2: 7, 3: [{1: 41}, {3: "bad_signature"}]}`.
 
@@ -241,6 +259,32 @@ The store follows [RFC 0003, "The person key"](0003-keys-and-cryptography.md#the
 
 **What this does not prevent.** A member of the space can still upload a record whose wrapped key does not match the commitment. Every member then rejects that record and reports its writer, and any member that still holds the key writes a correct one. Until then, new members cannot open that person's fields. A member could equally have leaked the person key itself (RFC 0003). Unsigned person-key records that any member may overwrite or delete were not taken: one member could erase a person's data without the second account's sign-off, or swap a key unnoticed ([RFC 0003, "The person key"](0003-keys-and-cryptography.md#the-person-key)).
 
+### Space-key backups
+
+An account may keep, for a space the app opted in, a backup of the space's keys sealed under a key derived from its recovery code ([RFC 0010, "Backing up a space's keys"](0010-accounts.md#backing-up-a-spaces-keys)). The relay keeps one backup per space and identity, and three requests reach it:
+
+```text
+member → relay   put-backup     {req, backup}
+relay  → member  ok             {req}
+member → relay   delete-backup  {req, space}
+relay  → member  ok             {req}
+
+member → relay   backups        {req, certificate, after}
+relay  → member  backups        {req, backups: [backup, ...], next}
+```
+
+`backup` is the space-key backup's canonical map as bytes, as RFC 0010 gives it. The relay reads every field but the sealed keys, which it cannot open.
+
+**Writing one.** The relay accepts `put-backup` only from a current member of the backup's space whose certificate names the backup's identity, and only if the backup's generations are the stored backup's or descend from them, the same rule as for person-key records ([Keys and the person-key store](#keys-and-the-person-key-store)). A backup that fails a check gets `bad_record`, as a person-key record does.
+
+**Deleting one.** `delete-backup` comes from the same members, and deletes the space's backup for the identity their certificate names. The relay also deletes a backup once no member whose certificate names its identity is current in the space.
+
+**Reading them.** `backups` carries a device certificate. The relay checks it as it checks a device that follows a pairing mailbox ([RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)): the certificate's member id is the connection's; its kind is a device; the statement verifies under the identity it names and the certificate under the account key the statement names; and the statement's number is no lower than the highest the relay has seen for that identity. A certificate that does not pass gets `not_allowed`. Otherwise the relay answers with the identity's backups, and `after` and `next` page through them. A lost device is shut out once the relay has seen the next account key statement.
+
+**Reading a space without being a member.** Once `backups` has passed, the relay serves the connection `pull`, `keys`, `person-keys` and `subscribe` for each space whose backup it was given, never `push`.
+
+Sealed backups that anybody may read who knows the identity were not taken: every member of a space the account shares knows its identity, and could collect the backups.
+
 ### Large changes
 
 A change whose frame does not fit into one message, such as a large paste into a rich-text field, travels through object storage:
@@ -252,9 +296,34 @@ member → (url)   PUT the frame bytes
 member → relay   push      {req, space, frames: [{upload: id}]}
 ```
 
-The relay reads the uploaded bytes and checks them like any other frame. On a pull, a large entry carries a short-lived download URL instead of the frame. The largest frame the relay accepts is a protocol limit too: 16 MiB, large enough for rich-text pastes with images inlined, small enough that one change cannot block a member's pull. A change at the 16 MiB limit fits in 256 MiB of core memory, natively and in a browser tab's WebAssembly memory. Files are a later RFC. 4 MiB was not taken, nor no limit with multipart uploads. The SDK never writes a change above the limit: it splits a larger write, between objects only, into several changes, and refuses one operation or one object that alone would exceed it with `tooLarge` before anything is written. A split write is not atomic on other members: the parts reach them one by one, and the relay may refuse one part while the others stand ([RFC 0009, "One write, one change"](0009-sdk-api.md#one-write-one-change); 2026-11-23, NOC-431).
+The relay reads the uploaded bytes and checks them like any other frame. On a pull, a large entry carries a short-lived download URL instead of the frame. The largest frame the relay accepts is a protocol limit too: 16 MiB, large enough for rich-text pastes with images inlined, small enough that one change cannot block a member's pull. A change at the 16 MiB limit fits in 256 MiB of core memory, natively and in a browser tab's WebAssembly memory. A file is no change: it travels apart from the log ([Stored files](#stored-files)). 4 MiB was not taken, nor no limit with multipart uploads. The SDK never writes a change above the limit: it splits a larger write, between objects only, into several changes, and refuses one operation or one object that alone would exceed it with `tooLarge` before anything is written. A split write is not atomic on other members: the parts reach them one by one, and the relay may refuse one part while the others stand ([RFC 0009, "One write, one change"](0009-sdk-api.md#one-write-one-change); 2026-11-23, NOC-431).
 
 The upload and download URLs answer CORS for any origin, the browser's preflight of the `PUT` included, so an app in a browser reaches them with `fetch()`. A URL is a one-time capability, valid for minutes, and carries no cookie, so an origin gains nothing by it that the URL's holder did not already have. Refusing large changes in the browser was not taken: a large paste would then sync from every device but a browser.
+
+### Stored files
+
+A stored file, an original of up to 1 GiB, sits in the space's **file store**, beside the log, not in it ([RFC 0022, "At the relay"](0022-files-and-images.md#at-the-relay)). It is no change: it has no position, no author sequence and no place in any member's fold, and only its reference, inside a change, says which object holds it. The member seals it before it leaves the device, under a key the relay never holds, and sends it in parts of 8 MiB; the file id is a hash over the parts' SHA-256 hashes ([RFC 0003, "Sealed file"](0003-keys-and-cryptography.md#sealed-file)). Four requests carry it, each a message of its own on the member's connection:
+
+```text
+member → relay   file-upload   {req, space, id, size}
+relay  → member  file-upload   {req, parts: [{n, url}]}  or  {req, stored: true}
+member → (url)   PUT each part
+member → relay   file-commit   {req, space, id}
+relay  → member  file-commit   {req}
+member → relay   file-fetch    {req, space, id}
+relay  → member  file-fetch    {req, url, size}
+member → relay   file-copy     {req, from, to, id}
+relay  → member  file-copy     {req}
+```
+
+- **`file-upload`** needs a writer of the space, by the membership table, as a push does. The first call begins an upload in parts and records its member; the relay answers a presigned URL for parts it does not hold yet, valid for 15 minutes, each fixing the part's size and its SHA-256 checksum, the hash the member computed, so the store itself refuses other bytes. A later call by the same member, after a dropped connection or once the URLs expired, answers only parts still missing: the upload resumes. An answer carries as many part URLs as fit into one message, at most 23 KiB before base64 ([Transport and encoding](#transport-and-encoding)); the member uploads those parts and calls `file-upload` again for the rest, as it does to resume. A presigned URL runs to more than a kilobyte, so a file's 129 parts never fit into one answer. A call by another member for an upload already begun is refused. The relay answers `stored: true` when the space's store holds the file already.
+- **`file-commit`** reads the checksums the store keeps for the parts, computes the file id from them, compares it and the size with the request, finishes the upload, and records the file: its id, size, uploader and time. A file is in the store only once committed. Committing again is no error. An upload never committed is dropped after 7 days.
+- **`file-fetch`** needs a current member of the space, any role. It answers a presigned GET URL valid for 5 minutes. The member checks every chunk as it reads, and resumes a broken download with a range request from the first chunk that did not verify, asking for a new URL when the old one has expired.
+- **`file-copy`** needs a current member of the space `from` and a writer of the space `to`. The relay copies a committed file of `from`'s store into `to`'s store under the same id, without the member sending a byte, and counts it against `to`'s quota ([RFC 0016, "Its files"](0016-moving-an-object.md#its-files)).
+- **The largest sealed file** the relay accepts is the sealed size of a file of 1 GiB, 1,073,741,824 bytes, padded: 129 parts at most.
+- **The quota.** A commit or a copy that would take the stored bytes of the spaces an identity created above its limit, `fileBytes`, is refused with `file_quota`. The limit comes from the identity's admission, or else the operator's configuration; with neither there is none ([RFC 0015, "Stored file bytes"](0015-relay-admission.md#stored-file-bytes)).
+
+The relay never reads a file's bytes: the store checks each part's checksum as it arrives, and `file-commit` reads the checksums back. The URLs answer CORS for any origin, as the URLs of large changes do, so a browser uploads and fetches with `fetch()`. A file in the log, as a run of changes of up to 16 MiB each, was not taken: it could never be deleted, and every member that joins would download every file before it could read the space.
 
 ### Liveness
 
@@ -268,26 +337,35 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | --- | --- | --- |
 | `unsupported_version` | The relay speaks none of the member's protocol versions. | Upgrade. Keep working in island mode. |
 | `unauthenticated` | A request arrived before a valid `auth`, or the signature was wrong. | Reconnect and authenticate. |
-| `not_member` | The connection's member id is not a current member of the space. | Fold the removal at key 5, if the error carries one, record its position and leave the cursor where it is; then stop syncing the space. The SDK reports it, and the member's own changes above the cutoff as rejected. |
+| `not_member` | The connection's member id is not a current member of the space. | Fold the removal at key 5, if the error carries one, record its position and leave the cursor where it is; then stop syncing the space. The SDK reports it, and the member's own changes above the cutoff as rejected. A pushed change refused with `not_member` is pushed again once the relay names the space for this member, in `welcome` or `added`, or its epoch changes. |
 | `removed_member` | The member was removed from the space while it followed it; sent once, with the removal at key 5, then the subscription ends. | As `not_member`: the member folds its removal and keeps its local copy (RFC 0003). |
-| `unknown_space` | The relay holds no log for this space id. | Create the space, or check the id. |
+| `unknown_space` | The relay holds no log for this space id. | Create the space, or check the id. A pushed change refused with `unknown_space` is pushed again once the relay names the space for this member, in `welcome` or `added`, or its epoch changes. |
 | `space_exists` | A space-creating change names a space the relay already holds. | Choose a new space id. |
-| `not_allowed` | The member may not create spaces on this relay (see [What the relay checks](#what-the-relay-checks)), or the relay does not take the admission of an `admit` (see [Admit](#admit-present-an-admission-token)). | The SDK reports it. |
+| `not_allowed` | The member may not create spaces on this relay (see [What the relay checks](#what-the-relay-checks)), or the relay does not take the admission of an `admit` (see [Admit](#admit-present-an-admission-token)), or the certificate of a `backups` does not pass ([Space-key backups](#space-key-backups)). | The SDK reports it. |
 | `malformed` | The frame is not well-formed or not canonical CBOR (RFC 0002), or the bytes of an `admit` are not an admission's canonical map. | Report it as a bug; never retry the same bytes. |
 | `too_large` | The frame exceeds the largest frame the relay accepts. | The SDK reports it; the change stays local. The SDK's own writes never meet it, since it splits or refuses a write above the limit ([Large changes](#large-changes)); a change of another client may. |
 | `unsupported_suite` | The relay does not know the change's suite and so cannot verify its signature. | Keep the change local until the relay is upgraded. |
 | `bad_signature` | The signature does not verify against the author's signing key. | Record the relay's refusal and check the change again ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). Push it to this relay again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). |
 | `author_not_member` | The author holds no grant that writes under the change's generation, or the change's author sequence lies above the cutoff of a revocation (RFC 0008). | Record the relay's refusal and check the change again ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). Push it to this relay again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). |
 | `membership_rule` | A control change breaks the membership rules (RFC 0008). | Record the relay's refusal and check the change again ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). Push it to this relay again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). |
-| `too_early` | An erasure decision that finalizes a provisional shred arrived less than 7 days, by the relay's clock, after the relay accepted that shred ([RFC 0008, "A provisional erasure in a space with one account"](0008-membership.md#a-provisional-erasure-in-a-space-with-one-account); 2026-11-11, NOC-230). | Keep the change, and push it to this relay again once 7 days have passed since the shred: the one refusal a member retries without a new control change. The SDK retries later. |
-| `epoch_changed` | The cursor belongs to an earlier relay epoch, for example after a restore. | Treat every stored position of this relay as unconfirmed, pull from 0, push every change the relay lacks (see [Restores and the relay epoch](#restores-and-the-relay-epoch)). |
-| `bad_record` | A person-key record is unsigned or badly signed, has no person-key entry with its generation and record hash, names a person-key id a shred entry destroyed, or would replace a record whose generation it does not descend from. | Report it as a bug; never retry the same record. |
+| `too_early` | An erasure decision that finalizes a provisional shred arrived less than 7 days, by the relay's clock, after the relay accepted that shred ([RFC 0008, "A provisional erasure in a space with one account"](0008-membership.md#a-provisional-erasure-in-a-space-with-one-account); 2026-11-11, NOC-230). | Keep the change. It is not recorded as a refusal: it stays unconfirmed, and the member pushes it to this relay again an hour later, and on every new connection, until the relay accepts it. |
+| `epoch_changed` | The cursor belongs to an earlier relay epoch, for example after a restore. | Treat every stored position of this relay as unconfirmed, pull from 0, push every change the relay lacks whose refusal does not stay (see [Restores and the relay epoch](#restores-and-the-relay-epoch)). |
+| `bad_record` | A person-key record is unsigned or badly signed, has no person-key entry with its generation and record hash, names a person-key id a shred entry destroyed, or would replace a record whose generation it does not descend from; or a space-key backup fails the checks of [Space-key backups](#space-key-backups). | Report it as a bug; never retry the same record. |
 | `compacted` | The cursor points before a range moved into the archive (the compaction RFC). | Fetch the archive, then pull from its end. |
 | `bad_cursor` | The cursor is negative or above the head. | Pull from 0 or from the last confirmed position. |
 | `rate_limited` | The member or the space exceeded its quota. | Retry after the given time. |
 | `unavailable` | The backend failed or timed out. | Retry with backoff. Nothing was appended. |
 
-A change the relay refuses is not dropped by the member. If the member already folded it, it stays folded. The member records the relay's refusal next to the change, does not push it to that relay again, and checks the change again against its own control changes ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). The SDK reports the refusal (principle 3). A `rejected` result for one change says nothing about the others in the same push.
+The requests of stored files add four codes, which come with them ([Stored files](#stored-files)):
+
+| Code | When | What the member does |
+| --- | --- | --- |
+| `file_missing` | The space's store holds no committed file under that id ([Stored files](#stored-files)). | A member that holds the file uploads it again; another reads the file as `waiting`. |
+| `file_too_large` | The file's size is above the largest sealed file the relay accepts. | The SDK reports it; its own `space.files.add` refuses such a file first. |
+| `file_mismatch` | The parts do not match the id or the size. | Read the file as `damaged`, naming the member whose change carried the reference. |
+| `file_quota` | A commit or a copy would take the identity's stored file bytes above its limit. | A file the member keeps waits on its writer: report `fileQuota` in the space's status, and upload it again once the relay accepts it. In a browser, a file above the cache limit is refused at `space.files.add` instead, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)). |
+
+A change the relay refuses is not dropped by the member. If the member already folded it, it stays folded. The member records the relay's refusal next to the change and checks the change again against its own control changes ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). `rate_limited` and `unavailable` are no refusals: the relay appended nothing, the change stays unconfirmed, and the member retries as their rows say. Whether the member pushes a refused change to that relay again depends on the code. A refusal with `unknown_space` or `not_member` says that the space, or this member in it, is missing at the relay, not that the change is bad: the member forgets the refusal, and pushes the change again, once the relay names the space for this member, in `welcome` or `added`, or its epoch changes ([Restores and the relay epoch](#restores-and-the-relay-epoch)). A `too_early` is not recorded as a refusal either: the change stays unconfirmed, and the member pushes it again an hour later, and on every new connection, until the relay accepts it. An `unsupported_suite` waits for an upgraded relay, as its row says. After any other refusal the member pushes the change again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). The SDK reports the refusal (principle 3). A `rejected` result for one change says nothing about the others in the same push.
 
 ## What the relay checks
 
@@ -306,8 +384,12 @@ The relay runs every check below in its core, the same on every backend, before 
 | A person-key record is acceptable (RFC 0003, "The person key"). | The writer's signature over the record's clear fields and wrapped bytes; the person-key entries and shred entries in the log; the generation of the stored record. | Signature verification and ids only. The relay never unwraps the record; the commitment is checked by members. |
 | A shred entry is signed by a current member and signed off by a second account, or provisionally by the performer's own account in a space with one account. | The member's signature, and the account key signature, against the member certificates in the membership table (RFC 0003, RFC 0008). | Signature verification uses only public keys. |
 | An erasure decision that finalizes a provisional shred comes no sooner than 7 days after the relay accepted the shred; otherwise `too_early`. | The shred's change id in the decision, and the time the relay accepted the shred, which the `log` table already keeps as "accepted at" (2026-11-11, NOC-230). | A change id and a time of the relay's own. |
+| A space-key backup is acceptable ([Space-key backups](#space-key-backups)). | The writer's certificate in the membership table, and the space's generation graph against the stored backup's generations. | Certificates, ids and the generation graph. The sealed keys stay sealed. |
+| A connection may read an identity's backups. | The device certificate in `backups`, as for a pairing mailbox. | Signature verification uses only public keys. |
 | The change is not already in the log. | The change id, which the relay computes from the frame (RFC 0002). | A hash of the bytes. |
-| The reader may read the space. | The membership table, on every pull, subscribe, keys and person-keys request. | As above. |
+| The reader may read the space. | The membership table, on every pull, subscribe, keys and person-keys request; or, for a connection that is no member, the backups that its `backups` request was given. | As above. |
+| A stored file's uploader may write to the space, its fetcher read it, and its copier read the one space and write the other. | The membership table, on every `file-upload`, `file-fetch` and `file-copy`. | As above. |
+| A stored file's parts match its id and size. | The SHA-256 checksum the store keeps for each part, and the parts' sizes ([Stored files](#stored-files)). | The id is a hash over the parts' hashes of the sealed bytes; nothing is decrypted. |
 
 **A change the log already holds.** The relay looks for the change id first. When the log holds it and the change's author is the uploader, the answer is `duplicate`, before the uploader and membership checks. A member whose own leave was appended, but whose answer was lost, then gets the position it pushed for, as "Push" promises: a push is idempotent (NOC-276). The author already holds the change, so it learns only the position its first push would have told it. When the uploader is not the author, the uploader must be a current member first, so a former member learns nothing about other members' changes, not even whether the relay holds them.
 
@@ -317,7 +399,7 @@ What the relay **does not** check, because it cannot without reading content, an
 - **Equivocations.** Two changes with the same author and sequence are an equivocation (RFC 0002). The relay reads the author sequence only to compare it with the cutoffs of revocations, so it appends both changes of an equivocation: both are validly signed, and refusing one would make the relay choose a winner. Members detect and report it (RFC 0002).
 - **The order of dependencies.** They are encrypted (RFC 0002). The relay appends in arrival order, and members fold in any order.
 
-Because every check works on public keys, signatures, hashes and control bodies, the relay, its operators and its backups never need, and never get, a key that decrypts content (principle 1). Nothing in this protocol carries a space key, a person key or plaintext to the relay: key envelopes and person-key records arrive wrapped, and the relay has no key to unwrap them.
+Because every check works on public keys, signatures, hashes and control bodies, the relay, its operators and its backups never need, and never get, a key that decrypts content (principle 1). Nothing in this protocol carries a space key, a person key or plaintext to the relay: key envelopes, person-key records and space-key backups arrive wrapped, and the relay has no key to unwrap them.
 
 **Revoked members.** A revocation, which removes a member or lowers its role, names a cutoff: the subject's highest author sequence that the revoking admin held when it wrote the revocation ([RFC 0008](0008-membership.md#the-cutoff)). The relay accepts the subject's changes at or below the cutoff, whenever they arrive and whoever forwards them, and refuses those above it that need the revoked right. Both numbers sit in signed, readable places, the cutoff in a control body and the author sequence in every header, so the relay and every member reach the same verdict without the encrypted clock. Two limits follow. A change the subject wrote before the revocation, but that the revoking admin had not yet received, lies above the cutoff: the relay refuses it, and members that receive it directly reject it too. And a revoked member can write a new change under a sequence number at or below its cutoff that it already used. That is an equivocation; it is accepted, and members detect and report it.
 
@@ -339,6 +421,7 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 - For each person-key record, its person-key id, its generation and the member id that wrote it, so how many people have personal data in the space, and when a record is added, re-wrapped or shredded. Never who the person is (RFC 0003).
 - For each change: the space, the author's member id and sequence number, the suite, the key generation, the size of the frame and when the relay received it.
 - For each shred entry, which person-key id was destroyed, which accounts signed it off, and which members acknowledged it (RFC 0003).
+- For each space-key backup, its space, the account it is for, the generations it holds, the device that wrote it and when, so which spaces each account backs up. Never the key it holds ([RFC 0010, "Backing up a space's keys"](0010-accounts.md#backing-up-a-spaces-keys)).
 
 **What the relay learns from the protocol**:
 
@@ -347,6 +430,8 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 - **What each member follows.** Which spaces each connection subscribes to, and from which cursor. A cursor shows how far behind a member is, and so roughly how long it was offline.
 - **Who exchanged changes directly.** When a member uploads a change another member authored, the relay learns that the two met in island mode or forwarded through each other.
 - **Upload and download sizes** of large changes, and when they happen.
+- **When an account reads its backups,** with the certificate of the device that reads, its network address, and the spaces that device then reads without being a member: most often a recovery after a lost device.
+- **Stored files** ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)): each stored file's id and padded size, which member uploaded it and when, and how many files and bytes each space holds; which member loaded which file, and when; roughly which change named a file, from the timing, since a writer uploads a file just before it pushes the change; and which spaces hold the same file, from each `file-copy`. Never a file's name, media type, true size, key or bytes, nor which object or field holds it.
 - **The rhythm of work**, per member and per space: bursts of small changes look like typing; a large push after days of silence looks like a member coming back from offline work.
 
 **What the server sees: AWS, and the account's operators.** Everything the relay learns, because the relay's code and tables run in the account, and in addition:
@@ -354,11 +439,11 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 | What | Where | What it depends on |
 | --- | --- | --- |
 | Every connection, its network address, and the size and time of every message. | API Gateway | Seen while the connection lasts. It is written down only if API Gateway access logging is on; the log format decides whether the source address is in it, and the log retention below how long it stays. |
-| The log of frames, the membership table and the person-key store. | DynamoDB and S3 | Held for as long as the relay keeps them. |
+| The log of frames, the membership table, the person-key store and the space-key backups. | DynamoDB and S3 | Held for as long as the relay keeps them. |
 | Which member id was connected when, and to which spaces it subscribed. | DynamoDB, the `connections` table | Removed when the connection closes by default; kept for a period the operator chooses (default 30 days) if the operator turns that on. |
 | What the relay logs: member ids, space ids, change ids, sizes, error codes and times. Never a frame, a payload, a key envelope, a person-key record or other key material (GENESIS.md, "Never write content, keys or personal fields into logs"). | CloudWatch Logs | Kept 14 days by default, or any longer period the operator sets. |
-| Earlier states of the tables, including person-key records a shred deleted. | DynamoDB point-in-time recovery | On, for 35 days ([Restores and the relay epoch](#restores-and-the-relay-epoch)). The records are wrapped; RFC 0003 states what follows from that. |
-| Earlier versions of frames and uploads. | S3 versioning | Off. An operator who turns it on keeps deleted objects until their versions expire. |
+| Earlier states of the tables, including person-key records a shred deleted and space-key backups an account deleted. | DynamoDB point-in-time recovery | On, for 35 days ([Restores and the relay epoch](#restores-and-the-relay-epoch)). The records are wrapped; RFC 0003 states what follows from that. A deleted backup stays readable for 35 days to whoever holds both the recovery code and those states. |
+| Earlier versions of frames, uploads and stored files. | S3 versioning | Off. An operator who turns it on keeps deleted objects until their versions expire. |
 | Which role or function called which AWS API. | CloudTrail | Management events are recorded by default. Data events, one per DynamoDB or S3 access, only if the operator turns them on. They name the relay's functions, not members. |
 
 **What neither can see**: any content, the ordering metadata (clock, dependencies), whether a sealed change is content or a work order, the model, and which objects or fields a change touches (RFC 0002). A network address is personal data under the GDPR. The relay holds it while a connection is open, and the server keeps it only as the connection records and log retention below set.
@@ -538,8 +623,9 @@ member ──WebSocket──▶ API Gateway (WebSocket API)
                           ▼                         ▼
                       DynamoDB                  S3 bucket "frames"
                       (log, changes, spaces,    (frames above 8 KiB,
-                       members, person keys,     uploads)
-                       uploads, connections)
+                       members, person keys,     uploads, stored files)
+                       uploads, files,
+                       connections)
                           │
                           └──▶ API Gateway connection API: live entries to subscribers,
                                `added` to a member's connections
@@ -551,8 +637,8 @@ member ──WebSocket──▶ API Gateway (WebSocket API)
 | --- | --- | --- |
 | API Gateway, WebSocket API | Terminates TLS and WebSockets, holds the connections, invokes Lambda for each message, and lets Lambda send to any connection. | No server to run, and nothing to pay while nobody is connected. |
 | Lambda | Runs the relay core, one invocation per incoming message. Rust on arm64, 256 MB. | The same core as every other deployment; pays per message. |
-| DynamoDB, on-demand | Holds the log, the membership table, the person-key store, uploads, and the connection table. | Conditional transactions give dense positions and atomic effects; no capacity to plan; point-in-time recovery. |
-| S3 | Holds frames above 8 KiB and uploads. | Large items are cheaper there, and DynamoDB items stop at 400 KB. |
+| DynamoDB, on-demand | Holds the log, the membership table, the person-key store, the space-key backups, uploads, and the connection table. | Conditional transactions give dense positions and atomic effects; no capacity to plan; point-in-time recovery. |
+| S3 | Holds frames above 8 KiB, uploads and stored files. | Large items are cheaper there, and DynamoDB items stop at 400 KB. |
 | CloudWatch | Logs (ids, sizes, codes, times; no content and no keys; retention as in [What the relay sees](#what-the-relay-sees)), metrics, alarms, and a budget alarm. | Built in. |
 
 No VPC, no NAT gateway and no long-running server: all of these cost money while idle. AppSync, with GraphQL subscriptions, was not taken: a GraphQL schema around opaque bytes adds a layer with nothing to describe, and pricing per operation is no better. A long-running server on EC2 was not taken: it costs money while idle and needs patching; ECS Fargate is the long-running option if one is needed (see [What it costs](#what-it-costs)).
@@ -568,7 +654,9 @@ Every id is stored as bytes; positions are numbers. "PK" is the partition key, "
 | `spaces` | space id | — | head, controls, suite, created at, creator, quotas | The head is the condition of every append. `controls` counts the space's control changes and rises in the same transaction, which gives each of them its dense control number, so a read of the control-only index knows how many it should find (NOC-833 Q1). A space whose head item holds no count was written before the numbers: its appends give none until the backfill numbers it. One reserved item holds the relay epoch: its key is the 5 bytes `epoch`, which no space id of 16 bytes can be (2026-11-12, #275). An account the relay does not list has one item under its 32-byte identity, with `guest_space`, the one space it created; neither a 16-byte space id nor the 5-byte `epoch` can be that key (2026-11-13, #288). The highest account key statement number the relay has seen for an identity is an item under the identity's 32 bytes and the byte `s`, with `statement` (NOC-420). An identity's admission is an item under the identity's 32 bytes and the byte `a`, with `until`, `spaces`, `admission_key` and `created` (NOC-469). A second reserved item, the 5 bytes `sweep`, holds where the orphan sweep stands: the last key a run visited, and when the last pass completed (2026-11-13, NOC-306; NOC-293). A third, the 5 bytes `index`, holds where the backfill of `controls` stands: the last space its scan started on, the space it is numbering with the position and number it reached, and whether the backfill is done. |
 | `members` | space id | member id | signing key, agreement key, certificate, grants with their from generations, revocations with their cutoffs | Written only by an append's effects. A global secondary index on member id, `by_member`, sorted by space id and carrying `current`, answers "which spaces is this member in" in id order and leaves out former members without reading the table (2026-11-12, #275). DynamoDB reads such an index only eventually consistent, so `welcome` may miss a membership an append has just written; the member learns it from `added` or on its next connection. The space's generation graph is one item per generation under the same space id. |
 | `person_keys` | space id | person-key id | generation, writer member id, wrapped record, signature | Written only after the core checked it against its person-key entry (RFC 0003, "The person key"; RFC 0008), in one `TransactWriteItems` with a condition expression on the generation it replaces; deleted only once the relay accepted its shred entry (RFC 0008, "A shred is final when accepted"). |
+| `backups` | identity | space id | the backup's bytes | One item per space-key backup ([Space-key backups](#space-key-backups)), so the backups of an identity are one `Query`. |
 | `uploads` | upload id | — | space id, member id, size, expires at, `ttl` | One item per upload a member began ([Large changes](#large-changes)), read consistently by the id a push names (2026-11-12, #275). Its frame goes straight to S3 through a presigned URL; a push takes it on the condition that its object holds exactly the declared size and that it is of that member and space. Each new upload deletes what expired, and the `ttl` attribute, in seconds, lets DynamoDB delete what no such sweep reached. There is no table of tokens: the URLs of large changes are presigned S3 URLs, so the AWS backend serves none of its own (2026-11-13, NOC-295; NOC-303). |
+| `files` | space id | file id | size, uploader member id, committed at | One item per committed stored file ([Stored files](#stored-files)), written by `file-commit` and `file-copy` in one transaction with the count of the space's stored bytes in its `spaces` item. |
 | `connections` | connection id | space id | member id, connected at, expires at (TTL) | One item per subscription, plus one for the connection itself. A global secondary index on space id finds a space's subscribers, and a global secondary index on member id finds a member's connections, to send `added`. TTL removes what a missed `$disconnect` leaves behind. An operator who keeps connection records keeps them after the connection ends, for the period it chose. |
 
 An append of n changes is one `TransactWriteItems` with 2n + 1 items, plus effects: the conditional update of the head in `spaces`, and for each change a put in `log` and a put in `changes`, each with `attribute_not_exists`. DynamoDB allows 100 items per transaction, so a push of 32 changes fits with room for effects. A transaction that fails on the head condition is retried by the core after re-reading the head; a transaction that fails on a change id tells the core which change is a duplicate.
@@ -589,9 +677,21 @@ Different spaces spread across partitions by their random ids, so spaces never c
 - Uploads go to `uploads/<upload id>` through a presigned PUT URL that expires after 15 minutes, with the size fixed in the signature. The relay checks the frame, copies it to its `frames/` key and deletes the upload. A lifecycle rule deletes uploads older than one day.
 - Downloads are presigned GET URLs, valid for 5 minutes, so large frames never pass through Lambda on the way out.
 - The bucket's CORS rule lets any origin `PUT` to `uploads/` and `GET` from `frames/`, so a browser can use the presigned URLs ([Large changes](#large-changes)).
+- A stored file is an S3 multipart upload into the same bucket, finished under `files/<space id>/<file id>` ([How stored files go to S3](#how-stored-files-go-to-s3)).
 - The bucket blocks all public access. S3's default server-side encryption is on, which protects nothing the frame's own encryption does not, but costs nothing.
 
 All frames in S3 were not taken: an S3 PUT costs more than the DynamoDB write for a 1 KiB change, and every pull would need one GET per change. All frames in DynamoDB were not taken either: items stop at 400 KB, and a large frame costs two write units per KB in a transaction.
+
+### How stored files go to S3
+
+- **The upload.** `file-upload` begins an S3 multipart upload with `ChecksumAlgorithm=SHA256` and records it as an item in `uploads`. Each part's URL is a presigned `UploadPart` URL that signs the headers `content-length` and `x-amz-checksum-sha256`, the part's size and the SHA-256 hash the member computed. S3 refuses other bytes under the right checksum with `BadDigest`, and a request with another checksum, no checksum header or another length with `SignatureDoesNotMatch`, so the member sends exactly the part it announced.
+- **The commit.** `file-commit` reads the parts with `ListParts`, which gives each part's `ChecksumSHA256`, the SHA-256 of its bytes, and its ETag. It computes the file id from the checksums, compares it and the size, and completes the upload with `CompleteMultipartUpload`, which takes each part's ETag and checksum from that list, so the member never reads an ETag. The object's own checksum is S3's composite one, the SHA-256 of the part hashes with the suffix `-N`, not the file id, whose input starts with `"nocentraldb/file-id"`; the relay compares its own computation and never S3's. The same transaction writes the `files` item and the count of the space's stored bytes in `spaces`.
+- **The download** is a presigned GET URL, valid for 5 minutes; a member resumes with a `Range` request.
+- **A copy** is S3's own copy, inside the bucket, under the other space's key.
+- **Unfinished uploads.** A lifecycle rule aborts multipart uploads left unfinished for 7 days.
+- **CORS.** The bucket's CORS rule covers `files/` as it covers `frames/`: any origin may `PUT` a part, with its checksum header, and `GET`, with `Range`.
+
+Reading every upload in Lambda to hash it was not taken: a file of 1 GiB takes minutes of a function's time.
 
 ### Delivery to subscribers
 
@@ -611,10 +711,17 @@ So a restore always ends with a **new relay epoch**, before the relay serves any
 
 1. The operator restores the tables, and the restore procedure draws a new epoch. The relay refuses every request until it has done so.
 2. The relay re-applies the effects of every accepted shred entry in the restored log, so no record survives that a shred in the restored log deleted.
-3. Each member sees the new epoch in `welcome`, or gets `epoch_changed` on a `pull` or `subscribe`. It then treats every position it stored for this relay as unconfirmed, pulls each space from 0 and folds nothing new twice, because it recognises changes by their ids. Finally it pushes every change the relay lacks, in its local order: its own, and the ones it received from others. The relay gives each change a position in the new epoch.
+3. Each member sees the new epoch in `welcome`, or gets `epoch_changed` on a `pull` or `subscribe`. It then treats every position it stored for this relay as unconfirmed, pulls each space from 0 and folds nothing new twice, because it recognises changes by their ids. Finally it pushes every change the relay lacks, in its local order: its own, and the ones it received from others. A change the relay refused stays refused through the new epoch, unless it was refused with `unknown_space` or `not_member` ([The errors](#the-errors)). The relay gives each change a position in the new epoch. Only the space's creator may push its genesis again: a space the relay does not hold accepts only its genesis, uploaded by its creator. A member that pushes the space before its creator did is refused with `unknown_space` or `not_member`; it pushes those changes again once the relay names the space for it, in `welcome` or `added`. The relay sends `added` when the creator's push makes the member current in the space again.
 4. Shred entries appended after the restore point come back in step 3, when the first member that holds one re-pushes it. Their effects delete the restored person-key records again.
 
 **What it does not do.** Until a member that holds a lost shred entry reconnects, the relay serves the person-key record it deleted. The record is wrapped under a space key, so only members of the space can open it. A member could equally have kept the key, as RFC 0003 says for relay backups. A restore also costs every member a full pull of every space it belongs to: about the size of the log, once. The same procedure applies to any loss of appends, not only to a restore. Point-in-time recovery for 35 days brings back the membership table and the person-key store before any member reconnects. Its price: a shredded person-key record stays in the backups for up to 35 days, wrapped, as RFC 0003 states, and about 0.20 USD a month for a small team. No backups, with members repopulating a lost relay, was not taken. Restoring a backup under the same epoch was not taken: positions would be reused for different changes, and members past them would skip changes silently.
+
+**Stored files after a restore.** S3 has no point-in-time recovery, so after a restore the `files` table and the bucket can disagree ([RFC 0022, "Restores"](0022-files-and-images.md#restores)):
+
+- **An object without a row,** a file committed after the restore point: `file-upload` finds the object, checks its parts' checksums against the id, and commits it without an upload. The orphan sweep leaves `files/` alone for 35 days after a new epoch, so members have time to claim their files.
+- **A file the relay lost,** for any reason: a member that holds it uploads it again when it meets `file_missing`.
+
+Deleting stored files is deferred (RFC 0022, step 6).
 
 ### What it does not do
 
@@ -735,7 +842,7 @@ This RFC agrees with GENESIS.md and RFC 0001. It makes them, and RFC 0002, more 
 | Question | This RFC's answer |
 | --- | --- |
 | How does a member talk to the relay? | One WebSocket connection, CBOR messages, authenticated by a challenge signed with its member key. |
-| What can it do? | Push changes, pull from a cursor, subscribe to a space, read a space's control changes and its own key envelopes before the log, read and write the person-key store. |
+| What can it do? | Push changes, pull from a cursor, subscribe to a space, read a space's control changes and its own key envelopes before the log, read and write the person-key store, and keep an account's space-key backups, which a recovered device reads, with the spaces they back up. |
 | What does the relay check? | Canonical frames, signatures, membership of author and uploader, membership rules, duplicates. All with public data. |
 | What does it see? | Membership, who writes when and how much, who is online from where, who follows what, how many persons a space holds keys for. The server on AWS sees more, as its settings allow. No content. |
 | How do backends stay interchangeable? | All checks in one core; backends implement one storage interface and pass one conformance suite. |
@@ -743,6 +850,7 @@ This RFC agrees with GENESIS.md and RFC 0001. It makes them, and RFC 0002, more 
 | What does it cost? | About 10 USD a month for a small team; about 800 USD for 1,000 agents writing once a minute; nothing for local reads. |
 | What if the relay is down? | Members keep working; on reconnect they pull, then push what the relay has not confirmed. |
 | What if the relay is restored from a backup? | It draws a new epoch; members reset their cursors, pull and push what it lacks, and lost shreds are re-applied. |
+| Who may keep a space-key backup? | A current member of the space whose certificate names the account; a new backup's generations are the stored one's or descend from them. Only a device of that account, under its newest account key statement, reads it. |
 | Who may change the person-key store? | A current member, with a signed record for a person key the log names (RFC 0003, "The person key"); only a signed-off shred entry deletes one, or, for a provisional shred, the erasure decision that finalizes it, which the relay accepts no sooner than 7 days after the shred. |
 
 ## How this RFC relates to the others

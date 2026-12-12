@@ -241,6 +241,37 @@ fn a_device_pairs_a_new_database_and_adds_it_to_its_spaces() {
     assert_eq!(fingerprint(&mut phone), fingerprint(&mut laptop));
 }
 
+/// `db.account.pair` with the same invitation again, after its answer was
+/// lost, gives a fresh answer that completes the pairing, and adds the new
+/// device to no space twice (RFC 0010, "Adding a device or an agent to an
+/// account"; NOC-907, NOC-908).
+#[test]
+fn pairing_the_same_database_again_gives_an_answer_that_completes() {
+    let mut laptop = opened();
+    ok(&mut laptop, "spaces.create", map(&[]));
+    let (mut phone, _) = open_with(&[("pairing", Value::Bool(true))]);
+    let args = map(&[
+        ("kind", text("device")),
+        ("invitation", invitation(&mut phone)),
+    ]);
+    let lost = ok(&mut laptop, "account.pair", args.clone());
+    let again = ok(&mut laptop, "account.pair", args);
+    let answer = field(&again, "answer").expect("an answer").clone();
+    assert_ne!(Some(&answer), field(&lost, "answer"));
+    assert_eq!(field(&again, "added"), Some(&Value::Array(vec![])));
+
+    let completed = ok(
+        &mut phone,
+        "account.completePairing",
+        map(&[("answer", answer)]),
+    );
+    let Some(Value::Array(notices)) = field(&completed, "notices") else {
+        panic!("notices: {completed:?}")
+    };
+    assert_eq!(field(&notices[0], "code"), Some(&text("devicePaired")));
+    assert_eq!(fingerprint(&mut phone), fingerprint(&mut laptop));
+}
+
 #[test]
 fn an_answer_for_another_database_is_refused() {
     let mut laptop = opened();

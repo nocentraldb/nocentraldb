@@ -102,7 +102,8 @@ export const installLines = ({
 }) => {
   const last = releases.at(-1);
   const previous = releases.at(-2);
-  const alphaTag = () => newestAlpha(typeof tags === "function" ? tags() : tags);
+  const alphaTag = () =>
+    newestAlpha(typeof tags === "function" ? tags() : tags);
   const cargo =
     last && !publishable
       ? {
@@ -189,12 +190,57 @@ export const withNpmLine = (text, npm) => text.replace(NPM_LINE, npm);
  * docs' code blocks. Astro's Markdown processor runs no remark plugins, and
  * Starlight renders every code block through Expressive Code.
  */
-export const expressiveNpmLine = ({ npm }) => ({
-  name: "ncdb-npm-line",
+export const expressiveNpmLine = ({ npm }) =>
+  expressiveLines((text) => withNpmLine(text, npm));
+
+// The docs' cargo lines (NOC-917): `cargo add nocentraldb` and `cargo install`
+// of `ncdb` or `ncdb-relay-server`, each with the version or git tag written
+// by hand, or none.
+const VERSION = String.raw`(?:@[\w.-]+|\s+--git\s+\S+(?:\s+--tag\s+\S+)?)?`;
+const CARGO_ADD = new RegExp(
+  String.raw`cargo add nocentraldb${VERSION}(?![\w.-])`,
+  "g",
+);
+const CARGO_INSTALL =
+  /cargo install (ncdb|ncdb-relay-server)(?:\s+--version\s+[\w.-]+|\s+--git\s+\S+(?:\s+--tag\s+\S+)?)?(?![\w.-])/g;
+
+/**
+ * What follows the crate's name in `cargo add` and `cargo install` for the
+ * current `cargo` line (installLines'): the beta's `@version` and `--version
+ * version`, nothing for a release, or the same `--git` and `--tag` for both.
+ */
+const cargoSuffixes = (cargo) => {
+  const rest = cargo.slice("cargo add nocentraldb".length);
+  if (rest.startsWith("@")) {
+    const version = rest.slice(1);
+    return { add: `@${version}`, install: ` --version ${version}` };
+  }
+  return { add: rest, install: rest };
+};
+
+/**
+ * `text` with every npm line for the SDK replaced by `npm`, and every cargo
+ * line for `nocentraldb`, `ncdb` or `ncdb-relay-server` by the form of
+ * `cargo`, the current line of `cargo add nocentraldb`.
+ */
+export const withInstallLines = (text, { npm, cargo }) => {
+  const { add, install } = cargoSuffixes(cargo);
+  return withNpmLine(text, npm)
+    .replace(CARGO_ADD, `cargo add nocentraldb${add}`)
+    .replace(CARGO_INSTALL, (_, crate) => `cargo install ${crate}${install}`);
+};
+
+/** An Expressive Code plugin that writes the current npm and cargo lines. */
+export const expressiveInstallLines = (lines) =>
+  expressiveLines((text) => withInstallLines(text, lines));
+
+/** An Expressive Code plugin that rewrites each line of a code block. */
+const expressiveLines = (rewrite) => ({
+  name: "ncdb-install-lines",
   hooks: {
     preprocessCode: ({ codeBlock }) => {
       for (const line of codeBlock.getLines()) {
-        const text = withNpmLine(line.text, npm);
+        const text = rewrite(line.text);
         if (text !== line.text) line.editText(0, line.text.length, text);
       }
     },

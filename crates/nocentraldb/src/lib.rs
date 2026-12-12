@@ -85,10 +85,12 @@ mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod handle;
 mod id;
 mod inline_file;
 mod keys;
 mod list;
+mod lock;
 mod mailbox;
 mod members;
 mod move_back;
@@ -137,8 +139,9 @@ mod texts;
 mod tx;
 mod value;
 mod view_report;
+mod vocabulary;
 
-pub use account::{AccountOrigin, Removed};
+pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use causal::{Order, Version};
 pub use changes::{Change, Changes};
@@ -187,6 +190,8 @@ mod erasure_waiting_tests;
 #[cfg(test)]
 mod fold_feed_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod handle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod moving_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod older_lock_tests;
@@ -210,6 +215,8 @@ mod rich_text_field_tests;
 mod rich_text_from_markdown_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_move_tests;
+#[cfg(all(test, ncdb_rich_text))]
+mod rich_text_nodes_tests;
 #[cfg(test)]
 mod shorthand_tests;
 #[cfg(test)]

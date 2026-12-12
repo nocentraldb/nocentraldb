@@ -106,6 +106,18 @@ test("the Getting started page's TypeScript examples type-check against the SDK"
   assert.ok(count >= 2, `only ${count} snippets`);
 });
 
+test("Set up a relay's example type-checks against the SDK, with the example app's model", () => {
+  const { ok, output, count } = checkPage(
+    "site/src/content/docs/docs/relay-setup.md",
+    {
+      model: readFileSync("apps/tasks-ts/model.ts", "utf8"),
+      declare: ["declare const lock: unknown;"],
+    },
+  );
+  assert.ok(ok, output);
+  assert.equal(count, 1);
+});
+
 test("browser durability's example type-checks against the SDK, with the example app's model", () => {
   const { ok, output, count } = checkPage("docs/browser-durability.md", {
     model: readFileSync("apps/tasks-ts/model.ts", "utf8"),

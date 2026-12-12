@@ -253,7 +253,8 @@ async fn forward(
 }
 
 impl Proxy {
-    async fn start(target: SocketAddr) -> Proxy {
+    /// A proxy in front of the server at `target`, open.
+    pub async fn start(target: SocketAddr) -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let addr = listener.local_addr().expect("an address");
         let target = Arc::new(Mutex::new(target));

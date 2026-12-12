@@ -1,8 +1,9 @@
 // Asserts the shape of the README (NOC-61): it opens with a status that says
-// NoCentralDB 0.2 is a pre-release (NOC-361) and links Getting started and
-// the RFCs, then has the
+// NoCentralDB 0.5 is a pre-release (NOC-361, NOC-917), links Getting
+// started and asks for reports through GitHub issues, then has the
 // sections "What it is for", "Install", "Code examples" and "Contributing", in
-// that order; and every code identifier in its examples appears in the code of
+// that order; its install lines name the current beta, 0.5.0-beta.2, and no
+// older release (NOC-917); and every code identifier in its examples appears in the code of
 // an RFC, so the README shows no API name the RFCs do not define. The owner
 // chose to keep RFC links and limits out of the README's feature list (see
 // factory/decisions/), so no test asks for them there.
@@ -69,7 +70,7 @@ const rfcCode = globSync("docs/rfc/*.md", { cwd: root })
   .join("\n");
 const rfcWords = new Set(rfcCode.match(IDENTIFIER));
 
-test("the README opens with 0.2's status, linking Getting started and the RFCs", () => {
+test("the README opens with 0.5's status, linking Getting started and the issues", () => {
   const readme = read("README.md");
   const top = readme.slice(0, readme.indexOf("\n## "));
   const disclaimer = top
@@ -80,10 +81,28 @@ test("the README opens with 0.2's status, linking Getting started and the RFCs",
     disclaimer,
     "the README has no disclaimer block before its first section",
   );
-  assert.match(disclaimer, /0\.2 is a pre-release/);
+  assert.match(disclaimer, /0\.5 is a pre-release/);
   assert.doesNotMatch(disclaimer, /not (yet )?(released|a product)/i);
   assert.match(disclaimer, /\]\(https:\/\/nocentraldb\.io\/docs\/\)/);
-  assert.match(disclaimer, /\]\(docs\/rfc\/README\.md\)/);
+  // It asks for reports on what works badly or is missing, through GitHub
+  // issues, not for comments on the RFCs (the owner, 2026-12-12, NOC-917).
+  assert.match(
+    disclaimer,
+    /\]\(https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\)/,
+  );
+  assert.doesNotMatch(disclaimer, /RFC|feedback on the design/);
+});
+
+test("Contributing asks for reports through GitHub issues, not for RFC comments", () => {
+  const body = section(read("README.md"), "Contributing");
+  assert.ok(body, "the README has no section Contributing");
+  assert.match(
+    body,
+    /\]\(https:\/\/github\.com\/nocentraldb\/nocentraldb\/issues\)/,
+  );
+  assert.doesNotMatch(body, /RFC|Giving feedback/);
+  for (const link of ["](CONTRIBUTING.md)", "](docs/repository.md)"])
+    assert.ok(body.includes(link), link);
 });
 
 test("the README has its sections in order", () => {
@@ -101,12 +120,29 @@ test("the README has its sections in order", () => {
   );
 });
 
-test("the examples say they use the API of 0.2", () => {
+test("the examples say they use the API of 0.5", () => {
   const body = section(read("README.md"), "Code examples");
   assert.ok(body, "the README has no section Code examples");
   const intro = body.slice(0, body.indexOf("```"));
-  assert.match(intro, /0\.2/);
+  assert.match(intro, /0\.5/);
   assert.doesNotMatch(intro, /planned/i);
+});
+
+test("the README's install lines name the current beta, 0.5.0-beta.2", () => {
+  const body = section(read("README.md"), "Install");
+  assert.ok(body, "the README has no section Install");
+  for (const line of [
+    "npm install @nocentraldb/sdk@beta",
+    "cargo add nocentraldb@0.5.0-beta.2",
+    "cargo install ncdb --version 0.5.0-beta.2",
+  ])
+    assert.ok(body.includes(line), `Install does not name ${line}`);
+});
+
+test("the README names no release before 0.5", () => {
+  const readme = read("README.md");
+  const old = readme.match(/\b0\.[1-4](?:\.\d+)?(?:-beta\.\d+)?\b/g) ?? [];
+  assert.deepEqual(old, [], "the README still names an older release");
 });
 
 test("every code identifier in the README's examples appears in an RFC", () => {

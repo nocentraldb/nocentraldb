@@ -12,7 +12,7 @@ It builds on [RFC 0007](0007-relay.md), which defines the relay, who may create 
 
 **At 0.1.** Not built. Release 0.1 admits the accounts in `NCDB_ALLOWED_ACCOUNTS` by their account key, so a listed account that recovers or answers a lost device is refused with `not_allowed` until the operator lists its new key; NOC-420 fixes that first.
 
-**Out of scope.** Who may write into a space that exists: membership decides that ([RFC 0008](0008-membership.md)), and nothing here changes it. Quotas on stored bytes and on writes per member are named under [Abuse and cost](#abuse-and-cost), but their design is a follow-up of its own.
+**Out of scope.** Who may write into a space that exists: membership decides that ([RFC 0008](0008-membership.md)), and nothing here changes it. Quotas on writes per member are named under [Abuse and cost](#abuse-and-cost), but their design is a follow-up of its own; the limit on stored file bytes is [RFC 0022](0022-files-and-images.md#cost-and-quota)'s ([Stored file bytes](#stored-file-bytes)).
 
 ## Summary
 
@@ -59,13 +59,24 @@ admission
 
 As text it is `ncdb-admit-1:` and unpadded base64url, like the invitation and the pairing answer ([RFC 0010, "The pairing answer"](0010-accounts.md#the-pairing-answer)).
 
-`docs/rfc/vectors/0015/` holds two admissions, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them.
+**Version 2 carries a file limit.** An admission that also limits the identity's stored file bytes ([Stored file bytes](#stored-file-bytes)) is version 2. It has the keys of version 1, and a key 6:
+
+```text
+admission, version 2
+├── 1 to 4         as in version 1
+├── 5 signature    64 bytes, by the admission key, over every other key
+└── 6 file bytes   how many bytes of stored files the identity's spaces may hold; required
+```
+
+Its signature covers the canonical map of every key but 5, under the context string `"nocentraldb/relay-admission-2"`, so a signature of one version never verifies as the other's. As text it is `ncdb-admit-2:` and unpadded base64url. A relay accepts both versions. An issuer writes version 1 when it sets no file limit, so admissions and tools from before keep working, and no limit has one encoding: a version 2 without key 6 is refused with `malformed`, as any bytes that are not an admission's canonical map are. A relay that knows only version 1 refuses version 2, so an operator upgrades the relay before the app's backend issues admissions with a file limit.
+
+`docs/rfc/vectors/0015/` holds two admissions of version 1, of an identity that is a recovery key and of one that is an account key, as text and as bytes, with their inputs and the hash the admission key signs in `fields.txt`. `generate.py` writes them with independent libraries; the core and `scripts/rfc-0015-admission.test.mjs` check them.
 
 An admission need not prove that its presenter holds the identity: it admits only geneses whose certificate names that identity, so a stolen admission gives its thief nothing.
 
 ### How the relay takes it
 
-A member presents an admission with a new request, `admit`, after `auth`. The relay checks the signature against its configured keys, its own relay id and the time, and records the identity with `until`, `spaces`, the admission key and a count of the spaces created. A genesis is accepted when its certificate's identity is on the allowlist, or holds an admission that has not lapsed and whose count is below `spaces`. The count rises as an effect of the genesis append, exactly as a guest's one space is recorded ([RFC 0007, "The backend interface"](0007-relay.md#the-backend-interface)), so two devices of one account that push at once cannot exceed it. A later admission for the same identity replaces the earlier one: the app renews an admission, or raises its spaces, by issuing a new one.
+A member presents an admission with a new request, `admit`, after `auth`. The relay checks the signature against its configured keys, its own relay id and the time, and records the identity with `until`, `spaces`, in version 2 its `fileBytes`, the admission key and a count of the spaces created. A genesis is accepted when its certificate's identity is on the allowlist, or holds an admission that has not lapsed and whose count is below `spaces`. The count rises as an effect of the genesis append, exactly as a guest's one space is recorded ([RFC 0007, "The backend interface"](0007-relay.md#the-backend-interface)), so two devices of one account that push at once cannot exceed it. A later admission for the same identity replaces the earlier one: the app renews an admission, or raises its spaces, by issuing a new one.
 
 An admission gates only the creation of spaces. When it lapses, the identity's spaces keep working, and its devices keep reading and writing in every space they belong to.
 
@@ -104,9 +115,19 @@ Admissions cost one DynamoDB item of about 100 bytes per admitted identity and o
 Admission decides **who** may create spaces, not **how much** anybody writes. At 0.1 nothing limits writes on any relay: `rate_limited` is reserved in RFC 0007's errors, but no code sends it, and the AWS stack sets no throttling. Any member of any space can push changes as fast as its connection allows. With a fixed list of the operator's own accounts that risk was small; with open signup, every user of an app holds such an account. Two limits therefore come before an app opens signup on a relay the project pays for:
 
 - **A ceiling on spend.** API Gateway stage throttling and reserved concurrency on the function hold the project's own relay under **20 USD a month**, its budget today. It caps the worst case, at the price of `unavailable` for everybody once reached. Other operators size their own.
-- **Quotas per identity and per member.** The admission's `spaces` bounds each identity's spaces. Stored bytes and changes per minute per member, answered with `rate_limited`, are a design of their own. A counter per member in the push's transaction costs two more write units per push, a quarter of a small push's write cost, unless it is kept per connection and written less often.
+- **Quotas per identity and per member.** The admission's `spaces` bounds each identity's spaces, and `fileBytes` the stored file bytes of the spaces it created ([Stored file bytes](#stored-file-bytes)). Changes per minute per member, answered with `rate_limited`, are a design of their own. A counter per member in the push's transaction costs two more write units per push, a quarter of a small push's write cost, unless it is kept per connection and written less often.
 
 **Options not taken.** No ceiling, with the budget only sending a mail: one abusive account could run up thousands of dollars before anyone read the mail.
+
+### Stored file bytes
+
+Stored files, originals of up to 1 GiB each at the relay, cost storage for as long as they stay ([RFC 0022, "Cost and quota"](0022-files-and-images.md#cost-and-quota)). NoCentralDB sets no limit of its own. The relay counts each space's stored file bytes, and the count of the spaces an identity created against a limit, **`fileBytes`**:
+
+- **Where the limit comes from.** The app's backend passes it in the identity's admission, version 2, as key 6 beside its `spaces` ([The admission](#the-admission)), and the operator's configuration gives it where the admission names none: the environment variable `NCDB_FILE_BYTES`, in bytes, beside `NCDB_ADMISSION_KEYS`; the AWS relay's configuration uses the same name. A self-hosted `ncdb-relay` has no setting for it yet. When both name a limit, the admission's wins. With neither, there is no limit.
+- **Usage.** The relay counts the stored bytes per identity and reports them to its operator, so an operator that serves several apps can compare their usage.
+- **Over the limit,** a member can still read, load and keep every file, and nothing is deleted because of the limit. Only new stored files are refused: a commit or a copy that would exceed the limit is refused with `file_quota` ([RFC 0007, "Stored files"](0007-relay.md#stored-files)), which the SDK reports as `fileQuota` in the space's status, and the file waits on its writer until the limit is raised. In a browser, a file above the cache limit is refused at `space.files.add` with `fileQuota`, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)).
+
+The quota bounds stored bytes, not transfer: nothing bounds how often a member loads a file again, and the operator pays for each load. A limit per space only was not taken: an identity could create its allowed number of spaces and fill each.
 
 ## A user's journey
 
@@ -228,7 +249,7 @@ This RFC changes no other RFC and no code. These tickets build it:
 - **NOC-420, admission by identity:** `check_genesis` and the guest's one space key by the recovery key, with the highest statement number kept per identity; RFC 0007's "Who may create a space" and its AWS table rewritten; `docs/relay-deploy.md` prints the recovery key; a relay test shows that a listed account still creates spaces after recovering.
 - **Admission tokens:** the format and its test vectors in RFC 0003's style; the `admit` request and its errors in RFC 0007; `NCDB_ADMISSION_KEYS` in the Lambda settings and the CDK stack; the store item on all backends with its conformance tests; the `admission` option and `db.account.identity` in both SDKs and RFC 0009.
 - **A ceiling on spend:** throttling and reserved concurrency in `infra/aws`, sized to hold the project's relay under 20 USD a month.
-- **Quotas:** a short design for stored bytes and changes per minute per member, answered with `rate_limited`, then its build.
+- **Quotas:** a short design for changes per minute per member, answered with `rate_limited`, then its build. The limit on stored file bytes is built with RFC 0022's stored files.
 - **The directory's notice:** the notice `members.add` returns when an app passes a fingerprint its directory reported, in RFC 0009 and both SDKs.
 - **Moving an object between spaces:** an RFC of its own, with its notice.
 - **A guide for developers:** how to cut spaces and how invitations flow through an app's backend, from [A user's journey](#a-users-journey) and [How to cut spaces](#how-to-cut-spaces), with an example backend in `apps/` that issues admissions and keeps a directory.

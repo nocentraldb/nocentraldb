@@ -1,0 +1,6 @@
+# 2026-12-09 · NOC-816 · An app opts any space into the backup with `db.account.backUp` and out with `stopBackup`, and the space's status says `backedUp`
+
+- Decided by: Carsten, 2026-12-09, NOC-816 Q5 ("Dann stimme ich allen Empfehlungen zu.")
+- Why: as recommended on NOC-816: the app turns the backup on or off per space with an SDK call, and the person decides only through the app's screens. It is allowed for any space; the guides recommend it for `onlyMember` spaces. Names: TypeScript `db.account.backUp(spaceId, { recover? })` and `db.account.stopBackup(spaceId)`, Rust `db.account().back_up(&space, recover)` and `stop_backup(&space)`, status `backedUp` (Rust `backed_up`). The opt-in and the backup public key reach the account's other devices through two new account-space collections, `backups` {space} and `backupKey` {publicKey}, an additive model change. A device with no backup public key asks once for the code: `backUp` fails with `invalidValue` when the account space holds none and no code is given.
+- Instead of: only spaces with one member, though a shared space gains a faster restore too; on by default, which NOC-498 decided against.
+- Topics: rfc-0010, rfc-0009, public-api, sdk, recovery

@@ -23,6 +23,13 @@
 // because a required check whose job is skipped counts as passed, while one
 // whose workflow never starts stays pending (`gates`, `changes`).
 //
+// One workflow is not a check and stays outside this rule: format-label.yml
+// (NOC-835, on pull_request since NOC-870) sets the label `format` on every
+// pull request, a draft and a lower pull request of a stack included, since
+// every pull request opens as a draft and the owner should see a format
+// change from its first push. It runs on opened, synchronize and reopened,
+// the events that change the diff, and is bounded to 5 minutes.
+//
 // Concurrency sits on the jobs, not on the workflow: a run whose jobs are
 // all skipped (a draft push) then joins no group and cancels no run in
 // progress on the same pull request.
@@ -62,6 +69,10 @@ const PR_JOBS = {
   "tauri.yml": ["plugin"],
 };
 const PR_WORKFLOWS = Object.keys(PR_JOBS);
+
+/** Pull request workflows outside the rule, with the job each always runs. */
+const UNGATED_JOBS = { "format-label.yml": ["format-label"] };
+const UNGATED_TYPES = ["opened", "synchronize", "reopened"];
 
 /** The jobs other events run, which the pull request condition leaves alone. */
 const OTHER_EVENTS = {
@@ -175,7 +186,33 @@ test("exactly these workflows run on pull requests", () => {
     .filter(([, workflow]) => "pull_request" in (workflow.on ?? {}))
     .map(([file]) => file)
     .sort();
-  assert.deepEqual(withPr, [...PR_WORKFLOWS].sort());
+  assert.deepEqual(
+    withPr,
+    [...PR_WORKFLOWS, ...Object.keys(UNGATED_JOBS)].sort(),
+  );
+});
+
+test("format-label runs on every pull request, a draft and a lower one of a stack too", () => {
+  for (const [file, jobs] of Object.entries(UNGATED_JOBS)) {
+    assert.deepEqual(
+      [...workflows[file].on.pull_request.types].sort(),
+      [...UNGATED_TYPES].sort(),
+      file,
+    );
+    for (const state of [
+      {},
+      { draft: true },
+      { stack: { position: 1, size: 3 } },
+    ]) {
+      for (const action of UNGATED_TYPES) {
+        assert.deepEqual(
+          jobsThatRun(file, pr({ ...state, action })),
+          jobs,
+          `${file} ${action} ${JSON.stringify(state)}`,
+        );
+      }
+    }
+  }
 });
 
 test("each runs on the pull request types the condition reads", () => {

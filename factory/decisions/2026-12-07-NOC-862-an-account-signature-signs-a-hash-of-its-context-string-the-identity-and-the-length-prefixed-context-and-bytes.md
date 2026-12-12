@@ -1,0 +1,6 @@
+# 2026-12-07 · NOC-862 · An account signature signs a hash of its context string, the identity and the length-prefixed context and bytes
+
+- Decided by: proposed by the coding agent (NOC-862); the owner decides with the review of the RFC's pull request
+- Why: the account key signs H("nocentraldb/account-signature" || recovery key (32 bytes) || context length (1 byte) || context || bytes length (8 bytes, big-endian) || bytes), as every other input of RFC 0003 starts with a context string of its own and hashes to 32 bytes before Ed25519 signs. The lengths in front keep one context and its bytes apart from another; the recovery key binds the signature to the identity, so an account key that another recovery key's statement claims cannot pass the account's signatures as its own. RFC 0003's rule for hash inputs now allows a field that carries its length in front of it.
+- Instead of: a canonical CBOR array of the context and the bytes, which needs a CBOR encoder in every verifier; no identity in the input, which lets a statement of another recovery key claim the account key; and Ed25519 over the input directly, which differs from every other input of RFC 0003.
+- Topics: rfc-0003, format, crypto, accounts

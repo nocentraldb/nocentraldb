@@ -1,0 +1,8 @@
+# 2026-12-09 · NOC-866 · A `too_early` is not recorded as a refusal: the member pushes the change again an hour later, and on every new connection, until the relay accepts it
+
+- Decided by: Carsten, 2026-12-09, on NOC-866 ("OK", which decides the RFC sentence as written)
+- Why: the relay counts a shred's 7 days by its own clock, which the device cannot read (NOC-230). NOC-230 decided only that the SDK keeps the change and pushes it again later. NOC-234 built the retry: a `too_early` is not recorded as a refusal, and the finalize is pushed again an hour later and on every new connection. No decision file recorded that, and RFC 0002 and RFC 0007 said instead that the change is pushed again "once 7 days have passed since the shred", which the SDK does not do. #684 (NOC-818) writes the built behaviour into both RFCs, and this decision decides that sentence as written.
+- Instead of: pushing the change again only once 7 days have passed since the shred, which names neither the device's count nor the relay's, and which the device cannot know by the relay's clock
+- Topics: rfc-0007, rfc-0002, relay, sync, sdk-rust, erasure
+
+The sentence decided, as RFC 0002 ("A change the relay refuses after the member folded it") and RFC 0007 ("The errors", the `too_early` row and the paragraph below the table) state it: a `too_early` is not recorded as a refusal; the change stays unconfirmed, and the member pushes it again an hour later, and on every new connection, until the relay accepts it. The relay's own check, that it refuses a finalize arriving less than 7 days after it accepted the shred by its own clock, stays as NOC-230 decided it.

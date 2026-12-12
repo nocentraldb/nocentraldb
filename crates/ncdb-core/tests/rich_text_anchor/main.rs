@@ -21,6 +21,7 @@ mod edit;
 mod lease;
 mod links;
 mod lookup;
+mod nodes;
 mod split;
 mod tags;
 mod version;

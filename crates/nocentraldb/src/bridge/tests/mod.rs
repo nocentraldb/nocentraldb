@@ -8,6 +8,7 @@ use super::Bridge;
 mod account;
 mod account_identity;
 mod account_origin;
+mod account_signature;
 mod ad_hoc;
 // Waits on another thread for the SDK's answer, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,6 +53,8 @@ mod recover_waiting;
 mod rich_text;
 #[cfg(ncdb_rich_text)]
 mod rich_text_edit;
+#[cfg(ncdb_rich_text)]
+mod rich_text_nodes;
 #[cfg(ncdb_rich_text)]
 mod rich_text_read;
 #[cfg(ncdb_rich_text)]

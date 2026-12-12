@@ -61,6 +61,7 @@ fn operations(
             space.id().0,
             inner.member.key().id(),
             &mut persons,
+            &inner.vocabularies,
         )
         .unwrap();
     operations

@@ -21,7 +21,7 @@ mod scanned;
 mod wait;
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ncdb_core::mailbox::{self as core, MailboxKey, MailboxRecord};
@@ -30,6 +30,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode};
+use crate::handle::Shared;
 use crate::keys;
 use crate::members::Invitation;
 use crate::members::invitation::Form;
@@ -196,7 +197,7 @@ fn state(inner: &mut Inner) -> Result<&mut State, Error> {
 /// Sends `message` to the relay and gives its answer. While no session is
 /// connected the message waits in the queue; one that a lost connection
 /// took with it is queued again.
-pub(crate) async fn ask(db: &Arc<Mutex<Inner>>, message: Message) -> Result<Answer, Error> {
+pub(crate) async fn ask(db: &Shared, message: Message) -> Result<Answer, Error> {
     loop {
         let receiver = {
             let mut inner = lock(db);

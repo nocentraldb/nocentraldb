@@ -6,8 +6,8 @@
 //! happened after, in RFC 0002's causal order. A change writes an object
 //! when it holds any operation on it, folded or parked on its own. Its
 //! text is `v1.` and unpadded base64url of the space id and these change
-//! ids, sorted by their bytes, so the same changes give the same text on
-//! every member.
+//! ids, sorted by their bytes, so the same read changes give the same
+//! text on every member.
 //!
 //! The member computes it from the dependencies it holds: nothing changes
 //! in the change format, the log or what the relay sees. Each call walks
@@ -15,13 +15,18 @@
 //! keeps no index of the changes per object yet.
 //!
 //! A change the log holds but did not fold, parked whole or rejected,
-//! cannot be read here, so it counts for nothing in a version, and a walk
-//! cannot pass it: a comparison that names one, or needs to walk past one
-//! before it can tell, answers [`Order::Unknown`], as for a change the
-//! copy does not hold. Such a copy can name, in a version, a change that
-//! another named change follows through the unread one, so a comparison
-//! answers only when both directions are settled; it never answers wrong,
-//! and answers once the copy folds the change (NOC-828).
+//! cannot be read here, so it counts like a change the copy has not
+//! received (RFC 0009; Carsten, 2026-12-09, NOC-845): it counts for
+//! nothing in a version, and a walk cannot pass it. Which objects it
+//! writes lies in its encrypted content, so the copy cannot know them,
+//! and two copies of the same changes can give different texts until
+//! this one gets the upgrade or the key. A comparison that names such a
+//! change, or needs to walk past one before it can tell, answers
+//! [`Order::Unknown`], as for a change the copy does not hold. Such a
+//! copy can name, in a version, a change that another named change
+//! follows through the unread one, so a comparison answers only when
+//! both directions are settled; it never answers wrong, and answers once
+//! the copy folds the change.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

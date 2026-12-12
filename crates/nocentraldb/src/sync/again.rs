@@ -95,3 +95,42 @@ pub(super) fn check(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError
     }
     Ok(!accepted.is_empty())
 }
+
+/// The codes by which the relay refuses a change because the space, or
+/// the member's membership in it, is missing at the relay, not because of
+/// the change: what a member meets that pushes a space the relay lost
+/// before its creator pushed it again (RFC 0007, "Restores and the relay
+/// epoch"; NOC-818).
+const ABSENT: [&str; 2] = ["unknown_space", "not_member"];
+
+/// Forgets the refusals of `space` whose code is in [`ABSENT`], all in one
+/// commit, so those changes are unconfirmed and pushed once more: the
+/// relay holds the space with this member in it again, or its epoch
+/// changed. The other refusals stay. Returns whether any was forgotten.
+pub(super) fn present(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
+    let ids: Vec<ChangeId> = match inner.view.log(space) {
+        Some(log) => log
+            .refused()
+            .filter(|id| {
+                log.relay_refusal(*id)
+                    .is_some_and(|refusal| ABSENT.contains(&refusal.0.as_str()))
+            })
+            .collect(),
+        None => return Ok(false),
+    };
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let opened = inner.view.begin_batch()?;
+    let cleared = ids
+        .iter()
+        .try_for_each(|id| inner.view.clear_refusal(space, *id));
+    let stored = match (cleared, opened) {
+        (Ok(()), true) => inner.view.end_batch(),
+        (Err(error), true) => inner.view.roll_back_batch().and(Err(error)),
+        (result, false) => result,
+    };
+    // Whatever was stored, sync reads the refusals again from the log.
+    reload(inner, space);
+    stored.map(|()| true)
+}

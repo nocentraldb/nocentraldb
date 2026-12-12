@@ -1,0 +1,6 @@
+# 2026-12-07 · NOC-850 · Admission version 2 puts the file limit in a required key 6 and signs under its own context string
+
+- Decided by: coding agent (NOC-850), carrying out NOC-854's option 1; that key 6 is required, Carsten on NOC-865
+- Why: version 2 keeps version 1's keys 1 to 5 with the same meanings and adds key 6, file bytes, so a reader of either version reads the shared keys alike. Its signature covers the canonical map of every key but 5 under the context string `"nocentraldb/relay-admission-2"`, not version 1's `"nocentraldb/relay-admission"`, so a signature of one version never verifies as the other's. Key 6 is required in version 2, as the owner decided on NOC-865: an issuer that sets no limit writes version 1, so "no limit" has one encoding, and a relay refuses a version 2 without key 6 with `malformed`, the code for bytes that are not an admission's canonical map (NOC-469).
+- Instead of: the file limit as key 5 and the signature moved to key 6, which gives key 5 two meanings; version 1's context string for both, under which a version 2 without key 6 would sign the same bytes as version 1; key 6 optional, which gives "no limit" two encodings.
+- Topics: rfc-0015, admission, format

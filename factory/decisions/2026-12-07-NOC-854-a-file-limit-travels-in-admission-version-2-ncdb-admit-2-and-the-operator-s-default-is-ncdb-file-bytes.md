@@ -1,0 +1,6 @@
+# 2026-12-07 · NOC-854 · A file limit travels in admission version 2, `ncdb-admit-2`, and the operator's default is `NCDB_FILE_BYTES`
+
+- Decided by: Carsten, 2026-12-07, NOC-854 ("Ich stimme den Empfehlungen zu": option 1, and the recommended name)
+- Why: RFC 0022 passes an identity's limit of stored file bytes, `fileBytes`, in its admission, and RFC 0015's admission had a fixed, signed layout. A new admission version carries a new signed entry `fileBytes`, signed like the rest of the admission, under the text `ncdb-admit-2` (NOC-854, option 1). NOC-854 called the entry optional; NOC-865 then made it required in version 2. Relays accept both versions, and an issuer writes version 1 when it sets no file limit, so existing admissions and tools keep working. An older relay refuses version 2, so the relay is upgraded before admissions with a file limit are issued. The operator's default is the environment variable `NCDB_FILE_BYTES`, in bytes, beside `NCDB_ADMISSION_KEYS`; unset means no limit; the AWS relay's configuration uses the same name.
+- Instead of: changing version 1 in place, so that every admission issued before stops verifying (option 2); no limit in the admission, one limit for every identity from the relay's configuration (option 3).
+- Topics: rfc-0015, rfc-0022, files, admission, format

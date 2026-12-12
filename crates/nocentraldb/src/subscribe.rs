@@ -13,8 +13,9 @@ use std::task::{Context, Poll, Waker};
 use futures_core::Stream;
 use ncdb_core::ids::SpaceId as CoreSpaceId;
 
-use crate::db::{Db, Inner, lock};
+use crate::db::{Db, lock};
 use crate::error::Error;
+use crate::handle::Shared;
 use crate::query::{Page, Query};
 use crate::space::Space;
 
@@ -163,7 +164,7 @@ impl FoldFeed {
 
 /// The stream [`Db::subscribe`] and [`Space::subscribe`] return.
 struct Subscription {
-    inner: Arc<Mutex<Inner>>,
+    inner: Shared,
     query: Query,
     space: Option<CoreSpaceId>,
     watch: Arc<Mutex<Watch>>,
@@ -194,7 +195,7 @@ impl Stream for Subscription {
 /// A subscription to `query`, in `space` or across every space, whose
 /// first poll yields the page.
 fn subscribe(
-    inner: &Arc<Mutex<Inner>>,
+    inner: &Shared,
     query: Query,
     space: Option<CoreSpaceId>,
 ) -> impl Stream<Item = Result<Page, Error>> + Unpin + use<> {

@@ -1,0 +1,7 @@
+{
+  "id": "error.signatureContext",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a signature's context is 1 to {limit} printable ASCII characters other than the space",
+  "when": "Account::sign (db.account.sign) with a context that is empty, longer than 64 bytes, or holds a character outside 0x21 to 0x7E."
+}

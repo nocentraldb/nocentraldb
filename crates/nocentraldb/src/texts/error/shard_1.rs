@@ -271,6 +271,12 @@ pub(crate) fn not_apairing_answer(why: impl std::fmt::Display) -> String {
     format!("the text is not a pairing answer: {why}")
 }
 
+/// `signNeedsAccountKey` (notAllowed): Account::sign (db.account.sign) on a
+/// database that holds no account key: an agent's, a sub-agent's, or one
+/// waiting to be paired.
+pub(crate) const SIGN_NEEDS_ACCOUNT_KEY: &str =
+    "this database holds no account key, so it signs nothing for the account; only a device of the account signs";
+
 /// `anchoredEditRefused` (anchorNotFound | anchorAmbiguous | anchorInsideMarkup
 /// | versionExpired | editNotSupported | storageFailed): An agent's anchored
 /// edit, nc.richText.edit or RichTextEdit, that the core refuses; {reason} is

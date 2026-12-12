@@ -6,11 +6,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  expressiveInstallLines,
   expressiveNpmLine,
   installLines,
   newestAlpha,
   publishableCrate,
   tagsOf,
+  withInstallLines,
   withNpmLine,
 } from "../src/install.mjs";
 
@@ -173,5 +175,104 @@ test("the Expressive Code plugin rewrites the npm line in a code block", () => {
   assert.deepEqual(
     lines.map((line) => line.text),
     [npm, "npx ncdb model build"],
+  );
+});
+
+// The cargo lines follow the same index (NOC-917): a docs page writes
+// `cargo add nocentraldb` and `cargo install ncdb` or `ncdb-relay-server` with
+// a version by hand, and the site shows the current form instead, so no
+// hand-written version goes stale.
+const LINES = {
+  beta: {
+    npm: "npm install @nocentraldb/sdk@beta",
+    cargo: "cargo add nocentraldb@0.5.0-beta.2",
+  },
+  release: {
+    npm: "npm install @nocentraldb/sdk",
+    cargo: "cargo add nocentraldb",
+  },
+  git: {
+    npm: "npm install @nocentraldb/sdk@alpha",
+    cargo: `cargo add nocentraldb --git ${GIT} --tag v0.6.0-alpha.2`,
+  },
+};
+const HAND = [
+  "npm install @nocentraldb/sdk@beta",
+  "cargo add nocentraldb@0.2.0-beta.2",
+  "cargo install ncdb --version 0.2.0-beta.2",
+  "cargo install ncdb-relay-server --version 0.2.0-beta.2",
+  "cargo add nocentraldb tokio",
+  "cargo install ncdb-other --version 1.0.0",
+].join("\n");
+
+test("the cargo lines become the current beta's, by its exact version", () => {
+  assert.equal(
+    withInstallLines(HAND, LINES.beta),
+    [
+      "npm install @nocentraldb/sdk@beta",
+      "cargo add nocentraldb@0.5.0-beta.2",
+      "cargo install ncdb --version 0.5.0-beta.2",
+      "cargo install ncdb-relay-server --version 0.5.0-beta.2",
+      "cargo add nocentraldb@0.5.0-beta.2 tokio",
+      "cargo install ncdb-other --version 1.0.0",
+    ].join("\n"),
+  );
+});
+
+test("the cargo lines become a release's plain installs", () => {
+  assert.equal(
+    withInstallLines(HAND, LINES.release),
+    [
+      "npm install @nocentraldb/sdk",
+      "cargo add nocentraldb",
+      "cargo install ncdb",
+      "cargo install ncdb-relay-server",
+      "cargo add nocentraldb tokio",
+      "cargo install ncdb-other --version 1.0.0",
+    ].join("\n"),
+  );
+});
+
+test("the cargo lines take the crates from git when the index names a tag only there", () => {
+  assert.equal(
+    withInstallLines(HAND, LINES.git),
+    [
+      "npm install @nocentraldb/sdk@alpha",
+      `cargo add nocentraldb --git ${GIT} --tag v0.6.0-alpha.2`,
+      `cargo install ncdb --git ${GIT} --tag v0.6.0-alpha.2`,
+      `cargo install ncdb-relay-server --git ${GIT} --tag v0.6.0-alpha.2`,
+      `cargo add nocentraldb --git ${GIT} --tag v0.6.0-alpha.2 tokio`,
+      "cargo install ncdb-other --version 1.0.0",
+    ].join("\n"),
+  );
+  assert.equal(
+    withInstallLines(LINES.git.cargo, LINES.git),
+    LINES.git.cargo,
+    "a line already current stays as it is",
+  );
+});
+
+test("the Expressive Code plugin rewrites the npm and cargo lines in a code block", () => {
+  const lines = [
+    "npm install @nocentraldb/sdk@alpha",
+    "cargo add nocentraldb@0.2.0-beta.2",
+    "cargo install ncdb --version 0.2.0-beta.2",
+    "npx ncdb model build",
+  ].map((text) => ({
+    text,
+    editText(from, to, value) {
+      this.text = this.text.slice(0, from) + value + this.text.slice(to);
+    },
+  }));
+  const plugin = expressiveInstallLines(LINES.beta);
+  plugin.hooks.preprocessCode({ codeBlock: { getLines: () => lines } });
+  assert.deepEqual(
+    lines.map((line) => line.text),
+    [
+      "npm install @nocentraldb/sdk@beta",
+      "cargo add nocentraldb@0.5.0-beta.2",
+      "cargo install ncdb --version 0.5.0-beta.2",
+      "npx ncdb model build",
+    ],
   );
 });

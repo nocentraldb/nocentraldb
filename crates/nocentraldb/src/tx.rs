@@ -381,13 +381,15 @@ impl<'a> Transaction<'a> {
     /// The operations of the change: the creates and deletes in the order
     /// the transaction recorded them, then each field written, in the order
     /// it was first written; and the ids of the objects it created. A value
-    /// a field does not take is refused with `InvalidValue`.
+    /// a field does not take is refused with `InvalidValue`. A rich-text
+    /// field is written with the node names `vocabularies` gives it.
     pub(crate) fn operations(
         self,
         view: &View,
         space: CoreSpaceId,
         author: MemberId,
         persons: &mut Persons<'_>,
+        vocabularies: &crate::vocabulary::Vocabularies,
     ) -> Result<(Vec<Operation>, Vec<ObjectId>), Error> {
         let prefix = self.prefix;
         let mut bases = self.bases;
@@ -552,6 +554,7 @@ impl<'a> Transaction<'a> {
                 name,
                 space,
                 author,
+                nodes: vocabularies.nodes(collection, name),
             };
             let seal = sealed_for.get(&key).map(|id| (persons.key(*id), *id));
             operations.extend(site.encode(field, &state, intent, seal)?);

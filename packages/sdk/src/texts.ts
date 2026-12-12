@@ -85,6 +85,9 @@ export const storedFileNotBuilt = (path: unknown): string =>
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
 
+/** `inMemoryWithName` (invalidValue): nc.open in a browser, given inMemory: true together with a name (NOC-810). */
+export const IN_MEMORY_WITH_NAME = "a database in memory takes no name: leave out name or inMemory";
+
 /** `edgeEndsNotTwo`: ncdb model build, on a model whose nc.edge names fewer or more than two ends (RFC 0018, "The form"). */
 export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
   `${collection}: an edge takes exactly two ends; this one names ${count}.`;

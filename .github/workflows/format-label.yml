@@ -6,23 +6,26 @@
 # it reads the labels when it runs, because a label this workflow sets with
 # its token starts no new run.
 #
-# pull_request_target, so that a fork's pull request gets its label too. That
-# event runs with a token that may write, so this workflow:
+# pull_request, like every other workflow (NOC-870): GitHub blocks
+# pull_request_target on public repositories by default. A fork's pull request
+# gets a read-only token, so its label is set by hand. On the repository's own
+# pull requests the token may write, so this workflow:
 #
-# - checks out the base branch only, never the pull request's code, and runs
+# - checks out the base commit only, never the pull request's code, and runs
 #   only the base's scripts/check-format-files.mjs, with node and no install;
 # - reads the pull request's diff as text through the API, and refuses one
 #   over 10 MiB instead of reading it (the label is then set by hand);
 # - uses no secret but the workflow's token, and may write pull requests
 #   alone;
-# - adds or removes the label `format` and touches no other.
+# - adds or removes the label `format` and touches no other, and fails with
+#   an error that says to set it by hand when its token may not write.
 #
 # scripts/format-label-workflow.test.mjs asserts these rules, with mutants,
 # and runs the label step.
 name: format-label
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -39,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: The pull request's diff
         id: diff
@@ -61,8 +65,8 @@ jobs:
         run: |
           needs=$(node scripts/check-format-files.mjs --diff-file "$RUNNER_TEMP/pr.diff" --needs-label)
           if [ "$needs" = true ] && [ "$HAS" != true ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=format" || { echo "::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand"; exit 1; }
           fi
           if [ "$needs" = false ] && [ "$HAS" = true ]; then
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/format" || { echo "::error title=format label::the label format could not be changed; a fork's pull request gets a read-only token, so a maintainer sets or removes the label format by hand"; exit 1; }
           fi

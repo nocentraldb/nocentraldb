@@ -538,7 +538,7 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         };
         if let Answer::Added { space } = answer {
-            if with(self.db, |inner| apply::added(inner, space))? {
+            if with(self.db, |inner| apply::added(inner, space))?.map_err(|_| lost())? {
                 self.subscribed.remove(&space);
             }
             return Ok(());

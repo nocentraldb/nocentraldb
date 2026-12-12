@@ -15,8 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 
+pub(crate) use crate::lock::lock;
 use ncdb_core::change::WriterModel;
 use ncdb_core::checks::SealChecks;
 use ncdb_core::clock::Clock;
@@ -30,6 +31,7 @@ use ncdb_core::view::{Model, View};
 
 use crate::durability::Storage;
 use crate::error::{Error, ErrorCode, storage};
+use crate::handle::{Open, Shared};
 use crate::keys::{self, Keys, SecretStore, Secrets};
 use crate::space::Spaces;
 use crate::subscribe::Watcher;
@@ -42,7 +44,7 @@ use crate::options::Place;
 /// One member's copy of all its spaces on this device.
 #[derive(Clone)]
 pub struct Db {
-    pub(crate) inner: Arc<Mutex<Inner>>,
+    pub(crate) inner: Shared,
 }
 
 impl std::fmt::Debug for Db {
@@ -61,6 +63,9 @@ pub(crate) struct Inner {
     /// id and version: while a rebuild runs, `model` is the one the
     /// serving tables were folded by, narrowed to the app's lock (NOC-779).
     pub(crate) writer: WriterModel,
+    /// The node names each rich-text field's vocabulary declares in that
+    /// lock (RFC 0013, "The first content"; NOC-903).
+    pub(crate) vocabularies: Arc<crate::vocabulary::Vocabularies>,
     pub(crate) member: Secrets,
     /// What the database holds of its account: the account key, an
     /// agent's certificate, or nothing while it waits to be paired.
@@ -535,6 +540,7 @@ impl Db {
                 id: lock.model.id.0,
                 version: lock.model.version,
             },
+            vocabularies: Arc::new(crate::vocabulary::Vocabularies::of(&lock)),
             member: keys.member,
             account: keys.account,
             code: keys.code,
@@ -567,7 +573,7 @@ impl Db {
         ncdb_core::open_marks::mark("db.moving");
         Ok(Opened {
             db: Db {
-                inner: Arc::new(Mutex::new(inner)),
+                inner: Open::new(inner),
             },
             relay: options.relay,
             page: options.page,
@@ -653,14 +659,6 @@ impl Opened {
         ncdb_core::open_marks::mark("db.sync_start");
         Ok(db)
     }
-}
-
-/// The database's state. A panic while it was held leaves it as the last
-/// SQLite transaction left it, so the lock is taken back.
-pub(crate) fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
-    inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]

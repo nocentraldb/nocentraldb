@@ -47,6 +47,7 @@ mod rebuild;
 mod receive_changes;
 mod refold;
 mod relay;
+mod relay_elsewhere;
 #[cfg(ncdb_rich_text)]
 mod rich_text_fold;
 #[cfg(ncdb_rich_text)]
@@ -58,6 +59,7 @@ mod stored_lock;
 mod through;
 mod trace;
 mod upgrade;
+mod write;
 
 use crate::plugins::Registry;
 use crate::texts;
@@ -117,6 +119,10 @@ pub struct View {
     /// local position up to which the relay confirmed or refused every
     /// change of the space (NOC-819). A space missing here starts at 0.
     unconfirmed_after: BTreeMap<SpaceId, u64>,
+    /// SQLite's data version when the view last read the relay's answers
+    /// that other connections to its file committed (NOC-913); none
+    /// before the first read.
+    answers_seen_at: Option<i64>,
 }
 
 impl fmt::Debug for View {
@@ -285,16 +291,8 @@ impl View {
         checks: Option<impl FnMut(SpaceId) -> C + Send + 'static>,
     ) -> Result<View, Error> {
         let model = Model::from_lock_with(lock, registry).map_err(Error::Invalid)?;
-        // journal_mode answers with the mode it set, so it is a query.
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        conn.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;")?;
-        // A checkpoint folds the write-ahead log back at about 4 MiB (1,000
-        // pages); after one, the file shrinks to that size again, instead of
-        // keeping the size a burst grew it to until the database closes
-        // (NOC-422). Where a browser keeps a rollback journal, it does not
-        // apply.
-        conn.execute_batch("PRAGMA journal_size_limit = 4194304;")?;
-        let tx = conn.unchecked_transaction()?;
+        write::prepare(&conn)?;
+        let tx = write::begin_open(&conn)?;
         crate::open_marks::mark("view.pragmas");
         // A rebuild cut off by a close starts again (NOC-227).
         schema::drop_staging(&tx)?;
@@ -346,6 +344,7 @@ impl View {
             fold_work: FoldWork::default(),
             kept: kept::Kept::default(),
             unconfirmed_after: BTreeMap::new(),
+            answers_seen_at: None,
         })
     }
 
@@ -382,7 +381,7 @@ impl View {
         };
         // The swap replaces the tables the kept fields were read from.
         self.kept.clear();
-        let tx = self.conn.savepoint()?;
+        let tx = write::begin(&mut self.conn)?;
         let step = rebuild.fold(&tx, &self.logs, frames).and_then(|()| {
             let progress = rebuild.progress(&self.logs);
             if progress.folded < progress.total {
@@ -404,7 +403,7 @@ impl View {
             self.model = rebuild.into_model();
             self.logs = log_table::load(&self.conn)?;
             // The new tables were folded without keys.
-            let tx = self.conn.savepoint()?;
+            let tx = write::begin(&mut self.conn)?;
             for (space, keys) in &self.person_keys {
                 fold::open_personal(&tx, &self.model, *space, keys)?;
                 derive::fill_resolved_in(&tx, &self.model, *space)?;
@@ -429,7 +428,7 @@ impl View {
     ) -> Result<(), Error> {
         // A field's keys change: what the view keeps of fields goes.
         self.kept.clear();
-        let tx = self.conn.savepoint()?;
+        let tx = write::begin(&mut self.conn)?;
         fold::open_personal(&tx, &self.model, space, &keys)?;
         derive::fill_resolved_in(&tx, &self.model, space)?;
         tx.commit()?;

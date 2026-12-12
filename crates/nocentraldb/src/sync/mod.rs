@@ -155,9 +155,13 @@ impl Db {
 }
 
 impl SyncReport<'_> {
-    /// The report as it is now.
+    /// The report as it is now. It counts the relay's answers that
+    /// another handle of the same database recorded too (NOC-913).
     pub fn current(&self) -> SyncStatus {
-        status(&self.db.lock())
+        let mut inner = self.db.lock();
+        // A read that fails keeps the counts the view holds.
+        let _ = inner.view.read_answers_from_elsewhere();
+        status(&inner)
     }
 
     /// Tells the sync that the network came back, as a page's `online`

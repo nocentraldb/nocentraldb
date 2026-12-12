@@ -100,27 +100,59 @@ mod rebuild {
     use std::sync::{Arc, Mutex, Weak};
 
     use crate::db::{Inner, lock};
+    use crate::handle::Shared;
     use crate::subscribe::{Folded, Origin, touched};
 
     /// How many frames of the log the rebuild folds while it holds the lock.
     const PAGE: usize = 128;
 
+    /// How long the rebuild thread rests between two pages at most, while
+    /// a thread waits for a database's lock (`crate::lock`, NOC-895). It
+    /// rests only while one waits, so a rebuild nobody waits for costs
+    /// nothing more. A waiting thread wakes and takes the lock well within
+    /// the bound; the bound keeps a rebuild going while threads wait for
+    /// other databases' locks. At worst, when a thread waits at every page,
+    /// it adds 1 ms per page of 128 frames: about 8 s for a log of
+    /// 1,000,000 frames.
+    #[cfg(not(target_arch = "wasm32"))]
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
+    /// Rests between two pages while a thread waits for a database's
+    /// lock, up to [`PAUSE`].
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rest() {
+        let until = std::time::Instant::now() + PAUSE;
+        while crate::lock::waiting() && std::time::Instant::now() < until {
+            std::thread::yield_now();
+        }
+    }
+
     /// Runs the rebuild of the database `inner`'s view, when one runs. It
     /// stops once the rebuild ends, fails or the database is dropped. A
     /// rebuild that fails stays reported and starts again at the next open.
-    pub(crate) fn start(inner: &Arc<Mutex<Inner>>) {
+    /// Natively, the app's last handle stops the thread between two pages
+    /// and waits for it to end (`crate::handle`, NOC-893).
+    pub(crate) fn start(inner: &Shared) {
         if lock(inner).view.rebuild_progress().is_none() {
             return;
         }
-        let db = Arc::downgrade(inner);
+        let db = Arc::downgrade(&**inner);
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = std::thread::Builder::new()
-            .name("nocentraldb-rebuild".into())
-            .spawn(move || {
-                while page(&db) {
-                    std::thread::yield_now();
-                }
-            });
+        {
+            use tokio::sync::oneshot::error::TryRecvError;
+
+            let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+            let started = std::thread::Builder::new()
+                .name("nocentraldb-rebuild".into())
+                .spawn(move || {
+                    while matches!(stopped.try_recv(), Err(TryRecvError::Empty)) && page(&db) {
+                        rest();
+                    }
+                });
+            if let Ok(thread) = started {
+                inner.stops_with(crate::handle::Stop { stop, thread });
+            }
+        }
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
             while page(&db) {
