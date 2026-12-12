@@ -45,6 +45,7 @@ mod http;
 #[path = "http_browser.rs"]
 mod http;
 mod large;
+mod look_again;
 mod merge;
 mod pages;
 mod pause;
