@@ -49,11 +49,8 @@ fn tick() -> bool {
     let wakers: Vec<_> = looking
         .slots
         .iter()
-        .filter_map(|slot| {
-            let slot = slot.upgrade()?;
-            let waker = slot_lock(&slot).take();
-            waker
-        })
+        .filter_map(Weak::upgrade)
+        .filter_map(|slot| slot_lock(&slot).take())
         .collect();
     looking.running = !looking.slots.is_empty();
     let running = looking.running;
