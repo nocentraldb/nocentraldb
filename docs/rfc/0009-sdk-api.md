@@ -614,14 +614,13 @@ if let Some(code) = db.account().recovery_code().await? {
 | Code | Returned by | Text |
 | --- | --- | --- |
 | `DeviceAdded` | `pair`, once per space the new device joins | "Your new device was added to this space and reads its whole history." |
-| `AgentAdded` | `pair_agent`, once per space the agent joins | "This agent was added to this space and reads its whole history." |
 | `DevicePaired` | `complete_pairing` of a device | "This device now holds your account key. Keep your recovery code: it is the way back if you lose every device." |
 | `AgentPaired` | `complete_pairing` of an agent | "This agent acts for your account in the spaces an admin adds it to. It holds no account key." |
 | `AccountLinked` | `complete_pairing` of a database that had its own account | "Spaces this database joined before keep its old account. Other members see it as linked to yours." |
 | `AccountRecovered` | `db.account().recovered()`, on the open that recovered the account (2026-11-13, NOC-289) | "Your account is back with a new account key. Your spaces come back when one of their members adds this device." |
 | `AccountKeyRenewed` | `remove_member` | "Your account has a new account key. Members that have not learnt it yet still accept the old one." |
 
-Reusing `MemberAdded` for the automatic adds was not taken: its text speaks of a member someone chose to add, not of the person's own device.
+Reusing `MemberAdded` for the automatic adds was not taken: its text speaks of a member someone chose to add, not of the person's own device. Pairing an agent into the spaces chosen for it returns `AgentAdded`, once per space the agent joins, whose text says that the agent was added to the space and reads its whole history; the table quotes it once its file exists (2026-12-12, NOC-925).
 
 **Admission on a relay with open signup** ([RFC 0015, "In the SDK"](0015-relay-admission.md#in-the-sdk); 2026-11-23, NOC-493):
 
