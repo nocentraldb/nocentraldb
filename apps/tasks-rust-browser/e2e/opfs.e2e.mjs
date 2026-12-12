@@ -3,7 +3,8 @@
 // `OpenOptions::browser`, so a reload opens the same database and the same
 // member. The Rust SDK has no tab handover, so a second tab of the origin
 // cannot open while the first tab's worker holds the SDK's storage, and
-// fails with `StorageFailed`. `delete_browser_database` deletes a closed
+// fails with `StorageFailed`; the worker gives the storage back when its
+// last database is dropped, and after a delete. `delete_browser_database` deletes a closed
 // database with its keys, and refuses an open one. A database whose files
 // the browser dropped while IndexedDB kept its keys fails with
 // `StorageLost`.
@@ -93,6 +94,26 @@ test(`a second tab of the origin fails with StorageFailed while the first holds 
   const refused = await rejection(second.call("open", null, false));
   assert.match(refused, /^StorageFailed/);
   assert.deepEqual(first.errors, []);
+  await context.close();
+});
+
+test(`a second tab opens once the first dropped its database, and after a delete, in ${engine}`, async () => {
+  const context = await browser.newContext();
+  const first = await tab(context);
+  await first.call("open", null, false);
+  const identity = await first.call("identity");
+  await first.call("close");
+
+  const second = await tab(context);
+  await second.call("open", null, false);
+  assert.equal(await second.call("identity"), identity);
+  await second.call("close");
+
+  await first.call("deleteDatabase", false);
+  await second.call("open", null, false);
+  assert.notEqual(await second.call("identity"), identity);
+  assert.deepEqual(first.errors, []);
+  assert.deepEqual(second.errors, []);
   await context.close();
 });
 
