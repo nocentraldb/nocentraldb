@@ -15,7 +15,9 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 use web_sys::CryptoKey;
 
 use super::indexeddb::IndexedDb;
-use super::{Records, Stored, from_records, generate, load_or_create, open, replace, seal};
+use super::{
+    Records, Stored, from_records, generate, load_or_create, open, refuse_lost, replace, seal,
+};
 use crate::error::{Error, ErrorCode};
 use crate::keys::Keys;
 
@@ -184,6 +186,28 @@ async fn a_second_open_reads_the_same_keys_and_writes_nothing() {
 
     assert!(same(&first, &second));
     assert_eq!(store.writes.get(), 1);
+}
+
+/// A database whose file the browser dropped while IndexedDB kept its
+/// keys: an open through the Rust SDK refuses it with `StorageLost`,
+/// before anything opens (RFC 0009, "The Rust SDK"; NOC-891).
+#[test]
+async fn keys_kept_for_a_database_whose_file_is_gone_are_storage_lost() {
+    let store = Memory::default();
+    from_records(&store, "default", false, Keys::generate)
+        .await
+        .unwrap();
+
+    let refused = refuse_lost(&store).await.err().expect("refused");
+
+    assert_eq!(refused.code(), ErrorCode::StorageLost);
+    assert_eq!(store.writes.get(), 1, "nothing more is written");
+}
+
+/// A database this browser never opened has no keys yet, and opens.
+#[test]
+async fn no_keys_are_not_storage_lost() {
+    refuse_lost(&Memory::default()).await.unwrap();
 }
 
 /// A database whose file exists, but whose keys are gone, as after the
