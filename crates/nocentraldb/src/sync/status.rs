@@ -115,8 +115,11 @@ where
 
 /// What `read` reads of a database, followed without keeping the database
 /// open: the bridge's events hold it (NOC-176), and a closed database
-/// must not stay open for them. Whatever may change it calls
-/// [`Notify::notify`], as for [`Follow`].
+/// must not stay open for them. Whatever may change it through this
+/// handle calls [`Notify::notify`], as for [`Follow`]. Each read counts
+/// the relay's answers that another handle of the same file recorded
+/// too (NOC-914), which no notify announces: the bridge's events look
+/// again on a timer for those.
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) struct Watch<T> {
     inner: Weak<crate::handle::Open>,
@@ -131,7 +134,9 @@ impl<T: Clone + Same> Watch<T> {
     /// taken; `None` when it is, or the database is gone.
     pub(crate) fn take(&mut self) -> Option<T> {
         let inner = self.inner.upgrade()?;
-        let now = (self.read)(&lock(&inner));
+        let mut inner = lock(&inner);
+        read_answers_from_elsewhere(&mut inner);
+        let now = (self.read)(&inner);
         if now.same(&self.last) {
             return None;
         }
@@ -147,10 +152,19 @@ impl<T: Clone + Same> Watch<T> {
         let Some(inner) = self.inner.upgrade() else {
             return false;
         };
-        let inner = lock(&inner);
+        let mut inner = lock(&inner);
+        read_answers_from_elsewhere(&mut inner);
         *slot_lock(&self.slot) = Some(waker.clone());
         !(self.read)(&inner).same(&self.last)
     }
+}
+
+/// Reads the relay's answers that another handle of the database's file
+/// recorded (NOC-913), as [`SyncReport::current`] does. A read that fails
+/// keeps the counts the view holds.
+#[cfg(any(test, feature = "bridge"))]
+fn read_answers_from_elsewhere(inner: &mut Inner) {
+    let _ = inner.view.read_answers_from_elsewhere();
 }
 
 /// Watches what `read` reads of the database `inner`, from what it reads
