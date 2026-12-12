@@ -477,7 +477,7 @@ added.notice;  // { code: "memberAdded", text: "The new member reads the whole h
 
 // An app whose directory reported the fingerprint says so:
 const vouched = await project.members.add(fromDirectory, { role: "writer", fingerprint, vouchedBy: "directory" });
-vouched.notice; // { code: "memberAddedByDirectory", text: "The new member reads the whole history of this space. Your app's directory vouched for its account; ..." }
+vouched.notice; // { code: "memberAddedByDirectory", text }, the text below
 
 const lowered = await project.members.setRole(memberId, "reader");
 lowered.notice; // { code: "roleSet", text: "A member whose role was lowered keeps its copy of everything it received before now." }
