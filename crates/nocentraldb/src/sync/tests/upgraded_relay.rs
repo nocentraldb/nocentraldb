@@ -1,0 +1,44 @@
+//! A relay that does not know a change's suite refuses it with
+//! `unsupported_suite`; the member keeps the change and pushes it again
+//! to the relay once it is upgraded (RFC 0007, "The errors"; NOC-87,
+//! NOC-844). The relay names no version of its own, so the member pushes
+//! such a change again on each new connection: the first connection to
+//! the upgraded relay carries it.
+
+use super::fake::{FakeRelay, Trouble};
+use super::support::*;
+use crate::value::Value;
+
+const ME: Who = 1;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_refused_with_unsupported_suite_reaches_the_relay_once_it_is_upgraded() {
+    // The relay before its upgrade refuses every change it is pushed.
+    let old = FakeRelay::start(Trouble::RejectPush("unsupported_suite")).await;
+    let upgraded = LocalRelay::start().await;
+    upgraded.proxy.lead_to(old.addr);
+    let db = open(ME, &upgraded.url()).await;
+    let space = db.spaces().create().await.unwrap();
+    let written = space
+        .write(|tx| {
+            tx.create("tasks", [("title", Value::from("a new suite"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    eventually("the old relay refused every change", || {
+        let status = db.sync().current();
+        status.unconfirmed == 0 && status.refused > 0
+    })
+    .await;
+
+    // The relay is upgraded: a redeploy ends every connection, and the
+    // member's next one reaches the upgraded relay.
+    upgraded.proxy.cut();
+    upgraded.proxy.lead_to(upgraded.addr);
+    upgraded.proxy.restore();
+    let status = synced(&db).await;
+    assert_eq!(status.refused, 0, "no change stays refused");
+    let log = upgraded.log(space.id().0).await;
+    assert!(log.contains(&written.change.0), "the change reached the relay");
+}
