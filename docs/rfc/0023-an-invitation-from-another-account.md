@@ -177,14 +177,14 @@ The relay reads no delivery and holds no key that opens one. Stated plainly (pri
 
 - **That an account invites:** its identity, its mailbox record, which is public, and which of its devices open drops or receive deliveries, when and from which network address, and until when each drop lives.
 - **For each delivery:** the identity and the drop it is for, the member id that delivered it and that member's public keys, its network address, when it was delivered, and whether the drop was closed or lapsed, and when. Every delivery has the same size.
-- **Who is about to join,** earlier than before: without a drop, the relay learns of a new member when the membership entry reaches the space; with a drop, at the delivery, before the member is in any space of the inviting account. This is what RFC 0009 did not take a mailbox for.
+- **Who is about to join:** with a drop, at the delivery, before the member is in any space of the inviting account. This is what RFC 0009 did not take a mailbox for.
 - **Invitations that did not happen.** A drop that was declined or lapsed shows an attempt.
 
 It does not learn the scope or the role, which stay with the app (Q10). The relay's logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery (Q12). Backups hold sealed deliveries for as long as they are kept: 35 days of point-in-time recovery on AWS.
 
 ## What this does not do
 
-- **It does not prove who delivered.** Anyone with the drop id can deliver, the relay included. The fingerprint the app's directory reports, or one the people compared, decides; the drop only carries.
+- **It does not prove who delivered.** Anyone with the drop id can deliver, the relay included. The fingerprint the app's directory reports decides; the drop only carries.
 - **It does not add anyone by itself.** A person taps "Add" on a device of the inviting account, and no server adds a member.
 - **It does not stop the relay from withholding.** The relay can drop a drop, a delivery or a record, or tell a device that a drop lapsed. It cannot read a delivery, nor make the SDK add an account whose fingerprint differs from the one the app passes (Q7).
 - **It does not work without the relay.** In island mode the invitation is carried by hand.
