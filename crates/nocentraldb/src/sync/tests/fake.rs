@@ -30,6 +30,10 @@ pub enum Trouble {
     Unavailable,
     /// Every frame of a push: rejected with this code.
     RejectPush(&'static str),
+    /// Every frame of a push: rejected with this code; every subscription
+    /// then: the error `epoch_changed`, as from a relay restored while the
+    /// member was connected.
+    RejectThenEpochChanged(&'static str),
     /// Every push: the error `rate_limited`, retry after this many
     /// seconds.
     RateLimited(u64),
@@ -292,6 +296,9 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
                 ],
             ))
         }
+        (Trouble::RejectThenEpochChanged(_), "subscribe") => {
+            Some(error("epoch_changed", Vec::new()))
+        }
         (_, "pull" | "subscribe") => Some(error("unknown_space", Vec::new())),
         (_, "upload") => Some(message(
             "upload",
@@ -302,7 +309,9 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
             ],
         )),
         (Trouble::Unavailable, "push") => rejected(request, req, "unavailable"),
-        (Trouble::RejectPush(code), "push") => rejected(request, req, code),
+        (Trouble::RejectPush(code) | Trouble::RejectThenEpochChanged(code), "push") => {
+            rejected(request, req, code)
+        }
         (Trouble::RateLimited(secs), "push") => {
             Some(error("rate_limited", vec![(4, Value::Unsigned(secs))]))
         }

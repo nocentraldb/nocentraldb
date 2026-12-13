@@ -95,5 +95,6 @@ pub(crate) mod support;
 mod take_back;
 mod timeouts;
 mod two_devices;
+mod upgraded_relay;
 mod upload_refused;
 mod wss;
