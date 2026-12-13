@@ -141,24 +141,64 @@ pub(crate) fn rotate(
             .person_keys
             .get(&id)
             .expect("every live person key is held, as `rotatable` checks");
-        let wrapped = wrap_person_key(&key, space, fresh, id, held);
-        let signature = sign_record(member, space, id, fresh, &wrapped);
-        let entry = Entry::PersonKey(PersonKeyEntry {
+        let wrap = Wrap {
+            space,
+            generation: fresh,
+            space_key: &key,
             person_key: id,
             commitment,
-            generation: fresh,
-            record_hash: record_hash(&wrapped),
-        });
-        heads.insert(batch.write(member, entry, None));
-        batch.records.push(Record {
-            person_key: id,
-            generation: fresh,
-            writer: member.id().0,
-            wrapped: wrapped.to_vec(),
-            signature,
-        });
+            held,
+        };
+        heads.insert(rewrap(batch, member, wrap, None));
     }
     batch.fresh = Some(key);
     batch.heads = heads;
     fresh
+}
+
+/// A person key to re-wrap under `generation`, whose key is `space_key`.
+pub(crate) struct Wrap<'a> {
+    pub(crate) space: SpaceId,
+    pub(crate) generation: u64,
+    pub(crate) space_key: &'a SpaceKey,
+    pub(crate) person_key: [u8; 16],
+    pub(crate) commitment: [u8; 32],
+    pub(crate) held: &'a ncdb_core::keys::PersonKey,
+}
+
+/// Adds to `batch` a person-key entry after `dependencies`, or after the
+/// batch's heads, that announces a record of `wrap`'s key wrapped under its
+/// generation, and collects the record, signed by `member`, for syncing to
+/// put. Returns the entry's change id.
+pub(crate) fn rewrap(
+    batch: &mut Batch,
+    member: &MemberKey,
+    wrap: Wrap<'_>,
+    dependencies: Option<BTreeSet<ChangeId>>,
+) -> ChangeId {
+    let Wrap {
+        space,
+        generation,
+        space_key,
+        person_key,
+        commitment,
+        held,
+    } = wrap;
+    let wrapped = wrap_person_key(space_key, space, generation, person_key, held);
+    let signature = sign_record(member, space, person_key, generation, &wrapped);
+    let entry = Entry::PersonKey(PersonKeyEntry {
+        person_key,
+        commitment,
+        generation,
+        record_hash: record_hash(&wrapped),
+    });
+    let id = batch.write(member, entry, dependencies);
+    batch.records.push(Record {
+        person_key,
+        generation,
+        writer: member.id().0,
+        wrapped: wrapped.to_vec(),
+        signature,
+    });
+    id
 }
