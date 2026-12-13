@@ -22,6 +22,7 @@ GENESIS.md reserves the wire format for the owner, and anything that writes to A
 - **Compaction and the archive.** A later RFC. This RFC reserves the error a member gets when its cursor points before a compacted range.
 - **Finding members in island mode.** How two members on one network find each other is a later RFC. This RFC says which messages they exchange once connected.
 - **Moving a space from one relay to another.** Use case 5 leaves it open, and so does this RFC; [Island mode](#island-mode) says what already works.
+- **What a pairing request and answer hold.** [RFC 0019](0019-pairing-through-the-relay.md) gives the mailbox key, the mailbox record and the sealed bytes. This RFC carries them ([The pairing mailbox](#the-pairing-mailbox)).
 - **Adapters**, such as the EventBridge adapter of use case 7. An adapter is a member of the space, not part of the relay.
 
 ## Terms
@@ -69,7 +70,7 @@ WebSockets work in every browser we target, natively on every platform, and thro
 The sections below write a message with its field names, such as `push {req, space, frames}`, for reading. On the wire every field has an integer key, by one rule:
 
 - **Key 1** holds the message's type, as text: `"push"`, `"pushed"`, `"error"`.
-- **Key 2** holds the request id. Key 2 is absent when a message has none: `hello`, `challenge`, `auth`, `welcome`, `added`, and `entries` sent live for a subscription.
+- **Key 2** holds the request id. Key 2 is absent when a message has none: `hello`, `challenge`, `auth`, `welcome`, `added`, `entries` sent live for a subscription, and `pairing-request`, `pairing-closed` and `pairing-answer` sent live ([The pairing mailbox](#the-pairing-mailbox)).
 - **Every other field** takes the keys 3, 4, … in the order this RFC lists it in the message.
 - **A nested map**, such as a push result or a log entry, numbers its fields from 1, in the order this RFC lists them.
 - **Message types and error codes are text**, never numbers.
@@ -128,6 +129,25 @@ The requests of stored files ([Stored files](#stored-files)) take their keys by 
 | `file-fetch` | relay → member | 2 req, 3 url, 4 size |
 | `file-copy` | member → relay | 2 req, 3 from, 4 to, 5 id |
 | `file-copy` | relay → member | 2 req |
+
+The requests of the pairing mailbox ([The pairing mailbox](#the-pairing-mailbox)) take their keys by the same rule, as RFC 0019 gives them:
+
+| Message | Direction | Keys after key 1 |
+| --- | --- | --- |
+| `mailbox` | member → relay | 2 req, 3 identity |
+| `mailbox` | relay → member | 2 req, 3 identity, 4 mailbox record |
+| `follow-mailbox` | member → relay | 2 req, 3 certificate, 4 mailbox record |
+| `unfollow-mailbox` | member → relay | 2 req |
+| `request-pairing` | member → relay | 2 req, 3 identity, 4 sealed |
+| `wait-pairing` | member → relay | 2 req, 3 identity |
+| `pairing-posted` | relay → member | 2 req, 3 request id, 4 until |
+| `pairing-request` | relay → member | 3 request id, 4 member id, 5 posted at, 6 until, 7 sealed |
+| `answer-pairing` | member → relay | 2 req, 3 request id, 4 sealed (absent: declined) |
+| `send-pairing` | member → relay | 2 req, 3 member id, 4 sealed |
+| `pairing-answer` | relay → member | 2 req (absent when sent live), 3 request id, 4 sealed (absent: declined) |
+| `pairing-closed` | relay → member | 3 request id, 4 reason |
+| `pairing-status` | member → relay | 2 req, 3 request id |
+| `withdraw-pairing` | member → relay | 2 req, 3 request id |
 
 So a push of two frames, the second through an upload, is `{1: "push", 2: 7, 3: space id, 4: [frame bytes, {1: upload id}]}`, and its answer `{1: "pushed", 2: 7, 3: [{1: 41}, {3: "bad_signature"}]}`.
 
@@ -279,11 +299,67 @@ relay  → member  backups        {req, backups: [backup, ...], next}
 
 **Deleting one.** `delete-backup` comes from the same members, and deletes the space's backup for the identity their certificate names. The relay also deletes a backup once no member whose certificate names its identity is current in the space.
 
-**Reading them.** `backups` carries a device certificate. The relay checks it as it checks a device that follows a pairing mailbox ([RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)): the certificate's member id is the connection's; its kind is a device; the statement verifies under the identity it names and the certificate under the account key the statement names; and the statement's number is no lower than the highest the relay has seen for that identity. A certificate that does not pass gets `not_allowed`. Otherwise the relay answers with the identity's backups, and `after` and `next` page through them. A lost device is shut out once the relay has seen the next account key statement.
+**Reading them.** `backups` carries a device certificate. The relay checks it as it checks a device that follows a pairing mailbox ([The pairing mailbox](#the-pairing-mailbox)): the certificate's member id is the connection's; its kind is a device; the statement verifies under the identity it names and the certificate under the account key the statement names; and the statement's number is no lower than the highest the relay has seen for that identity. A certificate that does not pass gets `not_allowed`. Otherwise the relay answers with the identity's backups, and `after` and `next` page through them. A lost device is shut out once the relay has seen the next account key statement.
 
 **Reading a space without being a member.** Once `backups` has passed, the relay serves the connection `pull`, `keys`, `person-keys` and `subscribe` for each space whose backup it was given, never `push`.
 
 Sealed backups that anybody may read who knows the identity were not taken: every member of a space the account shares knows its identity, and could collect the backups.
+
+### The pairing mailbox
+
+An account has a **pairing mailbox** at the relay, keyed by its identity, through which a new device pairs with at most one scan and without text copied between devices ([RFC 0019, "A pairing mailbox per account"](0019-pairing-through-the-relay.md#r1-a-pairing-mailbox-per-account)). Without a scan, the new device posts a request sealed to the account's mailbox key, and a device of the account that follows the mailbox answers it. With one scan, the new device waits, and the device that scanned its invitation sends the answer. The relay opens neither: a request and an answer are sealed to keys it does not hold, and RFC 0019 gives their bytes. Nine requests reach the relay, and it answers them and sends to followers and posters as these flows show:
+
+```text
+a request without a scan
+new device → relay   mailbox           {req, identity}
+relay → new device   mailbox           {req, identity, mailbox record}
+new device → relay   request-pairing   {req, identity, sealed}
+relay → new device   pairing-posted    {req, request id, until}
+device → relay       follow-mailbox    {req, certificate, mailbox record}
+relay → device       ok                {req}
+relay → device       pairing-request   {request id, member id, posted at, until, sealed}   each open request and each new one; a new one may come before the ok
+device → relay       answer-pairing    {req, request id, sealed}
+relay → device       ok                {req}
+relay → new device   pairing-answer    {request id, sealed}                                  to each open connection of the poster
+relay → devices      pairing-closed    {request id, reason: "answered"}                      to every device that follows the mailbox
+
+one scan
+new device → relay   wait-pairing      {req, identity}
+relay → new device   pairing-posted    {req, request id, until}
+device → relay       follow-mailbox    {req, certificate, mailbox record}
+relay → device       ok                {req}
+device → relay       send-pairing      {req, member id, sealed}
+relay → device       ok                {req}
+relay → new device   pairing-answer    {request id, sealed}
+
+member → relay       unfollow-mailbox  {req}
+relay → member       ok                {req}
+member → relay       pairing-status    {req, request id}
+member → relay       withdraw-pairing  {req, request id}
+relay → member       ok                {req}
+```
+
+- **`mailbox`** answers the account's mailbox record, the public record from which a new device derives the key it seals its request to. A certificate and a mailbox record travel as a byte string of their canonical map, as `admit` carries an admission: the relay checks and stores the exact signed bytes, and hands out the stored record byte for byte.
+- **`follow-mailbox`** lasts as long as its connection, as a subscription does, or until `unfollow-mailbox`. The relay stores the record when it has none for the identity or the record's statement number is higher than the stored one's. One connection follows one mailbox. The relay lists the connection among the followers before it answers `ok` and replays the open requests, so that it misses no request posted in between. A new request may therefore reach the follower before the follow's `ok`, and the same request may arrive twice, live and replayed. A client keys requests by their request id. `unfollow-mailbox` is answered with `ok`, after which no `pairing-request` follows.
+- **`request-pairing`** is refused with `unknown_mailbox` when the relay holds no record for the identity, since no device of the account could open the request. **`wait-pairing`** needs no record, since nothing is sealed to it, and is refused with `unknown_mailbox` only when the relay does not serve the account.
+- **`answer-pairing`** and **`send-pairing`** come from a connection that follows the mailbox, or are refused with `not_allowed`. `answer-pairing` without sealed bytes declines the request. `send-pairing` closes the open wait of that member for that account, and gets `unknown_request` when there is none. The first answer or decline closes a request; a later one gets `unknown_request`.
+- **`pairing-status`** lets a new device that reconnected ask what became of its request or wait: the relay answers `pairing-posted` while it is open, `pairing-answer` once it was answered or declined, and `unknown_request` once it lapsed or was withdrawn, or when the connection's member did not post it. **`withdraw-pairing`** is answered with `ok`, or `unknown_request`.
+- **`pairing-closed`** gives the reason as text: `"answered"`, `"declined"`, `"withdrawn"` or `"lapsed"`. A wait is never shown to the account's devices, so it closes without one.
+- **Delivery is best-effort,** as for live entries. A device that missed a request gets every open one again when it follows the mailbox again, and a new device asks with `pairing-status`.
+- **Ids and times.** A request id is 16 random bytes, and one of another length is `malformed`. `posted at` and `until` are milliseconds since the Unix epoch, by the relay's clock.
+
+**Who follows, who answers, who posts.** To follow a mailbox, a device shows the relay its member certificate with the account key statement it carries, and the mailbox record. The relay checks, from public data only: the certificate's member id is the connection's; its kind is a device; the statement verifies under the identity it names and the certificate under the account key the statement names; the statement's number is no lower than the highest the relay has seen for that identity, which it already keeps for admission ([What the relay checks](#what-the-relay-checks)); and the record's statement is the certificate's and its signature verifies. A certificate that does not pass gets `not_allowed`, and bytes that are not a certificate's or a record's canonical map `malformed`. A lost device is therefore shut out once the relay has seen the next account key statement. Only a connection that follows the account's mailbox may answer a request or send an answer to a member that waits for that account. Any connection the relay has authenticated may post a request or wait, since a new device is a member of nothing yet.
+
+**Which accounts have a mailbox.** The relay keeps a mailbox record, and takes requests and waits, only for an account it already serves: one on its allowlist, one whose admission holds, or one with a member in a space the relay holds ([RFC 0015, "How the relay takes it"](0015-relay-admission.md#how-the-relay-takes-it)). It knows the last from the account key statement number it recorded for the identity, from every genesis, add and statement entry it accepted, so it scans no space. An admission serves while its until has not passed, whatever its count of spaces, since a pairing creates no space. A relay does not become a message store for accounts that have nothing on it.
+
+**The limits.**
+
+- **One open request or wait per member.** A member that posts or waits while it has one open anywhere on the relay gets `rate_limited`, with no retry after: its own request or wait decides when it may post again.
+- **Eight open requests and waits per mailbox.** A ninth gets `rate_limited`, with the time until the oldest one lapses as its retry after, in whole seconds rounded up.
+- **Fixed sizes.** A request is 317 sealed bytes and an answer 398; the relay refuses any other length with `malformed`.
+- **The relay's own rate limits** on connections and messages apply, as for every request ([The errors](#the-errors)).
+
+**How long a request lives.** A request or a wait lives **10 minutes** from when the relay accepted it, by the relay's clock. Until then the new device may withdraw it, and a device of the account may answer it once, or decline a request. An answer is kept until the 10 minutes are over, so a new device whose connection dropped gets it when it asks again. The relay then deletes the request or wait and its answer. A withdrawal deletes it at once. A decline deletes the sealed request at once and keeps its id, its poster and its until until it lapses, so that `pairing-status` tells a device that reconnected that it was declined, not that it lapsed. A new device whose request or wait lapsed without an answer may post or wait again. The self-hosted relay sweeps lapsed requests and waits every second and tells the followers `pairing-closed` with `"lapsed"`.
 
 ### Large changes
 
@@ -341,8 +417,8 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | `removed_member` | The member was removed from the space while it followed it; sent once, with the removal at key 5, then the subscription ends. | As `not_member`: the member folds its removal and keeps its local copy (RFC 0003). |
 | `unknown_space` | The relay holds no log for this space id. | Create the space, or check the id. A pushed change refused with `unknown_space` is pushed again once the relay names the space for this member, in `welcome` or `added`, or its epoch changes. |
 | `space_exists` | A space-creating change names a space the relay already holds. | Choose a new space id. |
-| `not_allowed` | The member may not create spaces on this relay (see [What the relay checks](#what-the-relay-checks)), or the relay does not take the admission of an `admit` (see [Admit](#admit-present-an-admission-token)), or the certificate of a `backups` does not pass ([Space-key backups](#space-key-backups)). | The SDK reports it. |
-| `malformed` | The frame is not well-formed or not canonical CBOR (RFC 0002), or the bytes of an `admit` are not an admission's canonical map. | Report it as a bug; never retry the same bytes. |
+| `not_allowed` | The member may not create spaces on this relay (see [What the relay checks](#what-the-relay-checks)), or the relay does not take the admission of an `admit` (see [Admit](#admit-present-an-admission-token)), or the certificate of a `backups` does not pass ([Space-key backups](#space-key-backups)), or the certificate of a `follow-mailbox` does not pass, or an `answer-pairing` or `send-pairing` comes from a connection that does not follow the account's mailbox ([The pairing mailbox](#the-pairing-mailbox)). | The SDK reports it. |
+| `malformed` | The frame is not well-formed or not canonical CBOR (RFC 0002), or the bytes of an `admit` are not an admission's canonical map, or the certificate or mailbox record of a `follow-mailbox` is not its canonical map, or a sealed pairing request is not 317 bytes, a sealed answer not 398 or a request id not 16 ([The pairing mailbox](#the-pairing-mailbox)). | Report it as a bug; never retry the same bytes. |
 | `too_large` | The frame exceeds the largest frame the relay accepts. | The SDK reports it; the change stays local. The SDK's own writes never meet it, since it splits or refuses a write above the limit ([Large changes](#large-changes)); a change of another client may. |
 | `unsupported_suite` | The relay does not know the change's suite and so cannot verify its signature. | Keep the change local until the relay is upgraded. |
 | `bad_signature` | The signature does not verify against the author's signing key. | Record the relay's refusal and check the change again ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). Push it to this relay again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). |
@@ -353,7 +429,7 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | `bad_record` | A person-key record is unsigned or badly signed, has no person-key entry with its generation and record hash, names a person-key id a shred entry destroyed, or would replace a record whose generation it does not descend from; or a space-key backup fails the checks of [Space-key backups](#space-key-backups). | Report it as a bug; never retry the same record. |
 | `compacted` | The cursor points before a range moved into the archive (the compaction RFC). | Fetch the archive, then pull from its end. |
 | `bad_cursor` | The cursor is negative or above the head. | Pull from 0 or from the last confirmed position. |
-| `rate_limited` | The member or the space exceeded its quota. | Retry after the given time. |
+| `rate_limited` | The member or the space exceeded its quota, or a request or wait would exceed the pairing mailbox's limits ([The pairing mailbox](#the-pairing-mailbox)). | Retry after the given time. |
 | `unavailable` | The backend failed or timed out. | Retry with backoff. Nothing was appended. |
 
 The requests of stored files add four codes, which come with them ([Stored files](#stored-files)):
@@ -364,6 +440,13 @@ The requests of stored files add four codes, which come with them ([Stored files
 | `file_too_large` | The file's size is above the largest sealed file the relay accepts. | The SDK reports it; its own `space.files.add` refuses such a file first. |
 | `file_mismatch` | The parts do not match the id or the size. | Read the file as `damaged`, naming the member whose change carried the reference. |
 | `file_quota` | A commit or a copy would take the identity's stored file bytes above its limit. | A file the member keeps waits on its writer: report `fileQuota` in the space's status, and upload it again once the relay accepts it. In a browser, a file above the cache limit is refused at `space.files.add` instead, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)). |
+
+The requests of the pairing mailbox add two codes ([The pairing mailbox](#the-pairing-mailbox)):
+
+| Code | When | What the member does |
+| --- | --- | --- |
+| `unknown_mailbox` | The relay holds no mailbox record for the identity, so no device of the account could open a request, or it does not serve the account. | The SDK reports it; the app pairs with one scan or the two codes. |
+| `unknown_request` | The request id names no open request or wait this connection may answer or ask about, or the member id no open wait for the account: it lapsed, was withdrawn or answered, or another member posted it. | The SDK reports a lapsed request or wait; the new device may post or wait again. |
 
 A change the relay refuses is not dropped by the member. If the member already folded it, it stays folded. The member records the relay's refusal next to the change and checks the change again against its own control changes ([RFC 0002, "A change the relay refuses after the member folded it"](0002-change-and-log-format.md#a-change-the-relay-refuses-after-the-member-folded-it)). `rate_limited` and `unavailable` are no refusals: the relay appended nothing, the change stays unconfirmed, and the member retries as their rows say. Whether the member pushes a refused change to that relay again depends on the code. A refusal with `unknown_space` or `not_member` says that the space, or this member in it, is missing at the relay, not that the change is bad: the member forgets the refusal, and pushes the change again, once the relay names the space for this member, in `welcome` or `added`, or its epoch changes ([Restores and the relay epoch](#restores-and-the-relay-epoch)). A `too_early` is not recorded as a refusal either: the change stays unconfirmed, and the member pushes it again an hour later, and on every new connection, until the relay accepts it. An `unsupported_suite` waits for an upgraded relay, as its row says. After any other refusal the member pushes the change again only once its own fold newly accepts it after a control change arrived ([RFC 0008, "How the relay applies the rules"](0008-membership.md#how-the-relay-applies-the-rules)). The SDK reports the refusal (principle 3). A `rejected` result for one change says nothing about the others in the same push.
 
@@ -386,6 +469,10 @@ The relay runs every check below in its core, the same on every backend, before 
 | An erasure decision that finalizes a provisional shred comes no sooner than 7 days after the relay accepted the shred; otherwise `too_early`. | The shred's change id in the decision, and the time the relay accepted the shred, which the `log` table already keeps as "accepted at" (2026-11-11, NOC-230). | A change id and a time of the relay's own. |
 | A space-key backup is acceptable ([Space-key backups](#space-key-backups)). | The writer's certificate in the membership table, and the space's generation graph against the stored backup's generations. | Certificates, ids and the generation graph. The sealed keys stay sealed. |
 | A connection may read an identity's backups. | The device certificate in `backups`, as for a pairing mailbox. | Signature verification uses only public keys. |
+| A connection may follow an account's pairing mailbox ([The pairing mailbox](#the-pairing-mailbox)). | The device certificate and the mailbox record in `follow-mailbox`, and the highest statement number the relay has seen for the identity. | Signature verification uses only public keys. |
+| A pairing answer or decline comes from a device of the account. | Whether the connection follows the account's mailbox. | A record of the relay's own. |
+| The relay serves the account a request or wait is for. | Its allowlist, the identity's admission, and the statement number it recorded for the identity. | Identities and numbers. |
+| A request or wait stays within the mailbox's limits. | The open requests and waits of the member and of the mailbox, and the length of the sealed bytes. | Counts and lengths. The sealed bytes stay sealed. |
 | The change is not already in the log. | The change id, which the relay computes from the frame (RFC 0002). | A hash of the bytes. |
 | The reader may read the space. | The membership table, on every pull, subscribe, keys and person-keys request; or, for a connection that is no member, the backups that its `backups` request was given. | As above. |
 | A stored file's uploader may write to the space, its fetcher read it, and its copier read the one space and write the other. | The membership table, on every `file-upload`, `file-fetch` and `file-copy`. | As above. |
@@ -431,6 +518,7 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 - **Who exchanged changes directly.** When a member uploads a change another member authored, the relay learns that the two met in island mode or forwarded through each other.
 - **Upload and download sizes** of large changes, and when they happen.
 - **When an account reads its backups,** with the certificate of the device that reads, its network address, and the spaces that device then reads without being a member: most often a recovery after a lost device.
+- **Pairings through an account's mailbox** ([RFC 0019, "What the relay sees"](0019-pairing-through-the-relay.md#what-the-relay-sees)): that an account pairs through its mailbox, its mailbox record, and which of its devices follow the mailbox or send answers, when and from which network address; for each request and each wait, the identity it is for, the member id that posted it and that member's public keys, its network address, when it was posted, and whether it was answered, declined, withdrawn or lapsed, and when; which device of the account answered or declined; and pairings that did not happen. Every request and every answer has the same size, so the relay does not learn the kind or whether a database links its own account. It does learn which of the two ways a pairing took, a wait being the one-scan way.
 - **Stored files** ([RFC 0022, "What the relay sees"](0022-files-and-images.md#what-the-relay-sees)): each stored file's id and padded size, which member uploaded it and when, and how many files and bytes each space holds; which member loaded which file, and when; roughly which change named a file, from the timing, since a writer uploads a file just before it pushes the change; and which spaces hold the same file, from each `file-copy`. Never a file's name, media type, true size, key or bytes, nor which object or field holds it.
 - **The rhythm of work**, per member and per space: bursts of small changes look like typing; a large push after days of silence looks like a member coming back from offline work.
 
@@ -439,10 +527,10 @@ The relay holds no keys. Here is everything that can be learned anyway, stated p
 | What | Where | What it depends on |
 | --- | --- | --- |
 | Every connection, its network address, and the size and time of every message. | API Gateway | Seen while the connection lasts. It is written down only if API Gateway access logging is on; the log format decides whether the source address is in it, and the log retention below how long it stays. |
-| The log of frames, the membership table, the person-key store and the space-key backups. | DynamoDB and S3 | Held for as long as the relay keeps them. |
+| The log of frames, the membership table, the person-key store, the space-key backups and the pairing mailboxes. | DynamoDB and S3 | Held for as long as the relay keeps them. |
 | Which member id was connected when, and to which spaces it subscribed. | DynamoDB, the `connections` table | Removed when the connection closes by default; kept for a period the operator chooses (default 30 days) if the operator turns that on. |
-| What the relay logs: member ids, space ids, change ids, sizes, error codes and times. Never a frame, a payload, a key envelope, a person-key record or other key material (GENESIS.md, "Never write content, keys or personal fields into logs"). | CloudWatch Logs | Kept 14 days by default, or any longer period the operator sets. |
-| Earlier states of the tables, including person-key records a shred deleted and space-key backups an account deleted. | DynamoDB point-in-time recovery | On, for 35 days ([Restores and the relay epoch](#restores-and-the-relay-epoch)). The records are wrapped; RFC 0003 states what follows from that. A deleted backup stays readable for 35 days to whoever holds both the recovery code and those states. |
+| What the relay logs: member ids, space ids, change ids, identities, request ids, sizes, error codes and times. Never a frame, a payload, a key envelope, a person-key record, a sealed pairing request or answer, a mailbox record's bytes or other key material (GENESIS.md, "Never write content, keys or personal fields into logs"). | CloudWatch Logs | Kept 14 days by default, or any longer period the operator sets. |
+| Earlier states of the tables, including person-key records a shred deleted, space-key backups an account deleted, and sealed pairing requests and answers. | DynamoDB point-in-time recovery | On, for 35 days ([Restores and the relay epoch](#restores-and-the-relay-epoch)). The records are wrapped; RFC 0003 states what follows from that. A deleted backup stays readable for 35 days to whoever holds both the recovery code and those states. An answer of a device carries the account key sealed to the new device, which v1 does not seal post-quantum ([RFC 0019, "What the relay sees"](0019-pairing-through-the-relay.md#what-the-relay-sees)). |
 | Earlier versions of frames, uploads and stored files. | S3 versioning | Off. An operator who turns it on keeps deleted objects until their versions expire. |
 | Which role or function called which AWS API. | CloudTrail | Management events are recorded by default. Data events, one per DynamoDB or S3 access, only if the operator turns them on. They name the relay's functions, not members. |
 
@@ -582,6 +670,40 @@ pub trait Notifier {
     /// `publish`.
     async fn added(&self, member: MemberId, space: SpaceId) -> Result<(), StoreError>;
 }
+
+/// The pairing mailbox (RFC 0019, "In the backend"), beside `RelayStore`, so
+/// that a backend that does not serve pairing still serves everything else.
+/// Every `now` is the relay's clock in milliseconds; a request or a wait
+/// whose until is at or before `now` has lapsed and is read as absent.
+#[async_trait]
+pub trait PairingStore: RelayStore {
+    /// The mailbox record of an identity, and writing one only when none is
+    /// stored or its statement number is higher than the stored one's.
+    async fn mailbox_record(&self, identity: [u8; 32])
+        -> Result<Option<StoredRecord>, StoreError>;
+    async fn put_mailbox_record(&self, identity: [u8; 32], record: StoredRecord)
+        -> Result<bool, StoreError>;
+
+    /// Opens a request or a wait only when its member has no open one, for
+    /// any identity, and its mailbox holds fewer than eight: one atomic step.
+    async fn open_pairing(&self, pairing: NewPairing, now: u64)
+        -> Result<Opened, StoreError>;
+    async fn pairing(&self, id: RequestId, now: u64) -> Result<Option<Pairing>, StoreError>;
+    async fn open_requests(&self, identity: [u8; 32], now: u64)
+        -> Result<Vec<Pairing>, StoreError>;
+
+    /// Closes one with its answer, its decline or its withdrawal, each only
+    /// while it is open: one atomic step.
+    async fn close_request(&self, id: RequestId, identity: [u8; 32], close: Close, now: u64)
+        -> Result<bool, StoreError>;
+    async fn answer_wait(&self, identity: [u8; 32], member: MemberId, sealed: Vec<u8>, now: u64)
+        -> Result<Option<RequestId>, StoreError>;
+    async fn withdraw(&self, id: RequestId, member: MemberId, now: u64)
+        -> Result<Option<Pairing>, StoreError>;
+
+    /// Deletes what lapsed, and returns it, so the core tells the followers.
+    async fn sweep_pairings(&self, now: u64) -> Result<Vec<Lapsed>, StoreError>;
+}
 ```
 
 The rules every backend must keep:
@@ -595,8 +717,9 @@ The rules every backend must keep:
 - **Exact bytes.** A backend returns the frame byte for byte as it was appended.
 - **Read your writes.** A read after a successful append sees the appended entries. A backend that answers `keys` from an index it reads eventually consistent, as the AWS backend does, tells from its control numbers and each space's count where the index lags behind the log and reads that range from the log consistently ([Joining a space](#joining-a-space)), so an answer holds every control change of the range it read.
 - **A new epoch after any loss.** A backend restored from a backup, or one that may have lost appends for any other reason, draws a new epoch before it serves a request.
+- **The pairing mailbox's writes are conditional.** A mailbox record is written only when it is newer; a request or a wait is written only when the mailbox holds fewer than eight and its poster none, in one conditional step, as the backend appends at the next position only if nobody else did; and an answer, a decline or a withdrawal applies only while it is open. A request or a wait past its until is read as gone and counts against no limit.
 
-One conformance test suite, run against every backend, holds these rules, so a new backend is interchangeable when it passes it. A backend that also serves the URLs of large changes itself, with `TokenUrls`, also passes that part of the suite, which tests uploads and downloads by token (NOC-303). How each backend keeps them:
+One conformance test suite, run against every backend, holds these rules, so a new backend is interchangeable when it passes it. A backend that also serves the URLs of large changes itself, with `TokenUrls`, also passes that part of the suite, which tests uploads and downloads by token (NOC-303), and a backend that implements `PairingStore` passes the suite of the pairing mailbox. Beside the subscriptions a connection holds, the relay keeps which connections follow a mailbox: in process on a WebSocket server, in the `connections` table on AWS. How each backend keeps them:
 
 | Rule | SQLite | Postgres | DynamoDB with S3 |
 | --- | --- | --- | --- |
@@ -608,6 +731,7 @@ One conformance test suite, run against every backend, holds these rules, so a n
 | Admission per identity | A row of `admissions`, keyed by the identity; `admit` upserts it and keeps `created`, and the append's transaction raises `created` after a check that it is below `spaces`. | The same table; the append raises `created` with `UPDATE ... WHERE created < spaces` in its transaction. | An item of `spaces` under the identity and the byte `a`; `admit` is an `UpdateItem` that keeps `created`, and the append raises it on the condition that it is below `spaces`. (NOC-469) |
 | Control changes for `keys` | A partial index of the log on (space, position) that holds the control changes alone; the read visits them and none of the sealed rows between them. The index is read in the same transaction as the log, so it needs no numbering of its own. | The same partial index. | A `Query` on `log`'s global secondary index `controls`, which holds the control items alone. The index is read eventually consistent, so each control change carries a dense control number and each space counts them: the read sees from the numbers where the index lags and reads that range from the log consistently. Until a log written before the index is numbered, a `Query` on the log with a filter expression on `kind`, which reads and bills every item of the range ([Joining a space](#joining-a-space)). |
 | Large frames | Kept inline. | Kept inline. | Frames above 8 KiB in S3, the entry points to them. |
+| Pairing mailbox | A row of `mailbox_records` per identity and a row of `pairings` per request or wait; each conditional write is one write transaction that reads what its condition needs before it writes. | The same two tables, each conditional write in one transaction. | The table `pairing`, partitioned by identity ([Tables and keys](#tables-and-keys)); each conditional write is one `TransactWriteItems`. |
 | Notifier | In process. | In process, plus `LISTEN`/`NOTIFY` across relay processes. | API Gateway's connection API. |
 
 ## The AWS backend
@@ -625,7 +749,7 @@ member ──WebSocket──▶ API Gateway (WebSocket API)
                       (log, changes, spaces,    (frames above 8 KiB,
                        members, person keys,     uploads, stored files)
                        uploads, files,
-                       connections)
+                       pairing, connections)
                           │
                           └──▶ API Gateway connection API: live entries to subscribers,
                                `added` to a member's connections
@@ -637,7 +761,7 @@ member ──WebSocket──▶ API Gateway (WebSocket API)
 | --- | --- | --- |
 | API Gateway, WebSocket API | Terminates TLS and WebSockets, holds the connections, invokes Lambda for each message, and lets Lambda send to any connection. | No server to run, and nothing to pay while nobody is connected. |
 | Lambda | Runs the relay core, one invocation per incoming message. Rust on arm64, 256 MB. | The same core as every other deployment; pays per message. |
-| DynamoDB, on-demand | Holds the log, the membership table, the person-key store, the space-key backups, uploads, and the connection table. | Conditional transactions give dense positions and atomic effects; no capacity to plan; point-in-time recovery. |
+| DynamoDB, on-demand | Holds the log, the membership table, the person-key store, the space-key backups, uploads, the pairing mailboxes, and the connection table. | Conditional transactions give dense positions and atomic effects; no capacity to plan; point-in-time recovery. |
 | S3 | Holds frames above 8 KiB, uploads and stored files. | Large items are cheaper there, and DynamoDB items stop at 400 KB. |
 | CloudWatch | Logs (ids, sizes, codes, times; no content and no keys; retention as in [What the relay sees](#what-the-relay-sees)), metrics, alarms, and a budget alarm. | Built in. |
 
@@ -657,9 +781,12 @@ Every id is stored as bytes; positions are numbers. "PK" is the partition key, "
 | `backups` | identity | space id | the backup's bytes | One item per space-key backup ([Space-key backups](#space-key-backups)), so the backups of an identity are one `Query`. |
 | `uploads` | upload id | — | space id, member id, size, expires at, `ttl` | One item per upload a member began ([Large changes](#large-changes)), read consistently by the id a push names (2026-11-12, #275). Its frame goes straight to S3 through a presigned URL; a push takes it on the condition that its object holds exactly the declared size and that it is of that member and space. Each new upload deletes what expired, and the `ttl` attribute, in seconds, lets DynamoDB delete what no such sweep reached. There is no table of tokens: the URLs of large changes are presigned S3 URLs, so the AWS backend serves none of its own (2026-11-13, NOC-295; NOC-303). |
 | `files` | space id | file id | size, uploader member id, committed at | One item per committed stored file ([Stored files](#stored-files)), written by `file-commit` and `file-copy` in one transaction with the count of the space's stored bytes in its `spaces` item. |
-| `connections` | connection id | space id | member id, connected at, expires at (TTL) | One item per subscription, plus one for the connection itself. A global secondary index on space id finds a space's subscribers, and a global secondary index on member id finds a member's connections, to send `added`. TTL removes what a missed `$disconnect` leaves behind. An operator who keeps connection records keeps them after the connection ends, for the period it chose. |
+| `pairing` | identity | item | the mailbox record and its statement number; each request and wait with its member, posted at, until, sealed bytes, state and answer; `ttl` | The accounts' pairing mailboxes ([The pairing mailbox](#the-pairing-mailbox)), partitioned by identity, each request and wait with its until as a time-to-live attribute. The relay deletes a request or wait when it closes. Opening a request or a wait is one `TransactWriteItems` whose conditions hold the limits of one per member and eight per mailbox. |
+| `connections` | connection id | space id | member id, connected at, expires at (TTL) | One item per subscription, plus one for the connection itself, plus one for the mailbox it follows, if any. A global secondary index on space id finds a space's subscribers, a global secondary index on member id finds a member's connections, to send `added` and a pairing answer, and a global secondary index on the followed mailbox finds the connections that follow it. TTL removes what a missed `$disconnect` leaves behind. An operator who keeps connection records keeps them after the connection ends, for the period it chose. |
 
 An append of n changes is one `TransactWriteItems` with 2n + 1 items, plus effects: the conditional update of the head in `spaces`, and for each change a put in `log` and a put in `changes`, each with `attribute_not_exists`. DynamoDB allows 100 items per transaction, so a push of 32 changes fits with room for effects. A transaction that fails on the head condition is retried by the core after re-reading the head; a transaction that fails on a change id tells the core which change is a duplicate.
+
+DynamoDB deletes a lapsed item of `pairing` by its time to live within days, not at once, so the relay treats an item past its until as gone and deletes it when it next reads the mailbox. One pairing costs a few writes and a few Lambda invocations, well under a cent, and nothing while nobody pairs; it changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long ([What the relay sees](#what-the-relay-sees)).
 
 One DynamoDB table for everything was not taken: it saves nothing at our size and makes access rules and capacity per purpose harder to reason about.
 
@@ -842,7 +969,7 @@ This RFC agrees with GENESIS.md and RFC 0001. It makes them, and RFC 0002, more 
 | Question | This RFC's answer |
 | --- | --- |
 | How does a member talk to the relay? | One WebSocket connection, CBOR messages, authenticated by a challenge signed with its member key. |
-| What can it do? | Push changes, pull from a cursor, subscribe to a space, read a space's control changes and its own key envelopes before the log, read and write the person-key store, and keep an account's space-key backups, which a recovered device reads, with the spaces they back up. |
+| What can it do? | Push changes, pull from a cursor, subscribe to a space, read a space's control changes and its own key envelopes before the log, read and write the person-key store, keep an account's space-key backups, which a recovered device reads, with the spaces they back up, and carry sealed pairing requests and answers through an account's pairing mailbox. |
 | What does the relay check? | Canonical frames, signatures, membership of author and uploader, membership rules, duplicates. All with public data. |
 | What does it see? | Membership, who writes when and how much, who is online from where, who follows what, how many persons a space holds keys for. The server on AWS sees more, as its settings allow. No content. |
 | How do backends stay interchangeable? | All checks in one core; backends implement one storage interface and pass one conformance suite. |
@@ -855,7 +982,7 @@ This RFC agrees with GENESIS.md and RFC 0001. It makes them, and RFC 0002, more 
 
 ## How this RFC relates to the others
 
-It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page](0001-nocentraldb.md#the-design-in-one-page), on the principles in [GENESIS.md](../../factory/GENESIS.md), and on [use cases](../use-cases.md) 2, 4, 5 and 7. It uses the change, the log and the cursor of [RFC 0002](0002-change-and-log-format.md) (NOC-6, decided) and the keys, membership entries, key envelopes and person-key store of [RFC 0003](0003-keys-and-cryptography.md) (NOC-7, decided), and the genesis, roles, cutoffs and person-key entry of [RFC 0008](0008-membership.md) (NOC-23, decided), without redefining them. Where this RFC needs something from either, it says so in [What this RFC needs from RFC 0002, RFC 0003 and RFC 0008](#what-this-rfc-needs-from-rfc-0002-rfc-0003-and-rfc-0008).
+It builds on [RFC 0001](0001-nocentraldb.md), above all [the design in one page](0001-nocentraldb.md#the-design-in-one-page), on the principles in [GENESIS.md](../../factory/GENESIS.md), and on [use cases](../use-cases.md) 2, 4, 5 and 7. It uses the change, the log and the cursor of [RFC 0002](0002-change-and-log-format.md) (NOC-6, decided) and the keys, membership entries, key envelopes and person-key store of [RFC 0003](0003-keys-and-cryptography.md) (NOC-7, decided), and the genesis, roles, cutoffs and person-key entry of [RFC 0008](0008-membership.md) (NOC-23, decided), without redefining them. It carries the pairing mailbox of [RFC 0019](0019-pairing-through-the-relay.md), whose messages, checks and table it states, while RFC 0019 decides what a request and an answer hold. Where this RFC needs something from either, it says so in [What this RFC needs from RFC 0002, RFC 0003 and RFC 0008](#what-this-rfc-needs-from-rfc-0002-rfc-0003-and-rfc-0008).
 
 ## History
 
