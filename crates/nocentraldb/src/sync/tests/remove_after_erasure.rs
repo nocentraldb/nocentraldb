@@ -132,9 +132,22 @@ async fn a_member_removed_while_an_erasure_is_provisional_reads_nothing_after_it
     drop(inner);
     let on_device = device.spaces().get(space.id()).await.unwrap();
     assert!(on_device.get("projects", after).await.unwrap().is_none());
-    // The relay's record of the person key stays wrapped under the
-    // generation before the removal, which the device holds.
+    // The relay's record of Anna's person key stays wrapped under the
+    // generation before the removal, which the device holds; the record of
+    // the person written after the removal is wrapped under the fresh one.
     let records = relay.person_keys(space.id().0).await;
-    assert_eq!(records.len(), 1);
-    assert_ne!(records[0].generation, fresh);
+    let anna_key: Vec<[u8; 16]> = lock(&performer.inner).spaces[&space.id().0]
+        .checks
+        .resolved()
+        .person_keys()
+        .filter(|(_, key)| key.shred.is_some())
+        .map(|(id, _)| id)
+        .collect();
+    let old: Vec<_> = records
+        .iter()
+        .filter(|record| record.generation != fresh)
+        .map(|record| record.id.0)
+        .collect();
+    assert_eq!(old, anna_key);
+    assert_eq!(records.len(), 2);
 }
