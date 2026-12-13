@@ -59,3 +59,13 @@ impl Hold {
         let _ = self.release.send(());
     }
 }
+
+/// Waits at the gap when a test holds the open of `db`'s directory.
+pub(crate) async fn at_cursors(db: &crate::Db) {
+    let dir = db.lock().held.as_ref().map(|held| held.path().to_owned());
+    let Some(armed) = dir.and_then(|dir| armed().remove(&dir)) else {
+        return;
+    };
+    let _ = armed.reached.send(());
+    let _ = armed.released.await;
+}
