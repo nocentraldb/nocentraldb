@@ -203,6 +203,23 @@ await db.close();
 
 It needs no OPFS, so it opens in a private window too. It is gone, with its keys and every change the relay has not confirmed, when it closes or its tab goes; `db.durability` reports its storage as `"temporary"`. Never open one for your users' data ([RFC 0009, "Open and close"](rfc/0009-sdk-api.md#open-and-close)).
 
+### Delete a database
+
+An app throws a database away with its keys, such as one a failed import filled before it synced, or a person's database when they sign out or delete their account. Close it first, then delete it by its name:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "import" });
+// … the import fails before anything synced
+await db.close();
+await nc.deleteDatabase({ name: "import" });
+```
+
+That deletes its file on OPFS and its key records in IndexedDB ([RFC 0009, "Deleting a database"](rfc/0009-sdk-api.md#deleting-a-database)). A database that never reached a relay, or whose changes a relay has all confirmed, is deleted. One that holds changes no relay confirmed fails with `invalidValue`, and nothing is deleted, unless the app passes `discardUnconfirmed: true` and accepts that those changes are lost. A database open in any tab of the origin, this one included, fails with `invalidValue` too. A name that holds no database resolves. It deletes this device's copy only: the relay and the other members keep theirs. In a Tauri app, pass the same `core: tauri()` as to `nc.open`. `scripts/sdk-browser/deleteDatabase.e2e.test.mjs` runs these cases in a browser.
+
 ## 4. Create a space and write
 
 Objects live in a space. A space is what you share: its members read and write it, and nobody else can. A write is one change in one space, signed and encrypted, and resolves when it is saved in the browser.
@@ -231,6 +248,48 @@ if (task !== undefined) {
 Both creates in the `write` are one change: other members receive both or neither. The values are typed by the model: `status` takes `"open"` or `"done"`, and a field the model does not name is a type error.
 
 A later page load finds the space in `db.spaces.list()` and opens it with `db.spaces.get(id)`.
+
+### A small file in a field
+
+`nc.file({ inline: true })` declares a field that holds one file of at most 256 KiB, such as a preview, a thumbnail or an icon. The file is in the space's log, so every member holds it and reads it offline. It merges as a basic value, so the last writer wins, and no index can use it ([RFC 0022, "The inline file"](rfc/0022-files-and-images.md#the-inline-file)). This model shows the field on its own, with images that link to tasks; in your app, the collection goes into `model.ts`, and you build the lock again as in step 2:
+
+```ts images.ts
+import { nc } from "@nocentraldb/sdk";
+
+export const model = nc.model({
+  tasks: nc.collection({ title: nc.string() }),
+  images: nc.collection({
+    task: nc.link("tasks"),
+    preview: nc.file({ inline: true }),
+  }),
+});
+```
+
+A write takes the file's bytes, and its name and media type, which may be left out. A read gives them back with the file's size:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../images.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "images" });
+const project = await db.spaces.create();
+
+const task = await project.create(model.tasks, { title: "Draw the plan" });
+const bytes = new Uint8Array(await (await fetch("/plan.webp")).arrayBuffer());
+const [taskId] = task.ids;
+if (taskId !== undefined) {
+  const image = await project.create(model.images, {
+    task: taskId,
+    preview: { bytes, name: "plan.webp", type: "image/webp" },
+  });
+  const [id] = image.ids;
+  const read = id === undefined ? undefined : await project.get(model.images, id);
+  console.log(read?.preview?.type, read?.preview?.size);
+}
+```
+
+A file above 256 KiB is refused with `fileTooLarge`, and nothing is written. `type` reads `"application/octet-stream"` when the write left it out. Replacing or clearing a file leaves the old bytes in the log, as every overwritten value stays there; a personal one, `nc.file({ inline: true }).personal({ person })`, is sealed under the person key, so erasing the person makes every version of it unreadable. In Rust the value is `nocentraldb::InlineFile`. `nc.file()` without `inline: true` declares a stored file, which is not built yet, and `ncdb model build` refuses it. `packages/sdk/test/inlineFile.test.ts` covers the TypeScript SDK, and `crates/nocentraldb/tests/write_inline_files.rs` writes and reads files in the Rust SDK.
 
 ## 5. Read an object by its id
 
@@ -580,7 +639,10 @@ const db = await nc.open({
   pairing: "request",
   relay: "ws://localhost:7700",
 });
-console.log(String(await db.invitation()));
+const own = await db.invitation();
+console.log(String(own));
+// The words a person compares with those the laptop shows, four to a block.
+console.log(own.fingerprintWords?.join(" "));
 
 // The answer the laptop shows, once it paired this device.
 const answer = new URLSearchParams(location.search).get("answer");
@@ -608,15 +670,16 @@ const db = await nc.open({
 
 // The tablet's invitation, as its page printed it.
 const text = new URLSearchParams(location.search).get("invitation") ?? "";
-if (confirm("Pair this device with your account?")) {
-  const paired = await db.account.pair({
-    kind: "device",
-    invitation: nc.invitation(text),
-  });
+const invitation = nc.invitation(text);
+const words = await db.account.pairingFingerprintWords(invitation);
+if (confirm(`Does the tablet show these words?\n${words.join(" ")}`)) {
+  const paired = await db.account.pair({ kind: "device", invitation });
   console.log(String(paired.answer));
   console.log(`added to ${paired.added.length} spaces`);
 }
 ```
+
+Before it pairs, the person checks that the invitation is the tablet's: both screens show the same fingerprint, as 32 words of the PGP word list in eight blocks of four ([RFC 0019, "R2. The fingerprint as words"](rfc/0019-pairing-through-the-relay.md#r2-the-fingerprint-as-words)). The words show the whole digest, so they are not a shorter code to type; `db.account.pairingFingerprint` gives the same fingerprint as twelve blocks of five digits. `packages/sdk/test/fingerprintWords.test.ts` covers both sides.
 
 The laptop adds the new device to every space where it is an admin, each with its notice in `paired.added`. `paired.askAdmins` lists the spaces whose admins your app asks to add it.
 
@@ -782,6 +845,49 @@ project.status.subscribe((status) => {
 ```
 
 `onlyMember` turns false once a second member joins the space and true again when it leaves or is removed. To keep a space safe, add a second member (step 10): another person, or an agent that runs elsewhere. A second device of your own account counts too: pairing adds it to every space this device administers (step 15).
+
+## 17. Tell whether a derived result is still current
+
+An app or an agent that derives a result from objects, such as a summary of a few tasks, can tell later whether the result still covers every change of its inputs. It takes the causal version of the inputs, stores it with the result, and later compares it with the version the inputs have then ([RFC 0009, "The causal version of objects"](rfc/0009-sdk-api.md#the-causal-version-of-objects)). The version is text. This model shows a collection that keeps it on its own; in your app, the collection goes into `model.ts`, and you build the lock again as in step 2:
+
+```ts summaries.ts
+import { nc } from "@nocentraldb/sdk";
+
+export const model = nc.model({
+  tasks: nc.collection({ title: nc.string() }),
+  summaries: nc.collection({ text: nc.string(), covers: nc.string() }),
+});
+```
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../summaries.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "summaries" });
+const project = await db.spaces.create();
+const tasks = await project.write((tx) => {
+  tx.create(model.tasks, { title: "Write the README" });
+  tx.create(model.tasks, { title: "Buy milk" });
+});
+
+const covers = await project.version(tasks.ids);
+const summary = await project.create(model.summaries, {
+  text: "Two tasks: the README and the milk.",
+  covers,
+});
+
+// Later, on this member or another one.
+const [id] = summary.ids;
+const stored = id === undefined ? undefined : await project.get(model.summaries, id);
+if (stored?.covers) {
+  const order = await project.compare(stored.covers, await project.version(tasks.ids));
+  if (order === "before") console.log("the tasks changed since the summary");
+  if (order === "unknown") console.log("compare again after the next sync");
+}
+```
+
+`compare` answers `"before"` when the inputs have changes the stored version misses, `"after"` the other way round, `"equal"` when both name the same changes, and `"concurrent"` when each misses changes of the other. It answers `"unknown"`, never a wrong order, when this copy does not yet hold, or cannot read yet, a change one of the versions names; compare again after a sync. A version covers the objects named, not the objects they link, and only the changes this copy has folded. A change this copy holds but cannot read yet, because a newer SDK wrote it or it waits for its key, counts as not received, so two copies can give different versions of the same changes for a while: compare versions with `compare`, not by their text. A version of another space is refused with `invalidValue`. Each call walks the space's log. In Rust, `Space::version` gives a `Version` and `Space::compare` an `Order`. `packages/sdk/test/causal.test.ts` covers the calls.
 
 ## What the browser SDK does not do yet
 
