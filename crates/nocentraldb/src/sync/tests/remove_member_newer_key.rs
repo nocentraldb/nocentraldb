@@ -20,6 +20,7 @@ use super::remove_member::*;
 use super::support::*;
 use crate::account;
 use crate::db::{Db, lock};
+use crate::error::ErrorCode;
 use crate::id::SpaceId;
 use crate::keys;
 use crate::members::{Notice, Role};
@@ -136,4 +137,30 @@ async fn a_newer_key_that_arrives_with_the_next_sync_is_taken_and_the_member_rem
     let lost = member_id(&r.phone);
     let records = account::members(&lock(&r.tablet.inner)).unwrap();
     assert!(records.iter().any(|m| m.member == lost && m.removed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_key_not_taken_in_time_is_account_key_not_taken_and_nothing_is_written() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    // No device hands the tablet key 2.
+    if let Some(sync) = lock(&r.tablet.inner).sync.as_mut() {
+        sync.account_key_wait = Duration::from_millis(300);
+    }
+    let before = held(&r.tablet);
+
+    let refused = r
+        .tablet
+        .account()
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.code(), ErrorCode::AccountKeyNotTaken);
+    assert_eq!(held(&r.tablet), before);
+    assert_eq!(statement_numbers(&r.tablet), [2]);
+    let lost = member_id(&r.phone);
+    let records = account::members(&lock(&r.tablet.inner)).unwrap();
+    assert!(records.iter().any(|m| m.member == lost && !m.removed));
+    assert!(role_in(&r.tablet, r.shared, lost).is_some());
 }

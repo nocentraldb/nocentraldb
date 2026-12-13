@@ -147,6 +147,10 @@ pub enum ErrorCode {
     /// write that sets one; nothing is written (RFC 0022, "The inline
     /// file"). The message names the limit.
     FileTooLarge,
+    /// `remove_member` found a newer account key the account space records
+    /// and could not take it in time: the app retries on its own after the
+    /// next sync, without asking the user (NOC-938).
+    AccountKeyNotTaken,
 }
 
 impl Error {
