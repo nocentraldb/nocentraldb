@@ -17,6 +17,7 @@ mod auth;
 mod backoff;
 pub(crate) mod beside;
 mod beside_follow;
+mod beside_hold;
 mod causal;
 mod close;
 mod codes;

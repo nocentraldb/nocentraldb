@@ -39,6 +39,9 @@ pub(crate) mod acknowledge;
 mod again;
 mod apply;
 mod finalize;
+// A test's hold on `Db::open` before the cursors load (NOC-950).
+#[cfg(test)]
+pub(crate) mod hold;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(target_arch = "wasm32")]
