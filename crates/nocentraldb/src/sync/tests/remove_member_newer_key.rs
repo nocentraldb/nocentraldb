@@ -224,9 +224,11 @@ async fn a_device_only_the_relay_stopped_serving_waits_for_the_key_and_is_accoun
 async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal_overdue() {
     let relay = LocalRelay::start().await;
     let r = renewed_by_tablet(&relay).await;
-    // No device hands the tablet key 2.
+    // No device hands the tablet key 2. The test counts 300 ms for the
+    // 2 minutes.
     if let Some(sync) = lock(&r.tablet.inner).sync.as_mut() {
-        sync.account_key_wait = Duration::from_millis(100);
+        sync.account_key_wait = Duration::from_millis(50);
+        sync.removal_overdue = Duration::from_millis(300);
     }
     let before = held(&r.tablet);
     let account = r.tablet.account();
@@ -242,13 +244,10 @@ async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal
     assert_eq!(
         again.code(),
         ErrorCode::AccountKeyNotTaken,
-        "within 2 minutes"
+        "within the bound"
     );
 
-    // Two minutes have passed since the first refusal.
-    for first in lock(&r.tablet.inner).removals_refused.values_mut() {
-        *first -= Duration::from_secs(121);
-    }
+    tokio::time::sleep(Duration::from_millis(350)).await;
     let overdue = account
         .remove_member(member(&r.phone), &words())
         .await

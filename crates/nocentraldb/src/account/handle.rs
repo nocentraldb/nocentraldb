@@ -32,6 +32,7 @@ use crate::id::SpaceId;
 use crate::keys::{self, Home, Keys};
 use crate::members::{MemberId, Notice, carry};
 use crate::pairing::Account;
+use crate::sync::REMOVAL_OVERDUE;
 use crate::sync::time::{Instant, sleep};
 
 /// What [`Account::remove_member`] did.
@@ -126,7 +127,7 @@ impl Account<'_> {
 
     /// The refusal of a removal whose newer account key this device could
     /// not take in time: `AccountKeyNotTaken`, and `RemovalOverdue` once
-    /// [`OVERDUE`] passed since this open database first refused `member`
+    /// [`REMOVAL_OVERDUE`] passed since this open database first refused `member`
     /// so (NOC-938).
     fn not_taken(&self, member: MemberId) -> Error {
         let mut inner = lock(&self.db.inner);
@@ -134,7 +135,11 @@ impl Account<'_> {
             .removals_refused
             .entry(member.0.0)
             .or_insert_with(Instant::now);
-        if Instant::now().saturating_duration_since(first) >= OVERDUE {
+        let overdue = inner
+            .sync
+            .as_ref()
+            .map_or(REMOVAL_OVERDUE, |sync| sync.removal_overdue);
+        if Instant::now().saturating_duration_since(first) >= overdue {
             Error::new(
                 ErrorCode::RemovalOverdue,
                 crate::texts::error::REMOVAL_OVERDUE,
@@ -207,11 +212,6 @@ fn removed_from_account(inner: &Inner) -> Result<bool, Error> {
         .values()
         .any(|record| record.member == me && record.removed))
 }
-
-/// How long after the first `AccountKeyNotTaken` for a member
-/// [`Account::remove_member`] refuses it with `RemovalOverdue` instead
-/// (NOC-938).
-const OVERDUE: Duration = Duration::from_secs(2 * 60);
 
 /// How often [`Account::remove_member`] looks again for a newer account
 /// key while it waits for one.
