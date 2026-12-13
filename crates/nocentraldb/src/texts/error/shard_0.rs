@@ -260,11 +260,12 @@ pub(crate) fn no_plugin(name: impl std::fmt::Display, collection: impl std::fmt:
     format!("the field {name} of {collection} has the plugin type {type_id}, rule {rule}, which no plugin given to OpenOptions::plugin implements")
 }
 
-/// `newerAccountKeyNotTaken` (invalidValue): Account::remove_member
+/// `newerAccountKeyNotTaken` (accountKeyNotTaken): Account::remove_member
 /// (db.account.removeMember) while the account space records an account key
-/// newer than this device's own: the device takes it when it syncs.
+/// newer than this device's own, which the device could not take within the
+/// time it waits for the next sync.
 pub(crate) const NEWER_ACCOUNT_KEY_NOT_TAKEN: &str =
-    "the account space already records a newer account key, which this device has not taken yet";
+    "the account space records a newer account key, which this device could not take in time; retry after the next sync";
 
 /// `adHocSourceDeleted` (invalidValue): Spaces::create_ad_hoc
 /// (db.spaces.createAdHoc) when an object to copy is deleted (Carsten,

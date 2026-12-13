@@ -4,8 +4,11 @@
 //!
 //! `remove_member` runs on a device that holds the account key. It checks
 //! the recovery code against the account's recovery key first, so a code
-//! that is not the account's removes nothing. Then, under one lock, it
-//! removes the lost member ([`super::remove`]) and draws the new account
+//! that is not the account's removes nothing. When the account space
+//! records a newer account key than the device holds, the device takes it
+//! first, as the sync does, from the account space it holds or once the
+//! sync brings it, waiting a bounded time (NOC-938). Then, under one lock,
+//! it removes the lost member ([`super::remove`]) and draws the new account
 //! key with the next number, one more than the statement the device holds,
 //! which is the account's current one ([`super::renew`]). A recovering
 //! device holds no statement, so recovery numbers its key differently
@@ -59,6 +62,14 @@ impl Account<'_> {
     /// removed the member from, the spaces whose admins the app asks, and
     /// the notice `AccountKeyRenewed`.
     ///
+    /// When the account space records a newer account key than this
+    /// device holds, as after another device of the account renewed it,
+    /// the device takes that key first, from the account space it holds
+    /// or once the sync brings it, and removes the member on top of it.
+    /// It waits up to 10 s for the key; one it cannot take in that time is
+    /// `AccountKeyNotTaken`, and the app retries on its own after the next
+    /// sync (NOC-938).
+    ///
     /// `words` are read as [`OpenOptions::recover`](crate::OpenOptions)
     /// reads them: words that are not a recovery code are `InvalidValue`,
     /// and a code that is not this account's is `NotAllowed`. A database
@@ -103,7 +114,7 @@ impl Account<'_> {
                 Step::Wait if Instant::now() < deadline => sleep(LOOK_AGAIN).await,
                 Step::Wait => {
                     return Err(Error::new(
-                        ErrorCode::InvalidValue,
+                        ErrorCode::AccountKeyNotTaken,
                         crate::texts::error::NEWER_ACCOUNT_KEY_NOT_TAKEN,
                     ));
                 }
