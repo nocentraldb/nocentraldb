@@ -121,7 +121,11 @@ test("RFC 0007's checks and what the relay sees name the pairing mailbox", () =>
 
 test("RFC 0007's backend interface and AWS tables hold the pairing mailbox", () => {
   const backend = section(read(RFC), "the-backend-interface");
-  assert.match(backend, /pub trait PairingStore: RelayStore/);
+  assert.match(
+    backend,
+    /a backend trait of its own, `PairingStore`, beside `RelayStore`/,
+  );
+  assert.match(backend, /in the `connections` table on AWS/);
   assert.match(backend, /\| Pairing mailbox \|/);
   const tables = rows(section(read(RFC), "tables-and-keys"));
   const pairing = tables.find((r) => r[0] === "pairing");
@@ -132,6 +136,4 @@ test("RFC 0007's backend interface and AWS tables hold the pairing mailbox", () 
     "the table pairing is partitioned by identity",
   );
   assert.match(pairing[4], /time-to-live/);
-  const connections = tables.find((r) => r[0] === "connections");
-  assert.match(connections[4], /the mailbox it follows/);
 });
