@@ -1,0 +1,6 @@
+# 2026-12-13 · NOC-938 · `removeMember` takes a newer account key first and fails only with `accountKeyNotTaken` when it cannot take it in time
+
+- Decided by: pm, 2026-12-13, NOC-938, under the owner's principle of 2026-12-13 that when something is off, the app heals itself with the SDK's help instead of asking the user
+- Why: when another device of the account renewed the account key and this one has not taken the newer key yet, the user has nothing to fix. The SDK takes that key first, from the account space it holds or after the next sync, waiting a bounded time, and removes on top of it; only a key it cannot take in time fails the call, with a code of its own that tells the app to retry after the next sync without asking the user. It takes only a newer key whose statement verifies, as sync does, and the case is reached only after the recovery code matched the account, so the code tells nothing about a code to someone who does not hold it. `invalidValue` stays for words that are not a recovery code.
+- Instead of: a new code for the case without healing it (A); the text id exposed as a stable field on every error (B); keeping `invalidValue` for both cases (C).
+- Topics: rfc-0009, rfc-0010, accounts, errors
