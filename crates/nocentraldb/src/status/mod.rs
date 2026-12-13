@@ -100,8 +100,8 @@ pub struct SpaceStatus {
     /// such a record.
     pub bad_person_key_records: Vec<Fingerprint>,
     /// How many person keys the space's log announces that this member
-    /// does not hold and that no shred destroyed (RFC 0009, "How a
-    /// personal field reads"; NOC-547). Every personal value sealed under
+    /// does not hold and that no shred destroyed or erases (RFC 0009, "How
+    /// a personal field reads"; NOC-547; NOC-962). Every personal value sealed under
     /// one of them reads as unset until the member holds its key: a key
     /// another member drew and whose record this member has not fetched
     /// yet, or one this device lost, as a device without a relay did
@@ -289,7 +289,9 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
         .collect();
     let missing = resolved
         .person_keys()
-        .filter(|(id, key)| !key.destroyed() && !state.person_keys.contains_key(id))
+        .filter(|(id, key)| {
+            !key.destroyed() && !key.erased() && !state.person_keys.contains_key(id)
+        })
         .count();
     status.missing_person_keys = u32::try_from(missing).unwrap_or(u32::MAX);
     let now = crate::clock::now_millis();

@@ -318,15 +318,15 @@ pub(crate) fn accept(state: &mut SpaceState, space: SpaceId, record: &Record) ->
 }
 
 /// Whether the log of `space` names a person key that the member does not
-/// hold and that is not destroyed: its record may be at the relay now, so
-/// the session fetches the records again.
+/// hold and that no shred destroyed or erases: its record may be at the
+/// relay now, so the session fetches the records again. The relay serves
+/// no record of an erased key, so the session waits for a take-back
+/// instead (NOC-962).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn missing(inner: &Inner, space: SpaceId) -> bool {
     inner.spaces.get(&space).is_some_and(|state| {
-        state
-            .checks
-            .resolved()
-            .person_keys()
-            .any(|(id, key)| !key.destroyed() && !state.person_keys.contains_key(&id))
+        state.checks.resolved().person_keys().any(|(id, key)| {
+            !key.destroyed() && !key.erased() && !state.person_keys.contains_key(&id)
+        })
     })
 }
