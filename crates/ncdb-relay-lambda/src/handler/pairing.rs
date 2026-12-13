@@ -206,6 +206,16 @@ where
         }
     }
 
+    /// After a `ping`: sweeps when the event's connection follows a
+    /// mailbox, so that its follower learns within one idle interval of
+    /// RFC 0007's "Liveness" that a request lapsed, with no timer between
+    /// invocations.
+    pub(super) async fn sweep_followed(&self, call: &mut Call<'_>) {
+        if let Ok(Some(_)) = self.connections.following(call.id).await {
+            self.sweep(call).await;
+        }
+    }
+
     /// Deletes what lapsed, and tells the followers of each request that
     /// lapsed open. A sweep the backend fails is tried again at the next
     /// read: the relay core reads a lapsed request as gone already.
