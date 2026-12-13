@@ -56,7 +56,9 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 }
 
 fn vectors() -> impl Iterator<Item = Value> {
-    VECTORS.iter().map(|text| serde_json::from_str(text).unwrap())
+    VECTORS
+        .iter()
+        .map(|text| serde_json::from_str(text).unwrap())
 }
 
 fn field<'a>(vector: &'a Value, name: &str) -> &'a Value {

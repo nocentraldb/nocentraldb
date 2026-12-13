@@ -1,0 +1,6 @@
+{
+  "id": "core.fileDamagedSize",
+  "kind": "core",
+  "text": "the sealed file's length does not match its size",
+  "when": "The core's reason when a stored file's sealed bytes do not open (sealed_file::open). Not shown to a developer today: the SDK reports the file as damaged. The sealed file's length is not the sealed size of the size its reference gives, or that size is above 1 GiB."
+}

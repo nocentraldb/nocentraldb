@@ -132,7 +132,11 @@ fn the_id_is_the_same_however_the_bytes_arrive() {
 fn a_changed_byte_damages_the_chunk_it_lies_in() {
     let bytes = file(200_000);
     let sealed = sealed_file::seal(&key(), &bytes).unwrap();
-    for (offset, chunk) in [(HEADER + 30, 0), (HEADER + SEALED_CHUNK + 5, 1), (sealed.bytes.len() - 1, 3)] {
+    for (offset, chunk) in [
+        (HEADER + 30, 0),
+        (HEADER + SEALED_CHUNK + 5, 1),
+        (sealed.bytes.len() - 1, 3),
+    ] {
         let mut changed = sealed.bytes.clone();
         changed[offset] ^= 1;
         let id = id_of(&changed);
@@ -243,7 +247,9 @@ fn a_chunk_opens_on_its_own_at_its_index() {
     for i in 0..layout.chunks() {
         let start = layout.chunk_start(i) as usize;
         let end = start + layout.chunk_len(i) + 40;
-        let chunk = cipher.open(i, layout.is_last(i), &sealed.bytes[start..end]).unwrap();
+        let chunk = cipher
+            .open(i, layout.is_last(i), &sealed.bytes[start..end])
+            .unwrap();
         opened.extend_from_slice(&chunk);
     }
     opened.truncate(bytes.len());

@@ -38,6 +38,7 @@ use zeroize::Zeroizing;
 use crate::keys::{self, FileKey};
 use crate::redact;
 use crate::seal::{NONCE_LEN, SUITE, TAG_LEN};
+use crate::texts;
 
 /// The largest stored file, in bytes before padding: 1 GiB (RFC 0022,
 /// "Storing and loading").
@@ -170,10 +171,10 @@ pub enum Damaged {
 impl fmt::Display for Damaged {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Damaged::Size => f.write_str("the sealed file's length does not match its size"),
-            Damaged::Header => f.write_str("the sealed file's header is not format 1 of suite 1"),
-            Damaged::Id => f.write_str("the sealed file does not hash to its file id"),
-            Damaged::Chunk(index) => write!(f, "chunk {index} of the sealed file does not open"),
+            Damaged::Size => f.write_str(texts::FILE_DAMAGED_SIZE),
+            Damaged::Header => f.write_str(texts::FILE_DAMAGED_HEADER),
+            Damaged::Id => f.write_str(texts::FILE_DAMAGED_ID),
+            Damaged::Chunk(index) => f.write_str(&texts::file_damaged_chunk(index)),
         }
     }
 }
@@ -186,7 +187,7 @@ pub struct TooLarge;
 
 impl fmt::Display for TooLarge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a stored file holds at most 1 GiB")
+        f.write_str(texts::FILE_SEAL_TOO_LARGE)
     }
 }
 
@@ -316,7 +317,12 @@ impl ChunkCipher {
 
     /// Opens chunk `index`, nonce, ciphertext and tag, to its bytes of the
     /// padded file, only once its tag verifies.
-    pub fn open(&self, index: u64, last: bool, chunk: &[u8]) -> Result<Zeroizing<Vec<u8>>, Damaged> {
+    pub fn open(
+        &self,
+        index: u64,
+        last: bool,
+        chunk: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, Damaged> {
         if chunk.len() < CHUNK_OVERHEAD || chunk.len() > CHUNK + CHUNK_OVERHEAD {
             return Err(Damaged::Chunk(index));
         }
@@ -432,7 +438,12 @@ pub fn seal_with_nonces(
 /// Opens `sealed`, the sealed file a reference names by `id` and `size`,
 /// to the file without its padding. It checks the length, the header and
 /// the id first, then opens each chunk only once its tag verifies.
-pub fn open(key: &FileKey, id: FileId, size: u64, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Damaged> {
+pub fn open(
+    key: &FileKey,
+    id: FileId,
+    size: u64,
+    sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Damaged> {
     let layout = Layout::of(size).ok_or(Damaged::Size)?;
     if sealed.len() as u64 != layout.sealed_size() {
         return Err(Damaged::Size);
