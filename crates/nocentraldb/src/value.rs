@@ -51,6 +51,10 @@ pub(crate) enum Repr {
     /// The clear of a basic field, a link or a reference: a set (1) with
     /// no value.
     Clear,
+    /// A choice option the reader's lock does not list, kept as written,
+    /// which only the bridge reads (RFC 0005, "What old clients do", point
+    /// 3; NOC-940).
+    Unknown(String),
     /// A rich-text update under a leased client id, which only the bridge's
     /// editor binding writes (RFC 0013, "An editor: the binding").
     #[cfg(ncdb_rich_text)]
@@ -268,6 +272,8 @@ impl Value {
             Repr::List(_) | Repr::Add(_) | Repr::Remove(_) | Repr::Data(_) | Repr::Clear => {
                 return None;
             }
+            // Only a read through the bridge holds an unknown option.
+            Repr::Unknown(_) => return None,
             // Operation 5's arguments, which `crate::encode` makes.
             #[cfg(ncdb_rich_text)]
             Repr::RichText(_) => return None,

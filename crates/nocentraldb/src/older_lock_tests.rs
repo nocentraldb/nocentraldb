@@ -174,3 +174,54 @@ fn a_write_under_an_older_lock_names_that_lock_as_its_writer() {
         }))
     );
 }
+
+/// [`LOCK`] one version on, with a third option `shipped` on tasks.status.
+fn with_shipped() -> String {
+    let options = r#""options": ["open", "done"]"#;
+    assert!(LOCK.contains(options), "the test lock has tasks.status");
+    LOCK.replacen(options, r#""options": ["open", "done", "shipped"]"#, 1)
+        .replacen(r#""version": 4"#, r#""version": 5"#, 1)
+}
+
+#[test]
+fn an_option_the_older_lock_does_not_list_reads_during_the_rebuild_as_after_it() {
+    // RFC 0005, "What old clients do", point 3: the older lock does not
+    // list `shipped`, so it reads it as an unknown option, while the view
+    // the newer lock folded still serves as well as after the rebuild
+    // (NOC-944).
+    let dir = Dir::new();
+    let (space, id) = {
+        let db = now(Db::open(dir.options(&with_shipped()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let written = now(space.write(|tx| {
+            tx.create(
+                "tasks",
+                [
+                    ("title", Value::from("shipped by the newer lock")),
+                    ("status", Value::from("shipped")),
+                ],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+        (space.id(), written.ids[0])
+    };
+    let db = Db::open_without_rebuild(dir.options(LOCK)).unwrap();
+    assert!(db.view().current().rebuild.is_some());
+    let status = |db: &Db| {
+        let space = now(db.spaces().get(space)).unwrap();
+        let read = now(space.get("tasks", id)).unwrap().unwrap();
+        read.get::<&str>("status").unwrap().map(str::to_owned)
+    };
+
+    let during = status(&db);
+    {
+        let mut inner = db.lock();
+        while inner.view.rebuild_step(usize::MAX).unwrap().is_some() {}
+        inner.model = std::sync::Arc::new(crate::account::app_model(&inner.view.read_model()));
+    }
+    let after = status(&db);
+
+    assert_eq!(after, None, "after the rebuild the option reads as unknown");
+    assert_eq!(during, after);
+}
