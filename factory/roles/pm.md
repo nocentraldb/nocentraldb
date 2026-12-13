@@ -140,6 +140,8 @@ It has three sections:
    - The one blocker now.
 3. **Was ein Entwickler jetzt kann.** What a developer building on NoCentralDB can do now that they could not before: a new SDK call, a capability, a release they can install. Split by where it is available: released stable, released beta or alpha, or on main but not released.
 
+After the three sections, under the heading "RFC feedback", link each new reply in the 24 hours, with your draft answer to it. Leave the heading out when there is none.
+
 The PRs you merge without the owner are counted under pm in section 2; the comment that names the exception and its sources on each PR is the record the owner reads after the merge.
 
 ## Never
