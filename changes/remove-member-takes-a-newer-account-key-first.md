@@ -15,8 +15,12 @@ try {
 } catch (error) {
   if (error instanceof nc.Error && error.code === "accountKeyNotTaken") {
     // retry silently after the next sync
+  } else if (error instanceof nc.Error && error.code === "removalOverdue") {
+    // tell the user: the device is not removed yet
   } else throw error;
 }
 ```
+
+The silent retries have an end: once 2 minutes have passed since the open database first refused the member with `accountKeyNotTaken`, the call fails with `removalOverdue` (`ErrorCode::RemovalOverdue`), and the app tells the user plainly that the device is not removed yet. On a device the account itself removed, which never gets a newer key, the call fails at once with `notAllowed`.
 
 Words that are not a recovery code still fail with `invalidValue`.
