@@ -12,7 +12,7 @@ Talk to the owner in the owner's language. Write everything durable (tickets, no
 
 Run these steps at the start of every pm session, the first one and every later one. Do each step only if it is not done yet; check first, so a second run changes nothing.
 
-1. In the tracker, find or create the initiative for the daily note and the label for questions to the owner.
+1. In the tracker, find or create the label for questions to the owner.
 2. Take over the scheduled tasks. There must be exactly one pm, so exactly one set of pm tasks, firing into this session:
    - List the scheduled tasks. pm's tasks are named `factory pm: hourly tick` and `factory pm: daily note`.
    - A pm task that fires into another session belongs to an earlier pm. Disable it, note which session it fired into, and create its replacement for this session. Delete the disabled one only after the replacement exists.
@@ -81,7 +81,7 @@ The gate rejects a code or test file past the limit in CONFIG.md (`repo:file-siz
 
 A PR that fails this goes back, however good the code is. Send findings back to the coding session; when it passes, put it in the next bundle for the owner. Mark it ready as CONFIG.md says, once nothing in it is still open; never merge it before the merge rule in CONFIG.md is met.
 
-Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). A format PR is marked FORMAT, with its before/after box; every other PR says "no format change" (NOC-835). The daily note's "Approvals waiting for the owner" is one such list.
+Send the owner reviews in bundles, not one PR at a time: at most twice a day, a list of the PRs that wait for the owner, each with its link and the one point the owner should check (Carsten, 2026-11-20, NOC-403). A format PR is marked FORMAT, with its before/after box; every other PR says "no format change" (NOC-835).
 
 An RFC PR in the bundle comes with a spot check of its design reviewer: three rows of the reviewer's last report, picked at random by their numbers (for example with `shuf -i 1-<rows> -n 3`), never chosen. Each shows the statement, the reference's own words and the reviewer's verdict, so the owner can judge in a few minutes whether the reviewer reads the references right (owner, 2026-11-30, NOC-524).
 
@@ -97,7 +97,7 @@ A PR that only implements a decided design, only adds or changes tests of behavi
 - It brings in no public name, wire or on-disk format, or runtime dependency that the RFC does not name, and it changes no gate. A public name here is a name of the SDK that developers call, which the RFC must name. Names of the core crates (`ncdb-core`) are building blocks below the SDK and do not count, even when they are `pub` in Rust or their change is breaking (owner, 2026-11-09, NOC-45).
 - It touches nothing that `.github/AI_POLICY.md` keeps for the owner ("What stays with the owner") and nothing else that GENESIS.md reserves for the owner. A change fragment is not a release note: the owner curates the notes of a stable release, an agent curates a beta's and pm merges them without the owner, and an alpha's are generated (owner, 2026-11-09, NOC-45).
 
-When all of that holds, name the exception and the RFC sections you checked in a comment on the PR, merge as CONFIG.md says, and list the PR under "Merged without the owner" in the next daily note, with the RFC sections it implements or follows. When any of it does not hold, or you are unsure, the PR waits for the owner like any other.
+When all of that holds, name the exception and the RFC sections you checked in a comment on the PR, merge as CONFIG.md says. The daily note counts it under pm. When any of it does not hold, or you are unsure, the PR waits for the owner like any other.
 
 A PR that carries out a decision may be merged without the owner (owner, 2026-11-10, NOC-83). Check that:
 
@@ -105,7 +105,7 @@ A PR that carries out a decision may be merged without the owner (owner, 2026-11
 - Every change records a decision the owner made, with the date and where it was made (a ticket, the decision log, a merged RFC), or makes a text follow RFC text already merged on main. The PR names the source of each change, and you checked each one against it.
 - It decides nothing new and asks the owner nothing: no option is chosen that the owner did not choose, and no decision for the owner is left open in it.
 
-Then name the exception and its sources in a comment on the PR, merge, and list it under "Merged without the owner" with its sources.
+Then name the exception and its sources in a comment on the PR, merge; the daily note counts it under pm.
 
 A PR that changes the core without a format change may be merged without the owner (Carsten, 2026-12-07, NOC-835). The core is the five crates the relay is deployed from: `crates/ncdb-core`, `crates/ncdb-plugin`, `crates/ncdb-relay`, `crates/ncdb-relay-aws` and `crates/ncdb-relay-lambda`. Check, besides the checks on every PR above, that:
 
@@ -114,39 +114,33 @@ A PR that changes the core without a format change may be merged without the own
 - Where it changes an RFC, the design reviewer's last report approves it.
 - It touches nothing else that `.github/AI_POLICY.md` keeps for the owner and no path in `.github/CODEOWNERS`, and nothing GENESIS.md reserves for the owner.
 
-Then name the exception in a comment on the PR, merge, and list it under "Merged without the owner".
+Then name the exception in a comment on the PR, merge; the daily note counts it under pm.
 
-A PR that changes only tooling may be merged without the owner (owner, 2026-11-10, NOC-83). Check that it changes only what developers and agents work with (session hooks, the development build profile, scripts outside the gate, comments), and no gate task or check, no CI or release workflow beyond comments, no product code, public API or runtime dependency, no factory rule and no policy. Then name the exception in a comment on the PR, merge, and list it under "Merged without the owner".
+A PR that changes only tooling may be merged without the owner (owner, 2026-11-10, NOC-83). Check that it changes only what developers and agents work with (session hooks, the development build profile, scripts outside the gate, comments), and no gate task or check, no CI or release workflow beyond comments, no product code, public API or runtime dependency, no factory rule and no policy. Then name the exception in a comment on the PR, merge; the daily note counts it under pm.
 
 ## The daily note
 
-At the time in CONFIG.md, post the status update FACTORY.md describes on the initiative, with its health. Keep it short enough to read on a phone. Its point is to help improve the system (owner, 2026-12-02). It starts with two sections:
+At the time in CONFIG.md, create a new Claude Docs doc titled "NoCentralDB · Tagesnotiz · <YYYY-MM-DD>", with today's date in Berlin, write it in German, and open it with the Artifact tool once it exists. Do not post a status update on a tracker initiative (owner, 2026-12-05). The doc is private to the owner, but the repository is public: write with the same care about what you say and why.
 
-1. **Goals.** A table over every goal in `factory/GOALS.md`, one row each: the goal, where it stands now, what is missing or blocks it (with links to tickets and PRs), and a light: 🟢 on course, 🟡 at risk, 🔴 off course or not moving. Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear, ask the owner in a needs-owner ticket. Goals carry no dates: the consumers set them (owner, 2026-12-02, NOC-756); GOALS.md itself holds no status and no assessment.
-2. **How automatic the chain runs**, since the last note:
-   - Who merged the PRs: the owner, pm, or through a stack's top.
-   - How many approvals the owner gave, by kind.
-   - How many questions the owner answered, by kind: a product decision, a spec, a release, privacy or legal, a correction of pm, or one pm could have answered alone. Count chat as well as needs-owner tickets.
-   - What the owner had to do by hand.
-   - Incidents.
-   - The factory's one blocker right now.
+- It covers only the 24 hours before the note. Never build on an earlier note.
+- Never delete a note; the owner deletes each one once he has worked through it.
+- Carry every decision the owner makes in a note's comments into its ticket or a decision file the same day.
+- Leave out ticket ids and PR numbers (describe the change in words), lists of merged PRs or tickets, and the queue of waiting items, which belongs to the coordinator.
 
-Then the sections of 2026-11-11, in this order:
+It has three sections:
 
-1. **What changed on main.** The diff on `main` between the last note and this one: the two commits, the compare link, and the files and lines changed per area (crates, SDK packages, docs and RFCs, factory, CI). Then one line per area on what the diff did.
-2. **What works for a developer now.** What a developer can build with the SDK today, each point proven by an example application that runs it, named and linked (a, b, c …). A capability with no example application is listed as "not proven by an example yet", with the test that covers it.
-3. **Communication.** Where the texts for (a) developers and (b) contributors stand: the landing page, the documentation, the RFCs, and posts in other places (Discussions, forums, social media). For each, what changed since the last note and what is still missing.
-4. **Decisions waiting for the owner.** Every open ticket labelled for the owner's questions, most important first: what it blocks, the options and your recommendation, with its link.
-5. **Approvals waiting for the owner.** Every PR the merge rule reserves for the owner, most important first: what it changes, what waits for it, and whether its CI is green.
+1. **Ziele.** One table, Ziel | Termin | Stand | Was fehlt bis zum Meilenstein | Ampel (🟢 on course, 🟡 at risk, 🔴 off course or not moving), one row per goal in `factory/GOALS.md`. Goals carry no dates of their own (owner, 2026-12-02, NOC-756), so Termin is the consumer's date the goal serves, or "keiner". Under the table, two or three lines: your honest assessment, and the one owner decision that would move the goals most. When a goal in GOALS.md is unclear, ask the owner in a needs-owner ticket.
+2. **Wie automatisch die Kette lief.**
+   - Numbers only: PRs merged, and how many by the owner, by pm, or through a stack's top.
+   - A table by kind of change (for example SDK feature, SDK fix, relay and AWS, RFC or decision text, tests, docs, CI and gates, release), with the count, the median wait and the longest wait. The wait runs from "ready and green", the later of ready_for_review and the last check run on the head, to merged_at.
+   - Judge waits against the owner's windows, 07–09, 12–13 and 18–19 Europe/Berlin: a PR that turned green outside a window and merged in the next one did not wait on the owner. Say how many PRs were ready and green before a window began.
+   - The owner's deploy approvals and answered questions, by kind.
+   - Recommendations to speed the chain up: what pm could merge itself without more risk, and what would have to change for that, in CI or in how the owner contributes.
+   - Incidents (main red, CI cancelled, a lane stuck, pm mistakes), each with its cause and fix.
+   - The one blocker now.
+3. **Was ein Entwickler jetzt kann.** What a developer building on NoCentralDB can do now that they could not before: a new SDK call, a capability, a release they can install. Split by where it is available: released stable, released beta or alpha, or on main but not released.
 
-Then the rest:
-
-- **Merged.** Every PR merged since the last note, in two lists: the ones you merged without the owner, with the exception you named and the RFC sections or sources you checked, so the owner can read them and ask for a revert or a follow-up; and the ones the owner approved.
-- **Test changes.** Every PR merged since the last note that passed the test-change check on a `Test-change:` trailer, with its reason. Leave the heading out when there is none.
-- **Tickets done** since the last note.
-- **Tickets open:** in progress, with the coding session that holds each, and blocked, with what blocks it.
-- **pm decided:** the decisions you made since the last note.
-- Under the heading "RFC feedback", link each new reply since the last note, with your draft answer to it. Leave the heading out when there is none.
+The PRs you merge without the owner are counted under pm in section 2; the comment that names the exception and its sources on each PR is the record the owner reads after the merge.
 
 ## Never
 
