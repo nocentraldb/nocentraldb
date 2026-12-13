@@ -40,7 +40,7 @@ test("Sync and status points to the Rust names of the space status", () => {
   assert.match(sync, /`SpaceStatus`/);
 });
 
-test("the Rust SDK names the space status report and its thirteen values with their types", () => {
+test("the Rust SDK names the space status report and its fifteen values with their types", () => {
   const text = bullet("- **The space status.**");
   for (const pattern of [
     /`space\.status\(\)` returns a `SpaceStatusReport`/,
@@ -68,7 +68,10 @@ test("the Rust SDK names the space status report and its thirteen values with th
     /`NoticeCode::ErasurePending`/,
     // NOC-494: RFC 0010's warning that losing this device loses the space.
     /`only_member: bool`/,
-    /thirteen values/,
+    // NOC-897: the space-key backup's two values (NOC-816).
+    /`backed_up: bool`/,
+    /`restored: bool`/,
+    /fifteen values/,
     /another model/,
   ]) {
     assert.match(
@@ -95,11 +98,27 @@ test("the space status names no member by its MemberId, and the forms not taken 
 
 test("Sync and status names onlyMember, RFC 0010's warning (NOC-494)", () => {
   const sync = part("sync-and-status");
-  assert.match(sync, /onlyMember \}/);
+  assert.match(sync, /onlyMember, backedUp, restored \}/);
   const value = row(sync, "`onlyMember`");
   assert.ok(value, "space.status has no row for onlyMember");
   assert.match(value, /0010-accounts\.md#the-recovery-code/);
   assert.match(value, /a removed member reads false/);
+  // NOC-897: onlyMember names the backup (RFC 0010, NOC-816).
+  assert.match(value, /space-key backup/);
+  assert.match(value, /`db\.account\.backUp`/);
+});
+
+test("Sync and status names backedUp and restored, the space-key backup's values (NOC-897)", () => {
+  const sync = part("sync-and-status");
+  const backedUp = row(sync, "`backedUp`");
+  assert.ok(backedUp, "space.status has no row for backedUp");
+  assert.match(backedUp, /0010-accounts\.md#opting-a-space-in/);
+  assert.match(backedUp, /never says more than the relay holds/);
+  const restored = row(sync, "`restored`");
+  assert.ok(restored, "space.status has no row for restored");
+  assert.match(restored, /0010-accounts\.md#restoring-the-spaces/);
+  assert.match(restored, /`notAllowed`/);
+  assert.match(row(sync, "`role`"), /A restored space has no role/);
 });
 
 test("Public names lists the space status types", () => {
