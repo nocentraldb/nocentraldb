@@ -56,6 +56,9 @@ pub struct SpaceKey(Zeroizing<[u8; 32]>);
 #[derive(Clone)]
 pub struct PersonKey(Zeroizing<[u8; 32]>);
 
+/// A file key.
+pub struct FileKey(Zeroizing<[u8; 32]>);
+
 impl MemberKey {
     /// A new member key from the platform's secure random generator.
     ///
@@ -185,6 +188,24 @@ impl PersonKey {
 
     pub(crate) fn bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+impl FileKey {
+    /// A new file key.
+    pub fn generate() -> FileKey {
+        todo!()
+    }
+
+    /// The file key of these bytes.
+    pub fn from_bytes(bytes: [u8; 32]) -> FileKey {
+        FileKey(Zeroizing::new(bytes))
+    }
+}
+
+impl fmt::Debug for FileKey {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!()
     }
 }
 
