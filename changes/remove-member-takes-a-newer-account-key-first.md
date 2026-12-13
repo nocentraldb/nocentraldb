@@ -16,11 +16,11 @@ try {
   if (error instanceof nc.Error && error.code === "accountKeyNotTaken") {
     // retry silently after the next sync
   } else if (error instanceof nc.Error && error.code === "removalOverdue") {
-    // tell the user: the device is not removed yet
+    // tell the user: the member is not removed yet
   } else throw error;
 }
 ```
 
-The silent retries have an end: once 2 minutes have passed since the open database first refused the member with `accountKeyNotTaken`, the call fails with `removalOverdue` (`ErrorCode::RemovalOverdue`), and the app tells the user plainly that the device is not removed yet. On a device the account itself removed, which never gets a newer key, the call fails at once with `notAllowed`.
+The silent retries have an end: once 2 minutes have passed since the open database first refused the member with `accountKeyNotTaken`, the call fails with `removalOverdue` (`ErrorCode::RemovalOverdue`), and the app tells the user plainly that the member is not removed yet. On a device whose own record the account space marks removed, which never gets a newer key, the call fails at once with `notAllowed`. A refused call removes no one and writes no statement of its own; a newer key it took stays, as sync would take it.
 
 Words that are not a recovery code still fail with `invalidValue`.
