@@ -276,4 +276,12 @@ impl PairingStore for SqliteStore {
             })
             .collect())
     }
+
+    async fn sweep_mailbox(
+        &self,
+        _identity: [u8; 32],
+        _now: u64,
+    ) -> Result<Vec<Lapsed>, StoreError> {
+        Ok(Vec::new())
+    }
 }
