@@ -53,7 +53,8 @@ tasks:
     # scripts/toolchain-workflow.test.mjs (it also reads .moon/toolchains.yml
     # and runs scripts/install-toolchain.sh), and the CI contract in
     # scripts/ci-workflow.test.mjs, which also reads the root `gates` script in
-    # package.json and .github/dependabot.yml; both parse YAML with the `yaml`
+    # package.json and .github/dependabot.yml, with its cache rules in
+    # scripts/ci-cache-workflow.test.mjs; both parse YAML with the `yaml`
     # devDependency, hence the lockfile input), the contributor kit check in
     # scripts/contributor-kit.test.mjs (it reads .github/, CONTRIBUTING.md,
     # README.md and the docs its links point into, and the moon config of
