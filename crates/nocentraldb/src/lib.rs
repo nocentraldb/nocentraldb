@@ -229,6 +229,8 @@ mod split_tests;
 mod status_age_tests;
 #[cfg(test)]
 mod through_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod unknown_option_tests;
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests;
 #[cfg(test)]

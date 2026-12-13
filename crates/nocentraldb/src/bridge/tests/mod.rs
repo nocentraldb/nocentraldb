@@ -65,6 +65,8 @@ mod rich_text_replay;
 mod spaces;
 mod split;
 mod sync;
+#[cfg(not(target_arch = "wasm32"))]
+mod unknown_options;
 
 const LOCK: &str = include_str!("../../../tests/model/model.lock.json");
 
