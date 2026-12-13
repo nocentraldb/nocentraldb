@@ -155,3 +155,24 @@ async fn a_rotation_after_a_finalize_leaves_the_destroyed_key_out() {
     assert_eq!(anna(&performer, &space).1, generations, "no re-wrap");
     assert_eq!(stored(&relay, &space, id).await, None, "the record is gone");
 }
+
+/// The take-back re-wraps the key under the current generation in its own
+/// batch, so a key a rotation during the 7 days left out is current again
+/// without any further rotation (NOC-962).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_re_wraps_the_key_a_rotation_in_the_7_days_left_out() {
+    let relay = LocalRelay::start().await;
+    let (performer, space, device, shred) = provisional(&relay).await;
+    space.members().remove(device).await.unwrap();
+    synced(&performer).await;
+    let fresh = current(&performer, &space);
+
+    space.erasures().take_back(shred).await.unwrap();
+    let status = synced(&performer).await;
+
+    assert_eq!(status.refused, 0, "{:?}", space.status().current());
+    assert_eq!(current(&performer, &space), fresh, "no other rotation");
+    let (id, generations) = anna(&performer, &space);
+    assert!(generations.contains(&fresh), "{generations:?}");
+    assert_eq!(stored(&relay, &space, id).await, Some(fresh));
+}
