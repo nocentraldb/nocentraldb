@@ -2,7 +2,10 @@
 // The format check (NOC-835): a pull request that changes a storage or wire
 // format carries the label `format`, so that the owner sees it among the
 // pull requests he approves. The files that define a format, and the lines
-// that count in files that hold more, are listed in lib/format-files.mjs.
+// that count in files that hold more, are listed in lib/format-files.mjs:
+// the list of the checkout that runs the check, together with each entry the
+// diff adds to that list, so a pull request can add to the list it is
+// checked against but not remove from it (NOC-959).
 //
 // usage: check-format-files [--base <rev>] [--head <rev>] [--diff-file <file>]
 //                           [--labels <a,b,...>] [--needs-label]
