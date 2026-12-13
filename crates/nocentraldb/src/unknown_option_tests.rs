@@ -210,3 +210,50 @@ fn a_choice_the_lock_lists_reads_as_known() {
         ])
     );
 }
+
+/// While the view still rebuilds by the older lock, a choice and a set of
+/// choices read an option that lock does not list as `Choice::Unknown`, as
+/// after the rebuild (NOC-944, NOC-943).
+#[test]
+fn a_choice_reads_an_unlisted_option_during_the_rebuild_as_after_it() {
+    let dir = Dir::new();
+    let (space, id) = {
+        let db = now(Db::open(dir.options(&newer()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let written = now(space.write(|tx| {
+            tx.create(
+                "tasks",
+                [
+                    ("status", Value::from("shipped")),
+                    ("labels", Value::add(["bug", "shipped"])),
+                ],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+        (space.id(), written.ids[0])
+    };
+    let db = Db::open_without_rebuild(dir.options(&older())).unwrap();
+    assert!(db.view().current().rebuild.is_some());
+    let read = |db: &Db| {
+        let space = now(db.spaces().get(space)).unwrap();
+        let object = now(space.get("tasks", id)).unwrap().unwrap();
+        (
+            object.get::<Choice>("status").unwrap(),
+            object.get::<Vec<Choice>>("labels").unwrap(),
+        )
+    };
+
+    let during = read(&db);
+    {
+        let mut inner = db.lock();
+        while inner.view.rebuild_step(usize::MAX).unwrap().is_some() {}
+        inner.model = std::sync::Arc::new(crate::account::app_model(&inner.view.read_model()));
+    }
+    let after = read(&db);
+
+    let shipped = Choice::Unknown("shipped".into());
+    assert_eq!(after.0, Some(shipped.clone()));
+    assert_eq!(after.1, Some(vec![Choice::Known("bug".into()), shipped]));
+    assert_eq!(during, after);
+}
