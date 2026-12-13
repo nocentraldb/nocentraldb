@@ -569,9 +569,9 @@ impl PairingStore for AwsStore {
 
     fn sweep_mailbox(
         &self,
-        _identity: [u8; 32],
-        _now: u64,
+        identity: [u8; 32],
+        now: u64,
     ) -> impl Future<Output = Result<Vec<Lapsed>, StoreError>> + Send {
-        async { Ok(Vec::new()) }
+        self.run(move |aws| async move { pairing::sweep_mailbox(&aws, identity, now).await })
     }
 }
