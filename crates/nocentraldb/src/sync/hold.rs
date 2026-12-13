@@ -21,7 +21,9 @@ struct Armed {
 static ARMED: Mutex<BTreeMap<PathBuf, Armed>> = Mutex::new(BTreeMap::new());
 
 fn armed() -> MutexGuard<'static, BTreeMap<PathBuf, Armed>> {
-    ARMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    ARMED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// A test's hold on the next open of one database with a relay. Dropping
@@ -47,7 +49,7 @@ pub(crate) fn before_cursors(dir: &Path) -> Hold {
 impl Hold {
     /// Waits until the open reached the gap, at most 10 s.
     pub(crate) async fn reached(&mut self) {
-        let reached = tokio::time::timeout(std::time::Duration::from_secs(10), &mut self.reached);
+        let reached = super::time::timeout(std::time::Duration::from_secs(10), &mut self.reached);
         assert!(
             matches!(reached.await, Ok(Ok(()))),
             "the open did not reach the hold"
