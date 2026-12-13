@@ -64,7 +64,7 @@ fn all_refused(session: &mut Bridge) -> (u64, Value) {
             .iter()
             .filter(|event| field(event, "event") == Some(&text("sync")))
             .filter_map(|event| field(event, "status").map(|status| count(status, "refused")))
-            .last()
+            .next_back()
             .unwrap_or(refused);
         if refused > 0 && count(&durability, "unconfirmed") == refused {
             return (refused, durability);
