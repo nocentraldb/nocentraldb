@@ -133,10 +133,20 @@ pub(crate) const INVITATION_LENGTH: &str =
 pub(crate) const DATABASE_DIRECTORY_NOT_FOUND: &str =
     "the database directory cannot be found";
 
+/// `kindChoices`: What the read asked for, in fieldDoesNotHold: the elements of
+/// a set of choices (Vec<Choice>).
+pub(crate) const KIND_CHOICES: &str =
+    "a set of choices";
+
 /// `doingLowerOwnRole`: What the member does, in roleRequired:
 /// Members::set_role on itself.
 pub(crate) const DOING_LOWER_OWN_ROLE: &str =
     "lowers its role";
+
+/// `kindChoice`: What the read asked for, in fieldDoesNotHold: a choice
+/// (Choice), a listed option or one the lock does not list.
+pub(crate) const KIND_CHOICE: &str =
+    "a choice";
 
 /// `indexedDbUnopenable`: What failed, in indexedDbRefused: IndexedDB could not
 /// be opened.
