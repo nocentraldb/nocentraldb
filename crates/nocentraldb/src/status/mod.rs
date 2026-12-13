@@ -109,10 +109,11 @@ pub struct SpaceStatus {
     /// when every personal value of the space can be read.
     pub missing_person_keys: u32,
     /// The erasures of the space that are still provisional, in change id
-    /// order: in a space whose members all belong to one account, the
-    /// performer's own account signed the shred off, and no finalize or
+    /// order: in a space where every member that may write belongs to one
+    /// account, the performer's own account signed the shred off, and no finalize or
     /// take-back is accepted yet (RFC 0008, "A provisional erasure in a
-    /// space with one account"; Carsten, 2026-11-11, NOC-230). Every device
+    /// space with one account"; Carsten, 2026-11-11, NOC-230; Carsten,
+    /// 2026-12-13, NOC-958). Every device
     /// of the account sees them, and an app must show them.
     pub provisional_erasures: Vec<ProvisionalErasure>,
     /// Whether this member is the space's only member. Recovery restores

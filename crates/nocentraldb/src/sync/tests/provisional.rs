@@ -6,6 +6,8 @@
 //! account sees it in the space status, with its age on this device, its
 //! performer and the notice `ErasurePending`; only an admin of the account
 //! may take it back. Members keep the person key while it is provisional.
+//! A reader of another account does not change this; an admin of another
+//! account does (Carsten, 2026-12-13, NOC-958).
 
 use std::time::Duration;
 

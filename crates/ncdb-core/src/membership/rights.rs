@@ -151,10 +151,15 @@ pub(crate) fn own_rules(space: SpaceId, node: &Node, past: &Resolved) -> bool {
 /// on NOC-201). A statement can then only block a sign-off, never enable
 /// one; with no statement anywhere, the account keys alone decide.
 ///
-/// When every member of the causal past belongs to the performer's
-/// account, no other account can sign off, and the performer's own account
-/// does: the shred is then provisional (Carsten, 2026-11-11, NOC-228,
-/// NOC-230).
+/// When no account other than the performer's could sign off, the
+/// performer's own account does: the shred is then provisional (Carsten,
+/// 2026-11-11, NOC-228, NOC-230). Another account counts against this only
+/// if one of its members could sign off in the causal past: a reader never
+/// counts, and a writer only while no account other than the performer's
+/// holds an admin (Carsten, 2026-12-13, NOC-958). So the space counts as
+/// one account when every member that may write belongs to the performer's
+/// account. In a space with no admin, another account's writer counts, as
+/// the owner's words read, though it could not sign off there (NOC-229).
 pub(crate) fn signed_off(
     space: SpaceId,
     author: MemberId,
@@ -186,6 +191,7 @@ pub(crate) fn signed_off(
     };
     let one_account = past
         .members()
+        .filter(|(_, role)| *role >= Role::Writer)
         .all(|(member, _)| account_of(member).is_some_and(|a| same_account(past, a, performer)));
     if same_account(past, performer, account) {
         return one_account.then_some(SignedOff::Provisional);
@@ -200,8 +206,8 @@ pub(crate) fn signed_off(
 pub enum SignedOff {
     /// Another account signed off: the shred is final when accepted.
     Final,
-    /// The performer's own account signed off, in a space whose members
-    /// all belong to it: the shred is provisional.
+    /// The performer's own account signed off, in a space where no other
+    /// account could: the shred is provisional.
     Provisional,
 }
 
