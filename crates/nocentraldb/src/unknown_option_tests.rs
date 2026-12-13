@@ -9,7 +9,7 @@
 //! older lock, which lists neither.
 
 use crate::db::Db;
-use crate::{ObjectId, OpenOptions, SpaceId, Value};
+use crate::{Choice, ObjectId, OpenOptions, SpaceId, Value};
 
 const LOCK: &str = include_str!("../tests/model/model.lock.json");
 
@@ -140,11 +140,11 @@ fn an_unknown_option_survives_a_write_under_the_older_lock_and_reads_after_the_u
     );
 }
 
-/// The Rust SDK names no form for an unknown option yet (RFC 0009, "The
-/// Rust SDK"), so its read stays as it was: the choice reads unset and the
-/// set leaves the option out, while the bridge shows both as written.
+/// A read as text or as a list stays as it was before [`Choice`] (RFC 0009,
+/// "The Rust SDK"; NOC-943): the choice reads unset and the set leaves the
+/// option out, so no reader of 0.5 breaks.
 #[test]
-fn the_rust_read_under_the_older_lock_leaves_an_unknown_option_out() {
+fn a_read_as_text_or_as_a_list_leaves_an_unknown_option_out() {
     let (_dir, db, space, id) = older_lock_over_shipped();
     let space = now(db.spaces().get(space)).unwrap();
     let read = now(space.get("tasks", id)).unwrap().unwrap();
@@ -154,4 +154,106 @@ fn the_rust_read_under_the_older_lock_leaves_an_unknown_option_out() {
         read.get::<&[Value]>("labels").unwrap(),
         Some([Value::from("bug")].as_slice())
     );
+}
+
+/// `get::<Choice>` reads an option the lock does not list as
+/// `Choice::Unknown`, kept as written (RFC 0009, "The Rust SDK"; NOC-943).
+#[test]
+fn a_choice_reads_an_option_the_lock_does_not_list_as_unknown() {
+    let (_dir, db, space, id) = older_lock_over_shipped();
+    let space = now(db.spaces().get(space)).unwrap();
+    let read = now(space.get("tasks", id)).unwrap().unwrap();
+
+    assert_eq!(
+        read.get::<Choice>("status").unwrap(),
+        Some(Choice::Unknown("shipped".into()))
+    );
+}
+
+/// `get::<Vec<Choice>>` reads a set of choices with each option the lock
+/// does not list as `Choice::Unknown`, among the known ones, in the order
+/// of their canonical bytes (RFC 0009, "The Rust SDK"; NOC-943).
+#[test]
+fn a_set_of_choices_reads_an_option_the_lock_does_not_list_as_unknown() {
+    let (_dir, db, space, id) = older_lock_over_shipped();
+    let space = now(db.spaces().get(space)).unwrap();
+    let read = now(space.get("tasks", id)).unwrap().unwrap();
+
+    assert_eq!(
+        read.get::<Vec<Choice>>("labels").unwrap(),
+        Some(vec![
+            Choice::Known("bug".into()),
+            Choice::Unknown("shipped".into())
+        ])
+    );
+}
+
+/// Under the newer lock, which lists `shipped`, the same object reads every
+/// option as `Choice::Known`.
+#[test]
+fn a_choice_the_lock_lists_reads_as_known() {
+    let (dir, db, space, id) = older_lock_over_shipped();
+    drop(db);
+    let db = rebuilt(dir.options(&newer()));
+    let space = now(db.spaces().get(space)).unwrap();
+    let read = now(space.get("tasks", id)).unwrap().unwrap();
+
+    assert_eq!(
+        read.get::<Choice>("status").unwrap(),
+        Some(Choice::Known("shipped".into()))
+    );
+    assert_eq!(
+        read.get::<Vec<Choice>>("labels").unwrap(),
+        Some(vec![
+            Choice::Known("bug".into()),
+            Choice::Known("shipped".into())
+        ])
+    );
+}
+
+/// While the view still rebuilds by the older lock, a choice and a set of
+/// choices read an option that lock does not list as `Choice::Unknown`, as
+/// after the rebuild (NOC-944, NOC-943).
+#[test]
+fn a_choice_reads_an_unlisted_option_during_the_rebuild_as_after_it() {
+    let dir = Dir::new();
+    let (space, id) = {
+        let db = now(Db::open(dir.options(&newer()))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let written = now(space.write(|tx| {
+            tx.create(
+                "tasks",
+                [
+                    ("status", Value::from("shipped")),
+                    ("labels", Value::add(["bug", "shipped"])),
+                ],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+        (space.id(), written.ids[0])
+    };
+    let db = Db::open_without_rebuild(dir.options(&older())).unwrap();
+    assert!(db.view().current().rebuild.is_some());
+    let read = |db: &Db| {
+        let space = now(db.spaces().get(space)).unwrap();
+        let object = now(space.get("tasks", id)).unwrap().unwrap();
+        (
+            object.get::<Choice>("status").unwrap(),
+            object.get::<Vec<Choice>>("labels").unwrap(),
+        )
+    };
+
+    let during = read(&db);
+    {
+        let mut inner = db.lock();
+        while inner.view.rebuild_step(usize::MAX).unwrap().is_some() {}
+        inner.model = std::sync::Arc::new(crate::account::app_model(&inner.view.read_model()));
+    }
+    let after = read(&db);
+
+    let shipped = Choice::Unknown("shipped".into());
+    assert_eq!(after.0, Some(shipped.clone()));
+    assert_eq!(after.1, Some(vec![Choice::Known("bug".into()), shipped]));
+    assert_eq!(during, after);
 }
