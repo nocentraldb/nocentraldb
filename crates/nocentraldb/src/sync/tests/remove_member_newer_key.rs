@@ -166,36 +166,58 @@ async fn a_newer_key_not_taken_in_time_is_account_key_not_taken_and_nothing_is_w
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_the_account_removed_is_refused_at_once_with_not_allowed() {
+async fn a_device_the_account_space_records_removed_is_refused_at_once_with_not_allowed() {
     let relay = LocalRelay::start().await;
-    let (laptop, phone, tablet, _shared) = devices(&relay).await;
-    laptop
-        .account()
-        .remove_member(member(&phone), &words())
-        .await
-        .unwrap();
-    synced(&laptop).await;
-    let account = account_space(&phone);
-    eventually(
-        "the relay no longer serves the phone the account space",
-        || crate::sync::stopped(&lock(&phone.inner), account.0),
-    )
-    .await;
-    let before = held(&phone);
+    let r = renewed_by_tablet(&relay).await;
+    // The tablet records statement 2, holds no key for it, and reads its
+    // own record marked removed: no device will ever hand it the key.
+    r.tablet.mark_self_removed().unwrap();
+    let before = held(&r.tablet);
 
     let start = std::time::Instant::now();
-    let refused = phone
+    let refused = r
+        .tablet
         .account()
-        .remove_member(member(&tablet), &words())
+        .remove_member(member(&r.phone), &words())
         .await
         .unwrap_err();
 
     assert_eq!(refused.code(), ErrorCode::NotAllowed);
+    assert_eq!(
+        refused.to_string(),
+        crate::texts::error::DEVICE_REMOVED_FROM_ACCOUNT
+    );
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "refused at once, without waiting for a key"
     );
-    assert_eq!(held(&phone), before);
+    assert_eq!(held(&r.tablet), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_only_the_relay_stopped_serving_waits_for_the_key_and_is_account_key_not_taken() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    // The tablet records statement 2 and holds no key for it. The relay
+    // answers that it no longer serves the tablet the account space, an
+    // answer no account signed; the tablet's own record is not removed.
+    r.tablet.sync().pause().await;
+    let account = account_space(&r.tablet);
+    {
+        let mut inner = lock(&r.tablet.inner);
+        let sync = inner.sync.as_mut().unwrap();
+        sync.stopped.insert(account.0);
+        sync.account_key_wait = Duration::from_millis(100);
+    }
+
+    let refused = r
+        .tablet
+        .account()
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.code(), ErrorCode::AccountKeyNotTaken);
 }
 
 #[tokio::test(flavor = "multi_thread")]
