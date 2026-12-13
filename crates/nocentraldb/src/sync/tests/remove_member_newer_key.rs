@@ -260,3 +260,38 @@ async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal
     let records = account::members(&lock(&r.tablet.inner)).unwrap();
     assert!(records.iter().any(|m| m.member == lost && !m.removed));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_that_succeeds_forgets_its_first_refusal() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    if let Some(sync) = lock(&r.tablet.inner).sync.as_mut() {
+        sync.account_key_wait = Duration::from_millis(50);
+    }
+    let lost = member_id(&r.phone);
+    let account = r.tablet.account();
+    let refused = account
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::AccountKeyNotTaken);
+    assert!(lock(&r.tablet.inner).removals_refused.contains_key(&lost));
+
+    // The laptop removes the spare with key 3, which it hands the tablet.
+    r.laptop
+        .account()
+        .remove_member(member(&r.spare), &words())
+        .await
+        .unwrap();
+    synced(&r.laptop).await;
+    eventually("the tablet takes the account key 3", || {
+        held(&r.tablet).0.number == 3
+    })
+    .await;
+    account
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap();
+
+    assert!(lock(&r.tablet.inner).removals_refused.is_empty());
+}
