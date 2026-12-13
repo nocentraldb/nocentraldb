@@ -107,27 +107,25 @@ fn a_record_waits_to_be_put_until_the_relay_took_it() {
     assert_eq!(view.person_key_records(SPACE).unwrap().len(), 3);
 }
 
-// A relay that lost its records, in a new epoch, gets each record the
-// member wrote once more: those records wait again, in every space, and
-// another writer's do not (NOC-841).
+// A relay that lost its records, in a new epoch, gets the records the
+// member chose once more: those wait again, and the others stay as they
+// were (NOC-841).
 #[test]
-fn the_records_of_a_writer_wait_again() {
+fn the_records_given_wait_again() {
     let mut view = View::open_in_memory(&lock()).unwrap();
-    let other = PersonKeyRecord {
-        writer: [8; 32],
-        ..record(6, 1)
-    };
     view.keep_person_key_record(SPACE, &record(4, 1), false)
         .unwrap();
-    view.keep_person_key_record(OTHER, &record(5, 1), false)
+    view.keep_person_key_record(SPACE, &record(4, 2), false)
         .unwrap();
-    view.keep_person_key_record(SPACE, &other, false).unwrap();
+    view.keep_person_key_record(OTHER, &record(4, 1), false)
+        .unwrap();
 
-    view.person_key_records_wait_again([7; 32]).unwrap();
+    view.person_key_records_wait_again(SPACE, &[record(4, 2)])
+        .unwrap();
 
     assert_eq!(
         view.waiting_person_key_records().unwrap(),
-        [(SPACE, record(4, 1)), (OTHER, record(5, 1))]
+        [(SPACE, record(4, 2))]
     );
 }
 
