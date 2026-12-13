@@ -164,3 +164,36 @@ async fn a_newer_key_not_taken_in_time_is_account_key_not_taken_and_nothing_is_w
     assert!(records.iter().any(|m| m.member == lost && !m.removed));
     assert!(role_in(&r.tablet, r.shared, lost).is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_the_account_removed_is_refused_at_once_with_not_allowed() {
+    let relay = LocalRelay::start().await;
+    let (laptop, phone, tablet, _shared) = devices(&relay).await;
+    laptop
+        .account()
+        .remove_member(member(&phone), &words())
+        .await
+        .unwrap();
+    synced(&laptop).await;
+    let account = account_space(&phone);
+    eventually(
+        "the relay no longer serves the phone the account space",
+        || crate::sync::stopped(&lock(&phone.inner), account.0),
+    )
+    .await;
+    let before = held(&phone);
+
+    let start = std::time::Instant::now();
+    let refused = phone
+        .account()
+        .remove_member(member(&tablet), &words())
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.code(), ErrorCode::NotAllowed);
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "refused at once, without waiting for a key"
+    );
+    assert_eq!(held(&phone), before);
+}
