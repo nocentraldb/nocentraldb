@@ -580,7 +580,10 @@ const db = await nc.open({
   pairing: "request",
   relay: "ws://localhost:7700",
 });
-console.log(String(await db.invitation()));
+const own = await db.invitation();
+console.log(String(own));
+// The words a person compares with those the laptop shows, four to a block.
+console.log(own.fingerprintWords?.join(" "));
 
 // The answer the laptop shows, once it paired this device.
 const answer = new URLSearchParams(location.search).get("answer");
@@ -608,15 +611,16 @@ const db = await nc.open({
 
 // The tablet's invitation, as its page printed it.
 const text = new URLSearchParams(location.search).get("invitation") ?? "";
-if (confirm("Pair this device with your account?")) {
-  const paired = await db.account.pair({
-    kind: "device",
-    invitation: nc.invitation(text),
-  });
+const invitation = nc.invitation(text);
+const words = await db.account.pairingFingerprintWords(invitation);
+if (confirm(`Does the tablet show these words?\n${words.join(" ")}`)) {
+  const paired = await db.account.pair({ kind: "device", invitation });
   console.log(String(paired.answer));
   console.log(`added to ${paired.added.length} spaces`);
 }
 ```
+
+Before it pairs, the person checks that the invitation is the tablet's: both screens show the same fingerprint, as 32 words of the PGP word list in eight blocks of four ([RFC 0019, "R2. The fingerprint as words"](rfc/0019-pairing-through-the-relay.md#r2-the-fingerprint-as-words)). The words show the whole digest, so they are not a shorter code to type; `db.account.pairingFingerprint` gives the same fingerprint as twelve blocks of five digits. `packages/sdk/test/fingerprintWords.test.ts` covers both sides.
 
 The laptop adds the new device to every space where it is an admin, each with its notice in `paired.added`. `paired.askAdmins` lists the spaces whose admins your app asks to add it.
 
