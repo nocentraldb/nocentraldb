@@ -359,7 +359,7 @@ relay → member       ok                {req}
 - **Fixed sizes.** A request is 317 sealed bytes and an answer 398; the relay refuses any other length with `malformed`.
 - **The relay's own rate limits** on connections and messages apply, as for every request ([The errors](#the-errors)).
 
-**How long a request lives.** A request or a wait lives **10 minutes** from when the relay accepted it, by the relay's clock. Until then the new device may withdraw it, and a device of the account may answer it once, or decline a request. An answer is kept until the 10 minutes are over, so a new device whose connection dropped gets it when it asks again. The relay then deletes the request or wait and its answer. A withdrawal deletes it at once. A decline deletes the sealed request at once and keeps its id, its poster and its until until it lapses, so that `pairing-status` tells a device that reconnected that it was declined, not that it lapsed. A new device whose request or wait lapsed without an answer may post or wait again. The self-hosted relay sweeps lapsed requests and waits every second and tells the followers `pairing-closed` with `"lapsed"`.
+**How long a request lives.** A request or a wait lives **10 minutes** from when the relay accepted it, by the relay's clock. Until then the new device may withdraw it, and a device of the account may answer it once, or decline a request. An answer is kept until the 10 minutes are over, so a new device whose connection dropped gets it when it asks again. The relay then deletes the request or wait and its answer. A withdrawal deletes it at once. A decline deletes the sealed request at once and keeps its id, its poster and its until until it lapses, so that `pairing-status` tells a device that reconnected that it was declined, not that it lapsed. A new device whose request or wait lapsed without an answer may post or wait again. The self-hosted relay sweeps lapsed requests and waits every second and tells the followers `pairing-closed` with `"lapsed"`. The AWS relay runs no timer between invocations: it sweeps the lapsed requests and waits of one mailbox when it reads that mailbox, before a device follows it, before a request or a wait is posted to it, and after it answers a `ping` from a connection that follows it, and tells that mailbox's followers then. A follower whose connection is idle pings within 5 minutes ([Liveness](#liveness)), so it hears `"lapsed"` within 5 minutes of the until, with no other call; a connection that keeps receiving messages pings later and hears it then.
 
 ### Large changes
 
@@ -701,8 +701,11 @@ pub trait PairingStore: RelayStore {
     async fn withdraw(&self, id: RequestId, member: MemberId, now: u64)
         -> Result<Option<Pairing>, StoreError>;
 
-    /// Deletes what lapsed, and returns it, so the core tells the followers.
+    /// Deletes what lapsed, and returns it, so the core tells the followers:
+    /// in every mailbox, or in one identity's mailbox only.
     async fn sweep_pairings(&self, now: u64) -> Result<Vec<Lapsed>, StoreError>;
+    async fn sweep_mailbox(&self, identity: [u8; 32], now: u64)
+        -> Result<Vec<Lapsed>, StoreError>;
 }
 ```
 
@@ -786,7 +789,7 @@ Every id is stored as bytes; positions are numbers. "PK" is the partition key, "
 
 An append of n changes is one `TransactWriteItems` with 2n + 1 items, plus effects: the conditional update of the head in `spaces`, and for each change a put in `log` and a put in `changes`, each with `attribute_not_exists`. DynamoDB allows 100 items per transaction, so a push of 32 changes fits with room for effects. A transaction that fails on the head condition is retried by the core after re-reading the head; a transaction that fails on a change id tells the core which change is a duplicate.
 
-DynamoDB deletes a lapsed item of `pairing` by its time to live within days, not at once, so the relay treats an item past its until as gone and deletes it when it next reads the mailbox. One pairing costs a few writes and a few Lambda invocations, well under a cent, and nothing while nobody pairs; it changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long ([What the relay sees](#what-the-relay-sees)).
+DynamoDB deletes a lapsed item of `pairing` by its time to live within days, not at once, so the relay treats an item past its until as gone and deletes it when it next reads the mailbox ([The pairing mailbox](#the-pairing-mailbox), "How long a request lives"), with a `Query` of that mailbox's partition, never a scan of the table. One pairing costs a few writes and a few Lambda invocations, well under a cent, and nothing while nobody pairs besides one read of `connections` per `ping`, which tells the relay whether the connection follows a mailbox; it changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long ([What the relay sees](#what-the-relay-sees)).
 
 One DynamoDB table for everything was not taken: it saves nothing at our size and makes access rules and capacity per purpose harder to reason about.
 
