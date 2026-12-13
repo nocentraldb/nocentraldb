@@ -386,7 +386,7 @@ aad        = empty
 sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (366 bytes)                   398 bytes
 ```
 
-The request's `info` binds it to the account and to the mailbox key it was sealed to; the answer's binds it to the account and to the new device's member id. A reader refuses a request or an answer whose length field points past its padded plaintext, or whose padding holds a byte that is not zero, as one that does not open. For a device, the account key inside the answer stays sealed under the label `"nocentraldb/account-key"` ([Pairing answer](#pairing-answer)). [RFC 0019, "The request and the answer"](0019-pairing-through-the-relay.md#the-request-and-the-answer) says what the account's devices and the new device check once they open them. `docs/rfc/vectors/0019/` holds test vectors for the mailbox key, the record and both seals.
+The request's `info` binds it to the account and to the mailbox key it was sealed to; the answer's binds it to the account and to the new device's member id. A reader refuses a request or an answer whose length field points past its padded plaintext, or whose padding holds a byte that is not zero, as one that does not open. For a device, the account key inside the answer stays sealed under the label `"nocentraldb/account-key"` ([Pairing answer](#pairing-answer)). [RFC 0019, "The request and the answer"](0019-pairing-through-the-relay.md#the-request-and-the-answer) says what the account's devices and the new device check once they open them. Test vectors of RFC 0019 pin the mailbox key, the record and both seals.
 
 ### Account fingerprint
 
