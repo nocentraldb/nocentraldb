@@ -67,6 +67,7 @@ mod pull;
 mod push;
 mod push_again;
 mod push_pages;
+mod readd_after_erasure;
 mod reconnect;
 mod recover_waiting;
 mod refusals;
