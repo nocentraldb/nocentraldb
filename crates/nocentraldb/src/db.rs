@@ -654,6 +654,8 @@ impl Opened {
         }
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
+            #[cfg(test)]
+            sync::hold::at_cursors(&db).await;
             sync::start(&db.inner, relay, page);
         }
         ncdb_core::open_marks::mark("db.sync_start");
