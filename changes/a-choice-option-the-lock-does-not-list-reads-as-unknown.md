@@ -18,4 +18,4 @@ The core kept the option as written, but the read dropped every value the reader
 
 ## Fix
 
-The TypeScript SDK reads such an option as `{ unknown: "shipped" }`, in a choice and among the elements of a set of choices, as RFC 0005 says. Nothing on disk or on the wire changes. The Rust SDK reads it as `Choice::Unknown` (see its own entry).
+The TypeScript SDK reads such an option as `{ unknown: "shipped" }`, in a choice and among the elements of a set of choices, as RFC 0005 says. Nothing on disk or on the wire changes. A Rust read as `Choice` gives `Choice::Unknown` (see its own entry).

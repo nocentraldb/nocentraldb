@@ -10,12 +10,14 @@ use std::fmt;
 use crate::error::Error;
 use crate::value::{Repr, Value, other_kind};
 
-/// An option of a choice: one the reader's lock lists, or one it does not
-/// list yet, kept as written. Its `Debug` output prints `[redacted]`: an
+/// A choice as a read gives it: an option the reader's lock does not list
+/// yet, kept as written, or any other text value. It is only read: a write of a choice takes
+/// `Value::from(&str)`. Its `Debug` output prints `[redacted]`: an
 /// option is content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Choice {
-    /// An option the reader's lock lists.
+    /// Any text value other than an option the reader's lock does not
+    /// list, an option the lock lists among them.
     Known(String),
     /// An option the reader's lock does not list, as a newer version of
     /// the app wrote it.

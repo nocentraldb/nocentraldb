@@ -22,4 +22,4 @@ match task.get::<Choice>("status")? {
 let labels: Option<Vec<Choice>> = task.get("labels")?;
 ```
 
-A read as `&str` or as `&[Value]` works as before: the choice reads as unset, and the set leaves the option out.
+A read as `&str` or as `&[Value]` works as before: the choice reads as unset, and the set leaves the option out. A personal choice field still reads as unset (NOC-945).
