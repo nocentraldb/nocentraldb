@@ -11,10 +11,12 @@ use std::time::Duration;
 
 use ncdb_core::membership::{self, ControlBody, Entry};
 
+use super::erase::{add, anna, of_second_account};
 use super::person_keys::{PERSON, acknowledgements, held, person_key, shared, stored, write};
 use super::support::*;
 use crate::db::{Db, lock};
-use crate::members::{MemberId, NoticeCode};
+use crate::members::{MemberId, NoticeCode, Role};
+use crate::object::Object;
 use crate::space::Space;
 
 /// `admin` erases `PERSON` in `space`, signed off by its own account,
@@ -234,4 +236,41 @@ async fn after_a_take_back_the_admin_finalizes_the_later_shred() {
         })
     })
     .await;
+}
+
+/// The performer's space with Anna, and `other` of a second account added
+/// with `role`: an account other than the performer's counts against "a
+/// space with one account" only if one of its members could sign off the
+/// erasure (Carsten, 2026-12-13, NOC-958). The performer and the space.
+async fn beside(relay: &LocalRelay, role: Role) -> (Db, Space, Object) {
+    let lock_json = crate::personal_write_tests::lock();
+    let performer = open_with(1, &relay.url(), &lock_json).await;
+    let other = of_second_account(4, &relay.url()).await;
+    let project = performer.spaces().create().await.unwrap();
+    add(&project, &other, role).await;
+    let person = anna(&project, None).await;
+    (performer, project, person)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn beside_a_reader_of_another_account_the_performers_own_sign_off_erases_provisionally() {
+    let relay = LocalRelay::start().await;
+    let (performer, project, person) = beside(&relay, Role::Reader).await;
+    let request = performer.erasure_request(&person).await.unwrap();
+    let signed = performer.account().sign_off(&request).await.unwrap();
+    assert!(signed.not_signed.is_empty(), "{:?}", signed.not_signed);
+    let erased = performer.erase(&request, &signed.sign_offs).await.unwrap();
+    assert_eq!(erased.shreds.len(), 1);
+    assert!(erased.shreds[0].provisional);
+    synced(&performer).await;
+    assert_eq!(project.status().current().provisional_erasures.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn beside_an_admin_of_another_account_the_performers_own_account_signs_nothing_off() {
+    let relay = LocalRelay::start().await;
+    let (performer, project, person) = beside(&relay, Role::Admin).await;
+    let request = performer.erasure_request(&person).await.unwrap();
+    let signed = performer.account().sign_off(&request).await.unwrap();
+    assert_eq!(signed.not_signed, vec![project.id()]);
 }
