@@ -68,7 +68,9 @@ impl Account<'_> {
     /// or once the sync brings it, and removes the member on top of it.
     /// It waits up to 10 s for the key; one it cannot take in that time is
     /// `AccountKeyNotTaken`, and the app retries on its own after the next
-    /// sync (NOC-938).
+    /// sync. Once 2 minutes passed since this open database first refused
+    /// the member so, a refusal is `RemovalOverdue` instead, and the app
+    /// tells the user plainly that the member is not removed yet (NOC-938).
     ///
     /// `words` are read as [`OpenOptions::recover`](crate::OpenOptions)
     /// reads them: words that are not a recovery code are `InvalidValue`,
@@ -104,6 +106,7 @@ impl Account<'_> {
                     removal,
                 } => {
                     install(&self.db.inner, keys, home, &statement).await?;
+                    lock(&self.db.inner).removals_refused.remove(&member.0.0);
                     return Ok(Removed {
                         removed: removal.removed,
                         ask_admins: removal.ask_admins,
@@ -114,13 +117,31 @@ impl Account<'_> {
                     install(&self.db.inner, keys, home, &statement).await?;
                 }
                 Step::Wait if Instant::now() < deadline => sleep(LOOK_AGAIN).await,
-                Step::Wait => {
-                    return Err(Error::new(
-                        ErrorCode::AccountKeyNotTaken,
-                        crate::texts::error::NEWER_ACCOUNT_KEY_NOT_TAKEN,
-                    ));
-                }
+                Step::Wait => return Err(self.not_taken(member)),
             }
+        }
+    }
+
+    /// The refusal of a removal whose newer account key this device could
+    /// not take in time: `AccountKeyNotTaken`, and `RemovalOverdue` once
+    /// [`OVERDUE`] passed since this open database first refused `member`
+    /// so (NOC-938).
+    fn not_taken(&self, member: MemberId) -> Error {
+        let mut inner = lock(&self.db.inner);
+        let first = *inner
+            .removals_refused
+            .entry(member.0.0)
+            .or_insert_with(Instant::now);
+        if Instant::now().saturating_duration_since(first) >= OVERDUE {
+            Error::new(
+                ErrorCode::RemovalOverdue,
+                crate::texts::error::REMOVAL_OVERDUE,
+            )
+        } else {
+            Error::new(
+                ErrorCode::AccountKeyNotTaken,
+                crate::texts::error::NEWER_ACCOUNT_KEY_NOT_TAKEN,
+            )
         }
     }
 
@@ -185,6 +206,11 @@ fn removed_from_account(inner: &Inner) -> Result<bool, Error> {
         .values()
         .any(|record| record.member == me && record.removed))
 }
+
+/// How long after the first `AccountKeyNotTaken` for a member
+/// [`Account::remove_member`] refuses it with `RemovalOverdue` instead
+/// (NOC-938).
+const OVERDUE: Duration = Duration::from_secs(2 * 60);
 
 /// How often [`Account::remove_member`] looks again for a newer account
 /// key while it waits for one.
