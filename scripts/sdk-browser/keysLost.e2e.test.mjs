@@ -68,14 +68,37 @@ const keysGone = async (name, doomed) => {
         });
       // Each step gets a limit and a name, so a step that never settles
       // fails the test and says which one it was.
+      // What the origin holds when a step did not settle: the Web Locks
+      // held and waited for, the IndexedDB databases, and whether a delete
+      // of the key database from the page is blocked by an open connection.
+      const state = async () => {
+        const locks = await navigator.locks.query();
+        const names = (list) => (list ?? []).map((lock) => lock.name);
+        const databases = (await indexedDB.databases()).map((db) => db.name);
+        const probe = await new Promise((resolve) => {
+          const request = indexedDB.deleteDatabase(`nocentraldb/${name}`);
+          request.onblocked = () => resolve("blocked");
+          request.onsuccess = () => resolve("deleted");
+          request.onerror = () => resolve("failed");
+          setTimeout(() => resolve("pending after 5 s"), 5_000);
+        });
+        return JSON.stringify({
+          held: names(locks.held),
+          pending: names(locks.pending),
+          databases,
+          probe,
+        });
+      };
+      // Each step gets a limit and a name, so a step that never settles
+      // fails the test and says which one it was, with the origin's state.
       const step = (label, promise) =>
         Promise.race([
           promise,
           new Promise((_, reject) =>
-            setTimeout(
-              () => reject(new Error(`${label} did not settle in 60 s`)),
-              60_000,
-            ),
+            setTimeout(async () => {
+              const now = await state().catch((e) => String(e));
+              reject(new Error(`${label} did not settle in 60 s: ${now}`));
+            }, 60_000),
           ),
         ]);
       const keyDatabase = `nocentraldb/${name}`;
