@@ -70,8 +70,14 @@ export const at = (ctx, pred, job) => {
   assert.notEqual(index, -1, "no step matches");
   return index;
 };
-export const cargoStep = (ctx) =>
-  at(ctx, (step) => String(step.with?.path).includes("target"));
+/** The first step that caches target/ (the restore), or the save with `action: "save"`. */
+export const cargoStep = (ctx, action = "restore") =>
+  at(
+    ctx,
+    (step) =>
+      String(step.with?.path).includes("target") &&
+      (action !== "save") === !step.uses?.startsWith("actions/cache/save@"),
+  );
 export const pnpmStep = (ctx) =>
   at(ctx, (step) => String(step.with?.key).startsWith("pnpm-"));
 export const checkoutStep = (ctx) =>
@@ -95,12 +101,22 @@ export const strings = (value) =>
       ? Object.entries(value).flatMap(([k, v]) => [k, ...strings(v)])
       : [];
 
-/** The cache steps of `job`, each with its `path` split into one entry per line. */
+/** `actions/cache`, `actions/cache/restore` or `actions/cache/save`, pinned. */
+const CACHE_ACTION = /^actions\/cache(?:\/(restore|save))?@/;
+
+/**
+ * The cache steps of `job` in order, each with its `path` split into one
+ * entry per line, its index among the steps, and its `action`: `cache`
+ * (restore, then save in the post step), `restore` or `save`.
+ */
 export const caches = (ctx, job) =>
   steps(ctx, job)
-    .filter((step) => step.uses?.startsWith("actions/cache@"))
-    .map((step) => ({
+    .map((step, index) => ({ step, index }))
+    .filter(({ step }) => CACHE_ACTION.test(step.uses ?? ""))
+    .map(({ step, index }) => ({
       ...step,
+      index,
+      action: step.uses.match(CACHE_ACTION)[1] ?? "cache",
       paths: String(step.with?.path ?? "")
         .split("\n")
         .map((path) => path.trim())

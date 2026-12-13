@@ -155,11 +155,13 @@ const checks = [
     },
   },
   {
-    // The parts differ only in the script they run last, so a setup step
-    // changed in one job cannot drift from the others.
+    // The parts differ only in the script of their part of the gate, so a
+    // setup step, or the Cargo cache save after the gate, changed in one job
+    // cannot drift from the others.
     name: "the three parts set themselves up with the same steps",
     check: (ctx) => {
-      const setup = (job) => steps(ctx, job).slice(0, -1);
+      const setup = (job) =>
+        steps(ctx, job).filter((step) => step.run !== PARTS[job]);
       for (const job of WORK_JOBS) {
         assert.deepEqual(setup(job), setup(FIRST), job);
         assert.deepEqual(
@@ -189,6 +191,8 @@ const checks = [
         ),
       "the other part runs on another runner": (ctx) =>
         ctx.doc.setIn(["jobs", "gates-other", "runs-on"], "macos-latest"),
+      "the wasm part adds a step after its gate": (ctx) =>
+        ctx.doc.addIn(stepsPath("gates-core-wasm"), { run: "true" }),
     },
   },
   {
@@ -201,7 +205,12 @@ const checks = [
           .filter(Boolean);
         assert.ok(uses.length > 0, `${job} uses no action`);
         for (const node of uses) {
-          assert.match(node.value, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+          // owner/name, or owner/name/path for an action in a subdirectory
+          // such as actions/cache/restore, at a full commit SHA.
+          assert.match(
+            node.value,
+            /^[\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@[0-9a-f]{40}$/,
+          );
           assert.match(node.comment ?? "", /^ v\d+\.\d+\.\d+$/, node.value);
         }
       }
@@ -215,6 +224,11 @@ const checks = [
         ctx.doc.setIn(
           [...STEPS, checkoutStep(ctx), "uses"],
           "actions/checkout@v7",
+        ),
+      "pins an action in a subdirectory by tag": (ctx) =>
+        ctx.doc.setIn(
+          [...STEPS, checkoutStep(ctx), "uses"],
+          "actions/cache/restore@v6",
         ),
       "drops a version comment in the last part": (ctx) => {
         ctx.doc.getIn(
