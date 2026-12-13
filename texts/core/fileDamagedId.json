@@ -1,0 +1,6 @@
+{
+  "id": "core.fileDamagedId",
+  "kind": "core",
+  "text": "the sealed file does not hash to its file id",
+  "when": "The core's reason when a stored file's sealed bytes do not open (sealed_file::open). Not shown to a developer today: the SDK reports the file as damaged. The sealed file's parts do not hash to the file id its reference gives."
+}

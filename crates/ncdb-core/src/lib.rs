@@ -75,6 +75,7 @@ pub mod reference;
 #[cfg(ncdb_rich_text)]
 pub mod rich_text;
 pub mod seal;
+pub mod sealed_file;
 pub mod set;
 /// Every text the core words itself, generated from texts/ (NOC-329).
 // The gate repo:texts compares it byte for byte, so rustfmt leaves it as written.

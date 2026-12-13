@@ -8,7 +8,7 @@ It builds on the pairing of [RFC 0010](0010-accounts.md) and the relay protocol 
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0019 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Decided, 2026-12-01. Every choice it makes beyond the decided RFCs is decided as this text states it ([History](#history)). Nothing of it is built yet: the [follow-up tickets](#follow-up-tickets) build it, and the fingerprint's words can be built on their own, before the mailbox.
+**Status.** Decided, 2026-12-01. Every choice it makes beyond the decided RFCs is decided as this text states it ([History](#history)). The fingerprint's words, the mailbox record and the relay's pairing mailbox on SQLite are built, in the 0.3 line (NOC-729, NOC-730). The mailbox on AWS, the sealed request and answer in the core, and both new ways to pair in both SDKs are built, in the 0.4 line (NOC-731, NOC-732, NOC-733). Of the [follow-up tickets](#follow-up-tickets), the guides are still open (NOC-918), and so are the changes this RFC makes to RFC 0009 (NOC-747) and RFC 0010 (NOC-725).
 
 **At 0.1.** Not built. Release 0.1 pairs with two codes only, an invitation and an answer that the app carries between the devices, and shows fingerprints as 60 digits only.
 

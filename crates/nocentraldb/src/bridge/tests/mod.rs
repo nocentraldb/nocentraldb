@@ -51,6 +51,9 @@ mod shared_relay;
 // a name (NOC-710).
 #[cfg(not(target_arch = "wasm32"))]
 mod recover_waiting;
+// Native sessions on a fake relay's tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
+mod refused_kept;
 // Rich text is built only with the compiler cfg `ncdb_rich_text` (NOC-468).
 #[cfg(ncdb_rich_text)]
 mod rich_text;
