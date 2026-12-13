@@ -1,9 +1,13 @@
 //! Pushing again a change the relay refused (RFC 0008, "How the relay
-//! applies the rules"; RFC 0002, "A
-//! change the relay refuses after the member folded it"). A member does
-//! not push a refused change to the relay again, except when its own fold
-//! newly accepts it after a control change arrived: a concurrent change
-//! may have made the revocation behind the refusal ineffective.
+//! applies the rules"; RFC 0002, "A change the relay refuses after the
+//! member folded it"; RFC 0007, "The errors"). A member pushes a refused
+//! change to the relay again in two cases. Its own fold newly accepts it
+//! after a control change arrived: a concurrent change may have made the
+//! revocation behind the refusal ineffective. Or the code said nothing
+//! against the change, and the relay may take it now: `unknown_space` and
+//! `not_member` once the relay names the space or its epoch changes
+//! (NOC-818), `unsupported_suite` on each new connection, which may reach
+//! an upgraded relay (NOC-844).
 //!
 //! The sync state keeps each refused change and whether the fold has
 //! rejected it since the refusal. When a rejected one is folded again, its
@@ -103,17 +107,37 @@ pub(super) fn check(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError
 /// epoch"; NOC-818).
 const ABSENT: [&str; 2] = ["unknown_space", "not_member"];
 
-/// Forgets the refusals of `space` whose code is in [`ABSENT`], all in one
-/// commit, so those changes are unconfirmed and pushed once more: the
-/// relay holds the space with this member in it again, or its epoch
-/// changed. The other refusals stay. Returns whether any was forgotten.
+/// The code by which the relay refuses a change whose suite it does not
+/// know: the change waits for an upgraded relay (RFC 0007, "The errors";
+/// NOC-87, NOC-866). The relay names no version of its own, so the member
+/// pushes such a change again on each new connection, and the first
+/// connection to the upgraded relay carries it (NOC-844).
+const UNKNOWN_SUITE: [&str; 1] = ["unsupported_suite"];
+
+/// Forgets the refusals of `space` whose code is in [`ABSENT`]: the relay
+/// holds the space with this member in it again, or its epoch changed.
+/// Returns whether any was forgotten.
 pub(super) fn present(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
+    forget(inner, space, &ABSENT)
+}
+
+/// Forgets the refusals of `space` whose code is in [`UNKNOWN_SUITE`], on
+/// a new connection, which may reach an upgraded relay. Returns whether
+/// any was forgotten.
+pub(super) fn connected(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
+    forget(inner, space, &UNKNOWN_SUITE)
+}
+
+/// Forgets the refusals of `space` whose code is in `codes`, all in one
+/// commit, so those changes are unconfirmed and pushed once more. The
+/// other refusals stay. Returns whether any was forgotten.
+fn forget(inner: &mut Inner, space: SpaceId, codes: &[&str]) -> Result<bool, ViewError> {
     let ids: Vec<ChangeId> = match inner.view.log(space) {
         Some(log) => log
             .refused()
             .filter(|id| {
                 log.relay_refusal(*id)
-                    .is_some_and(|refusal| ABSENT.contains(&refusal.0.as_str()))
+                    .is_some_and(|refusal| codes.contains(&refusal.0.as_str()))
             })
             .collect(),
         None => return Ok(false),
