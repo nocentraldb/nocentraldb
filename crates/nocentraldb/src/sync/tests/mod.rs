@@ -72,6 +72,7 @@ mod recover_waiting;
 mod refusals;
 mod relay_bound;
 mod relay_lost;
+mod relay_lost_person_keys;
 mod relay_token;
 mod relay_url;
 mod remove_member;
