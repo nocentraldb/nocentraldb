@@ -81,7 +81,9 @@ pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
 /// database does not hold yet is joined: its changes fold as they arrive,
 /// and its keys come with them. The changes the relay refused with
 /// `unknown_space` or `not_member`, in a space `welcome` names or, after
-/// a new epoch, in any space, are pushed again (NOC-818).
+/// a new epoch, in any space, are pushed again (NOC-818). In a new epoch
+/// the member also puts its person-key records again
+/// (`person_keys::again`; NOC-841).
 pub(super) fn welcome(
     inner: &mut Inner,
     epoch: [u8; 16],
@@ -113,6 +115,9 @@ pub(super) fn welcome(
     };
     for space in present {
         again::present(inner, space)?;
+    }
+    if known != Some(epoch) {
+        super::person_keys::again(inner)?;
     }
     Ok(())
 }
