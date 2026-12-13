@@ -98,6 +98,20 @@ async fn stored(relay: &LocalRelay, space: &Space, id: [u8; 16]) -> Option<u64> 
         .map(|record| record.generation)
 }
 
+/// Waits until the relay's record of `id` is wrapped under `generation`:
+/// syncing puts a re-wrap's record after the relay confirmed its entry, so
+/// [`synced`] does not wait for it.
+async fn stored_under(relay: &LocalRelay, space: &Space, id: [u8; 16], generation: u64) {
+    let start = std::time::Instant::now();
+    while stored(relay, space, id).await != Some(generation) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the relay's record is not under generation {generation} in time"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removal_during_the_7_days_rotates_without_the_shredded_key() {
     let relay = LocalRelay::start().await;
@@ -129,7 +143,7 @@ async fn a_rotation_after_a_take_back_re_wraps_the_key() {
     let fresh = current(&performer, &space);
     let (id, generations) = anna(&performer, &space);
     assert!(generations.contains(&fresh), "{generations:?}");
-    assert_eq!(stored(&relay, &space, id).await, Some(fresh));
+    stored_under(&relay, &space, id, fresh).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -174,5 +188,5 @@ async fn a_take_back_re_wraps_the_key_a_rotation_in_the_7_days_left_out() {
     assert_eq!(current(&performer, &space), fresh, "no other rotation");
     let (id, generations) = anna(&performer, &space);
     assert!(generations.contains(&fresh), "{generations:?}");
-    assert_eq!(stored(&relay, &space, id).await, Some(fresh));
+    stored_under(&relay, &space, id, fresh).await;
 }
