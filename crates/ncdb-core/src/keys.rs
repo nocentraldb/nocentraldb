@@ -1,4 +1,5 @@
-//! The member key, the recovery key and the space key, as RFC 0003 defines
+//! The member key, the recovery key, the space key, the person key and the
+//! file key, as RFC 0003 defines
 //! them ("The keys").
 //!
 //! A member key is two keys: an Ed25519 signing key, which signs every
@@ -56,7 +57,10 @@ pub struct SpaceKey(Zeroizing<[u8; 32]>);
 #[derive(Clone)]
 pub struct PersonKey(Zeroizing<[u8; 32]>);
 
-/// A file key.
+/// A file key (RFC 0003, "The file key"): 32 random bytes, one per stored
+/// file, which seals that file and nothing else, through a subkey
+/// (`sealed_file::ChunkCipher`). It travels in the file's reference, inside
+/// a change's sealed payload, never to the relay.
 pub struct FileKey(Zeroizing<[u8; 32]>);
 
 impl MemberKey {
@@ -192,20 +196,22 @@ impl PersonKey {
 }
 
 impl FileKey {
-    /// A new file key.
+    /// A new file key from the platform's secure random generator.
+    ///
+    /// # Panics
+    ///
+    /// When the platform has no secure generator.
     pub fn generate() -> FileKey {
-        todo!()
+        FileKey(random())
     }
 
-    /// The file key of these bytes.
+    /// The file key of these bytes. The caller's copy is not wiped.
     pub fn from_bytes(bytes: [u8; 32]) -> FileKey {
         FileKey(Zeroizing::new(bytes))
     }
-}
 
-impl fmt::Debug for FileKey {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
     }
 }
 
@@ -215,6 +221,7 @@ impl ZeroizeOnDrop for MemberKey {}
 impl ZeroizeOnDrop for RecoveryKey {}
 impl ZeroizeOnDrop for SpaceKey {}
 impl ZeroizeOnDrop for PersonKey {}
+impl ZeroizeOnDrop for FileKey {}
 
 impl fmt::Debug for MemberKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -237,6 +244,12 @@ impl fmt::Debug for SpaceKey {
 impl fmt::Debug for PersonKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("PersonKey").field(&Hidden).finish()
+    }
+}
+
+impl fmt::Debug for FileKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FileKey").field(&Hidden).finish()
     }
 }
 

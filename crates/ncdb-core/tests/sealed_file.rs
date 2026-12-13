@@ -201,8 +201,9 @@ fn a_file_cut_off_after_a_chunk_is_damaged() {
 
 #[test]
 fn a_sealed_file_of_another_length_than_its_size_gives_is_damaged() {
+    // 100 bytes pad to 104, as do 97 to 103; 96 and 105 do not.
     let sealed = sealed_file::seal(&key(), &file(100)).unwrap();
-    for size in [99, 101, sealed_file::LARGEST + 1] {
+    for size in [96, 105, sealed_file::LARGEST + 1] {
         assert_eq!(
             sealed_file::open(&key(), sealed.id, size, &sealed.bytes),
             Err(Damaged::Size),
