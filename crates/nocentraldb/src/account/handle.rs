@@ -76,11 +76,13 @@ impl Account<'_> {
     /// reads them: words that are not a recovery code are `InvalidValue`,
     /// and a code that is not this account's is `NotAllowed`. A database
     /// that holds no account key, an agent's or one waiting to be paired,
-    /// is `NotAllowed`, and so is a device the account removed, which
-    /// never takes a newer key, at once and without waiting for one; a
+    /// is `NotAllowed`, and so is a device whose own record the account
+    /// space marks removed, which never takes a newer key, at once and
+    /// without waiting for one; a
     /// member the account space does not record is
-    /// `NotFound`, and this database's own member `InvalidValue`. Nothing
-    /// is written when the call is refused.
+    /// `NotFound`, and this database's own member `InvalidValue`. A refused
+    /// call removes no one and writes no statement of its own; a newer key
+    /// it took stays, as the sync would take it.
     pub async fn remove_member(&self, member: MemberId, words: &str) -> Result<Removed, Error> {
         let code = RecoveryCode::parse(words).map_err(|_| {
             Error::new(
@@ -173,13 +175,16 @@ impl Account<'_> {
             ));
         }
         let number = held.number + 1;
-        check(&inner, member.0)?;
+        // A newer key comes first: until the device holds it, whether the
+        // member can be removed now does not matter, and a space the relay
+        // stopped serving is no reason to give up on the key.
         if statements(&inner)?.iter().any(|s| s.number >= number) {
             return Ok(match found_new_key(&inner) {
                 Some((keys, home, statement)) => Step::Take(keys, home, statement),
                 None => Step::Wait,
             });
         }
+        check(&inner, member.0)?;
         let removal = remove_lost(&mut inner, member.0)?;
         let (statement, key) = renew(&mut inner, recovery, number)?;
         Ok(Step::Removed {
@@ -192,15 +197,11 @@ impl Account<'_> {
 }
 
 /// Whether the account removed this device, which then never takes a
-/// newer account key: the relay no longer serves it the account space, or
-/// the account space records it removed (NOC-938).
+/// newer account key: the account space, whose records the account's
+/// devices sign, records its own member record removed. A relay's answer
+/// that it no longer serves the account space signs nothing, and is no
+/// reason (NOC-938).
 fn removed_from_account(inner: &Inner) -> Result<bool, Error> {
-    let Some(account) = super::space(inner) else {
-        return Ok(false);
-    };
-    if crate::sync::stopped(inner, account) {
-        return Ok(true);
-    }
     let me = inner.member.key().id().0;
     Ok(super::member_rows(inner)?
         .values()

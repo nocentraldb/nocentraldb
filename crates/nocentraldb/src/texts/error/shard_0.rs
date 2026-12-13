@@ -159,8 +159,8 @@ pub(crate) fn web_crypto_failed(what: impl std::fmt::Display, name: impl std::fm
 }
 
 /// `deviceRemovedFromAccount` (notAllowed): Account::remove_member
-/// (db.account.removeMember) on a device the account removed: the relay no
-/// longer serves it the account space, or the account space records it removed.
+/// (db.account.removeMember) on a device whose own member record the account
+/// space marks removed.
 pub(crate) const DEVICE_REMOVED_FROM_ACCOUNT: &str =
     "this device was removed from the account, so it no longer removes members or takes a new account key";
 
