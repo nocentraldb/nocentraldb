@@ -105,6 +105,15 @@ fn an_admin_of_another_account_counts_beside_a_reader_of_a_third() {
 }
 
 #[test]
+fn a_writer_and_an_admin_of_other_accounts_count() {
+    let (s, held) = space(
+        Role::Admin,
+        &[(CAROL, 1, Role::Writer), (DAVE, 2, Role::Admin)],
+    );
+    assert_eq!(own_sign_off(s, held), None);
+}
+
+#[test]
 fn a_writer_of_another_account_counts_while_only_the_performers_account_holds_an_admin() {
     let (s, held) = space(Role::Admin, &[(CAROL, 1, Role::Writer)]);
     assert_eq!(own_sign_off(s, held), None);
