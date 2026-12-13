@@ -158,8 +158,8 @@ pub(crate) fn own_rules(space: SpaceId, node: &Node, past: &Resolved) -> bool {
 /// counts, and a writer only while no account other than the performer's
 /// holds an admin (Carsten, 2026-12-13, NOC-958). So the space counts as
 /// one account when every member that may write belongs to the performer's
-/// account. In a space with no admin, another account's writer counts, as
-/// the owner's words read, though it could not sign off there (NOC-229).
+/// account. In a space with no admin, another account's writer counts,
+/// though it could not sign off there (NOC-229; pm, 2026-12-13, NOC-973).
 pub(crate) fn signed_off(
     space: SpaceId,
     author: MemberId,

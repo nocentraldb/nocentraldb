@@ -11,10 +11,11 @@
 //!    person id and nothing personal.
 //! 2. [`Account::sign_off`] on a device of another account, or of the
 //!    performer's own account in a space where every member that may
-//!    write belongs to it (Q4; Carsten, 2026-12-13, NOC-958), signs each space where its account may sign off by RFC 0008,
-//!    checked against its own copy of the space, and a space it does not
-//!    hold only for an agent of its own account, by the certificate the
-//!    request carries (pm, NOC-325); it names the others:
+//!    write belongs to it (Q4; Carsten, 2026-12-13, NOC-958), signs each
+//!    space where its account may sign off by RFC 0008, checked against
+//!    its own copy of the space, and a space it does not hold only for an
+//!    agent of its own account, by the certificate the request carries
+//!    (pm, NOC-325); it names the others:
 //!    [`SignOffs`], whose text is `ncdb-sign-off-1:` and unpadded
 //!    base64url of its layout.
 //! 3. [`Db::erase`] checks every sign-off against the space first, and
@@ -321,9 +322,9 @@ type Planned = (CoreSpaceId, Vec<([u8; 16], SignOff)>, bool);
 /// agent's proposal, carrying out the owner's NOC-326 Q4). A device signs
 /// a space it does not hold only for such a performer: its sign-off holds
 /// only where every member that may write belongs to the account, and
-/// makes the erasure provisional; the performer's `Db::erase` checks it before it writes.
-/// A sub-agent's certificate is signed by its parent, so it does not
-/// qualify.
+/// makes the erasure provisional; the performer's `Db::erase` checks it
+/// before it writes. A sub-agent's certificate is signed by its parent,
+/// so it does not qualify.
 fn own_agent(request: &ErasureRequest, account: &ed25519_dalek::SigningKey) -> bool {
     let account = account.verifying_key().to_bytes();
     request.certificate.as_ref().is_some_and(|certificate| {
