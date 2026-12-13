@@ -5,6 +5,14 @@
 // verifies with the platform's Web Crypto, Ed25519 and SHA-256, so the SDK
 // gains no runtime dependency and starts no worker. RFC 0003's vectors,
 // which the Rust SDK checks too, pin that both SDKs answer the same.
+//
+// Web Crypto's answer for a small-order public key differs by platform:
+// Node 22's accepts the neutral point with the signature (R = neutral
+// point, S = 0) for every message, Node 24's refuses it (NOC-937). So this
+// module refuses a recovery key or an account key that encodes one of the
+// eight small-order points itself, before it calls Web Crypto, as the Rust
+// SDK's `verify_strict` does: every encoding of one, a non-canonical y or a
+// set sign bit included.
 // Its file name is one lowercase word: the site's API reference links each
 // module by an anchor in lowercase, which a camelCase name would miss.
 //
@@ -28,6 +36,32 @@ const MAX_BYTES = 65_536;
 const MAX_NUMBER = BigInt(Number.MAX_SAFE_INTEGER);
 
 const HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * The y of every small-order point of Ed25519, little-endian, as libsodium's
+ * blocklist holds them: 0 (order 4), 1 (order 1), the two y of order 8,
+ * p - 1 (order 2), and p and p + 1, the non-canonical encodings of 0 and 1.
+ * A key's sign bit is masked off before it is compared, so both signs of
+ * each are refused. test/accountSignatureSmallOrder.test.ts derives the
+ * same points from the curve equation.
+ */
+const SMALL_ORDER = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+].map((y) =>
+  Uint8Array.from(y.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)),
+);
+
+/** Whether the 32 bytes `key` encode a small-order point, with either sign bit. */
+const smallOrder = (key: Uint8Array) =>
+  SMALL_ORDER.some((y) =>
+    y.every((b, i) => (i === 31 ? (key[i] as number) & 0x7f : key[i]) === b),
+  );
 
 /** Whether `context` is 1 to 64 characters from 0x21 to 0x7E. */
 const contextHolds = (context: string) =>
@@ -140,6 +174,7 @@ export const verifyAccountSignature = async (
   if (read === undefined) return null;
   const recoveryKey = hex(identity);
   if (!equal(read.recoveryKey, recoveryKey)) return null;
+  if (smallOrder(read.recoveryKey) || smallOrder(read.accountKey)) return null;
   const stated = await ed25519(
     recoveryKey,
     read.statementSignature,
