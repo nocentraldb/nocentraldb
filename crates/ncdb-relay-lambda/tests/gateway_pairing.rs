@@ -228,3 +228,21 @@ async fn a_lapsed_request_closes_for_the_followers_when_the_mailbox_is_next_read
     assert_eq!(kind(&live), "pairing-request");
     assert_eq!(bytes(field(&live, 3)), again);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lapsed_request_closes_for_a_follower_at_its_next_ping() {
+    let (addr, _dir) = serving_with(now).await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+    let (mut new, _) = Client::member(addr, NEW).await;
+    let (id, until) = post(&mut new, &request(1, 5), 1).await;
+    assert_eq!(kind(&phone.recv().await), "pairing-request");
+
+    // Nobody pairs again. The phone's connection is idle, so it pings
+    // within 5 minutes (RFC 0007, "Liveness"): the relay answers, then
+    // reads the mailbox it follows and tells it that the request lapsed.
+    NOW.store(until, Ordering::SeqCst);
+    phone.send(&message("ping", Some(2), &[])).await;
+    assert_eq!(phone.recv().await, message("pong", Some(2), &[]));
+    assert_closed(&phone.recv().await, &id, "lapsed");
+}
