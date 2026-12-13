@@ -75,6 +75,7 @@ mod relay_bound;
 mod relay_lost;
 mod relay_token;
 mod relay_url;
+mod remove_after_erasure;
 mod remove_member;
 mod removed;
 mod removed_joining;
