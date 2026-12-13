@@ -96,7 +96,7 @@ test("4. the browser guide keeps the causal version of a derived result", () => 
   );
   shows(
     text,
-    [".version([", ".compare(", '"unknown"', '"before"', '"concurrent"'],
+    [".version(", ".compare(", '"unknown"', '"before"', '"concurrent"'],
     ["packages/sdk/test/causal.test.ts"],
   );
   assert.match(text, /not the objects they link/);
