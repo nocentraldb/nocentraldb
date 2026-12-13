@@ -44,8 +44,9 @@ pub struct PersonKey {
     /// The accepted shred that erased it, the first in the order.
     pub shred: Option<ChangeId>,
     /// Whether that shred is provisional: the performer's own account
-    /// signed it off, in a space whose members all belonged to it (RFC
-    /// 0008, "A provisional erasure in a space with one account").
+    /// signed it off, in a space where every member that may write
+    /// belonged to it (RFC 0008, "A provisional erasure in a space with
+    /// one account").
     pub provisional: bool,
     /// The first accepted erasure decision that finalizes that shred.
     pub finalized: Option<ChangeId>,

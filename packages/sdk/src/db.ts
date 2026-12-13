@@ -461,7 +461,7 @@ export interface Db {
       readonly askAdmins: readonly Id[];
       readonly notice: import("./members.ts").Notice;
     }>;
-    /** On a device of another account, or of the performer's own where every member of a space belongs to it: signs off `request` with the account key in each space where the account may, checked against this copy, and names the others in `notSigned`. A database that holds no account key is refused with `notAllowed` (RFC 0009, "Erasing a person"). */
+    /** On a device of another account, or of the performer's own where every member of a space that may write belongs to it: signs off `request` with the account key in each space where the account may, checked against this copy, and names the others in `notSigned`. A database that holds no account key is refused with `notAllowed` (RFC 0009, "Erasing a person"). */
     signOff(request: import("./erase.ts").ErasureRequest): Promise<{
       readonly signOffs: import("./erase.ts").SignOffs;
       readonly notSigned: readonly Id[];

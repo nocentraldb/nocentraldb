@@ -27,7 +27,7 @@ const OWN_DEVICE: Who = 2;
 const SIGNER: Who = 4;
 
 /// The database of `who` of the second account, on the personal model.
-async fn of_second_account(who: Who, url: &str) -> Db {
+pub(super) async fn of_second_account(who: Who, url: &str) -> Db {
     let options = OpenOptions::new(&crate::personal_write_tests::lock())
         .in_memory()
         .relay(url);
@@ -42,7 +42,7 @@ async fn of_second_account(who: Who, url: &str) -> Db {
 }
 
 /// Adds `db`'s member to `space` with `role`, confirming its account.
-async fn add(space: &Space, db: &Db, role: Role) {
+pub(super) async fn add(space: &Space, db: &Db, role: Role) {
     let invitation = db.invitation().await;
     let options = AddMember {
         role,
@@ -53,7 +53,7 @@ async fn add(space: &Space, db: &Db, role: Role) {
 
 /// Writes the person Anna into `space`, the same person as `same_as`
 /// when it is given. Her object as `space` reads it.
-async fn anna(space: &Space, same_as: Option<Object>) -> Object {
+pub(super) async fn anna(space: &Space, same_as: Option<Object>) -> Object {
     let id = space
         .write(|tx| {
             tx.create_with(
