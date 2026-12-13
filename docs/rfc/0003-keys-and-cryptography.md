@@ -6,13 +6,13 @@ Which keys NoCentralDB uses, who holds them, and which audited primitives use th
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves. The file key and the sealed file of a stored file ([The file key](#the-file-key)) are not built yet.
+**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; the space-key backup's derivation and hybrid seal; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves. The file key and the sealed file of a stored file ([The file key](#the-file-key)) are not built yet.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0003: Keys and cryptography](https://github.com/nocentraldb/nocentraldb/discussions/126), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
 GENESIS.md reserves crypto, key handling and formats for the owner, and the owner decided everything this RFC says. It builds on the change of [RFC 0002](0002-change-and-log-format.md) and uses its terms without defining the bytes: a change's **header** is the part the relay can read, its **payload** the part only members can read, and a **control change** (kind 1) is a signed change whose body the relay reads because it needs it to check membership, serve key envelopes or delete a person-key record. Each choice below says why it was made and, where a reader would ask, which options were not taken.
 
-We do not design a new protocol or a new primitive. Every construction here is published, widely deployed and implemented by a maintained Rust crate. Our work is to combine them correctly and to say plainly where the combination stops protecting you.
+We do not design a new protocol or a new primitive. [Primitives](#primitives) names each construction, its crate and its audits. Our work is to combine them correctly and to say plainly where the combination stops protecting you.
 
 ## The ideas behind this RFC
 
@@ -25,7 +25,7 @@ You do not need to know cryptography to follow this RFC. These ideas carry it:
 - **Devices and the person behind them.** Each device and each agent has its own member key. A person's account key vouches for which member keys belong to that person, so a new device needs no new identity. A recovery code the person keeps restores the account when every device is lost.
 - **Deriving keys instead of storing more.** Where the design needs a key for one narrow purpose, it derives it from an existing key with a fixed recipe (HKDF), so that purposes never mix and nothing extra has to be stored.
 - **Erasing by destroying a key.** Personal fields are encrypted with a key of their own per person and space, the person key. Encrypted copies may sit on many devices and in backups. Once every member destroys that one small key, all those copies become unreadable, except where someone kept the key ([Shredding a person's key](#shredding-a-persons-key)). This is how erasure works.
-- **Proven building blocks only.** Every primitive here is published and widely used, and [Primitives](#primitives) names each one, with the audits it has had and the ones it lacks.
+- **Proven building blocks only.** [Primitives](#primitives) names each primitive, its crate, the audits it has had and the ones it lacks.
 
 The sections below define each key, who holds it and what it protects.
 
@@ -37,7 +37,7 @@ The sections below define each key, who holds it and what it protects.
 - Every person whose data is marked personal has a **person key** in each space that holds such data. It encrypts that person's personal fields. Destroying it is the erasure.
 - Every stored file, an original of up to 1 GiB that sits at the relay beside the log, has a **file key** of its own: 32 random bytes that seal it in chunks. The key travels inside the field's value, in the sealed payload of a change, so the relay never holds it.
 - A change is encrypted with the space key and then signed with the author's member key. The relay checks the signature and the membership; it never holds a key that decrypts anything.
-- The primitives are Ed25519 for signatures, HPKE (RFC 9180) with X25519 to wrap keys for a member, XChaCha20-Poly1305 to encrypt content, and HKDF-SHA256 to derive subkeys.
+- The primitives are Ed25519 for signatures, HPKE (RFC 9180) with X25519 to wrap keys for a member, XChaCha20-Poly1305 to encrypt content, and HKDF-SHA256 to derive subkeys. The space-key backup alone adds Argon2id, to derive its key from the recovery code, and HPKE with X-Wing, a hybrid of X25519 and ML-KEM-768, to seal it.
 - The SDK creates, stores, wraps, rotates and destroys all of these keys. A developer never sees key bytes.
 
 ## What this protects, and against whom
@@ -161,7 +161,7 @@ A key of its own for each file keeps the file apart from the space key's generat
 
 ## Primitives
 
-Each primitive is a published construction, used in widely deployed systems, with a maintained, pure-Rust crate that builds for `wasm32-unknown-unknown`. This RFC names the crates. The implementation pins every version, and the pin check in `pnpm gates` keeps them pinned. For content encryption and subkey derivation the versions are `chacha20poly1305 =0.11.0` and `hkdf =0.13.0`, with the same `sha2 =0.11.1` that computes change ids. The ChaCha20-Poly1305 cipher core the 2020 NCC Group review covered has not changed since, and security fixes land only in the current line; the pinned versions themselves have no audit of their own. The older line the review covered, `chacha20poly1305 0.10.1` and `hkdf 0.12`, was not taken: it is no longer maintained and brings a second `sha2`. Nor was libsodium through bindings, for the reason given for sealed boxes below.
+The table names each primitive's construction and crate, the audits it has had and whether the crate builds for `wasm32-unknown-unknown`. The space-key backup adds two, Argon2id and X-Wing ([Not post-quantum in v1](#not-post-quantum-in-v1)). X-Wing's IETF specification is not final yet, and CI is still to confirm that its pure-Rust crates build for `wasm32-unknown-unknown`. The implementation pins every version, and the pin check in `pnpm gates` keeps them pinned. For content encryption and subkey derivation the versions are `chacha20poly1305 =0.11.0` and `hkdf =0.13.0`, with the same `sha2 =0.11.1` that computes change ids. The ChaCha20-Poly1305 cipher core the 2020 NCC Group review covered has not changed since, and security fixes land only in the current line; the pinned versions themselves have no audit of their own. The older line the review covered, `chacha20poly1305 0.10.1` and `hkdf 0.12`, was not taken: it is no longer maintained and brings a second `sha2`. Nor was libsodium through bindings, for the reason given for sealed boxes below.
 
 | Purpose | Construction | Crate | Audit | `wasm32-unknown-unknown` |
 | --- | --- | --- | --- | --- |
@@ -170,6 +170,8 @@ Each primitive is a published construction, used in widely deployed systems, wit
 | Content encryption | XChaCha20-Poly1305: ChaCha20-Poly1305 (RFC 8439) with a 192-bit nonce through HChaCha20 | `chacha20poly1305` (RustCrypto) | NCC Group, 2020: no significant findings | Yes, pure Rust |
 | Subkey derivation | HKDF (RFC 5869) with SHA-256 | `hkdf`, `sha2` (RustCrypto) | No dedicated audit we know of; HKDF-SHA256 is also inside the HPKE suite above | Yes, pure Rust |
 | Hash H, for member ids and change ids | SHA-256 (FIPS 180-4), 32-byte output, always with a context string in front of the input | `sha2` (RustCrypto) | No dedicated audit we know of | Yes, pure Rust |
+| Key derivation from the recovery code, for the space-key backup | Argon2id (RFC 9106), t = 3, p = 4, m = 64 MiB, RFC 9106's second setting | `argon2` (RustCrypto) | None we know of | Yes |
+| Sealing the space-key backup | HPKE (RFC 9180), base mode, suite X-Wing (X25519 + ML-KEM-768), HKDF-SHA256, ChaCha20-Poly1305 | `hpke` with its `mlkem` feature, on RustCrypto's `x-wing` and `ml-kem` | None we know of for `x-wing` and `ml-kem`; `hpke` as above | Pure Rust, no C code; CI is still to confirm the build |
 | Randomness | The operating system's generator; `crypto.getRandomValues` in the browser | `getrandom`, with its `wasm_js` backend in the browser | Not applicable: it calls the platform | Yes, through the `wasm_js` backend |
 | Secret hygiene | Wipe key bytes from memory when dropped | `zeroize` | Not applicable | Yes |
 
@@ -179,6 +181,8 @@ Why each, and what was not taken:
 - **HPKE** is the IETF standard for encrypting to a public key, and it is the building block MLS uses. We use base mode and authenticate the sender with an Ed25519 signature on the whole envelope, instead of HPKE's auth mode, so that one signature scheme authenticates everything a member writes. The `info` input binds the envelope to the space id, the generation id and the recipient's member id (see [Formats of what keys sign and derive](#formats-of-what-keys-sign-and-derive)). The `hpke` crate has no paid audit, so we run the RFC 9180 test vectors in CI, and a paid audit of our combination before 1.0 is part of the decision; the same without the audit was not taken. Two other implementations were not taken. **`hpke-rs`** (Cryspen) has no clean audit record either; a 2026 paper reported bugs in it and its `libcrux` backend, which Cryspen says it fixed. It is a comparable choice with a larger dependency tree. **libsodium's sealed boxes** are audited, but libsodium is C, building it for `wasm32-unknown-unknown` alongside the Rust core is awkward, and sealed boxes are not an IETF standard.
 - **XChaCha20-Poly1305** takes a 192-bit nonce, so every member can pick a random nonce for every change without coordinating, and collisions are negligible however many members write under one key. It runs fast in software, which matters in WebAssembly, where there is no hardware AES. XChaCha is specified in an IRTF draft, not an RFC; it is HChaCha20 in front of the RFC 8439 construction and has been deployed in libsodium for years. **AES-256-GCM** was not taken: its 96-bit nonce allows only about 2³² random nonces per key before collisions become a real risk, which many writers per space can reach, and in WebAssembly it runs in slower, bitsliced software. **ChaCha20-Poly1305 with a 96-bit nonce** has the same nonce problem.
 - **SHA-256** is the one hash function H of suite 1, and it stays the hash for change ids and member ids in every later suite. A client that does not know a newer suite must still identify, deduplicate and attribute its changes, so RFC 0002's frame and change ids, and the member ids in the header, always use SHA-256; changing that hash would take a new frame version, not a new suite. Only the other primitives (signatures, key agreement, content encryption, subkey derivation) can change per suite. HKDF-SHA256 derives subkeys, and plain SHA-256 computes member ids here and change ids in RFC 0002. Each use puts its own context string in front of the input, so a hash computed for one purpose can never be mistaken for one computed for another. HKDF-SHA256 already sits inside the HPKE suite, so we add no second hash function: **BLAKE3 or SHA-3** for derivation would gain nothing over it.
+- **Argon2id** derives the space-key backup's key from the recovery code ([Space-key backup](#space-key-backup)). The recovery key derives with HKDF alone, because the relay holds no ciphertext under it; the backups are such ciphertext, at the relay and in its backups. Against them the code's 128 random bits are the bound, and Argon2id adds a constant factor on top. It is memory-hard, and RFC 9106's second setting is the one for devices with little memory, so it runs on a phone and in a browser's WebAssembly. RFC 9106's first setting, 2 GiB with t = 1, was not taken: too much memory for phones and browsers. Nor was HKDF alone, which is not memory-hard. The `argon2` crate has no audit we know of, and it was accepted with that.
+- **X-Wing** is the KEM of the one hybrid seal, the space-key backup's: X25519 combined with ML-KEM-768 as the IETF's CFRG specifies it, inside the HPKE construction the key envelope uses, with the key envelope's KDF and AEAD. An X-Wing private key is a 32-byte seed, so the backup key's private half derives from the recovery code and nothing else is stored. Two limits come with it: X-Wing's specification is not final yet, so a later version of it could change the bytes, and backups would then need a new format and a re-seal; and neither `x-wing` nor `ml-kem` has an audit that we know of. ML-KEM-768 alone was not taken: it is not hybrid, and if it turned out weak nothing would be left. Nor was `hpke-rs` with `libcrux`, a second HPKE implementation beside the one in use, whose path to WebAssembly is less proven, nor a combiner of X25519 and ML-KEM of our own, which is what X-Wing already specifies.
 - **Two member keys, not one.** Converting Ed25519 keys to X25519 instead of keeping two keys was not taken: one secret in two protocols, see [The member key](#the-member-key).
 - **The platform's own crypto** (WebCrypto, CryptoKit, Android Keystore) for the core's operations was not taken: the behaviour would then fork by platform, which principle 7 forbids. The platform keystores still protect our keys at rest (see [How the SDK hides keys](#how-the-sdk-hides-keys)).
 
@@ -188,7 +192,9 @@ Each space records a **suite id** that names this set of primitives. RFC 0002 ca
 
 ### Not post-quantum in v1
 
-v1 ships X25519 for key agreement, and a suite id is reserved for a hybrid suite later. X25519 does not resist a future quantum computer: someone who records ciphertext today, the relay's operators included, could read it once such a computer exists. The documentation says so plainly. A hybrid X25519 + ML-KEM key agreement from v1 was not taken, because the Rust implementations of ML-KEM are young.
+v1 ships X25519 for key agreement, and a suite id is reserved for a hybrid suite later. X25519 does not resist a future quantum computer: someone who records ciphertext today, the relay's operators included, could read it once such a computer exists. The documentation says so plainly. A hybrid X25519 + ML-KEM key agreement for the key envelopes from v1 was not taken, because the Rust implementations of ML-KEM are young.
+
+The space-key backup's seal is the one hybrid seal ([RFC 0010, "Backing up a space's keys"](0010-accounts.md#backing-up-a-spaces-keys)). Backups sit at the relay and in its backups for years, and they had no format yet, so they take hybrid wrapping from the start: each backed-up space key is sealed with HPKE and X-Wing ([Space-key backup](#space-key-backup)). It replaces X25519 in this seal only. The key envelopes stay on the v1 suite, and the suite id reserved for a hybrid suite is not used up by the backup. A backed-up space's key envelopes and changes stay as v1 seals them.
 
 ## How a member signs and encrypts a change
 
@@ -276,7 +282,7 @@ Whether destroying a key counts as erasure is for each data protection officer t
 
 ## Formats of what keys sign and derive
 
-[RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, and [RFC 0008](0008-membership.md) defines the control bodies that carry these structures. This section defines what a recovery key, an account key or a member key signs inside them, and what a space key derives and seals. It also defines what the account key derives, signs and seals for the account's pairing mailbox at the relay, which [RFC 0019](0019-pairing-through-the-relay.md) carries pairing through.
+[RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, [RFC 0008](0008-membership.md) defines the control bodies that carry these structures, and [RFC 0007](0007-relay.md#space-key-backups) the relay messages that carry the space-key backup. This section defines what a recovery key, an account key or a member key signs inside them, what a space key derives and seals, and what the recovery code derives and the backup key seals for the space-key backup. It also defines what the account key derives, signs and seals for the account's pairing mailbox at the relay, which [RFC 0019](0019-pairing-through-the-relay.md) carries pairing through.
 
 Every hash input below starts with a context string of its own, and every field after it has a fixed length, carries its length in front of it, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
 
@@ -332,6 +338,45 @@ recovery key seed = HKDF-SHA256(ikm = the recovery code's 128 bits (16 bytes), s
 ```
 
 The seed is the recovery key's Ed25519 secret. The recovery code encodes the 128 bits as twelve words from the BIP-39 English word list; BIP-39's step that stretches the words with PBKDF2 into a wallet seed is not used ([RFC 0010, "The recovery code"](0010-accounts.md#the-recovery-code)).
+
+### Space-key backup
+
+The space-key backup keeps a space readable with the recovery code alone ([RFC 0010, "Backing up a space's keys"](0010-accounts.md#backing-up-a-spaces-keys)). The recovery code derives the backup key, and each backed-up space key is sealed to it:
+
+```text
+backup secret = Argon2id(password = the recovery code's 128 bits (16 bytes),
+                         salt     = first 16 bytes of SHA-256("nocentraldb/space-backup-salt" || identity (32 bytes)),
+                         t = 3, m = 64 MiB, p = 4, output 32 bytes)                   (RFC 9106)
+backup seed   = HKDF-SHA256(ikm = backup secret, salt = none,
+                            info = "nocentraldb/space-backup-key")                      32 bytes
+backup key    = the X-Wing key pair whose private key is the backup seed;
+                its public key is 1,216 bytes
+
+space-key backup (CBOR map, canonical)
+├── 1 space id      16 bytes
+├── 2 identity      32 bytes, the recovery key of the account it is for
+├── 3 keys          array, one per head: {1 generation id (8 bytes), 2 sealed key (1,168 bytes)}
+├── 4 writer        32 bytes, the member id of the device that wrote it
+└── 5 signature     64 bytes: the writer's member signing key signs
+                    H("nocentraldb/space-backup" || canonical map of keys 1 to 4)
+
+sealed key: the 32-byte space key of that generation, sealed with HPKE in base mode,
+            suite X-Wing / HKDF-SHA256 / ChaCha20-Poly1305, to the backup key, with
+            info = "nocentraldb/space-backup" || space id (16 bytes) ||
+                   generation id (8 bytes, big-endian) || identity (32 bytes)
+            bytes: the X-Wing encapsulated key (1,120 bytes) first, then the
+                   ciphertext of the space key and its tag (48 bytes)
+```
+
+**The salt** derives from the identity, so every device and every recovery computes it and nothing is stored. A random salt kept at the relay was not taken: more state, and two devices that opt in at once could draw two.
+
+**The backup seed** is the X-Wing private key, and the public key follows from it, so only the code holds the secret half. The public key reaches the account's other devices through the account space ([RFC 0010, "Opting a space in"](0010-accounts.md#opting-a-space-in)).
+
+**The signature** follows this section's rule: a context string of its own and a canonical map, as the account key statement does. An unsigned backup was not taken: the relay could not check who wrote it.
+
+**The `info`** binds each sealed key to its space, its generation and the account, as the [key envelope](#key-envelope)'s `info` binds space, generation and recipient. The generation id is RFC 0008's 64-bit id. One backup holds every head's key; one backup per head was not taken: more items, nothing gained.
+
+**The bytes of a sealed key** come in the order in which HPKE's single-shot seal returns them, the order RFC 0019 uses for its sealed pairing request: one convention across the project. A sealed key is 1,168 bytes: the 1,120-byte encapsulation, the 32-byte space key and the 16-byte tag.
 
 ### Pairing answer
 
@@ -676,7 +721,7 @@ Not taken:
 
 ## Agreement with GENESIS.md and RFC 0001
 
-This RFC follows GENESIS.md and RFC 0001: the relay holds no keys and checks only signatures and membership; every reader, a cloud agent included, is a member with its own key; a sub-agent gets an ad-hoc space; work orders that cannot be undone need a second account; shredding leaves signatures intact; the SDK manages keys; and only audited, widely used primitives are combined.
+This RFC follows GENESIS.md and RFC 0001: the relay holds no keys and checks only signatures and membership; every reader, a cloud agent included, is a member with its own key; a sub-agent gets an ad-hoc space; work orders that cannot be undone need a second account; shredding leaves signatures intact; the SDK manages keys; and primitives are combined, not invented. [Primitives](#primitives) gives each crate's audit, or that it has none we know of; for the space-key backup, the owner accepted `argon2`, `x-wing` and `ml-kem` without one.
 
 It makes them more precise in these points:
 
