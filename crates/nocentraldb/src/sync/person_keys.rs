@@ -79,14 +79,26 @@ pub(crate) fn put_one(
     }
 }
 
-/// [`hold`]s a record of `space` that the relay served, which no relay
-/// confirmed this member wrote.
+/// [`hold`]s a record of `space` that the relay served, unless a shred
+/// erases its key and this member does not hold it already: once a
+/// person's key is shredded, nobody may recognize that person again, so a
+/// relay that still serves the record, such as one not upgraded, gives
+/// the key to no one (NOC-962). A member that holds the key keeps it, as
+/// every member does until a finalize.
 pub(crate) fn fetched(
     view: &mut View,
     state: &mut SpaceState,
     space: SpaceId,
     record: &Record,
 ) -> Result<Outcome, ncdb_core::view::Error> {
+    let erased = state
+        .checks
+        .resolved()
+        .person_key(record.person_key)
+        .is_some_and(|key| key.erased());
+    if erased && !state.person_keys.contains_key(&record.person_key) {
+        return Ok(Outcome::Ignored);
+    }
     hold(view, state, space, record, false)
 }
 
