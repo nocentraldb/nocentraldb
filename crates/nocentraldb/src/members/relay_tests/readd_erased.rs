@@ -115,13 +115,11 @@ fn holds_the_erased_key(db: &Db, performer: &Db, space: &crate::space::Space) ->
         .is_some_and(|state| erased.iter().any(|id| state.person_keys.contains_key(id)))
 }
 
-/// A member added back during the 7 days is served no record of the erased
-/// person's key, so it never holds it; after a take-back the person is no
-/// longer erased, and it fetches the key like any other (NOC-962). Anna is
-/// written after the helper's removal, so the helper never held her key.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_take_back() {
-    let relay = LocalRelay::start().await;
+/// A space of one account where the helper was a writer and is added back
+/// during a provisional erasure of Anna, who was written after the helper's
+/// removal, so the helper never held her key; the helper holds the fresh
+/// generation. Returns the performer, the helper, the space and the shred.
+async fn added_back(relay: &LocalRelay) -> (Db, Db, crate::space::Space, crate::ChangeId) {
     let lock_json = crate::personal_write_tests::lock();
     let performer = open_with(PERFORMER, &relay.url(), &lock_json).await;
     let helper = helper(&relay.url()).await;
@@ -153,7 +151,6 @@ async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_
     let erased = performer.erase(&request, &signed.sign_offs).await.unwrap();
     assert!(erased.shreds[0].provisional, "the space has one account");
     synced(&performer).await;
-
     space
         .members()
         .add(&invitation, writer(&invitation))
@@ -172,6 +169,16 @@ async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_
             .is_some_and(|state| state.checks.space_key(fresh).is_some())
     })
     .await;
+    (performer, helper, space, erased.shreds[0].shred)
+}
+
+/// A member added back during the 7 days is served no record of the erased
+/// person's key, so it never holds it; after a take-back the person is no
+/// longer erased, and it fetches the key like any other (NOC-962).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_take_back() {
+    let relay = LocalRelay::start().await;
+    let (performer, helper, space, shred) = added_back(&relay).await;
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     assert!(
         !holds_the_erased_key(&helper, &performer, &space),
@@ -184,15 +191,48 @@ async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_
         "an erased key is not missing"
     );
 
-    space
-        .erasures()
-        .take_back(erased.shreds[0].shred)
-        .await
-        .unwrap();
+    space.erasures().take_back(shred).await.unwrap();
     synced(&performer).await;
 
     eventually("the helper fetches the key after the take-back", || {
         holds_the_erased_key(&helper, &performer, &space)
     })
     .await;
+}
+
+/// A relay that still served the record of an erased key, such as one that
+/// was not upgraded, changes nothing: a member that does not hold the key
+/// takes no fetched record of it (NOC-962).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetched_record_of_an_erased_key_is_not_taken() {
+    let relay = LocalRelay::start().await;
+    let (performer, helper, space, _) = added_back(&relay).await;
+    let served = relay.person_keys(space.id().0).await;
+    let record = served
+        .iter()
+        .find(|record| {
+            lock(&performer.inner).spaces[&space.id().0]
+                .checks
+                .resolved()
+                .person_key(record.id.0)
+                .is_some_and(|key| key.erased())
+        })
+        .expect("the relay keeps the erased key's record");
+    let record = crate::sync::Record {
+        person_key: record.id.0,
+        generation: record.generation,
+        writer: record.writer.0,
+        wrapped: record.wrapped.clone(),
+        signature: record.signature.as_slice().try_into().unwrap(),
+    };
+
+    let outcome = {
+        let mut inner = lock(&helper.inner);
+        let crate::db::Inner { view, spaces, .. } = &mut *inner;
+        let state = spaces.get_mut(&space.id().0).unwrap();
+        crate::sync::person_keys::fetched(view, state, space.id().0, &record).unwrap()
+    };
+
+    assert_eq!(outcome, crate::sync::person_keys::Outcome::Ignored);
+    assert!(!holds_the_erased_key(&helper, &performer, &space));
 }
