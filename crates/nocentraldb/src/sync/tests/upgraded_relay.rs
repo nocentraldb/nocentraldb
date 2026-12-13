@@ -48,3 +48,45 @@ async fn a_change_refused_with_unsupported_suite_reaches_the_relay_once_it_is_up
         "the change reached the relay"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_epoch_learned_from_epoch_changed_pushes_again_what_an_unsupported_suite_refused() {
+    // The relay refuses every change it is pushed, then answers the
+    // subscription with `epoch_changed`: it was restored, and upgraded,
+    // while the member was connected.
+    let old = FakeRelay::start(Trouble::RejectThenEpochChanged("unsupported_suite")).await;
+    let upgraded = LocalRelay::start().await;
+    upgraded.proxy.lead_to(old.addr);
+    let db = open(ME, &upgraded.url()).await;
+    let space = db.spaces().create().await.unwrap();
+    let written = space
+        .write(|tx| {
+            tx.create("tasks", [("title", Value::from("a new suite"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    eventually("the old relay refused every change", || {
+        db.sync().current().refused > 0
+    })
+    .await;
+    eventually("epoch_changed ended the connection", || {
+        old.connections() > 1
+    })
+    .await;
+
+    // The proxy cuts nothing: the member connects again because of
+    // `epoch_changed`, and one of its next connections reaches the
+    // upgraded relay.
+    upgraded.proxy.lead_to(upgraded.addr);
+    eventually("no change stays refused", || {
+        db.sync().current().refused == 0
+    })
+    .await;
+    synced(&db).await;
+    let log = upgraded.log(space.id().0).await;
+    assert!(
+        log.contains(&written.change.0),
+        "the change reached the relay"
+    );
+}
