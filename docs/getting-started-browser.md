@@ -251,7 +251,7 @@ A later page load finds the space in `db.spaces.list()` and opens it with `db.sp
 
 ### A small file in a field
 
-`nc.file({ inline: true })` declares a field that holds one file of at most 256 KiB, such as a preview, a thumbnail or an icon. The file is in the space's log, so every member holds it and reads it offline. It merges as a basic value, so the last writer wins, and no index can use it ([RFC 0022, "The inline file"](rfc/0022-files-and-images.md#the-inline-file)). This model, in `apps/my-tasks/images.ts`, links an image to a task; an app with it builds its lock as in step 2:
+`nc.file({ inline: true })` declares a field that holds one file of at most 256 KiB, such as a preview, a thumbnail or an icon. The file is in the space's log, so every member holds it and reads it offline. It merges as a basic value, so the last writer wins, and no index can use it ([RFC 0022, "The inline file"](rfc/0022-files-and-images.md#the-inline-file)). This model shows the field on its own, with images that link to tasks; in your app, the collection goes into `model.ts`, and you build the lock again as in step 2:
 
 ```ts images.ts
 import { nc } from "@nocentraldb/sdk";
@@ -848,7 +848,7 @@ project.status.subscribe((status) => {
 
 ## 17. Tell whether a derived result is still current
 
-An app or an agent that derives a result from objects, such as a summary of a few tasks, can tell later whether the result still covers every change of its inputs. It takes the causal version of the inputs, stores it with the result, and later compares it with the version the inputs have then ([RFC 0009, "The causal version of objects"](rfc/0009-sdk-api.md#the-causal-version-of-objects)). This model, in `apps/my-tasks/summaries.ts`, keeps the version as text; an app with it builds its lock as in step 2:
+An app or an agent that derives a result from objects, such as a summary of a few tasks, can tell later whether the result still covers every change of its inputs. It takes the causal version of the inputs, stores it with the result, and later compares it with the version the inputs have then ([RFC 0009, "The causal version of objects"](rfc/0009-sdk-api.md#the-causal-version-of-objects)). The version is text. This model shows a collection that keeps it on its own; in your app, the collection goes into `model.ts`, and you build the lock again as in step 2:
 
 ```ts summaries.ts
 import { nc } from "@nocentraldb/sdk";
@@ -887,7 +887,7 @@ if (stored?.covers) {
 }
 ```
 
-`compare` answers `"before"` when the inputs have changes the stored version misses, `"after"` the other way round, `"equal"` when both name the same changes, and `"concurrent"` when each misses changes of the other, such as two summaries written on two devices. It answers `"unknown"` when this copy does not yet hold, or cannot read yet, a change one of the versions names; compare again after a sync, never a wrong order. A version covers the objects named, not the objects they link, and only the changes this copy has folded. A change this copy holds but cannot read yet, because a newer SDK wrote it or it waits for its key, counts as not received, so two copies can give different versions of the same changes for a while: compare versions with `compare`, not by their text. A version of another space is refused with `invalidValue`. Each call walks the space's log. In Rust, `Space::version` gives a `Version` and `Space::compare` an `Order`. `packages/sdk/test/causal.test.ts` covers the calls.
+`compare` answers `"before"` when the inputs have changes the stored version misses, `"after"` the other way round, `"equal"` when both name the same changes, and `"concurrent"` when each misses changes of the other. It answers `"unknown"`, never a wrong order, when this copy does not yet hold, or cannot read yet, a change one of the versions names; compare again after a sync. A version covers the objects named, not the objects they link, and only the changes this copy has folded. A change this copy holds but cannot read yet, because a newer SDK wrote it or it waits for its key, counts as not received, so two copies can give different versions of the same changes for a while: compare versions with `compare`, not by their text. A version of another space is refused with `invalidValue`. Each call walks the space's log. In Rust, `Space::version` gives a `Version` and `Space::compare` an `Order`. `packages/sdk/test/causal.test.ts` covers the calls.
 
 ## What the browser SDK does not do yet
 

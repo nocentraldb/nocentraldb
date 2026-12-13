@@ -240,7 +240,7 @@ The agent reads that project and nothing else of the account. To share with peop
 
 ## Prove to your backend that the app acts for the account
 
-Your backend knows a user by their account's identity, as [Keep a directory](#keep-a-directory) stores it. To let an app log in as that user, or let an agent fetch a token for them, the backend asks the app to sign a challenge with the account key and checks the signature against the identity. The app names a context, 1 to 64 printable ASCII characters other than the space, such as `"example.com/login"`, and the bytes it signs are at most 64 KiB ([RFC 0009, "Accounts and devices"](rfc/0009-sdk-api.md#accounts-and-devices)):
+Your backend knows a user by their account's identity, as [Keep a directory](#keep-a-directory) stores it. To let an app log in as that user, the backend asks the app to sign a challenge with the account key and checks the signature against the identity. The app names a context, 1 to 64 printable ASCII characters other than the space, such as `"example.com/login"`, and the bytes it signs are at most 64 KiB ([RFC 0009, "Accounts and devices"](rfc/0009-sdk-api.md#accounts-and-devices)):
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -287,7 +287,7 @@ What the signature proves, and what it does not:
 - **One context.** A signature never verifies under another context, nor as a NoCentralDB record, so a signature your app asked for one purpose serves no other.
 - **A replaced account key still verifies.** After a lost device is removed, the account has a new account key, and a signature by the old one still verifies, with its lower number. A backend that keeps the highest number it has seen for each identity, as `login` above does, refuses it.
 
-`packages/sdk/test/accountSignature.test.ts` signs and verifies in the TypeScript SDK, and `crates/nocentraldb/tests/account_signature.rs` in the Rust SDK, the cases above included.
+`crates/nocentraldb/tests/account_signature.rs` signs and verifies with the Rust SDK, another context, the limits and `notAllowed` included. `packages/sdk/test/accountSignature.test.ts` and `crates/nocentraldb/tests/account_signature_vectors.rs` check both SDKs against the same vectors, `docs/rfc/vectors/account-signature/`, a signature by a later account key among them.
 
 ## Show an agent's sub-agents
 
