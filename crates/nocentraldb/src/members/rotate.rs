@@ -16,7 +16,8 @@
 //!
 //! The rotation then re-wraps every live person key of the space under the
 //! fresh generation (RFC 0003, "Removing a member and rotating the space
-//! key", step 3; NOC-206 part 3): a person-key entry after the envelopes,
+//! key", step 3; NOC-206 part 3), every one that no shred destroyed or
+//! erases (NOC-962): a person-key entry after the envelopes,
 //! which repeats the key's commitment and announces the new record by
 //! generation and hash, and the record itself, signed by the author, which
 //! the batch collects for syncing to put. The relay's record of the person
@@ -65,13 +66,16 @@ pub(crate) fn rotatable(state: &SpaceState) -> Result<(), Error> {
 }
 
 /// The live person keys of `state`'s space, by id, with their commitment:
-/// those an accepted entry created and no shred destroyed.
+/// those an accepted entry created, no shred destroyed and no shred erases.
+/// A provisionally shredded key is not passed to the new generation, since
+/// nobody may recognize an erased person again; after a take-back it is
+/// live again (Carsten, 2026-12-13, NOC-962).
 fn live(state: &SpaceState) -> impl Iterator<Item = ([u8; 16], [u8; 32])> + '_ {
     state
         .checks
         .resolved()
         .person_keys()
-        .filter(|(_, key)| !key.destroyed())
+        .filter(|(_, key)| !key.destroyed() && !key.erased())
         .filter_map(|(id, key)| key.commitment.map(|commitment| (id, commitment)))
 }
 
