@@ -56,11 +56,13 @@ export const FORMAT_FILES = [
   // The change id, a hash over the frame version and the header's bytes.
   "crates/ncdb-core/src/ids.rs",
   // The key envelope, the sealed change and its padding, the person-key
-  // record's wrapped bytes, the sealed personal value, the recovery code.
+  // record's wrapped bytes, the sealed personal value, the sealed file of a
+  // stored file and its file id, the recovery code.
   "crates/ncdb-core/src/envelope.rs",
   "crates/ncdb-core/src/seal.rs",
   "crates/ncdb-core/src/membership/person_key_wrap.rs",
   "crates/ncdb-core/src/personal.rs",
+  "crates/ncdb-core/src/sealed_file.rs",
   "crates/ncdb-core/src/recovery.rs",
   "crates/ncdb-core/src/recovery/bip39-english.txt",
   // A fingerprint shown as words, which two devices show and compare.
