@@ -79,6 +79,17 @@ pub(crate) fn put_one(
     }
 }
 
+/// [`hold`]s a record of `space` that the relay served, which no relay
+/// confirmed this member wrote.
+pub(crate) fn fetched(
+    view: &mut View,
+    state: &mut SpaceState,
+    space: SpaceId,
+    record: &Record,
+) -> Result<Outcome, ncdb_core::view::Error> {
+    hold(view, state, space, record, false)
+}
+
 /// [`accept`]s `record` of `space`, and keeps it in the device's database
 /// when the member holds its key (NOC-547): waiting to be put to a relay
 /// when `waiting`, as a record this member wrote does until a relay took
