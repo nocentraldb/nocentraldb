@@ -74,9 +74,8 @@ impl Object {
     /// The fields that hold a choice option the reader's lock does not
     /// list, each with the option kept as written beside the known values,
     /// for the TypeScript SDK's bridge, which reads it as `nc.Unknown`
-    /// (RFC 0005, "Types for the app"). The Rust SDK names no form for it
-    /// yet, so [`Object::get`] reads such a choice as unset and leaves the
-    /// option out of a set.
+    /// (RFC 0005, "Types for the app"), as [`Object::get`] reads it as a
+    /// [`crate::Choice`].
     #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn unknown(&self) -> &BTreeMap<String, Value> {
         &self.unknown
@@ -129,7 +128,11 @@ impl Object {
 
     /// The value of the field `name`, as `T`, or `None` when the field is
     /// unset. A field the collection does not have fails with `NotFound`,
-    /// a value that is no `T` with `InvalidValue`.
+    /// a value that is no `T` with `InvalidValue`. A choice that holds an
+    /// option the reader's lock does not list reads as
+    /// `Choice::Unknown` as a [`crate::Choice`], and as unset as a `&str`;
+    /// a set of choices holds it among its elements as a `Vec<Choice>`,
+    /// and leaves it out as a `&[Value]` (NOC-943).
     pub fn get<'a, T>(&'a self, name: &str) -> Result<Option<T>, Error>
     where
         T: TryFrom<&'a Value, Error = Error>,
@@ -139,8 +142,17 @@ impl Object {
                 ErrorCode::NotFound,
                 crate::texts::error::no_such_field_of_object(name),
             )),
-            Some(None) => Ok(None),
-            Some(Some(value)) => T::try_from(value).map(Some),
+            Some(known) => {
+                // A choice, or a set of choices, that holds an option the
+                // lock does not list reads as it was written where `T`
+                // reads such an option, as `Choice` does, and otherwise as
+                // its known values (NOC-943).
+                let unknown = self.unknown.get(name).map(T::try_from);
+                if let Some(Ok(read)) = unknown {
+                    return Ok(Some(read));
+                }
+                known.as_ref().map(T::try_from).transpose()
+            }
         }
     }
 

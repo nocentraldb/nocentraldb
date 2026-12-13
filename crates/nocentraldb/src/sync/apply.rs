@@ -83,7 +83,9 @@ pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
 /// `unknown_space` or `not_member`, in a space `welcome` names or, after
 /// a new epoch, in any space, are pushed again (NOC-818); those it refused
 /// with `unsupported_suite`, in any space, are pushed again on each
-/// `welcome`, which may come from an upgraded relay (NOC-844).
+/// `welcome`, which may come from an upgraded relay (NOC-844). In a new
+/// epoch the member also puts its person-key records again
+/// (`person_keys::again`; NOC-841).
 pub(super) fn welcome(
     inner: &mut Inner,
     epoch: [u8; 16],
@@ -122,6 +124,9 @@ pub(super) fn welcome(
     let held: Vec<SpaceId> = inner.spaces.keys().copied().collect();
     for space in held {
         again::connected(inner, space)?;
+    }
+    if known != Some(epoch) {
+        super::person_keys::again(inner)?;
     }
     Ok(())
 }

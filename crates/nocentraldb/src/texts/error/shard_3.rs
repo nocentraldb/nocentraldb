@@ -31,6 +31,13 @@ pub(crate) fn move_plugin_later(id: impl std::fmt::Display, name: impl std::fmt:
     format!("the object {id} has a value in the plugin field {name}, and a plugin's value cannot be moved yet")
 }
 
+/// `removalOverdue` (removalOverdue): Account::remove_member
+/// (db.account.removeMember) that still cannot take a newer account key 2
+/// minutes after it first refused the member with accountKeyNotTaken on this
+/// open database.
+pub(crate) const REMOVAL_OVERDUE: &str =
+    "the member is not removed yet: for 2 minutes this device could not take the account's newer account key; tell the user";
+
 /// `rotationMissingGeneration` (invalidValue): A removal, or an add after a
 /// rotation, when this member lacks a key generation the rotation must chain;
 /// it works once an envelope for it arrives.

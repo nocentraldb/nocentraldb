@@ -77,6 +77,14 @@ fn open() -> MutexGuard<'static, BTreeMap<PathBuf, usize>> {
 /// A database's directory held open until this is dropped.
 pub(crate) struct Held(PathBuf);
 
+#[cfg(test)]
+impl Held {
+    /// The directory, canonical.
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 impl Drop for Held {
     fn drop(&mut self) {
         let mut open = open();

@@ -121,6 +121,47 @@ pub(crate) fn put_done(
     view.person_key_records_put(space, &stored)
 }
 
+/// Makes the records this member wrote wait to be put again, and hands
+/// them to syncing: the relay's epoch changed, and a relay that lost
+/// everything holds none of them (RFC 0007, "Restores and the relay
+/// epoch"; NOC-841). The relay keeps one record per person key and
+/// refuses a request with a record that does not descend from the stored
+/// one, so for each person key only the member's newest kept record goes
+/// again: one from whose generation no other kept record of that key
+/// descends. A shred has already removed the records of the key it
+/// destroyed.
+pub(crate) fn again(inner: &mut Inner) -> Result<(), ncdb_core::view::Error> {
+    let me = inner.member.key().id().0;
+    let Inner {
+        view, spaces, sync, ..
+    } = inner;
+    for (&space, state) in spaces.iter() {
+        let kept = view.person_key_records(space)?;
+        let resolved = state.checks.resolved();
+        let chosen: Vec<PersonKeyRecord> = kept
+            .iter()
+            .filter(|record| record.writer == me)
+            .filter(|record| {
+                !kept.iter().any(|other| {
+                    other.person_key == record.person_key
+                        && other.generation != record.generation
+                        && resolved.descends(other.generation, record.generation)
+                })
+            })
+            .cloned()
+            .collect();
+        if chosen.is_empty() {
+            continue;
+        }
+        view.person_key_records_wait_again(space, &chosen)?;
+        if let Some(sync) = sync.as_mut() {
+            let puts = sync.puts.entry(space).or_default();
+            puts.extend(chosen.into_iter().map(from_stored));
+        }
+    }
+    Ok(())
+}
+
 /// Holds again each person key of `space` whose record the device kept,
 /// when the record still holds ([`accept`]), as a reopened database does
 /// (NOC-547), and opens the space's personal fields with them. The record

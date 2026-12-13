@@ -282,7 +282,7 @@ Whether destroying a key counts as erasure is for each data protection officer t
 
 ## Formats of what keys sign and derive
 
-[RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, [RFC 0008](0008-membership.md) defines the control bodies that carry these structures, and [RFC 0007](0007-relay.md#space-key-backups) the relay messages that carry the space-key backup. This section defines what a recovery key, an account key or a member key signs inside them, what a space key derives and seals, and what the recovery code derives and the backup key seals for the space-key backup.
+[RFC 0002](0002-change-and-log-format.md) defines the bytes of a change, [RFC 0008](0008-membership.md) defines the control bodies that carry these structures, and [RFC 0007](0007-relay.md#space-key-backups) the relay messages that carry the space-key backup. This section defines what a recovery key, an account key or a member key signs inside them, what a space key derives and seals, and what the recovery code derives and the backup key seals for the space-key backup. It also defines what the account key derives, signs and seals for the account's pairing mailbox at the relay, which [RFC 0019](0019-pairing-through-the-relay.md) carries pairing through.
 
 Every hash input below starts with a context string of its own, and every field after it has a fixed length, carries its length in front of it, or is canonical CBOR (RFC 0002), so no two inputs can be read as the same bytes. Ed25519 then signs the 32-byte hash. Ed25519 could sign the input directly; hashing it first keeps every signed message one length and matches RFC 0007's relay challenge.
 
@@ -382,6 +382,57 @@ sealed key: the 32-byte space key of that generation, sealed with HPKE in base m
 
 When a device joins an account, the answer carries the account key sealed with HPKE to the new device's X25519 key: the construction of the [key envelope](#key-envelope), under its own `info` label, `"nocentraldb/account-key"`. The `info` input is that label alone: no space id, generation or recipient member id follows it, because an account key belongs to no space and is sealed to one device's key. The HPKE plaintext is the 32-byte Ed25519 secret seed of the account key. A label of its own keeps an account key from ever being opened as a space key ([RFC 0010, "Adding a device or an agent to an account"](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)).
 
+When the answer goes through the pairing mailbox, the whole answer is sealed once more to the new device, around this seal ([Pairing request and answer](#pairing-request-and-answer)).
+
+### Pairing mailbox key
+
+Every device of an account derives the same X25519 key pair from the account key, the account's **mailbox key**, to which a new device seals its pairing request ([RFC 0019, "The mailbox key"](0019-pairing-through-the-relay.md#the-mailbox-key)):
+
+```text
+mailbox seed   = HKDF-SHA256(ikm = the account key's 32-byte Ed25519 seed, salt = none,
+                             info = "nocentraldb/pairing-mailbox-key")                    32 bytes
+mailbox key    = DeriveKeyPair(mailbox seed) of the HPKE KEM DHKEM(X25519, HKDF-SHA256)
+                 (RFC 9180, section 7.1.3)
+```
+
+The key is derived, not converted: using one secret as an Ed25519 key and an X25519 key was not taken ([The member key](#the-member-key)), and an HKDF output under a context of its own is an independent key, as the [recovery key](#recovery-key) is derived from the recovery code. A new account key gives a new mailbox key.
+
+### Mailbox record
+
+The account key signs the mailbox key, so that a new device that knows only the account's identity can check it:
+
+```text
+mailbox record (CBOR map, canonical)
+├── 1 statement     map, the account key statement that names the account key and its number
+├── 2 mailbox key   32 bytes, the mailbox key's X25519 public key
+└── 3 signature     64 bytes: the account key that key 1 names signs
+                    H("nocentraldb/pairing-mailbox" || canonical map of keys 1 and 2)
+```
+
+An Ed25519 signature is deterministic, so every device of the account writes the same bytes for the same account key. A new device checks the statement against the identity, then the signature against the account key the statement names, and refuses the record otherwise.
+
+### Pairing request and answer
+
+A **pairing request** is the new device's [invitation](#invitation), version 2 or, for a database that links its own account, version 1, sealed to the mailbox key. A **pairing answer through the mailbox** is RFC 0010's pairing answer, sealed to the new device's agreement key, which its invitation carries. Both use HPKE in base mode with the suite of the [key envelope](#key-envelope), and pad their plaintext so that every request and every answer has one size. The request:
+
+```text
+plaintext  = invitation length (2 bytes, big-endian) || invitation bytes || zero bytes up to 269 bytes
+info       = "nocentraldb/pairing-request" || recovery key (32 bytes) || statement number (8 bytes, big-endian)
+aad        = empty
+sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (285 bytes)                   317 bytes
+```
+
+The answer:
+
+```text
+plaintext  = answer length (2 bytes, big-endian) || answer bytes || zero bytes up to 350 bytes
+info       = "nocentraldb/pairing-answer" || recovery key (32 bytes) || new device's member id (32 bytes)
+aad        = empty
+sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (366 bytes)                   398 bytes
+```
+
+The request's `info` binds it to the account and to the mailbox key it was sealed to; the answer's binds it to the account and to the new device's member id. A reader refuses a request or an answer whose length field points past its padded plaintext, or whose padding holds a byte that is not zero, as one that does not open. For a device, the account key inside the answer stays sealed under the label `"nocentraldb/account-key"` ([Pairing answer](#pairing-answer)). [RFC 0019, "The request and the answer"](0019-pairing-through-the-relay.md#the-request-and-the-answer) says what the account's devices and the new device check once they open them. Test vectors of RFC 0019 pin the mailbox key, the record and both seals.
+
 ### Account fingerprint
 
 ```text
@@ -389,6 +440,8 @@ account fingerprint = SHA-256("nocentraldb/account-fingerprint" || recovery key 
 ```
 
 People compare it as 60 digits in twelve blocks of five: the 32-byte hash read as one big-endian number, taken modulo 10^60 ([RFC 0010, "The fingerprint"](0010-accounts.md#the-fingerprint)). It is the recovery key's, so it stays the same when the account key changes. For an account whose certificates carry no statement yet, such as one a database drew before RFC 0010 was built, both SDKs compute it the same way over the account key in place of the recovery key.
+
+Every fingerprint, the account's and a member's, also shows as **32 words**, one per byte of the 32-byte hash, in the order of its bytes, from the PGP word list: a byte at an even offset takes its word from the list's two-syllable words, a byte at an odd offset from its three-syllable words. They are shown in eight blocks of four, with the list's own capitals ([RFC 0019, "The fingerprint as words"](0019-pairing-through-the-relay.md#r2-the-fingerprint-as-words)). The words carry all 256 bits, where the 60 digits carry about 199; they are a second way to show the same hash, not a shorter one. The list is committed with its SHA-256 under `docs/rfc/vectors/0019/`, and both SDKs read the same 512 words.
 
 ### Invitation
 

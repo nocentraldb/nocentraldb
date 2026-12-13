@@ -12,7 +12,8 @@
 //! and whether the record waits to be put to a relay: a record this member
 //! wrote waits until a relay took it, also across a reopen, so a record
 //! written without a relay, or while it was out of reach, reaches the
-//! relay once the device connects. Like `shreds_held`, it lives in the member's SQLite file
+//! relay once the device connects, and waits again when the relay's epoch
+//! changes, since the relay may have lost it (NOC-841). Like `shreds_held`, it lives in the member's SQLite file
 //! beside the view but is no part of it: no fold computes it, so neither
 //! folding the log again nor a rebuild touches it. A shred removes the
 //! records of the key it destroys (RFC 0008, "A shred is final when
@@ -116,6 +117,26 @@ impl View {
                 .map_err(|_| Error::Corrupt(texts::UNREADABLE_PERSON_KEY_RECORD))?;
             self.conn.execute(
                 "UPDATE person_key_records SET waiting = 0
+                 WHERE space_id = ?1 AND person_key_id = ?2 AND generation = ?3 AND writer = ?4",
+                params![space.0, record.person_key, generation, record.writer],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Makes the kept `records` of `space` wait to be put to a relay again:
+    /// a relay in a new epoch may have lost them (RFC 0007, "Restores and
+    /// the relay epoch"; NOC-841).
+    pub fn person_key_records_wait_again(
+        &mut self,
+        space: SpaceId,
+        records: &[PersonKeyRecord],
+    ) -> Result<(), Error> {
+        for record in records {
+            let generation = i64::try_from(record.generation)
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_PERSON_KEY_RECORD))?;
+            self.conn.execute(
+                "UPDATE person_key_records SET waiting = 1
                  WHERE space_id = ?1 AND person_key_id = ?2 AND generation = ?3 AND writer = ?4",
                 params![space.0, record.person_key, generation, record.writer],
             )?;

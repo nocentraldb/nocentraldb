@@ -93,6 +93,9 @@ pub(crate) struct Inner {
     /// Whether the database joins an account another device created: it
     /// then creates no account space (`crate::account`).
     pub(crate) joins_account: bool,
+    /// When `Account::remove_member` first refused each member with
+    /// `AccountKeyNotTaken` on this open database (NOC-938).
+    pub(crate) removals_refused: BTreeMap<[u8; 32], crate::sync::time::Instant>,
     /// The app's function that fetches an admission (RFC 0015).
     pub(crate) admission: Option<crate::admission::Fetch>,
     /// An agent's read versions of rich-text fields and its leases
@@ -558,6 +561,7 @@ impl Db {
             sync: None,
             status: crate::sync::Notify::default(),
             joins_account: options.joins_account,
+            removals_refused: BTreeMap::new(),
             admission: options.admission.clone(),
             #[cfg(ncdb_rich_text)]
             agent: Default::default(),
@@ -654,6 +658,8 @@ impl Opened {
         }
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
+            #[cfg(test)]
+            sync::hold::at_cursors(&db).await;
             sync::start(&db.inner, relay, page);
         }
         ncdb_core::open_marks::mark("db.sync_start");
