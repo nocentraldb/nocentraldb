@@ -130,10 +130,15 @@ test("RFC 0007's backend interface and AWS tables hold the pairing mailbox", () 
   const tables = rows(section(read(RFC), "tables-and-keys"));
   const pairing = tables.find((r) => r[0] === "pairing");
   assert.ok(pairing, `${RFC} has no row for the table pairing`);
+  // Main's table also keeps items under a request id and a member id
+  // (crates/ncdb-relay-aws/src/pairing.rs).
   assert.equal(
     pairing[1],
-    "identity",
-    "the table pairing is partitioned by identity",
+    "identity, request id or member id",
+    "the partition keys of the table pairing",
   );
+  assert.match(pairing[4], /partitioned by identity/);
   assert.match(pairing[4], /time-to-live/);
+  const connections = tables.find((r) => r[0] === "connections");
+  assert.match(connections[4], /by_mailbox/);
 });
