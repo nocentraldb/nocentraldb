@@ -151,6 +151,11 @@ pub enum ErrorCode {
     /// and could not take it in time: the app retries on its own after the
     /// next sync, without asking the user (NOC-938).
     AccountKeyNotTaken,
+    /// `remove_member` still could not take a newer account key, 2 minutes
+    /// after it first refused the member with `AccountKeyNotTaken` on this
+    /// open database: the app tells the user plainly that the member is
+    /// not removed yet (NOC-938).
+    RemovalOverdue,
 }
 
 impl Error {

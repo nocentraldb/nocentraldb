@@ -197,3 +197,45 @@ async fn a_device_the_account_removed_is_refused_at_once_with_not_allowed() {
     );
     assert_eq!(held(&phone), before);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal_overdue() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    // No device hands the tablet key 2.
+    if let Some(sync) = lock(&r.tablet.inner).sync.as_mut() {
+        sync.account_key_wait = Duration::from_millis(100);
+    }
+    let before = held(&r.tablet);
+    let account = r.tablet.account();
+    let first = account
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+    assert_eq!(first.code(), ErrorCode::AccountKeyNotTaken);
+    let again = account
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        again.code(),
+        ErrorCode::AccountKeyNotTaken,
+        "within 2 minutes"
+    );
+
+    // Two minutes have passed since the first refusal.
+    for first in lock(&r.tablet.inner).removals_refused.values_mut() {
+        *first -= Duration::from_secs(121);
+    }
+    let overdue = account
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap_err();
+
+    assert_eq!(overdue.code(), ErrorCode::RemovalOverdue);
+    assert_eq!(held(&r.tablet), before);
+    assert_eq!(statement_numbers(&r.tablet), [2]);
+    let lost = member_id(&r.phone);
+    let records = account::members(&lock(&r.tablet.inner)).unwrap();
+    assert!(records.iter().any(|m| m.member == lost && !m.removed));
+}
