@@ -74,7 +74,9 @@ impl Account<'_> {
     /// reads them: words that are not a recovery code are `InvalidValue`,
     /// and a code that is not this account's is `NotAllowed`. A database
     /// that holds no account key, an agent's or one waiting to be paired,
-    /// is `NotAllowed`; a member the account space does not record is
+    /// is `NotAllowed`, and so is a device the account removed, which
+    /// never takes a newer key, at once and without waiting for one; a
+    /// member the account space does not record is
     /// `NotFound`, and this database's own member `InvalidValue`. Nothing
     /// is written when the call is refused.
     pub async fn remove_member(&self, member: MemberId, words: &str) -> Result<Removed, Error> {
@@ -143,6 +145,12 @@ impl Account<'_> {
                 crate::texts::error::RECOVERY_CODE_OF_ANOTHER_ACCOUNT,
             ));
         }
+        if removed_from_account(&inner)? {
+            return Err(Error::new(
+                ErrorCode::NotAllowed,
+                crate::texts::error::DEVICE_REMOVED_FROM_ACCOUNT,
+            ));
+        }
         let number = held.number + 1;
         check(&inner, member.0)?;
         if statements(&inner)?.iter().any(|s| s.number >= number) {
@@ -160,6 +168,22 @@ impl Account<'_> {
             removal,
         })
     }
+}
+
+/// Whether the account removed this device, which then never takes a
+/// newer account key: the relay no longer serves it the account space, or
+/// the account space records it removed (NOC-938).
+fn removed_from_account(inner: &Inner) -> Result<bool, Error> {
+    let Some(account) = super::space(inner) else {
+        return Ok(false);
+    };
+    if crate::sync::stopped(inner, account) {
+        return Ok(true);
+    }
+    let me = inner.member.key().id().0;
+    Ok(super::member_rows(inner)?
+        .values()
+        .any(|record| record.member == me && record.removed))
 }
 
 /// How often [`Account::remove_member`] looks again for a newer account

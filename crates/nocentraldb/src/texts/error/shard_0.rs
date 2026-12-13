@@ -158,6 +158,12 @@ pub(crate) fn web_crypto_failed(what: impl std::fmt::Display, name: impl std::fm
     format!("{what}: {name}")
 }
 
+/// `deviceRemovedFromAccount` (notAllowed): Account::remove_member
+/// (db.account.removeMember) on a device the account removed: the relay no
+/// longer serves it the account space, or the account space records it removed.
+pub(crate) const DEVICE_REMOVED_FROM_ACCOUNT: &str =
+    "this device was removed from the account, so it no longer removes members or takes a new account key";
+
 /// `certificateUnderReplacedKey` (invalidCertificate): Members::add
 /// (members.add) when the invitation's certificate is under an account key its
 /// account has since replaced.
