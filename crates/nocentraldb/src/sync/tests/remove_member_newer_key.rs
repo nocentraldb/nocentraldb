@@ -1,0 +1,135 @@
+//! `Account::remove_member` on a device whose account space records a
+//! newer account key than the one it holds (NOC-938; RFC 0009, "Accounts
+//! and devices"; RFC 0010, "Losing a device"). The device takes the newer
+//! key first, from the account space it holds or after the next sync,
+//! waiting a bounded time, and then removes the member on top of it, with
+//! the number after the newer key's. Only when it cannot take the key in
+//! time is the call refused, with `AccountKeyNotTaken`, and nothing is
+//! written.
+//!
+//! Another device's renewal is played by calling [`account::renew`] on the
+//! tablet: that records a statement and hands its key to every other
+//! device of the account, while the tablet keeps its old key and gets
+//! none, the state of a device whose newer key no device handed it yet.
+
+use std::time::Duration;
+
+use ncdb_core::recovery::RecoveryCode;
+
+use super::remove_member::*;
+use super::support::*;
+use crate::account;
+use crate::db::{Db, lock};
+use crate::id::SpaceId;
+use crate::keys;
+use crate::members::{Notice, Role};
+
+/// A fourth device of the account, which the laptop removes.
+const SPARE: Who = 6;
+
+/// The account's devices after the tablet renewed the account key to
+/// number 2, which the laptop took through its sync while the tablet
+/// still holds key 1.
+struct Renewed {
+    laptop: Db,
+    phone: Db,
+    tablet: Db,
+    spare: Db,
+    shared: SpaceId,
+    /// What the laptop held before it took key 2.
+    laptop_before: keys::Account,
+}
+
+/// The laptop, phone and tablet of [`devices`], the spare in the account
+/// space too, and the tablet's renewal to the account key 2.
+async fn renewed_by_tablet(relay: &LocalRelay) -> Renewed {
+    let (laptop, phone, tablet, shared) = devices(relay).await;
+    let spare = open_joining(SPARE, &relay.url()).await;
+    add(&laptop, account_space(&laptop), &spare, Role::Admin);
+    synced(&laptop).await;
+    let id = member_id(&spare);
+    eventually("the tablet reads the spare's record", || {
+        account::members(&lock(&tablet.inner))
+            .unwrap()
+            .iter()
+            .any(|m| m.member == id)
+    })
+    .await;
+    let laptop_before = lock(&laptop.inner).account.clone();
+    let recovery = RecoveryCode::parse(&words()).unwrap().recovery_key();
+    account::renew(&mut lock(&tablet.inner), &recovery, 2).unwrap();
+    synced(&tablet).await;
+    eventually("the laptop takes the account key 2", || {
+        held(&laptop).0.number == 2
+    })
+    .await;
+    Renewed {
+        laptop,
+        phone,
+        tablet,
+        spare,
+        shared,
+        laptop_before,
+    }
+}
+
+fn statement_numbers(db: &Db) -> Vec<u64> {
+    account::statements(&lock(&db.inner))
+        .unwrap()
+        .iter()
+        .map(|s| s.number)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_key_the_account_space_hands_this_device_is_taken_and_the_member_removed() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    // The laptop holds key 1 again, as a device does that read the newer
+    // statement and its sealed key but has not taken the key yet.
+    r.laptop.sync().pause().await;
+    lock(&r.laptop.inner).account = r.laptop_before.clone();
+    assert_eq!(held(&r.laptop).0.number, 1);
+
+    let removed = r
+        .laptop
+        .account()
+        .remove_member(member(&r.phone), &words())
+        .await
+        .unwrap();
+
+    assert_eq!(removed.notice, Notice::ACCOUNT_KEY_RENEWED);
+    assert_eq!(
+        held(&r.laptop).0.number,
+        3,
+        "the number after the newer key's"
+    );
+    assert_eq!(statement_numbers(&r.laptop), [2, 3]);
+    assert_eq!(role_in(&r.laptop, r.shared, member_id(&r.phone)), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_key_that_arrives_with_the_next_sync_is_taken_and_the_member_removed() {
+    let relay = LocalRelay::start().await;
+    let r = renewed_by_tablet(&relay).await;
+    // The tablet records statement 2 and holds no key for it. While it is
+    // offline, the laptop removes the spare with key 3, which it hands to
+    // the tablet through the account space.
+    r.tablet.sync().pause().await;
+    r.laptop
+        .account()
+        .remove_member(member(&r.spare), &words())
+        .await
+        .unwrap();
+    synced(&r.laptop).await;
+
+    let (account, phone, code) = (r.tablet.account(), member(&r.phone), words());
+    let (removed, ()) = tokio::join!(account.remove_member(phone, &code), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        r.tablet.sync().resume().await;
+    });
+
+    assert_eq!(removed.unwrap().notice, Notice::ACCOUNT_KEY_RENEWED);
+    assert_eq!(held(&r.tablet).0.number, 4, "the number after key 3");
+    assert_eq!(role_in(&r.tablet, r.shared, member_id(&r.phone)), None);
+}
