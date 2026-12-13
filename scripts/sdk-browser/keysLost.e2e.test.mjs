@@ -66,6 +66,18 @@ const keysGone = async (name, doomed) => {
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
+      // Each step gets a limit and a name, so a step that never settles
+      // fails the test and says which one it was.
+      const step = (label, promise) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) =>
+            setTimeout(
+              () => reject(new Error(`${label} did not settle in 60 s`)),
+              60_000,
+            ),
+          ),
+        ]);
       const keyDatabase = `nocentraldb/${name}`;
       // How many records the key database holds: none when it is gone.
       const keyRecords = async () => {
@@ -98,21 +110,33 @@ const keysGone = async (name, doomed) => {
       const space = await first.spaces.create();
       await space.create(model.tasks, { title: "before", priority: 1 });
       await first.close();
-      const before = await keyRecords();
+      const before = await step("reading the keys first", keyRecords());
       const names =
         doomed === "keys"
           ? [keyDatabase]
           : (await indexedDB.databases()).map((db) => db.name);
       for (const each of names) {
         // The closed worker may still hold a connection; the delete waits.
-        await done(indexedDB.deleteDatabase(each));
+        await step(`deleting ${each}`, done(indexedDB.deleteDatabase(each)));
       }
-      const refused = await outcome(nc.open({ model, lock, name }));
-      const drawn = await keyRecords();
-      const again = await outcome(nc.open({ model, lock, name }));
-      const drawnAgain = await keyRecords();
-      await nc.deleteDatabase({ name, discardUnconfirmed: true });
-      const fresh = await outcome(nc.open({ model, lock, name }));
+      const refused = await step(
+        "the first open",
+        outcome(nc.open({ model, lock, name })),
+      );
+      const drawn = await step("reading the keys", keyRecords());
+      const again = await step(
+        "the second open",
+        outcome(nc.open({ model, lock, name })),
+      );
+      const drawnAgain = await step("reading the keys again", keyRecords());
+      await step(
+        "the delete",
+        nc.deleteDatabase({ name, discardUnconfirmed: true }),
+      );
+      const fresh = await step(
+        "the open after the delete",
+        outcome(nc.open({ model, lock, name })),
+      );
       return {
         before,
         refused,
@@ -134,10 +158,14 @@ const keysGone = async (name, doomed) => {
   assert.deepEqual(errors, []);
 };
 
-test("a database whose key database is gone while its file stays is refused with storageFailed, draws no key, and opens empty under new keys once deleted", async () => {
+test("a database whose key database is gone while its file stays is refused with storageFailed, draws no key, and opens empty under new keys once deleted", {
+  timeout: 240_000,
+}, async () => {
   await keysGone("keyless", "keys");
 });
 
-test("a database whose origin lost all of IndexedDB while its file stays is refused with storageFailed, draws no key, and opens empty under new keys once deleted", async () => {
+test("a database whose origin lost all of IndexedDB while its file stays is refused with storageFailed, draws no key, and opens empty under new keys once deleted", {
+  timeout: 240_000,
+}, async () => {
   await keysGone("unrecorded", "all");
 });
