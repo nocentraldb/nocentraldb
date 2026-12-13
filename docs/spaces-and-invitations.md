@@ -238,6 +238,82 @@ console.log(notice.text);
 
 The agent reads that project and nothing else of the account. To share with people of other accounts, add them as the next sections do.
 
+## Prove to your backend that the app acts for the account
+
+Your backend knows a user by their account's identity, as [Keep a directory](#keep-a-directory) stores it. To let an app log in as that user, or let an agent fetch a token for them, the backend asks the app to sign a challenge with the account key and checks the signature against the identity. The app names a context, 1 to 64 printable ASCII characters other than the space, such as `"example.com/login"`, and the bytes it signs are at most 64 KiB ([RFC 0009, "Accounts and devices"](rfc/0009-sdk-api.md#accounts-and-devices)):
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "notes" });
+
+// A fresh challenge, which the backend keeps until the answer comes.
+const challenge = new Uint8Array(
+  await (await fetch("/login/challenge", { method: "POST" })).arrayBuffer(),
+);
+const signature = await db.account.sign("example.com/login", challenge);
+await fetch("/login", {
+  method: "POST",
+  body: JSON.stringify({
+    identity: db.account.identity,
+    signature: btoa(String.fromCharCode(...signature)),
+  }),
+});
+```
+
+The backend verifies without a database: `nocentraldb::verify_account_signature` in Rust, `nc.verifyAccountSignature(identity, context, bytes, signature)` in TypeScript. Both give the number of the account key that signed, 1 for the account's first account key and higher for each later one, or nothing when the signature does not hold:
+
+```rust no_run
+use nocentraldb::verify_account_signature;
+
+/// The number of the account key that signed `challenge` for `identity`,
+/// when the signature holds and the key is not older than `highest`, the
+/// highest number this backend has seen for the identity.
+fn login(identity: &str, challenge: &[u8], signature: &[u8], highest: Option<u64>) -> Option<u64> {
+    let number = verify_account_signature(identity, "example.com/login", challenge, signature)?;
+    if highest.is_some_and(|seen| number < seen) {
+        return None;
+    }
+    Some(number)
+}
+```
+
+What the signature proves, and what it does not:
+
+- **The account, not the device.** Every device of the account holds the account key, and no agent does ([RFC 0010](rfc/0010-accounts.md)), so the signature names the account, not the device that signed. A paired agent, a sub-agent and a database waiting to be paired cannot sign and are refused with `notAllowed`.
+- **No time.** A signature carries no time, so a signature your backend saw once verifies again. Sign a fresh challenge each time, and accept each challenge once.
+- **One context.** A signature never verifies under another context, nor as a NoCentralDB record, so a signature your app asked for one purpose serves no other.
+- **A replaced account key still verifies.** After a lost device is removed, the account has a new account key, and a signature by the old one still verifies, with its lower number. A backend that keeps the highest number it has seen for each identity, as `login` above does, refuses it.
+
+`packages/sdk/test/accountSignature.test.ts` signs and verifies in the TypeScript SDK, and `crates/nocentraldb/tests/account_signature.rs` in the Rust SDK, the cases above included.
+
+## Show an agent's sub-agents
+
+An agent that hands a task to a sub-agent adds it to an ad-hoc space ([RFC 0009, "Sub-agents and ad-hoc spaces"](rfc/0009-sdk-api.md#sub-agents-and-ad-hoc-spaces)); the sub-agent opens its database with the Rust SDK's `OpenOptions::sub_agent`. Its entry in `members.list()` has the kind `"subAgent"` and names its `parent`, the member id of the agent that signed its certificate, so an app shows each sub-agent under its agent. Devices and agents have no `parent`:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "notes" });
+const [entry] = await db.spaces.list();
+
+if (entry) {
+  const space = await db.spaces.get(entry.id);
+  const members = await space.members.list();
+  for (const member of members) {
+    if (member.parent !== undefined) {
+      console.log(`${member.id} is a sub-agent of ${member.parent}`);
+    }
+  }
+}
+```
+
+`packages/sdk/test/members.test.ts` covers the `parent` of a sub-agent, an agent and a device.
+
 ## Invite someone to a project
 
 Ana invites Ben by his e-mail address. Her device asks the backend for Ben's invitations, one per device, and adds them all:
