@@ -14,11 +14,14 @@
 //! new statement into its spaces.
 
 use std::sync::{Mutex, Weak};
+use std::time::Duration;
 
+use ed25519_dalek::SigningKey;
+use ncdb_core::keys::RecoveryKey;
 use ncdb_core::membership::AccountKeyStatement;
 use ncdb_core::recovery::RecoveryCode;
 
-use super::remove::{check, remove_lost};
+use super::remove::{Removal, check, remove_lost};
 use super::renew::{new_key, renew, statements};
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode};
@@ -26,6 +29,7 @@ use crate::id::SpaceId;
 use crate::keys::{self, Home, Keys};
 use crate::members::{MemberId, Notice, carry};
 use crate::pairing::Account;
+use crate::sync::time::{Instant, sleep};
 
 /// What [`Account::remove_member`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,50 +74,125 @@ impl Account<'_> {
             )
         })?;
         let recovery = code.recovery_key();
-        let (keys, home, statement, removal) = {
-            let mut inner = lock(&self.db.inner);
-            let held = match &inner.account {
-                keys::Account::Holds { statement, .. } => statement.clone(),
-                _ => {
+        let deadline = {
+            let inner = lock(&self.db.inner);
+            let wait = inner
+                .sync
+                .as_ref()
+                .map_or(Duration::ZERO, |sync| sync.account_key_wait);
+            Instant::now() + wait
+        };
+        loop {
+            match self.step(member, &recovery)? {
+                Step::Removed {
+                    keys,
+                    home,
+                    statement,
+                    removal,
+                } => {
+                    install(&self.db.inner, keys, home, &statement).await?;
+                    return Ok(Removed {
+                        removed: removal.removed,
+                        ask_admins: removal.ask_admins,
+                        notice: Notice::ACCOUNT_KEY_RENEWED,
+                    });
+                }
+                Step::Take(keys, home, statement) => {
+                    install(&self.db.inner, keys, home, &statement).await?;
+                }
+                Step::Wait if Instant::now() < deadline => sleep(LOOK_AGAIN).await,
+                Step::Wait => {
                     return Err(Error::new(
-                        ErrorCode::NotAllowed,
-                        crate::texts::error::REMOVE_MEMBER_NEEDS_ACCOUNT_KEY,
+                        ErrorCode::InvalidValue,
+                        crate::texts::error::NEWER_ACCOUNT_KEY_NOT_TAKEN,
                     ));
                 }
-            };
-            if recovery.public() != held.recovery_key {
+            }
+        }
+    }
+
+    /// One step of [`Account::remove_member`], under the database's lock:
+    /// refuses what the call refuses; removes the member and renews the
+    /// account key when the device holds the account's newest key; takes
+    /// a newer key the account space hands it; or waits for one.
+    fn step(&self, member: MemberId, recovery: &RecoveryKey) -> Result<Step, Error> {
+        let mut inner = lock(&self.db.inner);
+        let held = match &inner.account {
+            keys::Account::Holds { statement, .. } => statement.clone(),
+            _ => {
                 return Err(Error::new(
                     ErrorCode::NotAllowed,
-                    crate::texts::error::RECOVERY_CODE_OF_ANOTHER_ACCOUNT,
+                    crate::texts::error::REMOVE_MEMBER_NEEDS_ACCOUNT_KEY,
                 ));
             }
-            let number = held.number + 1;
-            check(&inner, member.0)?;
-            if statements(&inner)?.iter().any(|s| s.number >= number) {
-                return Err(Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::NEWER_ACCOUNT_KEY_NOT_TAKEN,
-                ));
-            }
-            let removal = remove_lost(&mut inner, member.0)?;
-            let (statement, key) = renew(&mut inner, &recovery, number)?;
-            let keys = Keys {
-                member: inner.member.clone(),
-                account: keys::Account::Holds {
-                    key,
-                    statement: statement.clone(),
-                },
-                code: inner.code.clone(),
-                upgraded: false,
-            };
-            (keys, inner.home.clone(), statement, removal)
         };
-        install(&self.db.inner, keys, home, &statement).await?;
-        Ok(Removed {
-            removed: removal.removed,
-            ask_admins: removal.ask_admins,
-            notice: Notice::ACCOUNT_KEY_RENEWED,
+        if recovery.public() != held.recovery_key {
+            return Err(Error::new(
+                ErrorCode::NotAllowed,
+                crate::texts::error::RECOVERY_CODE_OF_ANOTHER_ACCOUNT,
+            ));
+        }
+        let number = held.number + 1;
+        check(&inner, member.0)?;
+        if statements(&inner)?.iter().any(|s| s.number >= number) {
+            return Ok(match found_new_key(&inner) {
+                Some((keys, home, statement)) => Step::Take(keys, home, statement),
+                None => Step::Wait,
+            });
+        }
+        let removal = remove_lost(&mut inner, member.0)?;
+        let (statement, key) = renew(&mut inner, recovery, number)?;
+        Ok(Step::Removed {
+            keys: holding(&inner, key, statement.clone()),
+            home: inner.home.clone(),
+            statement,
+            removal,
         })
+    }
+}
+
+/// How often [`Account::remove_member`] looks again for a newer account
+/// key while it waits for one.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// What one step of [`Account::remove_member`] found.
+enum Step {
+    /// The member is removed and the new key drawn; the key record waits
+    /// to be kept.
+    Removed {
+        keys: Keys,
+        home: Home,
+        statement: AccountKeyStatement,
+        removal: Removal,
+    },
+    /// The account space hands this device a newer key, to take first.
+    Take(Keys, Home, AccountKeyStatement),
+    /// The account space records a newer key it hands this device none of.
+    Wait,
+}
+
+/// The key record of the database with `key` and its `statement` as the
+/// account key it holds.
+fn holding(inner: &Inner, key: SigningKey, statement: AccountKeyStatement) -> Keys {
+    Keys {
+        member: inner.member.clone(),
+        account: keys::Account::Holds { key, statement },
+        code: inner.code.clone(),
+        upgraded: false,
+    }
+}
+
+/// The key record that holds the newer account key the account space
+/// hands this device, with the database's home and the key's statement;
+/// None when it hands none newer than the one the database holds.
+fn found_new_key(inner: &Inner) -> Option<(Keys, Home, AccountKeyStatement)> {
+    match new_key(inner) {
+        Ok(Some((statement, key))) if newer(&inner.account, &statement) => Some((
+            holding(inner, key, statement.clone()),
+            inner.home.clone(),
+            statement,
+        )),
+        _ => None,
     }
 }
 
@@ -157,24 +236,7 @@ pub(crate) async fn take_new_key(db: &Weak<Mutex<Inner>>) {
     let Some(db) = db.upgrade() else {
         return;
     };
-    let found = {
-        let inner = lock(&db);
-        match new_key(&inner) {
-            Ok(Some((statement, key))) if newer(&inner.account, &statement) => {
-                let keys = Keys {
-                    member: inner.member.clone(),
-                    account: keys::Account::Holds {
-                        key,
-                        statement: statement.clone(),
-                    },
-                    code: inner.code.clone(),
-                    upgraded: false,
-                };
-                Some((keys, inner.home.clone(), statement))
-            }
-            _ => None,
-        }
-    };
+    let found = found_new_key(&lock(&db));
     if let Some((keys, home, statement)) = found {
         let _ = install(&db, keys, home, &statement).await;
     }

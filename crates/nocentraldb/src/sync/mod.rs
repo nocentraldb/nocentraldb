@@ -208,6 +208,10 @@ const FINALIZE_AFTER: std::time::Duration = std::time::Duration::from_secs(7 * 2
 /// an hour, since the device cannot read the relay's clock (pm, NOC-234).
 const TOO_EARLY_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
+/// How long `Account::remove_member` waits for a newer account key the
+/// account space records but has not handed this device yet (NOC-938).
+const ACCOUNT_KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// What a database that syncs keeps of its relay.
 pub(crate) struct SyncState {
     pub(crate) connection: Connection,
@@ -277,6 +281,10 @@ pub(crate) struct SyncState {
     /// How long after a `too_early` refusal the finalize is pushed again:
     /// an hour, which the tests change (pm, NOC-234).
     pub(crate) too_early_retry: std::time::Duration,
+    /// How long `Account::remove_member` waits for the sync to bring a
+    /// newer account key this device has not taken: 10 s, which the tests
+    /// change (NOC-938).
+    pub(crate) account_key_wait: std::time::Duration,
     /// When each space whose finalize the relay refused as `too_early` is
     /// pushed again (`finalize`).
     pub(crate) retries: BTreeMap<CoreSpaceId, time::Instant>,
@@ -328,6 +336,7 @@ impl SyncState {
             merge_exact: false,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
+            account_key_wait: ACCOUNT_KEY_WAIT,
             retries: BTreeMap::new(),
             wake,
             back,

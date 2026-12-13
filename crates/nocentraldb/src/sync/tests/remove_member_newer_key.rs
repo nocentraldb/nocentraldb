@@ -131,5 +131,9 @@ async fn a_newer_key_that_arrives_with_the_next_sync_is_taken_and_the_member_rem
 
     assert_eq!(removed.unwrap().notice, Notice::ACCOUNT_KEY_RENEWED);
     assert_eq!(held(&r.tablet).0.number, 4, "the number after key 3");
-    assert_eq!(role_in(&r.tablet, r.shared, member_id(&r.phone)), None);
+    // The tablet is a writer of the shared space, so the laptop removes
+    // the phone there; the account space records it removed.
+    let lost = member_id(&r.phone);
+    let records = account::members(&lock(&r.tablet.inner)).unwrap();
+    assert!(records.iter().any(|m| m.member == lost && m.removed));
 }
