@@ -177,6 +177,12 @@ async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_
         !holds_the_erased_key(&helper, &performer, &space),
         "the helper never holds the erased key during the 7 days"
     );
+    let on_helper = helper.spaces().get(space.id()).await.unwrap();
+    assert_eq!(
+        on_helper.status().current().missing_person_keys,
+        0,
+        "an erased key is not missing"
+    );
 
     space
         .erasures()
