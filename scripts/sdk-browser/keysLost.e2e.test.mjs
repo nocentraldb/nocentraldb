@@ -165,7 +165,7 @@ const keysGone = async (name, doomed, wayOut) => {
 
 // In WebKit, `nc.deleteDatabase` after the refused opens does not finish
 // yet (NOC-964), so the way out runs in Chromium and Firefox only.
-const wayOut = {
+const wayOutTest = {
   timeout: 240_000,
   skip:
     engine === "webkit"
@@ -187,7 +187,7 @@ test("a database whose origin lost all of IndexedDB while its file stays is refu
 
 test(
   "a database whose key database is gone opens empty under new keys once the app deleted it",
-  wayOut,
+  wayOutTest,
   async () => {
     await keysGone("keyless-out", "keys", true);
   },
@@ -195,7 +195,7 @@ test(
 
 test(
   "a database whose origin lost all of IndexedDB opens empty under new keys once the app deleted it",
-  wayOut,
+  wayOutTest,
   async () => {
     await keysGone("unrecorded-out", "all", true);
   },
