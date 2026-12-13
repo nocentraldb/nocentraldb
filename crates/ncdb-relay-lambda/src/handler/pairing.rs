@@ -5,11 +5,14 @@
 //! between invocations, and requests, answers and closes reach the
 //! connections they are for through the connection API.
 //!
-//! No timer runs between invocations, so the relay deletes what lapsed when
-//! it next reads a mailbox (RFC 0019, "In the backend"): before a device
-//! follows one, and before a request or a wait is posted. The followers of
-//! each request that lapsed open then learn that it closed with the reason
-//! `"lapsed"`. Until then, the relay core reads a lapsed request as gone,
+//! No timer runs between invocations, so the relay deletes what lapsed in a
+//! mailbox when it next reads that mailbox (RFC 0019, "In the backend"):
+//! before a device follows it, before a request or a wait is posted to it,
+//! and after a `ping` from a connection that follows it. A follower's idle
+//! connection pings every 5 minutes (RFC 0007, "Liveness"), so it learns
+//! within that time, with no other call, that a request closed with the
+//! reason `"lapsed"`. Each sweep reads its own mailbox only, never the
+//! whole table. Until then, the relay core reads a lapsed request as gone,
 //! and a device knows from its until when it lapses.
 
 use ncdb_core::ids::MemberId;
@@ -61,7 +64,7 @@ where
             PairingRequest::RequestPairing {
                 identity, sealed, ..
             } => {
-                self.sweep(call).await;
+                self.sweep(call, identity).await;
                 let live = sealed.clone();
                 let posted = relay.request_pairing(member, identity, sealed).await;
                 if let Some(posted) = self.posted(call, req, posted).await {
@@ -76,7 +79,7 @@ where
                 }
             }
             PairingRequest::WaitPairing { identity, .. } => {
-                self.sweep(call).await;
+                self.sweep(call, identity).await;
                 let posted = relay.wait_pairing(member, identity).await;
                 self.posted(call, req, posted).await;
             }
@@ -189,7 +192,7 @@ where
             return self.fail(call, Some(req), ErrorCode::Unavailable).await;
         }
         self.send(call, wire::ok(req)).await;
-        self.sweep(call).await;
+        self.sweep(call, identity).await;
         let open = self.relay.open_requests(Some(identity)).await;
         for pairing in open.unwrap_or_default() {
             let Some(sealed) = pairing.sealed.as_deref() else {
@@ -206,21 +209,21 @@ where
         }
     }
 
-    /// After a `ping`: sweeps when the event's connection follows a
-    /// mailbox, so that its follower learns within one idle interval of
-    /// RFC 0007's "Liveness" that a request lapsed, with no timer between
-    /// invocations.
+    /// After a `ping`: sweeps the mailbox the event's connection follows,
+    /// if any, so that its follower learns within one idle interval of
+    /// RFC 0007's "Liveness" that a request lapsed.
     pub(super) async fn sweep_followed(&self, call: &mut Call<'_>) {
-        if let Ok(Some(_)) = self.connections.following(call.id).await {
-            self.sweep(call).await;
+        if let Ok(Some(identity)) = self.connections.following(call.id).await {
+            self.sweep(call, identity).await;
         }
     }
 
-    /// Deletes what lapsed, and tells the followers of each request that
-    /// lapsed open. A sweep the backend fails is tried again at the next
-    /// read: the relay core reads a lapsed request as gone already.
-    async fn sweep(&self, call: &mut Call<'_>) {
-        let Ok(lapsed) = self.relay.sweep_pairings().await else {
+    /// Deletes what lapsed in the mailbox of `identity`, and tells its
+    /// followers of each request that lapsed open. A sweep the backend
+    /// fails is tried again at the next read: the relay core reads a lapsed
+    /// request as gone already.
+    async fn sweep(&self, call: &mut Call<'_>, identity: [u8; 32]) {
+        let Ok(lapsed) = self.relay.sweep_mailbox(identity).await else {
             return;
         };
         for lapsed in lapsed.into_iter().filter(|l| l.open && !l.wait) {

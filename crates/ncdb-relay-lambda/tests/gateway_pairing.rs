@@ -4,7 +4,8 @@
 //! mailbox a connection follows in its connections store between
 //! invocations (NOC-731). On AWS no timer runs between invocations, so a
 //! request that lapsed closes for the followers when the relay next reads
-//! the mailbox (RFC 0019, "In the backend").
+//! its mailbox (RFC 0019, "In the backend"): at a pairing call to it, or at
+//! a follower's ping, and no other mailbox is read (NOC-965).
 
 #[path = "../../ncdb-relay-server/tests/support/mod.rs"]
 mod support;
