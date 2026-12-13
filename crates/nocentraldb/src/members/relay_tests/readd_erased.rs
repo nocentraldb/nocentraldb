@@ -97,3 +97,96 @@ async fn a_removed_member_is_added_again_while_an_erasure_is_provisional() {
         .collect();
     assert!(!records.contains(&fresh), "no re-wrap of the shredded key");
 }
+
+/// Whether `db` holds a person key of `space` that `performer` folds as
+/// shredded.
+fn holds_the_erased_key(db: &Db, performer: &Db, space: &crate::space::Space) -> bool {
+    let erased: Vec<[u8; 16]> = lock(&performer.inner).spaces[&space.id().0]
+        .checks
+        .resolved()
+        .person_keys()
+        .filter(|(_, key)| key.shred.is_some())
+        .map(|(id, _)| id)
+        .collect();
+    let inner = lock(&db.inner);
+    inner
+        .spaces
+        .get(&space.id().0)
+        .is_some_and(|state| erased.iter().any(|id| state.person_keys.contains_key(id)))
+}
+
+/// A member added back during the 7 days is served no record of the erased
+/// person's key, so it never holds it; after a take-back the person is no
+/// longer erased, and it fetches the key like any other (NOC-962). Anna is
+/// written after the helper's removal, so the helper never held her key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_added_back_during_the_7_days_gets_the_erased_key_only_after_a_take_back() {
+    let relay = LocalRelay::start().await;
+    let lock_json = crate::personal_write_tests::lock();
+    let performer = open_with(PERFORMER, &relay.url(), &lock_json).await;
+    let helper = helper(&relay.url()).await;
+    let invitation = helper.invitation().await;
+    let space = performer.spaces().create().await.unwrap();
+    space
+        .members()
+        .add(&invitation, writer(&invitation))
+        .await
+        .unwrap();
+    synced(&performer).await;
+    space
+        .members()
+        .remove(MemberId(invitation.key.id()))
+        .await
+        .unwrap();
+    let id = space
+        .write(|tx| {
+            tx.create("projects", [("name", Value::from("Anna Schmidt"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap()
+        .ids[0];
+    let anna = space.get("projects", id).await.unwrap().unwrap();
+    synced(&performer).await;
+    let request = performer.erasure_request(&anna).await.unwrap();
+    let signed = performer.account().sign_off(&request).await.unwrap();
+    let erased = performer.erase(&request, &signed.sign_offs).await.unwrap();
+    assert!(erased.shreds[0].provisional, "the space has one account");
+    synced(&performer).await;
+
+    space
+        .members()
+        .add(&invitation, writer(&invitation))
+        .await
+        .unwrap();
+    synced(&performer).await;
+    let fresh = lock(&performer.inner).spaces[&space.id().0]
+        .checks
+        .resolved()
+        .current_generation()
+        .unwrap();
+    eventually("the helper holds the fresh generation", || {
+        lock(&helper.inner)
+            .spaces
+            .get(&space.id().0)
+            .is_some_and(|state| state.checks.space_key(fresh).is_some())
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(
+        !holds_the_erased_key(&helper, &performer, &space),
+        "the helper never holds the erased key during the 7 days"
+    );
+
+    space
+        .erasures()
+        .take_back(erased.shreds[0].shred)
+        .await
+        .unwrap();
+    synced(&performer).await;
+
+    eventually("the helper fetches the key after the take-back", || {
+        holds_the_erased_key(&helper, &performer, &space)
+    })
+    .await;
+}
