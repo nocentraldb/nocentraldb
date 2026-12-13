@@ -356,6 +356,24 @@ test("removeMember rejects with accountKeyNotTaken when the core could not take 
   );
 });
 
+test("removeMember rejects with removalOverdue once the core says the removal is overdue", async () => {
+  // NOC-938: the app then tells the user plainly that the member is not
+  // removed yet.
+  const { core } = removing({
+    code: "removalOverdue",
+    message:
+      "the member is not removed yet: for 2 minutes this device could not take the account's newer account key; tell the user",
+  });
+  const db = await connect(core, { model, lock });
+  const refused = await db.account
+    .removeMember(MEMBER, { recover: CODE_WORDS })
+    .catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(nc.Error);
+  expect((refused as InstanceType<typeof nc.Error>).code).toBe(
+    "removalOverdue",
+  );
+});
+
 test("the removeMember types are what the owner decided", async () => {
   const { core } = removing();
   const db = await connect(core, { model, lock });
