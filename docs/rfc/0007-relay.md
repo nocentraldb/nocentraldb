@@ -307,7 +307,7 @@ Sealed backups that anybody may read who knows the identity were not taken: ever
 
 ### The pairing mailbox
 
-An account has a **pairing mailbox** at the relay, keyed by its identity, through which a new device pairs with at most one scan and without text copied between devices ([RFC 0019, "A pairing mailbox per account"](0019-pairing-through-the-relay.md#r1-a-pairing-mailbox-per-account)). Without a scan, the new device posts a request sealed to the account's mailbox key, and a device of the account that follows the mailbox answers it. With one scan, the new device waits, and the device that scanned its invitation sends the answer. The relay opens neither: a request and an answer are sealed to keys it does not hold, and RFC 0019 gives their bytes. Nine requests reach the relay, and it answers them and sends to followers and posters as these flows show:
+An account has a **pairing mailbox** at the relay, keyed by its identity, through which a new device pairs with at most one scan and without text copied between devices ([RFC 0019, "A pairing mailbox per account"](0019-pairing-through-the-relay.md#r1-a-pairing-mailbox-per-account)). Without a scan, the new device posts a request sealed to the account's mailbox key, and a device of the account that follows the mailbox answers it. With one scan, the new device waits, and the device that scanned its invitation sends the answer. The relay opens neither: a request and an answer are sealed to keys it does not hold, and RFC 0019 gives their bytes. These flows show its messages:
 
 ```text
 a request without a scan
@@ -670,44 +670,9 @@ pub trait Notifier {
     /// `publish`.
     async fn added(&self, member: MemberId, space: SpaceId) -> Result<(), StoreError>;
 }
-
-/// The pairing mailbox (RFC 0019, "In the backend"), beside `RelayStore`, so
-/// that a backend that does not serve pairing still serves everything else.
-/// Every `now` is the relay's clock in milliseconds; a request or a wait
-/// whose until is at or before `now` has lapsed and is read as absent.
-#[async_trait]
-pub trait PairingStore: RelayStore {
-    /// The mailbox record of an identity, and writing one only when none is
-    /// stored or its statement number is higher than the stored one's.
-    async fn mailbox_record(&self, identity: [u8; 32])
-        -> Result<Option<StoredRecord>, StoreError>;
-    async fn put_mailbox_record(&self, identity: [u8; 32], record: StoredRecord)
-        -> Result<bool, StoreError>;
-
-    /// Opens a request or a wait only when its member has no open one, for
-    /// any identity, and its mailbox holds fewer than eight: one atomic step.
-    async fn open_pairing(&self, pairing: NewPairing, now: u64)
-        -> Result<Opened, StoreError>;
-    async fn pairing(&self, id: RequestId, now: u64) -> Result<Option<Pairing>, StoreError>;
-    async fn open_requests(&self, identity: [u8; 32], now: u64)
-        -> Result<Vec<Pairing>, StoreError>;
-
-    /// Closes one with its answer, its decline or its withdrawal, each only
-    /// while it is open: one atomic step.
-    async fn close_request(&self, id: RequestId, identity: [u8; 32], close: Close, now: u64)
-        -> Result<bool, StoreError>;
-    async fn answer_wait(&self, identity: [u8; 32], member: MemberId, sealed: Vec<u8>, now: u64)
-        -> Result<Option<RequestId>, StoreError>;
-    async fn withdraw(&self, id: RequestId, member: MemberId, now: u64)
-        -> Result<Option<Pairing>, StoreError>;
-
-    /// Deletes what lapsed, and returns it, so the core tells the followers:
-    /// in every mailbox, or in one identity's mailbox only.
-    async fn sweep_pairings(&self, now: u64) -> Result<Vec<Lapsed>, StoreError>;
-    async fn sweep_mailbox(&self, identity: [u8; 32], now: u64)
-        -> Result<Vec<Lapsed>, StoreError>;
-}
 ```
+
+The pairing mailbox has a backend trait of its own, `PairingStore`, beside `RelayStore`, so that a backend that does not serve pairing yet still serves everything else. It holds what RFC 0019's "In the backend" lists ([RFC 0019, "In the backend"](0019-pairing-through-the-relay.md#in-the-backend)): the mailbox record of an identity, read and written only when none is stored or its statement number is higher than the stored one's; the open requests and waits of an identity, written only when the mailbox holds fewer than eight and its poster none, read, and closed with an answer, a decline or a withdrawal, only while open; and the deletion of what lapsed.
 
 The rules every backend must keep:
 
@@ -734,7 +699,7 @@ One conformance test suite, run against every backend, holds these rules, so a n
 | Admission per identity | A row of `admissions`, keyed by the identity; `admit` upserts it and keeps `created`, and the append's transaction raises `created` after a check that it is below `spaces`. | The same table; the append raises `created` with `UPDATE ... WHERE created < spaces` in its transaction. | An item of `spaces` under the identity and the byte `a`; `admit` is an `UpdateItem` that keeps `created`, and the append raises it on the condition that it is below `spaces`. (NOC-469) |
 | Control changes for `keys` | A partial index of the log on (space, position) that holds the control changes alone; the read visits them and none of the sealed rows between them. The index is read in the same transaction as the log, so it needs no numbering of its own. | The same partial index. | A `Query` on `log`'s global secondary index `controls`, which holds the control items alone. The index is read eventually consistent, so each control change carries a dense control number and each space counts them: the read sees from the numbers where the index lags and reads that range from the log consistently. Until a log written before the index is numbered, a `Query` on the log with a filter expression on `kind`, which reads and bills every item of the range ([Joining a space](#joining-a-space)). |
 | Large frames | Kept inline. | Kept inline. | Frames above 8 KiB in S3, the entry points to them. |
-| Pairing mailbox | A row of `mailbox_records` per identity and a row of `pairings` per request or wait; each conditional write reads what its condition needs and writes in one transaction. | The same two tables, each conditional write in one transaction. | The table `pairing`, partitioned by identity ([Tables and keys](#tables-and-keys)); each conditional write is one `TransactWriteItems`. |
+| Pairing mailbox | Each conditional write in one conditional step. | Each conditional write in one conditional step. | The table `pairing`, its records, requests and waits partitioned by identity ([Tables and keys](#tables-and-keys)); each conditional write in one conditional step. |
 | Notifier | In process. | In process, plus `LISTEN`/`NOTIFY` across relay processes. | API Gateway's connection API. |
 
 ## The AWS backend
@@ -784,12 +749,12 @@ Every id is stored as bytes; positions are numbers. "PK" is the partition key, "
 | `backups` | identity | space id | the backup's bytes | One item per space-key backup ([Space-key backups](#space-key-backups)), so the backups of an identity are one `Query`. |
 | `uploads` | upload id | — | space id, member id, size, expires at, `ttl` | One item per upload a member began ([Large changes](#large-changes)), read consistently by the id a push names (2026-11-12, #275). Its frame goes straight to S3 through a presigned URL; a push takes it on the condition that its object holds exactly the declared size and that it is of that member and space. Each new upload deletes what expired, and the `ttl` attribute, in seconds, lets DynamoDB delete what no such sweep reached. There is no table of tokens: the URLs of large changes are presigned S3 URLs, so the AWS backend serves none of its own (2026-11-13, NOC-295; NOC-303). |
 | `files` | space id | file id | size, uploader member id, committed at | One item per committed stored file ([Stored files](#stored-files)), written by `file-commit` and `file-copy` in one transaction with the count of the space's stored bytes in its `spaces` item. |
-| `pairing` | identity | item | the mailbox record and its statement number; each request and wait with its member, posted at, until, sealed bytes, state and answer; `ttl` | The accounts' pairing mailboxes ([The pairing mailbox](#the-pairing-mailbox)), partitioned by identity, each request and wait with its until as a time-to-live attribute. The relay deletes a request or wait when it closes. Opening a request or a wait is one `TransactWriteItems` whose conditions hold the limits of one per member and eight per mailbox. |
-| `connections` | connection id | space id | member id, connected at, expires at (TTL) | One item per subscription, plus one for the connection itself, plus one for the mailbox it follows, if any. A global secondary index on space id finds a space's subscribers, a global secondary index on member id finds a member's connections, to send `added` and a pairing answer, and a global secondary index on the followed mailbox finds the connections that follow it. TTL removes what a missed `$disconnect` leaves behind. An operator who keeps connection records keeps them after the connection ends, for the period it chose. |
+| `pairing` | identity, and the lookup items' own keys (below) | one per record, request, wait and lookup item | under an identity: its mailbox record, the list of its open requests and waits, and each request or wait, by its request id, with its member, posted at, until, sealed bytes, whether it was answered or declined, and its answer; beside them, lookup items that find a request's identity by its request id, and a member's open request or wait anywhere on the relay; a time-to-live attribute | The accounts' pairing mailboxes ([The pairing mailbox](#the-pairing-mailbox)). The records, the requests and the waits are partitioned by identity, each request and wait with its until as a time-to-live attribute. Opening a request or a wait is one conditional step that holds the limits of one per member and eight per mailbox. An answer or a decline updates the request or wait on the condition that it is open, and a withdrawal deletes it, each in one conditional step that also takes it out of the mailbox and frees its member. |
+| `connections` | connection id | space id | member id, connected at, expires at (TTL) | One item per subscription, plus one for the connection itself, and it records the mailbox the connection follows, if any. A global secondary index on space id finds a space's subscribers, a global secondary index on member id finds a member's connections, to send `added` and a pairing answer, and the relay finds a mailbox's followers by the mailbox they follow. TTL removes what a missed `$disconnect` leaves behind. An operator who keeps connection records keeps them after the connection ends, for the period it chose. |
 
 An append of n changes is one `TransactWriteItems` with 2n + 1 items, plus effects: the conditional update of the head in `spaces`, and for each change a put in `log` and a put in `changes`, each with `attribute_not_exists`. DynamoDB allows 100 items per transaction, so a push of 32 changes fits with room for effects. A transaction that fails on the head condition is retried by the core after re-reading the head; a transaction that fails on a change id tells the core which change is a duplicate.
 
-DynamoDB deletes a lapsed item of `pairing` by its time to live within days, not at once, so the relay treats an item past its until as gone and deletes it when it next reads the mailbox ([The pairing mailbox](#the-pairing-mailbox), "How long a request lives"), with a `Query` of that mailbox's partition, never a scan of the table. One pairing costs a few writes and a few Lambda invocations, well under a cent, and nothing while nobody pairs besides one read of `connections` per `ping`, which tells the relay whether the connection follows a mailbox (waiting on the owner, NOC-967); it changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long ([What the relay sees](#what-the-relay-sees)).
+DynamoDB deletes a lapsed item of `pairing` by its time to live within days, not at once, so the relay treats an item past its until as gone. The relay deletes the lapsed requests and waits of one mailbox when it reads that mailbox ([The pairing mailbox](#the-pairing-mailbox), "How long a request lives"), with a `Query` of that mailbox's partition, never a scan of the table, and tells the followers of a request that lapsed open `pairing-closed` with `"lapsed"` then. A lapse in a mailbox that the relay does not read again is told to no follower, and its item goes by its time to live. One pairing costs a few writes and a few Lambda invocations, well under a cent, and nothing while nobody pairs besides one read of `connections` per `ping`, which tells the relay whether the connection follows a mailbox (waiting on the owner, NOC-967); it changes nothing in the ceiling on the project's own relay ([RFC 0015, "Abuse and cost"](0015-relay-admission.md#abuse-and-cost)). Point-in-time recovery keeps the table's earlier states for 35 days, so a backup holds sealed requests and sealed answers for that long ([What the relay sees](#what-the-relay-sees)).
 
 One DynamoDB table for everything was not taken: it saves nothing at our size and makes access rules and capacity per purpose harder to reason about.
 

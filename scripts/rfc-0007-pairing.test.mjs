@@ -121,17 +121,25 @@ test("RFC 0007's checks and what the relay sees name the pairing mailbox", () =>
 
 test("RFC 0007's backend interface and AWS tables hold the pairing mailbox", () => {
   const backend = section(read(RFC), "the-backend-interface");
-  assert.match(backend, /pub trait PairingStore: RelayStore/);
+  assert.match(
+    backend,
+    /a backend trait of its own, `PairingStore`, beside `RelayStore`/,
+  );
+  assert.match(backend, /in the `connections` table on AWS/);
   assert.match(backend, /\| Pairing mailbox \|/);
   const tables = rows(section(read(RFC), "tables-and-keys"));
   const pairing = tables.find((r) => r[0] === "pairing");
   assert.ok(pairing, `${RFC} has no row for the table pairing`);
-  assert.equal(
+  // Main's table also keeps lookup items under keys of their own
+  // (crates/ncdb-relay-aws/src/pairing.rs); the RFC names no key of them.
+  assert.match(
     pairing[1],
-    "identity",
-    "the table pairing is partitioned by identity",
+    /^identity\b/,
+    "the table pairing is keyed by identity",
   );
+  assert.match(pairing[3], /lookup items/);
+  assert.match(pairing[4], /partitioned by identity/);
   assert.match(pairing[4], /time-to-live/);
   const connections = tables.find((r) => r[0] === "connections");
-  assert.match(connections[4], /the mailbox it follows/);
+  assert.match(connections[4], /records the mailbox the connection follows/);
 });
