@@ -310,3 +310,90 @@ async fn without_the_option_a_refused_genesis_stays_refused_on_the_next_connecti
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(genesis_code(&space).await, "not_allowed");
 }
+
+/// The refusals of `space` in its status, by code.
+fn refusal_codes(space: &crate::Space) -> Vec<String> {
+    let status = space.status().current();
+    status.refused.iter().map(|r| r.code.clone()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_keeps_refusing_gets_only_the_genesis_and_one_call_per_connection() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    // The backend admits the account space, then stays down.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let fetch = move |identity: String| {
+        std::future::ready(match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(sign_for(&identity, 1)),
+            _ => Err("the backend is down"),
+        })
+    };
+    let db = open(&url, move |options| options.admission(fetch)).await;
+    synced(&db).await;
+    db.sync().pause().await;
+    let space = db.spaces().create().await.unwrap();
+    write_task(&space).await;
+    db.sync().resume().await;
+    assert_eq!(genesis_code(&space).await, "admission_failed");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // A sustained connection: a later write calls the function no more,
+    // and nothing after the genesis goes up to be refused.
+    write_task(&space).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(refusal_codes(&space), ["admission_failed"]);
+
+    for connection in 3..5 {
+        db.sync().pause().await;
+        db.sync().resume().await;
+        eventually("the function was called again", || {
+            calls.load(Ordering::SeqCst) == connection
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(calls.load(Ordering::SeqCst), connection);
+        assert_eq!(refusal_codes(&space), ["admission_failed"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admit_the_relay_cannot_take_now_keeps_not_allowed() {
+    let relay = super::fake::FakeRelay::start(super::fake::Trouble::AdmitUnavailable).await;
+    let db = open(&relay.url(), |options| {
+        options.admission(|identity: String| async move { Ok::<_, Infallible>(sign(&identity)) })
+    })
+    .await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_refused_for_another_reason_stays_refused_across_a_reconnect() {
+    let relay =
+        super::fake::FakeRelay::start(super::fake::Trouble::RejectPush("author_not_member")).await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let db = open(&relay.url(), move |options| {
+        options.admission(move |identity: String| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async move { Ok::<_, Infallible>(sign(&identity)) }
+        })
+    })
+    .await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "author_not_member");
+    let connections = relay.connections();
+    db.sync().pause().await;
+    db.sync().resume().await;
+    eventually("connected again", || relay.connections() > connections).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        refusal_codes(&space)
+            .iter()
+            .all(|c| c == "author_not_member")
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
