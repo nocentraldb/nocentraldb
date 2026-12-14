@@ -14,6 +14,7 @@ use super::reopen::open_at;
 use super::support::*;
 use crate::db::DATABASE_FILE;
 use crate::sync::SyncStatus;
+use crate::sync::look_again::LOOK_AGAIN;
 use crate::value::Value;
 
 /// How many times the test drops and reopens the database.
@@ -90,7 +91,16 @@ async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
     let pending =
         Pin::new(&mut stream).poll_next(&mut Context::from_waker(&Waker::from(waker.clone())));
     assert!(pending.is_pending());
+    let state = Arc::clone(&db.inner);
     *waker.held.lock().unwrap() = Some((db, stream));
+    // The sync thread tells the followers under the database's lock, so
+    // while the test holds it, only another thread can wake the waker:
+    // the look-again thread wakes its followers on a timer (NOC-921). A
+    // wake of it must not be the one that drops the database (NOC-972).
+    let holding = crate::db::lock(&state);
+    std::thread::sleep(LOOK_AGAIN * 2);
+    drop(holding);
+    drop(state);
 
     // The sync thread notices the cut and tells the followers.
     relay.proxy.cut();
