@@ -73,6 +73,7 @@ export const FORMAT_FILES = [
   "crates/ncdb-plugin/src/cbor.rs",
   "crates/ncdb-plugin/src/data.rs",
   "crates/ncdb-relay/src/wire.rs",
+  "crates/ncdb-relay/src/wire/file.rs",
   "crates/ncdb-relay/src/wire/pairing.rs",
   "crates/ncdb-relay/src/record.rs",
   "crates/ncdb-relay-aws/src/item.rs",

@@ -52,6 +52,11 @@ pub struct UploadId(pub [u8; 16]);
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Token(pub [u8; 32]);
 
+/// A stored file's id: SHA-256 over its parts' hashes (RFC 0022, "Format
+/// of a sealed file"). It names the file in a space's file store.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FileId(pub [u8; 32]);
+
 /// An upload a member began (RFC 0007, "Large changes").
 #[derive(Clone, PartialEq, Eq)]
 pub struct Upload {
@@ -525,6 +530,14 @@ mod debug {
     impl fmt::Debug for PersonKeyId {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.write_str("PersonKeyId(")?;
+            hex(f, &self.0)?;
+            f.write_str(")")
+        }
+    }
+
+    impl fmt::Debug for FileId {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("FileId(")?;
             hex(f, &self.0)?;
             f.write_str(")")
         }

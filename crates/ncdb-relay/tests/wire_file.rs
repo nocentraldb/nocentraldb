@@ -115,7 +115,11 @@ fn a_request_with_a_missing_wrong_or_extra_field_is_malformed() {
         malformed,
         "a hash of 31 bytes"
     );
-    assert_eq!(with(6, Some(bytes(3, 32))), malformed, "hashes not an array");
+    assert_eq!(
+        with(6, Some(bytes(3, 32))),
+        malformed,
+        "hashes not an array"
+    );
     assert_eq!(with(7, Some(Value::Unsigned(1))), malformed, "key 7");
     assert_eq!(
         decoded("file-fetch", vec![(3, bytes(1, 16))]),
@@ -207,8 +211,14 @@ fn an_upload_answer_carries_as_many_parts_as_fit_into_one_message() {
     let (bytes, fit) = wire::file_upload_parts(7, &parts);
     assert!(bytes.len() <= wire::MAX_MESSAGE, "{}", bytes.len());
     assert!(fit > 1 && fit < parts.len(), "{fit}");
-    let (more, _) = wire::file_upload_parts(7, &parts[..fit + 1]);
-    assert!(more.len() > wire::MAX_MESSAGE, "one more would not fit");
+    // It stops only when the next part would not fit, give or take the 8
+    // bytes an array's length may still grow: a part's encoding is longer
+    // than its URL.
+    let next = parts[fit].url.len();
+    assert!(
+        bytes.len() + next + 8 > wire::MAX_MESSAGE,
+        "one more would fit"
+    );
 }
 
 #[test]
