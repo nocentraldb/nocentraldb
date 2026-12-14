@@ -192,7 +192,7 @@ const stop = db.account.pairingRequests().subscribe(async (requests) => {
     prompt(`Word ${first} on the new ${chosen.kind}`) ?? "",
     prompt(`Word ${second} on the new ${chosen.kind}`) ?? "",
   ]);
-  console.log(`added to ${added.length} spaces, ask ${askAdmins.length} admins`);
+  console.log(`paired ${chosen.memberId}: added to ${added.length} spaces, ask ${askAdmins.length} admins`);
 });
 console.log(typeof stop);
 ```

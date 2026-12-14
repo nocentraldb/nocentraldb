@@ -73,6 +73,7 @@ const laterOf = (ask: Ask) => {
 type Shown = {
   request: string;
   kind: "device" | "agent";
+  member: string;
   fingerprint: string;
   fingerprintWords: string[];
   postedAt: number;
@@ -89,6 +90,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
     const request = raw.request;
     return Object.freeze({
       kind: raw.kind,
+      memberId: raw.member,
       fingerprint: raw.fingerprint,
       fingerprintWords: Object.freeze([...raw.fingerprintWords]),
       postedAt: new Date(raw.postedAt),

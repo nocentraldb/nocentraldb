@@ -1,8 +1,9 @@
 //! The account device's side of a request without a scan (RFC 0019, "A
 //! request without a scan", steps 4 to 6; "In the SDK"): it follows the
 //! mailbox while the app follows the requests, shows each one with its
-//! kind and fingerprint, asks the person for two of the new device's
-//! fingerprint words, and pairs the new device only when both match.
+//! kind, fingerprint and the requesting member's id, asks the person for
+//! two of the new device's fingerprint words, and pairs the new device only
+//! when both match.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -41,10 +42,10 @@ pub struct PairedThroughRelay {
     pub ask_admins: Vec<SpaceId>,
 }
 
-/// One open pairing request, as a device of the account shows it: the kind
-/// and the fingerprint the new device's invitation gives. The SDK picked
-/// the two positions of [`IncomingPairing::challenge`] when it handed out
-/// this object.
+/// One open pairing request, as a device of the account shows it: the kind,
+/// the fingerprint and the member id the new device's invitation gives. The
+/// SDK picked the two positions of [`IncomingPairing::challenge`] when it
+/// handed out this object.
 pub struct IncomingPairing {
     db: Shared,
     received: Received,
@@ -55,6 +56,7 @@ impl std::fmt::Debug for IncomingPairing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IncomingPairing")
             .field("kind", &self.received.kind)
+            .field("member_id", &self.member_id())
             .field("fingerprint", &self.fingerprint())
             .finish_non_exhaustive()
     }
@@ -226,6 +228,17 @@ impl IncomingPairing {
     /// Whether a person's device or an agent asks.
     pub fn kind(&self) -> PairKind {
         self.received.kind
+    }
+
+    /// The id of the member that asks: the member the relay named as the
+    /// request's sender. The device listed the request only after checking
+    /// that its invitation derives the same id. It is the id
+    /// [`Members::list`](crate::Members::list) shows once the member is
+    /// added, and what [`Db::member`] gives on the new member's own
+    /// database, so the app can name the member before and after the
+    /// person accepts (NOC-983).
+    pub fn member_id(&self) -> crate::MemberId {
+        self.received.invitation.member()
     }
 
     /// The fingerprint the new device's invitation gives, as 60 digits: the
