@@ -132,7 +132,7 @@ await fetch("/api/me/invitations", {
 console.log(db.account.identity);
 ```
 
-The function gets the account's identity, `db.account.identity`: its recovery key in hexadecimal, public, the same on every device of the account and after a recovery. Your backend checks that the caller is signed in as a user of the app, records the identity for that user, and answers the admission's text, `ncdb-admit-1:…`. Your code handles a string from your own backend, never a key.
+The function gets the account's identity, `db.account.identity`: its recovery key in hexadecimal, public, the same on every device of the account and after a recovery. Your backend checks that the caller is signed in as a user of the app, records the identity for that user, and answers the admission's text, `ncdb-admit-1:…`, or `ncdb-admit-2:…` when it also limits the account's stored file bytes. Your code handles a string from your own backend, never a key.
 
 An admission names the relay's id, the identity, the time it lapses and how many spaces the identity may create. The example signs it in [apps/notes-backend/src/admission.rs](../apps/notes-backend/src/admission.rs): Ed25519, SHA-256, base64url and a CBOR map of five keys, which a backend in any language builds the same way, and checks against the vectors in [docs/rfc/vectors/0015/](rfc/vectors/0015/).
 

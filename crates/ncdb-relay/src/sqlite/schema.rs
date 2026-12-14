@@ -8,7 +8,7 @@
 //! The spaces' file stores (RFC 0007, "Stored files"; NOC-852): `files`
 //! holds each committed file of a space, `file_uploads` each upload in
 //! parts not committed yet, with its parts' hashes, `file_parts` the bytes
-//! of each part of both, `file_tokens` the part and file URLs the server
+//! of each part of both and when each arrived, `file_tokens` the part and file URLs the server
 //! serves (a part URL names its part, a file URL none), and `file_usage`
 //! the stored bytes of the spaces each identity created; `spaces` counts
 //! each space's own.
@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS file_parts (
     id BLOB NOT NULL,
     n INTEGER NOT NULL,
     hash BLOB NOT NULL,
+    at INTEGER NOT NULL,
     bytes BLOB NOT NULL,
     UNIQUE (space, id, n)
 );
