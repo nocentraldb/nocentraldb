@@ -214,7 +214,7 @@ pub(super) fn column_type(field: &Field) -> &'static str {
             Kind::Float => "REAL",
             // An inline file's column stays NULL: no index uses it, and its
             // bytes are read from the merge state.
-            Kind::InlineFile => "BLOB",
+            Kind::InlineFile | Kind::StoredFile => "BLOB",
         },
         _ => "BLOB",
     }
