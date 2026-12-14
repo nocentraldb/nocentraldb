@@ -50,8 +50,8 @@ fn add(space: &Space, invitation: &Invitation) -> Result<super::Notice, crate::E
 /// An admin with two spaces. Into the project, the admin adds a device of
 /// the other person's account, certified under statement 1; that device
 /// then carries `carried`, when given, of the same recovery key into the
-/// project, and the admin pulls it. The admin's second space holds no statement of
-/// that account. The admin and the second space.
+/// project, and the admin pulls it. The admin's second space holds no
+/// statement of that account. The admin and the second space.
 fn admin_with(carried: Option<AccountKeyStatement>) -> (Db, Space) {
     let old = SigningKey::from_bytes(&[9; 32]);
     let admin = of_account(1, &SigningKey::from_bytes(&[7; 32]));
@@ -144,4 +144,27 @@ fn a_certificate_without_a_statement_under_a_key_no_newer_statement_replaced_is_
     let (_admin, other) = admin_with(None);
 
     add(&other, &bare(3, &old)).unwrap();
+}
+
+#[test]
+fn a_higher_statement_of_another_recovery_key_replaces_no_key() {
+    let old = SigningKey::from_bytes(&[9; 32]);
+    let (_admin, other) = admin_with(None);
+
+    // A device of a third account, whose recovery key is another, joins
+    // the second space under that account's statement 2.
+    let third = SigningKey::from_bytes(&[11; 32]);
+    let recovery = RecoveryKey::from_code(&[0x53; 16]);
+    let higher = AccountKeyStatement::sign(&recovery, third.verifying_key().to_bytes(), 2);
+    let device = of_account(4, &third);
+    let mut joining = now(device.invitation());
+    joining.form = crate::members::invitation::Form::Certified(
+        Certificate::sign(&third, joining.key.id(), MemberKind::Device).with_statement(higher),
+    );
+    add(&other, &joining).unwrap();
+
+    // The other person's old key stays current, with or without a
+    // statement in the certificate.
+    add(&other, &bare(3, &old)).unwrap();
+    add(&other, &invitation(5, &old, 1)).unwrap();
 }
