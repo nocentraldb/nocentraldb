@@ -78,10 +78,16 @@ impl OpenOptions {
     /// the admission's text, `ncdb-admit-1:...`, which the backend signed
     /// after it authenticated its user. When the relay refuses a new space
     /// with `not_allowed`, the SDK calls it, presents the answer to the
-    /// relay, and pushes the space again, once; the next refusal calls it
-    /// again. An error, or a text that is no admission, leaves the space
-    /// refused as without the function, and the SDK never logs either. The
-    /// developer handles a string, never a key.
+    /// relay, and pushes the space again, once. When that fails, the space
+    /// stays refused and its genesis's entry in
+    /// [`SpaceStatus::refused`](crate::SpaceStatus) names why:
+    /// `admission_failed` for an error of the function, `admission_invalid`
+    /// for a text that is no admission, `admission_refused` when the relay
+    /// does not take the admission. Nothing else of the space goes up then,
+    /// and on each new connection the SDK pushes the genesis again and calls
+    /// the function again, so a backend that works again or a renewed
+    /// admission admits the space then. The SDK never logs the error or the
+    /// text. The developer handles a string, never a key.
     pub fn admission<F, Fut, E>(mut self, fetch: F) -> OpenOptions
     where
         F: Fn(String) -> Fut + Send + Sync + 'static,

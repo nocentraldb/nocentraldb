@@ -393,6 +393,21 @@ pub(crate) fn mapped_code(code: &str) -> String {
     wire::mapped_code(code)
 }
 
+/// The code of a refusal the log records, as the status shows it: the
+/// reason the SDK records for a genesis it could not get admitted
+/// (`session::admission`), or the relay's code as [`mapped_code`] maps it.
+/// A relay's code passes [`mapped_code`] before the log records it, so a
+/// relay cannot put one of the SDK's reasons there.
+pub(crate) fn refusal_code(code: &str) -> String {
+    match session::admission::REASONS
+        .iter()
+        .find(|reason| **reason == code)
+    {
+        Some(reason) => (*reason).to_owned(),
+        None => mapped_code(code),
+    }
+}
+
 /// Tells the sync thread, if there is one, and the followers of the sync
 /// status that the database wrote.
 pub(crate) fn wake(inner: &Inner) {
