@@ -125,8 +125,10 @@ impl Members<'_> {
     ///
     /// An invitation whose certificate does not hold is refused with
     /// `InvalidCertificate`: one its account did not sign, one that
-    /// certifies another member than the invitation's keys, or a
-    /// sub-agent's. An account other than this database's own is new to it,
+    /// certifies another member than the invitation's keys, a
+    /// sub-agent's, or one under an account key that a newer account key
+    /// statement replaced, which this database holds in any of its spaces
+    /// or for its own account. An account other than this database's own is new to it,
     /// since each database draws its own account key (RFC 0009, "Accounts and
     /// devices"),
     /// until a person confirmed its fingerprint: its member is refused
@@ -149,7 +151,7 @@ impl Members<'_> {
             invitation::Form::SubAgent => (sub_agent(&inner, invitation)?, false),
             _ => {
                 let certificate = certified(invitation)?.clone();
-                current(&inner, resolved, &certificate)?;
+                current(&inner, &certificate)?;
                 let confirming = known(&inner, invitation, options.fingerprint)?;
                 (certificate, confirming)
             }
@@ -275,11 +277,12 @@ fn certified(invitation: &Invitation) -> Result<&Certificate, Error> {
 
 /// Whether `certificate` is under its account's current account key, as
 /// far as this member knows (RFC 0010, "Losing a device"): a statement of
-/// the same recovery key with a higher number, in the space or held by
-/// this database for its own account, supersedes it, and the add is
-/// refused with `InvalidCertificate`. A certificate without a statement
-/// is judged as before.
-fn current(inner: &Inner, resolved: &Resolved, certificate: &Certificate) -> Result<(), Error> {
+/// the same recovery key with a higher number supersedes it, wherever this
+/// database holds that statement, in a certificate or a statement entry of
+/// any space it holds, the account space included, or for its own account
+/// (NOC-977). The add is then refused with `InvalidCertificate`. A
+/// certificate without a statement is judged as before.
+fn current(inner: &Inner, certificate: &Certificate) -> Result<(), Error> {
     let Some(statement) = certificate.statement.as_deref() else {
         return Ok(());
     };
@@ -288,8 +291,10 @@ fn current(inner: &Inner, resolved: &Resolved, certificate: &Certificate) -> Res
         | crate::keys::Account::Agent { statement, .. } => Some(statement),
         crate::keys::Account::None => None,
     };
-    let superseded = resolved
-        .all_statements()
+    let superseded = inner
+        .spaces
+        .values()
+        .flat_map(|state| state.checks.resolved().all_statements())
         .chain(own)
         .any(|s| s.recovery_key == statement.recovery_key && s.number > statement.number);
     match superseded {
