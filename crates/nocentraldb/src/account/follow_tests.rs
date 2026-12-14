@@ -73,3 +73,16 @@ fn an_agent_does_not_follow() {
         &statement
     ));
 }
+
+#[test]
+fn a_device_under_a_newer_statement_than_this_device_holds_does_not_follow_yet() {
+    // This device is behind: it takes the newer account key first, and
+    // then certifies the member under it.
+    let (key, statement) = held();
+    let newer = account(0x42, 0x13, 3);
+    assert!(!follows(
+        &certificate(&newer, MemberKind::Device),
+        key,
+        &statement
+    ));
+}

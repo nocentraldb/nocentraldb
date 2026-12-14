@@ -337,6 +337,17 @@ async fn after_a_lost_device_renewed_the_account_key_a_new_space_reaches_a_remai
         Some(CoreRole::Admin),
         "the laptop adds the tablet under the new account key"
     );
+    let certified = crate::db::lock(&laptop.inner).spaces[&later.id().0]
+        .checks
+        .resolved()
+        .member(id_of(&tablet))
+        .expect("the tablet is a member")
+        .certificate
+        .account_key;
+    assert_eq!(
+        certified, renewed.1,
+        "certified afresh under the renewed key"
+    );
     assert_eq!(role(&laptop, later.id(), id_of(&phone)), None);
     synced(&laptop).await;
     eventually("the tablet reads the new space", || {
