@@ -1,7 +1,7 @@
 ---
 type: feature
 tickets: [NOC-979]
-components: [core, sdk-rust, sdk-ts]
+components: [sdk-rust, sdk-ts]
 ---
 ## Problem
 A new device joined the account's spaces only at pairing. A space created on one device after pairing, or one shared with that device later, never reached the account's other devices. A person with two devices did not see a new space on the second one in `db.spaces.list()`.
