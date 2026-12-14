@@ -218,7 +218,9 @@ const addReplaced = async (offered) => {
     assert.equal(notice, "accountKeyRenewed");
 
     // Bob reads the task, so he holds the statement written before it, in
-    // the shared space only. He adds the phone to his own space.
+    // the shared space only. He adds the phone to his own space, with the
+    // fingerprint of the invitation he was given, so the account check
+    // passes and only the replaced key can refuse the add.
     added = await bob.evaluate(
       async ({ shared, own, task, stale }) => {
         const { nc, db, model } = window;
@@ -227,10 +229,14 @@ const addReplaced = async (offered) => {
           space.get(model.tasks, task),
         );
         const mine = await db.spaces.get(own);
-        return mine.members.add(nc.invitation(stale), { role: "writer" }).then(
-          () => "added",
-          (error) => ({ code: error.code, message: error.message }),
-        );
+        const invitation = nc.invitation(stale);
+        const fingerprint = await db.account.pairingFingerprint(invitation);
+        return mine.members
+          .add(invitation, { role: "writer", fingerprint })
+          .then(
+            () => "added",
+            (error) => ({ code: error.code, message: error.message }),
+          );
       },
       { shared, own, task, stale: offered(stale.text) },
     );
