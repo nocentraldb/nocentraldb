@@ -136,6 +136,10 @@ fn tables(names: &Names) -> Vec<(&str, Vec<Key>)> {
             &names.pairing,
             vec![binary(attr::IDENTITY, Hash), binary(attr::ITEM, Range)],
         ),
+        (
+            &names.files,
+            vec![binary(attr::SPACE, Hash), binary(attr::ID, Range)],
+        ),
     ]
 }
 
