@@ -113,7 +113,11 @@ fn a_reference_without_a_name_has_no_key_5() {
 #[test]
 fn a_key_6_to_63_is_one_this_member_must_understand() {
     for key in [6, 7, 63] {
-        assert_eq!(refused(&with(key, Value::Null)), Refused::UnknownKey, "{key}");
+        assert_eq!(
+            refused(&with(key, Value::Null)),
+            Refused::UnknownKey,
+            "{key}"
+        );
     }
     // A newer writer may have changed what the known keys mean, so an
     // unknown key weighs more than a known key this member cannot read.
@@ -156,7 +160,11 @@ fn a_reference_with_a_value_of_the_wrong_form_is_none() {
         (5, Value::Bytes(b"receipt.pdf".to_vec())),
     ];
     for (key, value) in wrong {
-        assert_eq!(refused(&with(key, value.clone())), Refused::NotAReference, "{key}: {value:?}");
+        assert_eq!(
+            refused(&with(key, value.clone())),
+            Refused::NotAReference,
+            "{key}: {value:?}"
+        );
     }
 }
 
