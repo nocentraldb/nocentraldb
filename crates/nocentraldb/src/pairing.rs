@@ -10,7 +10,9 @@
 //!
 //! `pair` for a device adds it to every space where this device is an
 //! admin, the account space too, and lists the account's other spaces for
-//! the app to ask their admins.
+//! the app to ask their admins. From then on, the reconcile of each device
+//! of the account adds it to the spaces that device administers
+//! (`crate::account`, NOC-979).
 //!
 //! **What this does not do yet.** Pairing a database that has an account
 //! of its own, which links its account, and recovery.
@@ -88,7 +90,7 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
-        let (answer, certified, plan) = {
+        let (answer, certified, plan, followed) = {
             let mut inner = self.db.lock();
             let keys::Account::Holds { key, statement } = &inner.account else {
                 return Err(Error::new(
@@ -160,7 +162,7 @@ impl Account<'_> {
                 key: invitation.key,
                 form: Form::Certified(certificate),
             };
-            let plan = match kind {
+            let (plan, followed) = match kind {
                 MemberKind::Device => {
                     // A device of an account that has no account space
                     // yet, as a guest that joined only others' spaces,
@@ -168,20 +170,36 @@ impl Account<'_> {
                     // relay admits it for an account that is a member of
                     // an admitted space (NOC-283).
                     crate::account::create(&mut inner)?;
-                    crate::account::reconcile(&mut inner)?;
+                    // A member paired before is a device of the account
+                    // space already, which the reconcile adds to the
+                    // spaces it is missing from (NOC-979): this call added
+                    // it there.
+                    let followed: Vec<SpaceId> = crate::account::reconcile(&mut inner)?
+                        .into_iter()
+                        .filter(|(_, member)| *member == invitation.key.id())
+                        .map(|(space, _)| space)
+                        .collect();
                     let mut plan = spaces_to_join(&inner)?;
                     plan.add = missing(&inner, plan.add, &invitation.key, account_key, kind)?;
-                    plan
+                    // The account space last: once the new device is a
+                    // member there, every reconcile of this device adds it
+                    // to the spaces it administers, which would refuse this
+                    // call's own add of a later one with `AlreadyMember`.
+                    plan.add.sort_by_key(|(_, app)| !app);
+                    (plan, followed)
                 }
-                MemberKind::Agent | MemberKind::SubAgent => Plan::default(),
+                MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
             };
-            (PairingAnswer(answer), certified, plan)
+            (PairingAnswer(answer), certified, plan, followed)
         };
         let options = || AddMember {
             role: Role::Admin,
             fingerprint: None,
         };
-        let mut added = Vec::new();
+        let mut added: Vec<_> = followed
+            .into_iter()
+            .map(|space| (space, Notice::DEVICE_ADDED))
+            .collect();
         for (space, app) in plan.add {
             let handle = Space::handle(self.db.inner.clone(), space);
             handle.members().add(&certified, options()).await?;

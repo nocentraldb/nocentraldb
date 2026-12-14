@@ -27,6 +27,7 @@
 //! An agent keeps no account space: it holds an agent certificate of an
 //! account, and the account's devices record it.
 
+mod follow;
 mod handle;
 mod origin;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -50,7 +51,7 @@ use std::sync::OnceLock;
 
 use ncdb_core::cbor;
 use ncdb_core::change::WriterModel;
-use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
+use ncdb_core::ids::{self, ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::membership::{MemberKind, Role as CoreRole};
 use ncdb_core::model_lock::ModelLock;
 use ncdb_core::pairing::LinkStatement;
@@ -59,7 +60,7 @@ use sha2::{Digest, Sha256};
 
 use crate::db::Inner;
 use crate::error::{Error, storage};
-use crate::id::{ChangeId, ObjectId};
+use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::{Fingerprint, Role};
 use crate::tx::Transaction;
 use crate::value::{Repr, Value};
@@ -365,18 +366,24 @@ fn keeps_a_link(inner: &Inner) -> Result<bool, Error> {
 /// Brings the device's own records in the account space up to date: its
 /// member record, and a membership record for each app space it belongs
 /// to, with its role. First it removes each member another device marked
-/// removed from the app spaces this device administers; last it writes
-/// the link statements a completed pairing kept (NOC-291). Without an
-/// account space, and on an agent, it writes no record, as it does when
-/// the records are current.
-pub(crate) fn reconcile(inner: &mut Inner) -> Result<(), Error> {
+/// removed from the app spaces this device administers; then it adds the
+/// account's other devices to the app spaces this device administers and
+/// they were never members of (NOC-979), and returns those spaces and
+/// devices; last it writes the link statements a completed pairing kept
+/// (NOC-291). Without an account space, and on an agent, it writes no
+/// record and adds no one, as it does when the records are current.
+pub(crate) fn reconcile(inner: &mut Inner) -> Result<Vec<(SpaceId, ids::MemberId)>, Error> {
     // Once the account's account space reached a device that joined the
     // account, it no longer waits for it (NOC-311).
     if space(inner).is_some() && inner.view.joined().map_err(storage)? {
         inner.view.clear_joined().map_err(storage)?;
     }
-    records(inner)?;
-    flush_links(inner)
+    let added = match records(inner)? {
+        true => follow::add_devices(inner)?,
+        false => Vec::new(),
+    };
+    flush_links(inner)?;
+    Ok(added)
 }
 
 /// The account's link statements the account space holds, each read from
@@ -481,17 +488,18 @@ fn flush_links(inner: &mut Inner) -> Result<(), Error> {
 }
 
 /// Keeps the device's own records current: its member record, and one
-/// membership record per app space it holds.
-fn records(inner: &mut Inner) -> Result<(), Error> {
+/// membership record per app space it holds. Says whether the device
+/// holds a writable account space, without which it writes no record.
+fn records(inner: &mut Inner) -> Result<bool, Error> {
     if inner.kind != MemberKind::Device {
-        return Ok(());
+        return Ok(false);
     }
     let Some(account) = space(inner) else {
-        return Ok(());
+        return Ok(false);
     };
     // A space whose key the copy does not hold yet takes no write.
     if crate::space::writable_by(inner, account, id()).is_err() {
-        return Ok(());
+        return Ok(false);
     }
     // A member another device removed as lost leaves this device's spaces
     // too (RFC 0010, "Losing a device").
@@ -554,10 +562,10 @@ fn records(inner: &mut Inner) -> Result<(), Error> {
         tx.delete(MEMBERSHIPS, ObjectId(membership_object(me.0, *space)))?;
         changed = true;
     }
-    if !changed {
-        return Ok(());
+    if changed {
+        write(inner, account, tx)?;
     }
-    write(inner, account, tx).map(drop)
+    Ok(true)
 }
 
 /// Writes `tx` into the account space `account`, by the shipped model,
