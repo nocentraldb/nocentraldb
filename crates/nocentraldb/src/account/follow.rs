@@ -19,7 +19,7 @@
 //! removed it or it left, is not added again: someone decided that.
 
 use ncdb_core::ids::{MemberId, SpaceId as CoreSpaceId};
-use ncdb_core::membership::{Certificate, MemberKind, Role as CoreRole};
+use ncdb_core::membership::{AccountKeyStatement, Certificate, MemberKind, Role as CoreRole};
 
 use super::{member_rows, space};
 use crate::db::Inner;
@@ -74,12 +74,8 @@ pub(super) fn add_devices(inner: &mut Inner) -> Result<Vec<(SpaceId, MemberId)>,
 
 /// The account's other devices, as invitations this device certifies
 /// afresh under the account's current account key, as a pairing does:
-/// current members of the account space with a device certificate of this
-/// account, not marked removed. A certificate is of this account when the
-/// current account key signed it, or an older account key that one of the
-/// account's own statements names, as after a lost device renewed the
-/// key; one under another account's key is left out. Empty on a database
-/// that holds no account key.
+/// current members of the account space whose certificate [`follows`],
+/// not marked removed. Empty on a database that holds no account key.
 fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
     let keys::Account::Holds { key, statement } = &inner.account else {
         return Ok(Vec::new());
@@ -94,19 +90,12 @@ fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
         .filter(|record| record.removed)
         .map(|record| record.member)
         .collect();
-    let ours = |certificate: &Certificate| {
-        certificate.account_key == account_key
-            || certificate.statement.as_deref().is_some_and(|older| {
-                older.recovery_key == statement.recovery_key
-                    && older.account_key == certificate.account_key
-            })
-    };
     let resolved = inner.spaces[&account].checks.resolved();
     Ok(resolved
         .members()
         .filter(|(member, _)| *member != me && !removed.contains(&member.0))
         .filter_map(|(member, _)| resolved.member(member))
-        .filter(|state| state.certificate.kind == MemberKind::Device && ours(&state.certificate))
+        .filter(|state| follows(&state.certificate, account_key, statement))
         .map(|state| Invitation {
             key: state.key,
             form: Form::Certified(
@@ -116,3 +105,26 @@ fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
         })
         .collect())
 }
+
+/// Whether a member of the account space with `certificate` follows this
+/// device into its spaces, on a device that holds the account key
+/// `account_key` and its `statement`: a device certificate of this
+/// account, which the current account key signed, or an older account key
+/// that one of the account's own statements names, as after a lost device
+/// renewed the key. One under another account's key does not.
+fn follows(
+    certificate: &Certificate,
+    account_key: [u8; 32],
+    statement: &AccountKeyStatement,
+) -> bool {
+    certificate.kind == MemberKind::Device
+        && (certificate.account_key == account_key
+            || certificate.statement.as_deref().is_some_and(|older| {
+                older.recovery_key == statement.recovery_key
+                    && older.account_key == certificate.account_key
+            }))
+}
+
+#[cfg(test)]
+#[path = "follow_tests.rs"]
+mod tests;
