@@ -184,6 +184,42 @@ impl FileStore for SqliteStore {
         Ok(recorded)
     }
 
+    async fn take_over_file_upload(
+        &self,
+        space: SpaceId,
+        id: FileId,
+        from: &FileUpload,
+        to: FileUpload,
+    ) -> Result<FileUpload, StoreError> {
+        let mut connection = self.connection();
+        let tx = immediate(&mut connection)?;
+        if upload(&tx, space, id)?.as_ref() == Some(from) {
+            let keys = params![space.0, id.0];
+            tx.execute("DELETE FROM file_parts WHERE space = ?1 AND id = ?2", keys)
+                .map_err(failed("take over upload"))?;
+            tx.execute("DELETE FROM file_tokens WHERE space = ?1 AND id = ?2", keys)
+                .map_err(failed("take over upload"))?;
+            let hashes: Vec<u8> = to.hashes.iter().flatten().copied().collect();
+            tx.execute(
+                "UPDATE file_uploads SET member = ?3, size = ?4, hashes = ?5, began_at = ?6
+                 WHERE space = ?1 AND id = ?2",
+                params![
+                    space.0,
+                    id.0,
+                    to.member.0,
+                    int(to.size),
+                    hashes,
+                    int(to.began_at)
+                ],
+            )
+            .map_err(failed("take over upload"))?;
+        }
+        let recorded =
+            upload(&tx, space, id)?.ok_or_else(|| StoreError("take over upload: no row".into()))?;
+        tx.commit().map_err(failed("take over upload"))?;
+        Ok(recorded)
+    }
+
     async fn held_parts(
         &self,
         space: SpaceId,
@@ -191,7 +227,9 @@ impl FileStore for SqliteStore {
     ) -> Result<BTreeMap<u64, HeldPart>, StoreError> {
         let connection = self.connection();
         let mut statement = connection
-            .prepare("SELECT n, hash, length(bytes) FROM file_parts WHERE space = ?1 AND id = ?2")
+            .prepare(
+                "SELECT n, hash, length(bytes), at FROM file_parts WHERE space = ?1 AND id = ?2",
+            )
             .map_err(failed("held parts"))?;
         let rows = statement
             .query_map(params![space.0, id.0], |row| {
@@ -199,15 +237,17 @@ impl FileStore for SqliteStore {
                     row.get::<_, i64>(0)?,
                     row.get::<_, Vec<u8>>(1)?,
                     row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
                 ))
             })
             .map_err(failed("held parts"))?;
         let mut held = BTreeMap::new();
         for row in rows {
-            let (n, hash, size) = row.map_err(failed("held parts"))?;
+            let (n, hash, size, at) = row.map_err(failed("held parts"))?;
             let part = HeldPart {
                 hash: array(hash)?,
                 size: unsigned(size),
+                at: unsigned(at),
             };
             held.insert(unsigned(n), part);
         }
@@ -246,8 +286,9 @@ impl FileStore for SqliteStore {
             )
             .map_err(failed("copy file"))?;
             tx.execute(
-                "INSERT INTO file_parts (space, id, n, hash, bytes)
-                 SELECT ?2, id, n, hash, bytes FROM file_parts WHERE space = ?1 AND id = ?3",
+                "INSERT INTO file_parts (space, id, n, hash, at, bytes)
+                 SELECT ?2, id, n, hash, at, bytes FROM file_parts
+                 WHERE space = ?1 AND id = ?3",
                 params![from.0, to.0, id.0],
             )
             .map_err(failed("copy file"))?;
@@ -345,21 +386,29 @@ impl FileTokenUrls for SqliteStore {
 
     async fn put_part(
         &self,
-        space: SpaceId,
-        id: FileId,
-        n: u64,
+        token: Token,
+        url: PartUrl,
         hash: [u8; 32],
+        at: u64,
         bytes: Vec<u8>,
     ) -> Result<bool, StoreError> {
         let mut connection = self.connection();
         let tx = immediate(&mut connection)?;
-        if upload(&tx, space, id)?.is_none() {
+        let named: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM file_tokens WHERE token = ?1",
+                [token.0],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(failed("put part"))?;
+        if named.is_none() || upload(&tx, url.space, url.id)?.is_none() {
             return Ok(false);
         }
         tx.execute(
-            "INSERT OR REPLACE INTO file_parts (space, id, n, hash, bytes)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![space.0, id.0, int(n), hash, bytes],
+            "INSERT OR REPLACE INTO file_parts (space, id, n, hash, at, bytes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![url.space.0, url.id.0, int(url.n), hash, int(at), bytes],
         )
         .map_err(failed("put part"))?;
         tx.commit().map_err(failed("put part"))?;

@@ -9,7 +9,9 @@
 //!   first call records its member, size and parts' hashes, which must make
 //!   the id and fit the size, and grants each part a URL valid for 15
 //!   minutes; a later call by the same member grants only the parts the
-//!   store does not hold yet. Another member's call is `not_allowed`.
+//!   store does not hold yet. Another member's call is `not_allowed`, until
+//!   the upload has received no part for 10 minutes: then that member
+//!   takes it over, and it begins anew without the earlier parts.
 //! - A commit needs a writer; it checks that the store holds every part
 //!   and that their hashes make the id, and records the file, counted
 //!   against the limit of the identity that created the space.
@@ -44,6 +46,11 @@ pub const FILE_URL_VALID_FOR: u64 = 5 * 60 * 1000;
 
 /// How long an upload never committed is kept: 7 days (RFC 0022).
 pub const FILE_UPLOAD_KEPT_FOR: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// How long an upload receives no part before another writer whose hashes
+/// give the same id may take it over: 10 minutes (pm, 2026-12-14,
+/// NOC-852).
+pub const FILE_UPLOAD_PAUSE: u64 = 10 * 60 * 1000;
 
 /// What `file-upload` grants.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,12 +132,24 @@ impl<S: FileStore> Relay<S> {
             began_at: now,
         };
         let stale = now.saturating_sub(FILE_UPLOAD_KEPT_FOR);
-        let recorded = self
+        let mut recorded = self
             .store()
             .begin_file_upload(space, id, upload.clone(), stale)
             .await?;
         if recorded.member != member {
-            return Err(ErrorCode::NotAllowed);
+            let held = self.store().held_parts(space, id).await?;
+            let last = held.values().map(|part| part.at).max();
+            let last = last.unwrap_or(0).max(recorded.began_at);
+            if now < last.saturating_add(FILE_UPLOAD_PAUSE) {
+                return Err(ErrorCode::NotAllowed);
+            }
+            recorded = self
+                .store()
+                .take_over_file_upload(space, id, &recorded, upload)
+                .await?;
+            if recorded.member != member {
+                return Err(ErrorCode::NotAllowed);
+            }
         }
         if recorded.size != size {
             return Err(ErrorCode::FileMismatch);
@@ -326,10 +345,8 @@ impl<S: FileTokenUrls> Relay<S> {
         if <[u8; 32]>::from(Sha256::digest(&bytes)) != hash {
             return Ok(FilePut::WrongHash);
         }
-        let stored = self
-            .store()
-            .put_part(url.space, url.id, url.n, hash, bytes)
-            .await?;
+        let now = self.now();
+        let stored = self.store().put_part(token, url, hash, now, bytes).await?;
         Ok(if stored {
             FilePut::Stored
         } else {

@@ -51,13 +51,16 @@ pub struct FileUpload {
 }
 
 /// A part the store holds of an upload: its SHA-256 hash, as the store
-/// checked or computed it when the bytes arrived, and its size.
+/// checked or computed it when the bytes arrived, its size, and when it
+/// arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldPart {
     /// The SHA-256 hash of its bytes.
     pub hash: [u8; 32],
     /// Its size in bytes.
     pub size: u64,
+    /// When it arrived, in milliseconds since the Unix epoch.
+    pub at: u64,
 }
 
 /// Whose count of stored bytes a commit or a copy raises, and its limit.
@@ -108,6 +111,17 @@ pub trait FileStore: RelayStore {
         id: FileId,
         upload: FileUpload,
         stale: u64,
+    ) -> impl Future<Output = Result<FileUpload, StoreError>> + Send;
+
+    /// Replaces the recorded upload of `id` into `space`'s store by `to`,
+    /// without its parts and its URLs, while the recorded one is `from`;
+    /// the one recorded afterwards.
+    fn take_over_file_upload(
+        &self,
+        space: SpaceId,
+        id: FileId,
+        from: &FileUpload,
+        to: FileUpload,
     ) -> impl Future<Output = Result<FileUpload, StoreError>> + Send;
 
     /// The parts of the upload of `id` into `space`'s store whose bytes the
@@ -200,13 +214,14 @@ pub trait FileTokenUrls: FileStore {
     ) -> impl Future<Output = Result<Option<PartUrl>, StoreError>> + Send;
 
     /// Stores part `n` of the upload of `id` into `space`'s store, whose
-    /// hash the core checked, while the upload is recorded; whether it did.
+    /// hash the core checked, as arrived `at`, while the upload is recorded
+    /// and the URL's token still names it; whether it did.
     fn put_part(
         &self,
-        space: SpaceId,
-        id: FileId,
-        n: u64,
+        token: Token,
+        url: PartUrl,
         hash: [u8; 32],
+        at: u64,
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send;
 

@@ -325,3 +325,42 @@ fn an_upload_never_committed_is_dropped_after_7_days() {
     let again = setup.upload(0, &file).unwrap();
     assert_eq!(granted_parts(&again).len(), 1);
 }
+
+#[test]
+fn a_paused_upload_is_taken_over_by_another_writer_whose_hashes_give_the_same_id() {
+    let setup = setup();
+    let file = Sealed::new(PART + 100, 14);
+    let first = setup.upload(WRITER, &file).unwrap();
+    assert_eq!(setup.put(&first, 0, file.part(0)), FilePut::Stored);
+    // Within 10 minutes of its last part, the upload stays its member's.
+    later(ncdb_relay::FILE_UPLOAD_PAUSE - 1);
+    assert_eq!(setup.upload(0, &file), Err(ErrorCode::NotAllowed));
+    later(1);
+    let taken = setup.upload(0, &file).unwrap();
+    // It begins anew for the other member: every part, and the earlier
+    // member's URLs fail.
+    let parts: Vec<u64> = granted_parts(&taken).iter().map(|p| p.0).collect();
+    assert_eq!(parts, vec![0, 1]);
+    assert_eq!(setup.put(&first, 1, file.part(1)), FilePut::NotFound);
+    assert_eq!(setup.upload(WRITER, &file), Err(ErrorCode::NotAllowed));
+    for n in [0, 1] {
+        assert_eq!(setup.put(&taken, n, file.part(n)), FilePut::Stored);
+    }
+    assert_eq!(setup.commit(0, file.id), Ok(()));
+    let stored = block_on(setup.relay.stored_file(setup.space.space, file.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.uploader, id(0));
+}
+
+#[test]
+fn an_upload_that_never_received_a_part_pauses_from_when_it_began() {
+    let setup = setup();
+    let file = Sealed::new(100, 15);
+    setup.upload(WRITER, &file).unwrap();
+    later(ncdb_relay::FILE_UPLOAD_PAUSE);
+    assert!(setup.upload(0, &file).is_ok());
+    // A reader still may not.
+    later(ncdb_relay::FILE_UPLOAD_PAUSE);
+    assert_eq!(setup.upload(READER, &file), Err(ErrorCode::NotMember));
+}

@@ -65,7 +65,8 @@ pub mod wire;
 
 pub use error::ErrorCode;
 pub use file::{
-    FILE_UPLOAD_KEPT_FOR, FILE_URL_VALID_FOR, FilePut, Granted, GrantedPart, PART_URL_VALID_FOR,
+    FILE_UPLOAD_KEPT_FOR, FILE_UPLOAD_PAUSE, FILE_URL_VALID_FOR, FilePut, Granted, GrantedPart,
+    PART_URL_VALID_FOR,
 };
 pub use keys_page::Keys;
 pub use large::{DOWNLOAD_URL_VALID_FOR, Filled, PushFrame, UPLOAD_URL_VALID_FOR};

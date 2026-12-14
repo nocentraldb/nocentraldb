@@ -4,7 +4,8 @@
 //! it for the space and the identity in one step, and only within the
 //! identity's limit, even when two commits race; a file is recorded once;
 //! a copy records the file in the other space and counts it there; uploads
-//! begun long ago are dropped. The spaces exist, as the relay checks
+//! begun long ago are dropped; an upload is taken over only from the
+//! upload recorded, and starts without parts. The spaces exist, as the relay checks
 //! before it reaches the store. A backend that keeps a file store calls
 //! [`file_conformance_suite!`](crate::file_conformance_suite).
 
@@ -35,6 +36,7 @@ macro_rules! file_conformance_suite {
             a_copy_records_the_file_in_the_other_space_and_counts_it_there,
             concurrent_commits_do_not_exceed_the_limit,
             uploads_begun_long_ago_are_dropped,
+            an_upload_is_taken_over_only_from_the_upload_recorded,
         );
     };
 }
@@ -254,5 +256,31 @@ where
         block_on(fresh.file_upload(space(1), file(3)))
             .unwrap()
             .is_some()
+    );
+}
+
+pub fn an_upload_is_taken_over_only_from_the_upload_recorded<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    let first = upload(1, 100, 10);
+    block_on(store.begin_file_upload(space(1), file(1), first.clone(), 0)).unwrap();
+    let second = upload(2, 100, 20);
+    let taken = block_on(store.take_over_file_upload(space(1), file(1), &first, second.clone()));
+    assert_eq!(taken.unwrap(), second);
+    // A takeover from an upload no longer recorded changes nothing.
+    let third = upload(3, 100, 30);
+    let stale = block_on(store.take_over_file_upload(space(1), file(1), &first, third));
+    assert_eq!(stale.unwrap(), second);
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(1))).unwrap(),
+        Some(second)
+    );
+    assert!(
+        block_on(fresh.held_parts(space(1), file(1)))
+            .unwrap()
+            .is_empty()
     );
 }
