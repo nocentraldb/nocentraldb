@@ -13,14 +13,13 @@
 //!
 //! Keys 6 to 63 are "must understand" and keys from 64 up "may ignore", as
 //! in RFC 0004's arguments. Clearing the field writes `null`, which is no
-//! reference.
+//! reference. A map with a key that is not an unsigned integer from 1 up,
+//! or a size above [`LARGEST`], 1 GiB, does not fit (RFC 0004, "Stored
+//! files").
 //!
-//! Choices inside the core: a map with an unknown key 6 to 63 is refused as
-//! [`Refused::UnknownKey`] even when a known key does not read, since a
-//! newer writer may have changed what the known keys mean; a size above
-//! [`LARGEST`], 1 GiB, names no file a member can seal, so it is no
-//! reference; and key 0, like any key that is not an unsigned integer, is
-//! no reference either, as for an inline file's map.
+//! A choice inside the core: a map with an unknown key 6 to 63 is refused
+//! as [`Refused::UnknownKey`] even when a known key does not read, since a
+//! newer writer may have changed what the known keys mean.
 
 use std::collections::BTreeMap;
 use std::fmt;
