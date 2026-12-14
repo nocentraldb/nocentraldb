@@ -202,7 +202,14 @@ impl Account<'_> {
             .collect();
         for (space, app) in plan.add {
             let handle = Space::handle(self.db.inner.clone(), space);
-            handle.members().add(&certified, options()).await?;
+            if let Err(error) = handle.members().add(&certified, options()).await {
+                // A reconcile of this device may have added the member
+                // since the plan was made (NOC-979): under this account's
+                // certificate, the space is done, as `missing` counts it.
+                if error.code() != ErrorCode::AlreadyMember || !done(self.db, space, &certified)? {
+                    return Err(error);
+                }
+            }
             if app {
                 added.push((space, Notice::DEVICE_ADDED));
             }
@@ -393,6 +400,25 @@ fn spaces_to_join(inner: &Inner) -> Result<Plan, Error> {
     plan.ask_admins.sort();
     plan.ask_admins.dedup();
     Ok(plan)
+}
+
+/// Whether the member of `certified` is now a member of `space` under a
+/// certificate of the account that signed `certified`, of its kind, as
+/// [`missing`] counts a space as done; `AlreadyMember` when it is a
+/// member under another certificate.
+fn done(db: &Db, space: SpaceId, certified: &Invitation) -> Result<bool, Error> {
+    let certificate = certified
+        .certificate()
+        .expect("pairing certifies the member");
+    let inner = db.lock();
+    let left = missing(
+        &inner,
+        vec![(space, true)],
+        &certified.key,
+        certificate.account_key,
+        certificate.kind,
+    )?;
+    Ok(left.is_empty())
 }
 
 /// The spaces of `add` the member of `key` is still missing from. A

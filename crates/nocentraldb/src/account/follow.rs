@@ -8,16 +8,18 @@
 //! open, so a space a pairing missed is added too.
 //!
 //! The other devices are the account space's members: each holds a device
-//! certificate of the account's current account key there, which the
-//! account space's membership checked when the device was added. So no
-//! invitation and no fingerprint is needed. A device the account space
+//! certificate of the account there, which the account space's membership
+//! checked when the device was added. This device certifies each afresh
+//! under the current account key, as a pairing does, so a device certified
+//! before the account key was renewed keeps following. No invitation and
+//! no fingerprint is needed. A device the account space
 //! marks removed is left out, as are agents, which are never members of
 //! the account space: an agent joins no space automatically. A device
 //! that was a member of the space and is no longer, because an admin
 //! removed it or it left, is not added again: someone decided that.
 
 use ncdb_core::ids::{MemberId, SpaceId as CoreSpaceId};
-use ncdb_core::membership::{MemberKind, Role as CoreRole};
+use ncdb_core::membership::{Certificate, MemberKind, Role as CoreRole};
 
 use super::{member_rows, space};
 use crate::db::Inner;
@@ -70,12 +72,16 @@ pub(super) fn add_devices(inner: &mut Inner) -> Result<Vec<(SpaceId, MemberId)>,
     Ok(added)
 }
 
-/// The account's other devices, as invitations with the certificate the
-/// account space holds for each: current members of the account space
-/// with a device certificate of this database's account key, not marked
-/// removed. Empty on a database that holds no account key.
+/// The account's other devices, as invitations this device certifies
+/// afresh under the account's current account key, as a pairing does:
+/// current members of the account space with a device certificate of this
+/// account, not marked removed. A certificate is of this account when the
+/// current account key signed it, or an older account key that one of the
+/// account's own statements names, as after a lost device renewed the
+/// key; one under another account's key is left out. Empty on a database
+/// that holds no account key.
 fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
-    let keys::Account::Holds { key, .. } = &inner.account else {
+    let keys::Account::Holds { key, statement } = &inner.account else {
         return Ok(Vec::new());
     };
     let account_key = key.verifying_key().to_bytes();
@@ -88,18 +94,25 @@ fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
         .filter(|record| record.removed)
         .map(|record| record.member)
         .collect();
+    let ours = |certificate: &Certificate| {
+        certificate.account_key == account_key
+            || certificate.statement.as_deref().is_some_and(|older| {
+                older.recovery_key == statement.recovery_key
+                    && older.account_key == certificate.account_key
+            })
+    };
     let resolved = inner.spaces[&account].checks.resolved();
     Ok(resolved
         .members()
         .filter(|(member, _)| *member != me && !removed.contains(&member.0))
         .filter_map(|(member, _)| resolved.member(member))
-        .filter(|state| {
-            state.certificate.kind == MemberKind::Device
-                && state.certificate.account_key == account_key
-        })
+        .filter(|state| state.certificate.kind == MemberKind::Device && ours(&state.certificate))
         .map(|state| Invitation {
             key: state.key,
-            form: Form::Certified(state.certificate.clone()),
+            form: Form::Certified(
+                Certificate::sign(key, state.key.id(), MemberKind::Device)
+                    .with_statement(statement.clone()),
+            ),
         })
         .collect())
 }
