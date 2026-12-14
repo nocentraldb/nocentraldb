@@ -207,3 +207,106 @@ async fn a_space_whose_first_push_holds_an_uploaded_change_is_admitted_in_one_sy
         "the relay refused a change of the new space"
     );
 }
+
+/// The app's backend: an admission for the account space alone on its
+/// first call, `then` on its second, for the app's space, and an admission
+/// for 10 spaces from its third on; and its count of calls.
+fn backend(
+    then: fn(&str) -> Result<String, &'static str>,
+) -> (
+    impl Fn(String) -> std::future::Ready<Result<String, &'static str>> + Send + Sync + 'static,
+    Arc<AtomicUsize>,
+) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let fetch = move |identity: String| {
+        let answer = match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(sign_for(&identity, 1)),
+            1 => then(&identity),
+            _ => Ok(sign_for(&identity, 10)),
+        };
+        std::future::ready(answer)
+    };
+    (fetch, calls)
+}
+
+/// Writes a task into `space`, so the space holds a change besides its
+/// genesis.
+async fn write_task(space: &crate::Space) {
+    space
+        .write(|tx| {
+            tx.create("tasks", [("title", crate::value::Value::from("first"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// Syncs `db` until the relay refused the genesis of a new space with
+/// `code`, connects again and checks that the space, with a change written
+/// before its first push, reaches the relay.
+async fn refused_then_admitted(db: &Db, calls: &AtomicUsize, code: &str) {
+    synced(db).await;
+    db.sync().pause().await;
+    let space = db.spaces().create().await.unwrap();
+    write_task(&space).await;
+    db.sync().resume().await;
+    assert_eq!(genesis_code(&space).await, code);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    db.sync().pause().await;
+    db.sync().resume().await;
+    let status = synced(db).await;
+    assert_eq!(status.refused, 0, "a change of the space stayed refused");
+    assert!(space.status().current().refused.is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_genesis_whose_admission_failed_goes_up_again_on_the_next_connection() {
+    type Answer = fn(&str) -> Result<String, &'static str>;
+    let cases: [(Answer, &str); 4] = [
+        (|_| Err("the backend is down"), "admission_failed"),
+        (|_| Ok("not one".to_owned()), "admission_invalid"),
+        (|identity| Ok(foreign(identity)), "admission_refused"),
+        // An admission the relay takes, whose one space is spent.
+        (|identity| Ok(sign_for(identity, 1)), "not_allowed"),
+    ];
+    for (then, code) in cases {
+        let dir = TempDir::new();
+        let url = format!("ws://{}", admitting(&dir).await);
+        let (fetch, calls) = backend(then);
+        let db = open(&url, move |options| options.admission(fetch)).await;
+        refused_then_admitted(&db, &calls, code).await;
+    }
+}
+
+/// An admission of `identity` for `spaces` spaces, for an hour.
+fn sign_for(identity: &str, spaces: u64) -> String {
+    let admission: Admission = sign(identity).parse().unwrap();
+    Admission::sign(
+        &admission_key(),
+        admission.relay_id,
+        admission.identity,
+        admission.until,
+        spaces,
+    )
+    .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_option_a_refused_genesis_stays_refused_on_the_next_connection() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    let db = open(&url, |options| options).await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+    db.sync().pause().await;
+    db.sync().resume().await;
+    eventually("connected again", || {
+        db.sync().current().connection == crate::sync::Connection::Connected
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+}
