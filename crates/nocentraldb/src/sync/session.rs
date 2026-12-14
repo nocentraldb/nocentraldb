@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use super::time::{self, Instant};
 use super::transport::{self, Transport};
 use super::wire::{self, Answer};
-use super::{Connection, apply, finalize, large, merge, pages};
+use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
 pub(super) mod admission;
@@ -105,6 +105,9 @@ struct Session<'a, T: Transport> {
     due: Instant,
     /// The pairing mailbox in this session (`mailbox`).
     mailbox: mailbox::Mailbox,
+    /// The spaces whose genesis the relay did not admit on this
+    /// connection: nothing more of them goes up until the next (NOC-984).
+    not_admitted: BTreeSet<SpaceId>,
 }
 
 /// How long after a fetch that left a named person key missing the
@@ -175,6 +178,7 @@ pub(super) async fn session(
         uploads: Retries::default(),
         due: Instant::now(),
         mailbox: mailbox::Mailbox::default(),
+        not_admitted: BTreeSet::new(),
     };
     if let Err(end) = session.authenticate().await {
         return end;
@@ -419,12 +423,12 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         }
         // A space whose upload S3 refused waits until it is due again.
-        if self.uploads.waiting(space, Instant::now()) {
+        if self.uploads.waiting(space, Instant::now()) || self.not_admitted.contains(&space) {
             return Ok(());
         }
         let pages::Bounds { mut after, through } =
             with(self.db, |inner| pages::bounds(inner, space))?.map_err(|_| lost())?;
-        loop {
+        'read: loop {
             let page = with(self.db, |inner| pages::next(inner, space, after, through))?
                 .map_err(|_| lost())?;
             for (batch_ids, batch) in page.pushes {
@@ -459,6 +463,24 @@ impl<T: Transport> Session<'_, T> {
                             Some(code) if code == apply::TOO_EARLY => return Ok(()),
                             Some(_) => return Err(lost()),
                             None => {}
+                        }
+                        let first = batch_ids[0];
+                        match with(self.db, |inner| again::genesis_pushed(inner, space, first))?
+                            .map_err(|_| lost())?
+                        {
+                            again::Genesis::NotAdmitted => {
+                                self.not_admitted.insert(space);
+                                return Ok(());
+                            }
+                            again::Genesis::Admitted => {
+                                // The changes it unblocked lie before
+                                // `after`: the push reads from its start.
+                                after = with(self.db, |inner| pages::bounds(inner, space))?
+                                    .map_err(|_| lost())?
+                                    .after;
+                                continue 'read;
+                            }
+                            again::Genesis::Other => {}
                         }
                     }
                     answer => return self.answer(space, answer),

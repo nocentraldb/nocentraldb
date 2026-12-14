@@ -124,9 +124,8 @@ pub(super) fn welcome(
     let held: Vec<SpaceId> = inner.spaces.keys().copied().collect();
     for space in held {
         again::connected(inner, space)?;
-        // A genesis the relay did not admit goes up again, with the
-        // changes refused for want of it, when the app passed an
-        // admission function (NOC-984).
+        // A genesis the relay did not admit goes up again when the app
+        // passed an admission function (NOC-984).
         again::admission(inner, space)?;
     }
     if known != Some(epoch) {
