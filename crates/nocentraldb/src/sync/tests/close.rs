@@ -73,14 +73,17 @@ impl Wake for DropOnWake {
 
 /// The last handle may be dropped on the sync thread itself, here in a
 /// waker of the sync status it wakes: the drop cannot wait for that
-/// thread to end, and returns.
+/// thread to end, and returns. The test follows the sync status without
+/// the look-again thread (NOC-921), whose timer would otherwise wake the
+/// waker as well and drop the database there (NOC-972).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
     let relay = LocalRelay::start().await;
     let dir = TempDir::new();
     let db = open_at(&dir, &relay.url()).await;
     synced(&db).await;
-    let mut stream: Statuses = Box::new(db.sync().subscribe());
+    let mut stream: Statuses =
+        Box::new(crate::sync::status::follow(&db.inner, crate::sync::status));
     let waker = Arc::new(DropOnWake {
         held: Mutex::new(None),
         dropped_on: Mutex::new(None),
@@ -94,9 +97,8 @@ async fn the_last_handle_dropped_on_the_sync_thread_does_not_wait_for_it() {
     let state = Arc::clone(&db.inner);
     *waker.held.lock().unwrap() = Some((db, stream));
     // The sync thread tells the followers under the database's lock, so
-    // while the test holds it, only another thread can wake the waker:
-    // the look-again thread wakes its followers on a timer (NOC-921). A
-    // wake of it must not be the one that drops the database (NOC-972).
+    // while the test holds it, only another thread could wake the waker,
+    // such as the look-again thread on its timer: none may.
     let holding = crate::db::lock(&state);
     std::thread::sleep(LOOK_AGAIN * 2);
     drop(holding);
