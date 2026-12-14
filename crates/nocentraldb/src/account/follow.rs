@@ -1,5 +1,5 @@
 //! The account's devices follow each other into its spaces for the
-//! account's whole life (RFC 0010, "Which spaces a device of the account
+//! account's whole life (RFC 0010, "Which spaces a new device
 //! joins"; NOC-979). Whenever this device is an admin of an app space and
 //! another device of the account was never a member of it, this device
 //! adds the other one, with the role the account's devices hold there,

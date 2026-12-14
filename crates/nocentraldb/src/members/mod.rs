@@ -146,7 +146,7 @@ impl Members<'_> {
 
 /// [`Members::add`] under the database's lock, as the account's devices
 /// add each other to the spaces one of them administers (RFC 0010, "Which
-/// spaces a device of the account joins"; NOC-979).
+/// spaces a new device joins"; NOC-979).
 pub(crate) fn add(
     inner: &mut Inner,
     space: crate::id::SpaceId,
