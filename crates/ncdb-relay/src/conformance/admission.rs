@@ -2,7 +2,9 @@
 //! NOC-469): `admit` records an identity's until, spaces and admission key,
 //! a later one replaces them and keeps the count of spaces created, and an
 //! append that records an admitted space holds only while the count is
-//! below spaces, even when two appends race.
+//! below spaces, even when two appends race. An admission of version 2
+//! also records its file limit, and a later one without a limit drops it
+//! (RFC 0015, "Stored file bytes").
 
 use std::thread;
 
@@ -16,6 +18,7 @@ fn admitted(until: u64, spaces: u64) -> Admitted {
         until,
         spaces,
         key: KEY,
+        file_bytes: None,
     }
 }
 
@@ -36,6 +39,7 @@ pub fn an_admission_is_recorded_and_replaced_with_its_count_kept<B: Backend>(bac
             until: 100,
             spaces: 2,
             key: KEY,
+            file_bytes: None,
             created: 1,
         })
     );
@@ -44,6 +48,7 @@ pub fn an_admission_is_recorded_and_replaced_with_its_count_kept<B: Backend>(bac
         until: 200,
         spaces: 5,
         key: [0x4c; 32],
+        file_bytes: None,
     };
     block_on(store.admit(identity, later)).unwrap();
     assert_eq!(
@@ -52,11 +57,37 @@ pub fn an_admission_is_recorded_and_replaced_with_its_count_kept<B: Backend>(bac
             until: 200,
             spaces: 5,
             key: [0x4c; 32],
+            file_bytes: None,
             created: 1,
         })
     );
     // Another identity has its own record.
     assert_eq!(block_on(fresh.admission(other)).unwrap(), None);
+}
+
+pub fn an_admission_records_its_file_limit_and_a_later_one_replaces_it<B: Backend>(backend: &B) {
+    let store = backend.connect();
+    let identity = [0x46; 32];
+    let limited = Admitted {
+        file_bytes: Some(10 << 30),
+        ..admitted(100, 2)
+    };
+    block_on(store.admit(identity, limited)).unwrap();
+    let fresh = backend.connect();
+    let record = block_on(fresh.admission(identity)).unwrap().unwrap();
+    assert_eq!(record.file_bytes, Some(10 << 30));
+    // A later admission of version 1 sets no limit: it drops the earlier.
+    block_on(store.admit(identity, admitted(200, 2))).unwrap();
+    let record = block_on(fresh.admission(identity)).unwrap().unwrap();
+    assert_eq!(record.file_bytes, None);
+    // A limit of 0 is a limit, not none.
+    let none_at_all = Admitted {
+        file_bytes: Some(0),
+        ..admitted(300, 2)
+    };
+    block_on(store.admit(identity, none_at_all)).unwrap();
+    let record = block_on(fresh.admission(identity)).unwrap().unwrap();
+    assert_eq!(record.file_bytes, Some(0));
 }
 
 pub fn an_admitted_space_holds_only_below_spaces<B: Backend>(backend: &B) {
