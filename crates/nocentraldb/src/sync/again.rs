@@ -7,7 +7,10 @@
 //! against the change, and the relay may take it now: `unknown_space` and
 //! `not_member` once the relay names the space or its epoch changes
 //! (NOC-818), `unsupported_suite` on each new connection, which may reach
-//! an upgraded relay (NOC-844).
+//! an upgraded relay (NOC-844). And a new space's genesis the relay did
+//! not admit, while the app passed an admission function, on each new
+//! connection, with the changes the relay refused for want of it
+//! (NOC-984).
 //!
 //! The sync state keeps each refused change and whether the fold has
 //! rejected it since the refusal. When a rejected one is folded again, its
@@ -113,6 +116,49 @@ const ABSENT: [&str; 2] = ["unknown_space", "not_member"];
 /// pushes such a change again on each new connection, and the first
 /// connection to the upgraded relay carries it (NOC-844).
 const UNKNOWN_SUITE: [&str; 1] = ["unsupported_suite"];
+
+/// The codes of a genesis the relay did not admit: `not_allowed`, which
+/// the relay sends only for a genesis (RFC 0007, "Who may create a
+/// space"), and the reasons the session records when its admission failed
+/// (`session::admission`).
+const NOT_ADMITTED: [&str; 4] = [
+    "not_allowed",
+    super::session::admission::FAILED,
+    super::session::admission::INVALID,
+    super::session::admission::REFUSED,
+];
+
+/// The codes [`admission`] forgets: a genesis's, and `unknown_space`, by
+/// which the relay refused the space's changes after it.
+const ADMISSION: [&str; 5] = [
+    NOT_ADMITTED[0],
+    NOT_ADMITTED[1],
+    NOT_ADMITTED[2],
+    NOT_ADMITTED[3],
+    "unknown_space",
+];
+
+/// Forgets, on a new connection, the refusal of the genesis of `space`
+/// the relay did not admit, and those of the changes it then refused with
+/// `unknown_space`, when the app passed an admission function: the
+/// genesis goes up again, which fetches an admission again (RFC 0015, "In
+/// the SDK"; pm, 2026-12-14, NOC-984). Once per connection, so a relay
+/// that keeps refusing makes no loop. Returns whether any was forgotten.
+pub(super) fn admission(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
+    if inner.admission.is_none() {
+        return Ok(false);
+    }
+    let not_admitted = inner.view.log(space).is_some_and(|log| {
+        log.refused().any(|id| {
+            log.relay_refusal(id)
+                .is_some_and(|refusal| NOT_ADMITTED.contains(&refusal.0.as_str()))
+        })
+    });
+    if !not_admitted {
+        return Ok(false);
+    }
+    forget(inner, space, &ADMISSION)
+}
 
 /// Forgets the refusals of `space` whose code is in [`ABSENT`]: the relay
 /// holds the space with this member in it again, or its epoch changed.
