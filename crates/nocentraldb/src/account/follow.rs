@@ -111,13 +111,20 @@ fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
 /// `account_key` and its `statement`: a device certificate of this
 /// account, which the current account key signed, or an older account key
 /// that one of the account's own statements names, as after a lost device
-/// renewed the key. One under another account's key does not.
+/// renewed the key. One under another account's key does not, nor, yet,
+/// one under a newer statement of the account than this device holds:
+/// this device takes the newer account key first, and its next reconcile
+/// certifies the member under it.
 fn follows(
     certificate: &Certificate,
     account_key: [u8; 32],
     statement: &AccountKeyStatement,
 ) -> bool {
+    let newer = certificate.statement.as_deref().is_some_and(|theirs| {
+        theirs.recovery_key == statement.recovery_key && theirs.number > statement.number
+    });
     certificate.kind == MemberKind::Device
+        && !newer
         && (certificate.account_key == account_key
             || certificate.statement.as_deref().is_some_and(|older| {
                 older.recovery_key == statement.recovery_key
