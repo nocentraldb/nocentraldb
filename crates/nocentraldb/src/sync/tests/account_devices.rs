@@ -267,3 +267,80 @@ async fn a_device_that_left_a_space_is_not_added_again() {
     );
     assert_eq!(role(&laptop, later.id(), id_of(&phone)), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_an_admin_removed_from_a_space_is_not_added_again() {
+    let relay = LocalRelay::start().await;
+    let laptop = open(LAPTOP, &relay.url()).await;
+    now(laptop.spaces().create()).unwrap();
+    let phone = paired_phone(&laptop, &relay.url()).await;
+    let later = now(laptop.spaces().create()).unwrap();
+    assert_eq!(
+        role(&laptop, later.id(), id_of(&phone)),
+        Some(CoreRole::Admin)
+    );
+
+    now(later
+        .members()
+        .remove(crate::members::MemberId(id_of(&phone))))
+    .unwrap();
+    // Another space of the laptop's makes it reconcile again.
+    let again = now(laptop.spaces().create()).unwrap();
+    assert_eq!(
+        role(&laptop, again.id(), id_of(&phone)),
+        Some(CoreRole::Admin)
+    );
+    assert_eq!(role(&laptop, later.id(), id_of(&phone)), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_the_account_marks_lost_is_not_added() {
+    let relay = LocalRelay::start().await;
+    let laptop = open(LAPTOP, &relay.url()).await;
+    now(laptop.spaces().create()).unwrap();
+    let phone = paired_phone(&laptop, &relay.url()).await;
+    // The phone's record says `removed` in the account space, as another
+    // device of the account marks a lost one, while the phone is still a
+    // member of the account space.
+    phone.mark_self_removed().unwrap();
+    synced(&phone).await;
+    let lost = id_of(&phone).0;
+    eventually("the laptop reads that the phone is lost", || {
+        crate::account::members(&crate::db::lock(&laptop.inner))
+            .unwrap()
+            .iter()
+            .any(|record| record.member == lost && record.removed)
+    })
+    .await;
+
+    let later = now(laptop.spaces().create()).unwrap();
+    assert_eq!(role(&laptop, later.id(), id_of(&phone)), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_lost_device_renewed_the_account_key_a_new_space_reaches_a_remaining_device() {
+    use super::remove_member::{devices, held, member, words};
+    let relay = LocalRelay::start().await;
+    // The tablet joined the account space under the old account key.
+    let (laptop, phone, tablet, _shared) = devices(&relay).await;
+    now(laptop.account().remove_member(member(&phone), &words())).unwrap();
+    let renewed = held(&laptop);
+    synced(&laptop).await;
+    eventually("the tablet holds the new account key", || {
+        held(&tablet) == renewed
+    })
+    .await;
+
+    let later = now(laptop.spaces().create()).unwrap();
+    assert_eq!(
+        role(&laptop, later.id(), id_of(&tablet)),
+        Some(CoreRole::Admin),
+        "the laptop adds the tablet under the new account key"
+    );
+    assert_eq!(role(&laptop, later.id(), id_of(&phone)), None);
+    synced(&laptop).await;
+    eventually("the tablet reads the new space", || {
+        reads(&tablet, later.id())
+    })
+    .await;
+}
