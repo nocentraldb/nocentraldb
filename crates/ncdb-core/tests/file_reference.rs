@@ -26,9 +26,9 @@ fn array(text: &str) -> [u8; 32] {
     hex(text).try_into().unwrap()
 }
 
-fn vectors() -> Vec<serde_json::Value> {
-    serde_json::from_str::<serde_json::Value>(VECTORS)
-        .unwrap()
+/// The vectors of one list of reference.json: `encode` or `read`.
+fn vectors(list: &str) -> Vec<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(VECTORS).unwrap()[list]
         .as_array()
         .unwrap()
         .clone()
@@ -72,7 +72,7 @@ fn refused(value: &Value) -> Refused {
 
 #[test]
 fn a_reference_encodes_as_the_vectors_canonical_cbor() {
-    for v in vectors() {
+    for v in vectors("encode") {
         let reference = reference_of(&v);
         assert_eq!(reference.encode(), hex(v["cbor"].as_str().unwrap()), "{v}");
         assert_eq!(cbor::encode(&reference.to_value()), reference.encode());
@@ -81,7 +81,7 @@ fn a_reference_encodes_as_the_vectors_canonical_cbor() {
 
 #[test]
 fn a_vectors_cbor_reads_as_its_reference_and_encodes_again_to_the_same_bytes() {
-    for v in vectors() {
+    for v in vectors("encode") {
         let bytes = hex(v["cbor"].as_str().unwrap());
         let read = FileReference::from_value(&cbor::decode(&bytes).unwrap()).unwrap();
         let expected = reference_of(&v);
@@ -90,6 +90,25 @@ fn a_vectors_cbor_reads_as_its_reference_and_encodes_again_to_the_same_bytes() {
         assert_eq!(read.media_type, expected.media_type);
         assert_eq!(read.name, expected.name);
         assert_eq!(read.encode(), bytes);
+    }
+}
+
+#[test]
+fn each_read_vector_reads_as_its_outcome() {
+    let read = vectors("read");
+    assert_eq!(read.len(), 3);
+    for v in read {
+        let value = cbor::decode(&hex(v["cbor"].as_str().unwrap())).unwrap();
+        let outcome = FileReference::from_value(&value);
+        match v["outcome"].as_str().unwrap() {
+            "reference" => {
+                let encodes_to = hex(v["encodesTo"].as_str().unwrap());
+                assert_eq!(outcome.unwrap().encode(), encodes_to, "{v}");
+            }
+            "mustUnderstand" => assert_eq!(outcome.unwrap_err(), Refused::UnknownKey, "{v}"),
+            "notAReference" => assert_eq!(outcome.unwrap_err(), Refused::NotAReference, "{v}"),
+            other => panic!("unknown outcome {other}"),
+        }
     }
 }
 
