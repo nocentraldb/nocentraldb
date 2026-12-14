@@ -191,16 +191,19 @@ fn a_value_that_is_no_map_of_unsigned_keys_is_no_reference() {
 }
 
 #[test]
-fn a_references_debug_output_hides_its_file_key() {
+fn a_references_debug_output_shows_only_its_id_and_size() {
     let reference = FileReference {
         id: FileId([0xab; 32]),
         key: FileKey::from_bytes([0xcd; 32]),
         size: 7,
         media_type: "text/plain".into(),
-        name: Some("a.txt".into()),
+        name: Some("passport-scan.pdf".into()),
     };
     let shown = format!("{reference:?}");
     assert!(shown.contains(&"ab".repeat(32)), "{shown}");
+    assert!(shown.contains("size: 7"), "{shown}");
     assert!(!shown.contains("cdcd"), "{shown}");
     assert!(!shown.contains("205, 205"), "{shown}");
+    assert!(!shown.contains("passport"), "{shown}");
+    assert!(!shown.contains("text/plain"), "{shown}");
 }
