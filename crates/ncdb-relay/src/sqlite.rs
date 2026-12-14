@@ -40,6 +40,7 @@ use crate::store::{
 
 mod admission;
 mod controls;
+mod files;
 mod pairing;
 mod schema;
 mod tokens;
