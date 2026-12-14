@@ -383,6 +383,18 @@ pub(super) fn pushed(
     }
 }
 
+/// Records `reason` as the refusal of the genesis `id` of `space`, which
+/// the relay refused with `not_allowed` and whose admission failed
+/// (`session::admission`; NOC-984).
+pub(super) fn not_admitted(
+    inner: &mut Inner,
+    space: SpaceId,
+    id: ChangeId,
+    reason: &str,
+) -> Result<(), ViewError> {
+    inner.view.refuse(space, id, reason)
+}
+
 /// Records the results [`pushed`] stores in one commit.
 fn record_pushed(
     inner: &mut Inner,

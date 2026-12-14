@@ -116,7 +116,7 @@ fn foreign(identity: &str) -> String {
 
 /// The code of the genesis of `space` in its status, once the relay
 /// refused it.
-async fn genesis_code(db: &Db, space: &crate::Space) -> String {
+async fn genesis_code(space: &crate::Space) -> String {
     eventually("the relay refused the genesis", || {
         !space.status().current().refused.is_empty()
     })
@@ -143,7 +143,7 @@ async fn each_admission_failure_shows_its_reason_on_the_refused_genesis() {
         })
         .await;
         let space = db.spaces().create().await.unwrap();
-        assert_eq!(genesis_code(&db, &space).await, code);
+        assert_eq!(genesis_code(&space).await, code);
     }
 }
 
@@ -153,7 +153,7 @@ async fn without_the_option_the_refused_genesis_keeps_not_allowed() {
     let url = format!("ws://{}", admitting(&dir).await);
     let db = open(&url, |options| options).await;
     let space = db.spaces().create().await.unwrap();
-    assert_eq!(genesis_code(&db, &space).await, "not_allowed");
+    assert_eq!(genesis_code(&space).await, "not_allowed");
 }
 
 #[tokio::test(flavor = "multi_thread")]

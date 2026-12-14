@@ -18,7 +18,7 @@ use super::wire::{self, Answer};
 use super::{Connection, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
-mod admission;
+pub(super) mod admission;
 mod join;
 mod mailbox;
 mod person_keys;
@@ -442,9 +442,17 @@ impl<T: Transport> Session<'_, T> {
                 }
                 match self.ask(req).await? {
                     Answer::Pushed { results, .. } => {
-                        let results = self.admitted(space, &batch, results).await?;
+                        let admitted = self.admitted(space, &batch, results).await?;
                         let stopped = with(self.db, |inner| {
-                            apply::pushed(inner, space, &batch_ids, results)
+                            let stopped =
+                                apply::pushed(inner, space, &batch_ids, admitted.results)?;
+                            match admitted.failed {
+                                Some(reason) => {
+                                    apply::not_admitted(inner, space, batch_ids[0], reason)
+                                        .map(|()| stopped)
+                                }
+                                None => Ok(stopped),
+                            }
                         })?
                         .map_err(|_| lost())?;
                         match stopped {
