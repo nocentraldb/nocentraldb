@@ -121,7 +121,7 @@ The requests of stored files ([Stored files](#stored-files)) take their keys by 
 
 | Message | Direction | Keys after key 1 |
 | --- | --- | --- |
-| `file-upload` | member → relay | 2 req, 3 space, 4 id, 5 size |
+| `file-upload` | member → relay | 2 req, 3 space, 4 id, 5 size, 6 hashes |
 | `file-upload` | relay → member | 2 req, 3 parts, 4 stored |
 | `file-commit` | member → relay | 2 req, 3 space, 4 id |
 | `file-commit` | relay → member | 2 req |
@@ -382,7 +382,7 @@ The upload and download URLs answer CORS for any origin, the browser's preflight
 A stored file, an original of up to 1 GiB, sits in the space's **file store**, beside the log, not in it ([RFC 0022, "At the relay"](0022-files-and-images.md#at-the-relay)). It is no change: it has no position, no author sequence and no place in any member's fold, and only its reference, inside a change, says which object holds it. The member seals it before it leaves the device, under a key the relay never holds, and sends it in parts of 8 MiB; the file id is a hash over the parts' SHA-256 hashes ([RFC 0003, "Sealed file"](0003-keys-and-cryptography.md#sealed-file)). Four requests carry it, each a message of its own on the member's connection:
 
 ```text
-member → relay   file-upload   {req, space, id, size}
+member → relay   file-upload   {req, space, id, size, hashes}
 relay  → member  file-upload   {req, parts: [{n, url}]}  or  {req, stored: true}
 member → (url)   PUT each part
 member → relay   file-commit   {req, space, id}
@@ -393,7 +393,7 @@ member → relay   file-copy     {req, from, to, id}
 relay  → member  file-copy     {req}
 ```
 
-- **`file-upload`** needs a writer of the space, by the membership table, as a push does. The first call begins an upload in parts and records its member; the relay answers a presigned URL for parts it does not hold yet, valid for 15 minutes, each fixing the part's size and its SHA-256 checksum, the hash the member computed, so the store itself refuses other bytes. A later call by the same member, after a dropped connection or once the URLs expired, answers only parts still missing: the upload resumes. An answer carries as many part URLs as fit into one message, at most 23 KiB before base64 ([Transport and encoding](#transport-and-encoding)); the member uploads those parts and calls `file-upload` again for the rest, as it does to resume. A presigned URL runs to more than a kilobyte, so a file's 129 parts never fit into one answer. A call by another member for an upload already begun is refused. The relay answers `stored: true` when the space's store holds the file already.
+- **`file-upload`** needs a writer of the space, by the membership table, as a push does. Its `hashes` are each part's SHA-256 hash, 32 bytes, part 0 first; hashes that do not hash to the id, or whose number is not the size's number of parts, are refused with `file_mismatch` before anything begins. The first call begins an upload in parts and records its member; the relay answers a presigned URL for parts it does not hold yet, valid for 15 minutes, each fixing the part's size and its SHA-256 checksum, the hash the member computed, so the store itself refuses other bytes. A part's `n` is its index from 0, as RFC 0022's format numbers parts; on AWS it is S3's part number n + 1. A later call by the same member, after a dropped connection or once the URLs expired, answers only parts still missing: the upload resumes. An answer carries as many part URLs as fit into one message, at most 23 KiB before base64 ([Transport and encoding](#transport-and-encoding)); the member uploads those parts and calls `file-upload` again for the rest, as it does to resume. A presigned URL runs to more than a kilobyte, so a file's 129 parts never fit into one answer. A call by another member for an upload already begun is refused with `not_allowed`. The relay answers `stored: true` when the space's store holds the file already.
 - **`file-commit`** reads the checksums the store keeps for the parts, computes the file id from them, compares it and the size with the request, finishes the upload, and records the file: its id, size, uploader and time. A file is in the store only once committed. Committing again is no error. An upload never committed is dropped after 7 days.
 - **`file-fetch`** needs a current member of the space, any role. It answers a presigned GET URL valid for 5 minutes. The member checks every chunk as it reads, and resumes a broken download with a range request from the first chunk that did not verify, asking for a new URL when the old one has expired.
 - **`file-copy`** needs a current member of the space `from` and a writer of the space `to`. The relay copies a committed file of `from`'s store into `to`'s store under the same id, without the member sending a byte, and counts it against `to`'s quota ([RFC 0016, "Its files"](0016-moving-an-object.md#its-files)).
