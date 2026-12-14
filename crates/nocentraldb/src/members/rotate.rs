@@ -16,7 +16,8 @@
 //!
 //! The rotation then re-wraps every live person key of the space under the
 //! fresh generation (RFC 0003, "Removing a member and rotating the space
-//! key", step 3; NOC-206 part 3): a person-key entry after the envelopes,
+//! key", step 3; NOC-206 part 3), every one that no shred destroyed or
+//! erases (NOC-962): a person-key entry after the envelopes,
 //! which repeats the key's commitment and announces the new record by
 //! generation and hash, and the record itself, signed by the author, which
 //! the batch collects for syncing to put. The relay's record of the person
@@ -65,13 +66,16 @@ pub(crate) fn rotatable(state: &SpaceState) -> Result<(), Error> {
 }
 
 /// The live person keys of `state`'s space, by id, with their commitment:
-/// those an accepted entry created and no shred destroyed.
+/// those an accepted entry created, no shred destroyed and no shred erases.
+/// A provisionally shredded key is not passed to the new generation, since
+/// nobody may recognize an erased person again; after a take-back it is
+/// live again (Carsten, 2026-12-13, NOC-962).
 fn live(state: &SpaceState) -> impl Iterator<Item = ([u8; 16], [u8; 32])> + '_ {
     state
         .checks
         .resolved()
         .person_keys()
-        .filter(|(_, key)| !key.destroyed())
+        .filter(|(_, key)| !key.destroyed() && !key.erased())
         .filter_map(|(id, key)| key.commitment.map(|commitment| (id, commitment)))
 }
 
@@ -137,24 +141,64 @@ pub(crate) fn rotate(
             .person_keys
             .get(&id)
             .expect("every live person key is held, as `rotatable` checks");
-        let wrapped = wrap_person_key(&key, space, fresh, id, held);
-        let signature = sign_record(member, space, id, fresh, &wrapped);
-        let entry = Entry::PersonKey(PersonKeyEntry {
+        let wrap = Wrap {
+            space,
+            generation: fresh,
+            space_key: &key,
             person_key: id,
             commitment,
-            generation: fresh,
-            record_hash: record_hash(&wrapped),
-        });
-        heads.insert(batch.write(member, entry, None));
-        batch.records.push(Record {
-            person_key: id,
-            generation: fresh,
-            writer: member.id().0,
-            wrapped: wrapped.to_vec(),
-            signature,
-        });
+            held,
+        };
+        heads.insert(rewrap(batch, member, wrap, None));
     }
     batch.fresh = Some(key);
     batch.heads = heads;
     fresh
+}
+
+/// A person key to re-wrap under `generation`, whose key is `space_key`.
+pub(crate) struct Wrap<'a> {
+    pub(crate) space: SpaceId,
+    pub(crate) generation: u64,
+    pub(crate) space_key: &'a SpaceKey,
+    pub(crate) person_key: [u8; 16],
+    pub(crate) commitment: [u8; 32],
+    pub(crate) held: &'a ncdb_core::keys::PersonKey,
+}
+
+/// Adds to `batch` a person-key entry after `dependencies`, or after the
+/// batch's heads, that announces a record of `wrap`'s key wrapped under its
+/// generation, and collects the record, signed by `member`, for syncing to
+/// put. Returns the entry's change id.
+pub(crate) fn rewrap(
+    batch: &mut Batch,
+    member: &MemberKey,
+    wrap: Wrap<'_>,
+    dependencies: Option<BTreeSet<ChangeId>>,
+) -> ChangeId {
+    let Wrap {
+        space,
+        generation,
+        space_key,
+        person_key,
+        commitment,
+        held,
+    } = wrap;
+    let wrapped = wrap_person_key(space_key, space, generation, person_key, held);
+    let signature = sign_record(member, space, person_key, generation, &wrapped);
+    let entry = Entry::PersonKey(PersonKeyEntry {
+        person_key,
+        commitment,
+        generation,
+        record_hash: record_hash(&wrapped),
+    });
+    let id = batch.write(member, entry, dependencies);
+    batch.records.push(Record {
+        person_key,
+        generation,
+        writer: member.id().0,
+        wrapped: wrapped.to_vec(),
+        signature,
+    });
+    id
 }

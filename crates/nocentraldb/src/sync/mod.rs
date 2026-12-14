@@ -52,7 +52,7 @@ mod look_again;
 mod merge;
 mod pages;
 mod pause;
-mod person_keys;
+pub(crate) mod person_keys;
 #[cfg(test)]
 mod person_keys_tests;
 mod run;
