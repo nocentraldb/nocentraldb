@@ -261,11 +261,8 @@ fn a_current_member_fetches_a_committed_file_by_range() {
     let (token, size) = fetch(READER).unwrap();
     assert_eq!(size, file.size());
     assert_eq!(fetch(STRANGER).map(|(_, s)| s), Err(ErrorCode::NotMember));
-    let read = |from: u64, to: Option<u64>| {
-        block_on(setup.relay.read_file(token, from, to))
-            .unwrap()
-            .map(|(bytes, total)| (bytes, total))
-    };
+    let read =
+        |from: u64, to: Option<u64>| block_on(setup.relay.read_file(token, from, to)).unwrap();
     // The whole file, and a range across a part's end.
     assert_eq!(read(0, None), Some((file.bytes.clone(), file.size())));
     let start = PART as u64 - 5;
