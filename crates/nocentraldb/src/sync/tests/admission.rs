@@ -45,8 +45,12 @@ async fn admitting(dir: &TempDir) -> SocketAddr {
 }
 
 /// The app's backend: an admission of `identity` for 10 spaces, for an
-/// hour.
+/// hour, of version 2 with a file limit when it gives one.
 fn sign(identity: &str) -> String {
+    sign_with(identity, None)
+}
+
+fn sign_with(identity: &str, file_bytes: Option<u64>) -> String {
     let bytes: Vec<u8> = (0..identity.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&identity[i..i + 2], 16).unwrap())
@@ -56,14 +60,19 @@ fn sign(identity: &str) -> String {
         .unwrap()
         .as_secs();
     let identity: [u8; 32] = bytes.try_into().expect("32 bytes");
-    Admission::sign(
-        &admission_key(),
-        RELAY_ID.to_vec(),
-        identity,
-        now + 3600,
-        10,
-    )
-    .to_string()
+    let key = admission_key();
+    let admission = match file_bytes {
+        None => Admission::sign(&key, RELAY_ID.to_vec(), identity, now + 3600, 10),
+        Some(limit) => Admission::sign_with_file_bytes(
+            &key,
+            RELAY_ID.to_vec(),
+            identity,
+            now + 3600,
+            10,
+            limit,
+        ),
+    };
+    admission.to_string()
 }
 
 async fn open(url: &str, options: impl FnOnce(OpenOptions) -> OpenOptions) -> Db {
@@ -94,6 +103,24 @@ async fn a_refused_genesis_is_admitted_through_the_apps_function_and_pushed_agai
     // One admission covers the account space and the app's space.
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(*asked.lock().unwrap(), [db.account().identity().unwrap()]);
+}
+
+/// The SDK reads an admission of version 2, `ncdb-admit-2:`, as it reads
+/// one of version 1 (RFC 0015, "The admission").
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admission_with_a_file_limit_admits_the_genesis_too() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    let db = open(&url, move |options| {
+        options.admission(move |identity: String| async move {
+            let text = sign_with(&identity, Some(1 << 30));
+            assert!(text.starts_with("ncdb-admit-2:"), "{text}");
+            Ok::<_, Infallible>(text)
+        })
+    })
+    .await;
+    db.spaces().create().await.unwrap();
+    assert_eq!(synced(&db).await.refused, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -75,7 +75,8 @@ impl OpenOptions {
     /// (RFC 0015, "In the SDK"): it gets the account's identity, the
     /// recovery key in hexadecimal that
     /// [`Account::identity`](crate::Account::identity) gives, and answers
-    /// the admission's text, `ncdb-admit-1:...`, which the backend signed
+    /// the admission's text, `ncdb-admit-1:...` or `ncdb-admit-2:...`,
+    /// which the backend signed
     /// after it authenticated its user. When the relay refuses a new space
     /// with `not_allowed`, the SDK calls it, presents the answer to the
     /// relay, and pushes the space again, once; the next refusal calls it
