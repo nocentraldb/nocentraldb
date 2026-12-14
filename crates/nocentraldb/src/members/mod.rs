@@ -398,6 +398,8 @@ mod relay_tests;
 #[cfg(test)]
 mod remove_tests;
 #[cfg(test)]
+mod replaced_tests;
+#[cfg(test)]
 mod rotate_tests;
 #[cfg(test)]
 mod statement_tests;
