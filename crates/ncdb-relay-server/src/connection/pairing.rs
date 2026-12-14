@@ -6,6 +6,7 @@
 use ncdb_core::ids::MemberId;
 use ncdb_relay::pairing::{PairingError, Status};
 use ncdb_relay::store::TokenUrls;
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::pairing::{Pairing, PairingStore};
 use ncdb_relay::wire::{self, Closed, PairingRequest};
 
@@ -23,7 +24,7 @@ fn request_message(pairing: &Pairing) -> Option<Vec<u8>> {
     ))
 }
 
-impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
+impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
     /// A pairing request of `member`, on the connection listed in the hub
     /// as `id`. The connection stays open whatever the answer.
     pub(super) async fn pairing(&mut self, member: MemberId, id: u64, request: PairingRequest) {

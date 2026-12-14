@@ -154,8 +154,11 @@ impl FileStore for SqliteStore {
             [int(stale)],
         )
         .map_err(failed("sweep file parts"))?;
-        tx.execute("DELETE FROM file_uploads WHERE began_at <= ?1", [int(stale)])
-            .map_err(failed("sweep file uploads"))?;
+        tx.execute(
+            "DELETE FROM file_uploads WHERE began_at <= ?1",
+            [int(stale)],
+        )
+        .map_err(failed("sweep file uploads"))?;
         tx.execute(
             "DELETE FROM file_tokens WHERE expires_at < ?1",
             [int(stale)],

@@ -337,10 +337,13 @@ impl<S: FileTokenUrls> Relay<S> {
         })
     }
 
-    /// The size a part URL takes, if it takes one now: a server checks it
-    /// before it reads the body.
-    pub async fn part_size(&self, token: Token) -> Result<Option<u64>, StoreError> {
-        Ok(self.part_wanted(token).await?.map(|(_, size, _)| size))
+    /// The size and SHA-256 hash a part URL takes, if it takes one now: a
+    /// server checks them before it reads the body.
+    pub async fn part_takes(&self, token: Token) -> Result<Option<(u64, [u8; 32])>, StoreError> {
+        Ok(self
+            .part_wanted(token)
+            .await?
+            .map(|(_, size, hash)| (size, hash)))
     }
 
     async fn part_wanted(
