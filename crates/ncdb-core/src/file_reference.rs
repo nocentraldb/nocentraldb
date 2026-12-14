@@ -37,7 +37,9 @@ pub const DEFAULT_MEDIA_TYPE: &str = "application/octet-stream";
 pub const LAST_MUST_UNDERSTAND_KEY: u64 = 63;
 
 /// A stored file's reference: which file, the key that opens it, and what
-/// the app reads of it. Its `Debug` output hides the file key.
+/// the app reads of it. Its `Debug` output shows only the id and the
+/// size: not the file key, nor the name or the media type, which can say
+/// as much as the file.
 pub struct FileReference {
     /// The file id (key 1).
     pub id: FileId,
@@ -132,10 +134,7 @@ impl fmt::Debug for FileReference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FileReference")
             .field("id", &self.id)
-            .field("key", &self.key)
             .field("size", &self.size)
-            .field("media_type", &self.media_type)
-            .field("name", &self.name)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
