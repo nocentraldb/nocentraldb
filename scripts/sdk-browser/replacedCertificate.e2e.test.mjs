@@ -1,12 +1,7 @@
 // `members.add` refuses an invitation whose certificate a newer account
-// key statement replaced, wherever the adding database holds that
-// statement (RFC 0010, "Losing a device"; NOC-977). Bob shares one space
-// with Laila's laptop and keeps a second space of his own. The laptop
-// pairs a phone, then removes it with the recovery code, which renews
-// Laila's account key and carries the newer statement into the shared
-// space. Bob holds that statement only there. The phone's invitation,
-// certified under the old key, is refused for Bob's own space, which
-// holds no statement of Laila's account.
+// key statement replaced, when the adding database holds that statement
+// only in another space (RFC 0010, "Losing a device"; NOC-977). The
+// refusal is `invalidCertificate` with the replaced-key text.
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
@@ -213,12 +208,16 @@ test("an add is refused when a newer statement replaced the certificate in anoth
         const mine = await db.spaces.get(own);
         return mine.members.add(nc.invitation(stale), { role: "writer" }).then(
           () => "added",
-          (error) => error.code,
+          (error) => ({ code: error.code, message: error.message }),
         );
       },
       { shared, own, task, stale: stale.text },
     );
-    assert.equal(refused, "invalidCertificate");
+    assert.equal(refused.code, "invalidCertificate");
+    assert.match(
+      refused.message,
+      /the invitation's certificate is under an account key its account replaced/,
+    );
   } finally {
     relay.stop();
   }
