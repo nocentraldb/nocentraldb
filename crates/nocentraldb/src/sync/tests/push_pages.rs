@@ -138,3 +138,23 @@ async fn a_push_starts_after_the_changes_the_relay_confirmed() {
 
     assert_eq!(next.after, first.through);
 }
+
+/// A new space's genesis goes up in a push of its own, so its admission
+/// does not depend on what else the space holds (NOC-984).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_spaces_genesis_goes_up_alone() {
+    let db = crate::Db::open(crate::OpenOptions::new(LOCK).in_memory())
+        .await
+        .unwrap();
+    let space = db.spaces().create().await.unwrap();
+    burst(&space).await;
+    let mut inner = crate::db::lock(&db.inner);
+    let space = space.id().0;
+    let genesis = inner.view.unconfirmed(space).unwrap()[0].id();
+    let pages::Bounds { after, through } = pages::bounds(&mut inner, space).unwrap();
+
+    let page = pages::next(&mut inner, space, after, through).unwrap();
+
+    assert_eq!(page.pushes[0].0, [genesis]);
+    assert!(page.pushes[1].0.len() > 1, "the changes after it share a push");
+}
