@@ -154,7 +154,7 @@ fn a_map_without_a_key_or_with_a_wrong_one_is_refused() {
         (3, Value::Bytes(vec![0; 8])),
         (4, Value::Bytes(vec![0; 8])),
         (5, Value::Bytes(vec![0; 63])),
-        (6, Value::Unsigned(1)),
+        (7, Value::Unsigned(1)),
     ] {
         assert!(
             Admission::decode(&changed(key, Some(value))).is_err(),
@@ -176,7 +176,7 @@ fn a_text_without_the_prefix_or_in_another_encoding_is_refused() {
     let text = ADMISSION_TEXT.trim();
     let body = text.strip_prefix(PREFIX).unwrap();
     assert_eq!(
-        format!("ncdb-admit-2:{body}").parse::<Admission>(),
+        format!("ncdb-admit-3:{body}").parse::<Admission>(),
         Err(ReadError::Prefix)
     );
     assert_eq!(

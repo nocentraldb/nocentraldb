@@ -25,8 +25,8 @@ same way over the keys it has. A relay refuses it with `malformed`: key 6 is
 required in version 2, and an issuer that sets no file limit writes version
 1 (NOC-865). Its hash is `digest without file bytes` in `fields-2.txt`.
 `--check` compares the committed files instead of writing them. The gates do
-not run this script; the core's tests check the files once version 2 is
-built (NOC-846, step 4).
+not run this script; the core's tests check the files
+(crates/ncdb-core/tests/admission_2_vector.rs).
 
 Run: python3 -I generate_v2.py [--check]  (needs cbor2==6.2.1 and
 cryptography; Ed25519 signatures are deterministic, so no version changes a

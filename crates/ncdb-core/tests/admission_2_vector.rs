@@ -138,7 +138,10 @@ fn a_version_2_signature_never_verifies_as_version_1() {
     assert_eq!(admission.version(), 1);
     assert!(!admission.verify(&public()));
     assert!(admission.signed_as_version_2(&public()));
-    assert_eq!(admission.digest_as_version_2().to_vec(), field("digest without file bytes"));
+    assert_eq!(
+        admission.digest_as_version_2().to_vec(),
+        field("digest without file bytes")
+    );
 }
 
 #[test]
@@ -167,6 +170,9 @@ fn a_text_whose_prefix_and_map_disagree_is_refused() {
 fn its_debug_output_shows_the_file_limit_and_no_signature() {
     let admission = Admission::decode(&hex(ADMISSION_HEX)).unwrap();
     let shown = format!("{admission:?}");
-    assert!(shown.contains(&format!("file_bytes: Some({FILE_BYTES})")), "{shown}");
+    assert!(
+        shown.contains(&format!("file_bytes: Some({FILE_BYTES})")),
+        "{shown}"
+    );
     assert!(!shown.contains("signature"), "{shown}");
 }
