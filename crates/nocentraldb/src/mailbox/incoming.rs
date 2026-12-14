@@ -1,8 +1,9 @@
 //! The account device's side of a request without a scan (RFC 0019, "A
 //! request without a scan", steps 4 to 6; "In the SDK"): it follows the
 //! mailbox while the app follows the requests, shows each one with its
-//! kind and fingerprint, asks the person for two of the new device's
-//! fingerprint words, and pairs the new device only when both match.
+//! kind, fingerprint and the requesting member's id, asks the person for
+//! two of the new device's fingerprint words, and pairs the new device only
+//! when both match.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -41,10 +42,10 @@ pub struct PairedThroughRelay {
     pub ask_admins: Vec<SpaceId>,
 }
 
-/// One open pairing request, as a device of the account shows it: the kind
-/// and the fingerprint the new device's invitation gives. The SDK picked
-/// the two positions of [`IncomingPairing::challenge`] when it handed out
-/// this object.
+/// One open pairing request, as a device of the account shows it: the kind,
+/// the fingerprint and the member id the new device's invitation gives. The
+/// SDK picked the two positions of [`IncomingPairing::challenge`] when it
+/// handed out this object.
 pub struct IncomingPairing {
     db: Shared,
     received: Received,
@@ -230,8 +231,8 @@ impl IncomingPairing {
     }
 
     /// The id of the member that asks: the member the relay named as the
-    /// request's sender, whose invitation the device checked derives the
-    /// same id before it listed the request. It is the id
+    /// request's sender. The device listed the request only after checking
+    /// that its invitation derives the same id. It is the id
     /// [`Members::list`](crate::Members::list) shows once the member is
     /// added, and what [`Db::member`] gives on the new member's own
     /// database, so the app can name the member before and after the
