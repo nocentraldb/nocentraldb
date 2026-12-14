@@ -16,7 +16,9 @@ use std::collections::BTreeSet;
 
 use ncdb_core::envelope;
 use ncdb_core::ids::{ChangeId, SpaceId};
-use ncdb_core::membership::{self, AccountKeyStatement, Action, Certificate, Entry, MembershipEntry, Resolved};
+use ncdb_core::membership::{
+    self, AccountKeyStatement, Action, Certificate, Entry, MembershipEntry, Resolved,
+};
 use ncdb_core::view::View;
 
 use crate::db::{Inner, lock};
