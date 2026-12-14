@@ -1,9 +1,11 @@
-//! A database written before admissions of version 2 (NOC-852) gains the
-//! column of their file limit when a relay opens it, and keeps the rows it
-//! held: an older admission reads with no limit.
+//! A database written before stored files (NOC-852) gains the column of an
+//! admission's file limit and of a space's stored bytes when a relay opens
+//! it, and keeps the rows it held: an older admission reads with no limit,
+//! an older space with no stored bytes.
 
 use std::path::PathBuf;
 
+use ncdb_core::ids::SpaceId;
 use ncdb_relay::conformance::block_on;
 use ncdb_relay::sqlite::SqliteStore;
 use ncdb_relay::store::{Admitted, RelayStore};
@@ -22,7 +24,7 @@ fn fresh_dir() -> TempDir {
     let mut name = [0u8; 16];
     getrandom::fill(&mut name).expect("a secure generator");
     let name: String = name.iter().map(|b| format!("{b:02x}")).collect();
-    let dir = std::env::temp_dir().join(format!("ncdb-relay-admissions-{name}"));
+    let dir = std::env::temp_dir().join(format!("ncdb-relay-migrate-{name}"));
     std::fs::create_dir_all(&dir).expect("a temporary directory");
     TempDir(dir)
 }
@@ -69,4 +71,38 @@ fn an_older_database_gains_the_file_limit_when_opened() {
     let again = SqliteStore::open(&path).unwrap();
     let record = block_on(again.admission(new)).unwrap().unwrap();
     assert_eq!(record.file_bytes, Some(1 << 20));
+}
+
+/// The `spaces` table as a relay before NOC-852 wrote it.
+const OLD_SPACES: &str = "
+CREATE TABLE spaces (
+    id BLOB PRIMARY KEY,
+    head INTEGER NOT NULL
+) WITHOUT ROWID;
+";
+
+#[test]
+fn an_older_database_counts_no_stored_bytes_for_its_spaces() {
+    let dir = fresh_dir();
+    let path = dir.0.join("relay.sqlite");
+    let space = SpaceId([5; 16]);
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(OLD_SPACES).unwrap();
+        connection
+            .execute("INSERT INTO spaces VALUES (?1, 3)", [space.0])
+            .unwrap();
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(block_on(store.head(space)).unwrap(), Some(3));
+    drop(store);
+    let connection = Connection::open(&path).unwrap();
+    let bytes: i64 = connection
+        .query_row(
+            "SELECT file_bytes FROM spaces WHERE id = ?1",
+            [space.0],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(bytes, 0);
 }
