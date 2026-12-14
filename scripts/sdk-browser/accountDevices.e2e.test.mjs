@@ -129,16 +129,19 @@ test("a space one device of the account creates after pairing reaches the other"
       { answer: paired, first },
     );
 
-    // The laptop creates a space after the pairing: the phone lists it.
+    // The laptop creates a space after the pairing: the phone lists it,
+    // first as joining with no role, then opened with its role.
     const later = await laptop.evaluate(async () => {
       const later = await window.db.spaces.create();
       return later.id;
     });
     const phoneSees = await phone.evaluate(async (later) => {
       const listed = await window.until(
-        "the phone lists the later space",
+        "the phone lists the later space, opened",
         async () =>
-          (await window.db.spaces.list()).find((space) => space.id === later),
+          (await window.db.spaces.list()).find(
+            (space) => space.id === later && !space.joining,
+          ),
       );
       return listed.role;
     }, later);
@@ -151,9 +154,11 @@ test("a space one device of the account creates after pairing reaches the other"
     });
     const laptopSees = await laptop.evaluate(async (phones) => {
       const listed = await window.until(
-        "the laptop lists the phone's space",
+        "the laptop lists the phone's space, opened",
         async () =>
-          (await window.db.spaces.list()).find((space) => space.id === phones),
+          (await window.db.spaces.list()).find(
+            (space) => space.id === phones && !space.joining,
+          ),
       );
       return listed.role;
     }, phones);
