@@ -49,7 +49,7 @@ fn an_older_database_gains_the_file_limit_when_opened() {
         connection
             .execute(
                 "INSERT INTO admissions VALUES (?1, 100, 2, ?2, 1)",
-                params![old, [0x4b; 32]],
+                params![old, [0x4bu8; 32]],
             )
             .unwrap();
     }

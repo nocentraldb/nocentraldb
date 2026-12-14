@@ -158,8 +158,9 @@ pub enum Effect {
 }
 
 /// What `admit` records for an identity (RFC 0015, "How the relay takes
-/// it"): the admission's until and spaces, and the admission key that
-/// signed it, so an operator finds what a key admitted.
+/// it"): the admission's until and spaces, in version 2 its file limit,
+/// and the admission key that signed it, so an operator finds what a key
+/// admitted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Admitted {
     /// When the admission lapses, in Unix seconds.
@@ -168,6 +169,10 @@ pub struct Admitted {
     pub spaces: u64,
     /// The admission key that signed it.
     pub key: [u8; 32],
+    /// How many bytes of stored files the identity's spaces may hold, from
+    /// an admission of version 2; none from version 1 (RFC 0015, "Stored
+    /// file bytes").
+    pub file_bytes: Option<u64>,
 }
 
 /// An identity's admission as the relay holds it: what the latest `admit`
@@ -180,6 +185,8 @@ pub struct AdmissionRecord {
     pub spaces: u64,
     /// The admission key that signed it.
     pub key: [u8; 32],
+    /// The latest admission's file limit, if it set one.
+    pub file_bytes: Option<u64>,
     /// How many spaces the identity created under its admissions.
     pub created: u64,
 }
@@ -366,8 +373,9 @@ pub trait RelayStore: Send + Sync {
         identity: [u8; 32],
     ) -> impl Future<Output = Result<Option<u64>, StoreError>> + Send;
 
-    /// Records an admission for `identity`, replacing the until, spaces and
-    /// key of an earlier one and keeping its count of spaces created (RFC
+    /// Records an admission for `identity`, replacing the until, spaces,
+    /// key and file limit of an earlier one and keeping its count of spaces
+    /// created (RFC
     /// 0015, "How the relay takes it"; Carsten, 2026-11-23, NOC-493). A new identity starts at a count of 0.
     fn admit(
         &self,

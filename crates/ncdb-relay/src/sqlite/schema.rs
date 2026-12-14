@@ -4,6 +4,33 @@
 //! the relay does not list, the highest statement number per identity, uploads and download tokens,
 //! the pairing mailbox's records, requests and waits (RFC 0019), and the
 //! epoch.
+//!
+//! [`migrate`] brings a database an older relay wrote up to this schema:
+//! `admissions` gains `file_bytes`, the file limit of an admission of
+//! version 2 (RFC 0015, "Stored file bytes"; NOC-852), null in every row
+//! it held.
+
+use rusqlite::Connection;
+
+/// Adds the columns this schema has and an older database lacks. Runs in
+/// the transaction that creates the tables, after [`SCHEMA`].
+pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
+    if !has_column(connection, "admissions", "file_bytes")? {
+        connection.execute_batch("ALTER TABLE admissions ADD COLUMN file_bytes INTEGER")?;
+    }
+    Ok(())
+}
+
+fn has_column(connection: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut statement = connection.prepare("SELECT name FROM pragma_table_info(?1)")?;
+    let names = statement.query_map([table], |row| row.get::<_, String>(0))?;
+    for name in names {
+        if name? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS relay (
@@ -62,7 +89,8 @@ CREATE TABLE IF NOT EXISTS admissions (
     until INTEGER NOT NULL,
     spaces INTEGER NOT NULL,
     key BLOB NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    file_bytes INTEGER
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS statements (
     identity BLOB PRIMARY KEY,
