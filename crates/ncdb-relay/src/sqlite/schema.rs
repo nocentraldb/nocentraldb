@@ -5,10 +5,18 @@
 //! the pairing mailbox's records, requests and waits (RFC 0019), and the
 //! epoch.
 //!
+//! The spaces' file stores (RFC 0007, "Stored files"; NOC-852): `files`
+//! holds each committed file of a space, `file_uploads` each upload in
+//! parts not committed yet, with its parts' hashes, `file_parts` the bytes
+//! of each part of both, `file_tokens` the part and file URLs the server
+//! serves (a part URL names its part, a file URL none), and `file_usage`
+//! the stored bytes of the spaces each identity created; `spaces` counts
+//! each space's own.
+//!
 //! [`migrate`] brings a database an older relay wrote up to this schema:
 //! `admissions` gains `file_bytes`, the file limit of an admission of
-//! version 2 (RFC 0015, "Stored file bytes"; NOC-852), null in every row
-//! it held.
+//! version 2 (RFC 0015, "Stored file bytes"), null in every row it held,
+//! and `spaces` gains `file_bytes`, 0 in every row.
 
 use rusqlite::Connection;
 
@@ -17,6 +25,10 @@ use rusqlite::Connection;
 pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     if !has_column(connection, "admissions", "file_bytes")? {
         connection.execute_batch("ALTER TABLE admissions ADD COLUMN file_bytes INTEGER")?;
+    }
+    if !has_column(connection, "spaces", "file_bytes")? {
+        connection
+            .execute_batch("ALTER TABLE spaces ADD COLUMN file_bytes INTEGER NOT NULL DEFAULT 0")?;
     }
     Ok(())
 }
@@ -39,7 +51,8 @@ CREATE TABLE IF NOT EXISTS relay (
 );
 CREATE TABLE IF NOT EXISTS spaces (
     id BLOB PRIMARY KEY,
-    head INTEGER NOT NULL
+    head INTEGER NOT NULL,
+    file_bytes INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS log (
     space BLOB NOT NULL,
@@ -122,4 +135,42 @@ CREATE TABLE IF NOT EXISTS pairings (
 CREATE INDEX IF NOT EXISTS pairings_identity ON pairings (identity, posted_at);
 CREATE INDEX IF NOT EXISTS pairings_member ON pairings (member);
 CREATE INDEX IF NOT EXISTS pairings_until ON pairings (until);
+CREATE TABLE IF NOT EXISTS files (
+    space BLOB NOT NULL,
+    id BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    uploader BLOB NOT NULL,
+    committed_at INTEGER NOT NULL,
+    PRIMARY KEY (space, id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS file_uploads (
+    space BLOB NOT NULL,
+    id BLOB NOT NULL,
+    member BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    hashes BLOB NOT NULL,
+    began_at INTEGER NOT NULL,
+    PRIMARY KEY (space, id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS file_uploads_began ON file_uploads (began_at);
+CREATE TABLE IF NOT EXISTS file_parts (
+    space BLOB NOT NULL,
+    id BLOB NOT NULL,
+    n INTEGER NOT NULL,
+    hash BLOB NOT NULL,
+    bytes BLOB NOT NULL,
+    UNIQUE (space, id, n)
+);
+CREATE TABLE IF NOT EXISTS file_tokens (
+    token BLOB PRIMARY KEY,
+    space BLOB NOT NULL,
+    id BLOB NOT NULL,
+    n INTEGER,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS file_tokens_expiry ON file_tokens (expires_at);
+CREATE TABLE IF NOT EXISTS file_usage (
+    identity BLOB PRIMARY KEY,
+    bytes INTEGER NOT NULL
+) WITHOUT ROWID;
 ";
