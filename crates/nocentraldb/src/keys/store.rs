@@ -4,9 +4,13 @@
 //! entry holds a database's key record, under the service `nocentraldb`
 //! and, as its user, the canonical path of the database's directory.
 //!
-//! A keystore that cannot be reached, or refuses access, is
+//! A keystore that cannot be reached, or is locked, is
 //! `KeyStoreUnavailable`, whose message names `key_file`; the SDK never
 //! falls back to a key file the app did not name (RFC 0003, "The member key").
+//! A macOS keychain that is unlocked and holds the entry, but refuses it to
+//! this build, is `KeyStoreAccessDenied`, whose message names the entry and
+//! says what to do; the SDK never deletes or replaces a refused entry, and
+//! updates an entry it may read in place.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -127,7 +131,7 @@ impl SecretStore for Platform {
         match self.entry(user)?.get_secret() {
             Ok(record) => Ok(Some(Zeroizing::new(record))),
             Err(KeyringError::NoEntry) => Ok(None),
-            Err(error) => Err(failed(error)),
+            Err(error) => Err(read_failed(user, error)),
         }
     }
 
@@ -141,6 +145,18 @@ impl SecretStore for Platform {
             Err(error) => Err(failed(error)),
         }
     }
+}
+
+/// A read of the entry of `user` that failed with `error`: on macOS, a read
+/// the keychain refused is [`refused`]; any other failure is [`failed`].
+fn read_failed(user: &str, error: KeyringError) -> Error {
+    #[cfg(target_os = "macos")]
+    if let Some(refusal) = super::keychain::refusal(SERVICE, user, &error) {
+        return refused(user, refusal, error);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = user;
+    failed(error)
 }
 
 /// A keystore that refuses: `KeyStoreUnavailable` when it cannot be reached
@@ -165,6 +181,7 @@ fn failed(error: KeyringError) -> Error {
 /// What the keystore reports beside a refused read: whether it is unlocked,
 /// and whether it holds the entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) struct Refusal {
     /// The keystore reports itself unlocked.
     pub(crate) unlocked: bool,
@@ -177,6 +194,7 @@ pub(crate) struct Refusal {
 /// holds the entry, whose message names the entry and says what to do;
 /// otherwise `KeyStoreUnavailable`, as for a locked keystore (RFC 0003,
 /// "The member key", "A build the keystore keeps out").
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) fn refused(user: &str, refusal: Refusal, error: KeyringError) -> Error {
     match refusal {
         Refusal {
