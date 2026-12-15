@@ -160,12 +160,27 @@ impl OpenOptions {
         }
     }
 
-    /// Opens the database named `name` on OPFS, in a dedicated worker
-    /// (RFC 0006, "The browser"; NOC-231): crate-internal until the
-    /// browser export names it (NOC-176).
+    /// In a browser, on wasm32: opens the database named `name` on OPFS,
+    /// with its keys in IndexedDB, so a reload opens the same database and
+    /// the same member (RFC 0009, "The Rust SDK"; RFC 0006, "The
+    /// browser"). `name` is 1 to 64 characters of `a`–`z`, `0`–`9`, `-`
+    /// and `_`; another is refused with `InvalidValue`, and so is
+    /// `browser` together with [`path`](OpenOptions::path),
+    /// [`key_file`](OpenOptions::key_file) or
+    /// [`in_memory`](OpenOptions::in_memory). The open runs in a dedicated
+    /// Web Worker; on the page's main thread it fails with `InvalidValue`.
+    /// Without OPFS, as in a private window of Firefox or Safari, it fails
+    /// with `StorageUnavailable`.
+    ///
+    /// One tab at a time: the Rust SDK has no tab handover. The worker that
+    /// opens a database holds the SDK's storage on OPFS, which every
+    /// browser database of the origin shares, and gives it back when the
+    /// last `Db` handle of its last browser database is dropped; an open
+    /// or a delete in another tab of the origin meanwhile fails with
+    /// `StorageFailed`. A worker cannot ask for persistent storage, so the
+    /// app's page asks with `navigator.storage.persist()`.
     #[cfg(target_arch = "wasm32")]
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn browser(mut self, name: &str) -> OpenOptions {
+    pub fn browser(mut self, name: &str) -> OpenOptions {
         self.browser = Some(name.to_owned());
         self
     }

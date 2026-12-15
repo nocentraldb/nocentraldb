@@ -15,7 +15,9 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 use web_sys::CryptoKey;
 
 use super::indexeddb::IndexedDb;
-use super::{Records, Stored, from_records, generate, load_or_create, open, replace, seal};
+use super::{
+    Lost, Records, Stored, from_records, generate, load_or_create, open, refuse_lost, replace, seal,
+};
 use crate::error::{Error, ErrorCode};
 use crate::keys::Keys;
 
@@ -186,6 +188,28 @@ async fn a_second_open_reads_the_same_keys_and_writes_nothing() {
     assert_eq!(store.writes.get(), 1);
 }
 
+/// A database whose file the browser dropped while IndexedDB kept its
+/// keys: an open through the Rust SDK refuses it with `StorageLost`,
+/// before anything opens (RFC 0009, "The Rust SDK"; NOC-891).
+#[test]
+async fn keys_kept_for_a_database_whose_file_is_gone_are_storage_lost() {
+    let store = Memory::default();
+    from_records(&store, "default", false, Keys::generate)
+        .await
+        .unwrap();
+
+    let refused = refuse_lost(&store).await.err().expect("refused");
+
+    assert_eq!(refused.code(), ErrorCode::StorageLost);
+    assert_eq!(store.writes.get(), 1, "nothing more is written");
+}
+
+/// A database this browser never opened has no keys yet, and opens.
+#[test]
+async fn no_keys_are_not_storage_lost() {
+    refuse_lost(&Memory::default()).await.unwrap();
+}
+
 /// A database whose file exists, but whose keys are gone, as after the
 /// browser cleared IndexedDB alone: new keys would open none of its spaces
 /// (NOC-175; the native keystore's rule, `keys::store::from_store`).
@@ -292,8 +316,12 @@ async fn a_record_that_opens_to_another_format_fails() {
 async fn indexeddb_a_database_opened_twice_reads_the_same_keys() {
     let name = fresh("twice");
 
-    let first = load_or_create(&name, false, Keys::generate).await.unwrap();
-    let second = load_or_create(&name, true, Keys::generate).await.unwrap();
+    let first = load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
+    let second = load_or_create(&name, true, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
 
     assert!(same(&first, &second));
 }
@@ -302,7 +330,9 @@ async fn indexeddb_a_database_opened_twice_reads_the_same_keys() {
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_holds_the_wrapping_key_and_the_sealed_record_under_their_names() {
     let name = fresh("layout");
-    let keys = load_or_create(&name, false, Keys::generate).await.unwrap();
+    let keys = load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
 
     // The layout NOC-210 A gives: the database `nocentraldb/<name>`, its
     // object store `keys`, and the two records under these keys.
@@ -321,7 +351,9 @@ async fn indexeddb_holds_the_wrapping_key_and_the_sealed_record_under_their_name
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
     let name = fresh("gone");
-    load_or_create(&name, false, Keys::generate).await.unwrap();
+    load_or_create(&name, false, Lost::OpenEmpty, Keys::generate)
+        .await
+        .unwrap();
     IndexedDb::open(&name)
         .await
         .unwrap()
@@ -329,7 +361,7 @@ async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
         .await
         .unwrap();
 
-    let refused = load_or_create(&name, true, Keys::generate)
+    let refused = load_or_create(&name, true, Lost::OpenEmpty, Keys::generate)
         .await
         .err()
         .expect("refused");
@@ -344,10 +376,10 @@ async fn indexeddb_a_database_whose_record_is_gone_does_not_draw_new_keys() {
 #[test]
 #[ignore = "needs IndexedDB: the sdk-keys job of browser-view.yml runs it in Chromium"]
 async fn indexeddb_two_database_names_hold_different_keys() {
-    let first = load_or_create(&fresh("one"), false, Keys::generate)
+    let first = load_or_create(&fresh("one"), false, Lost::OpenEmpty, Keys::generate)
         .await
         .unwrap();
-    let second = load_or_create(&fresh("two"), false, Keys::generate)
+    let second = load_or_create(&fresh("two"), false, Lost::OpenEmpty, Keys::generate)
         .await
         .unwrap();
 
