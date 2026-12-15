@@ -69,10 +69,41 @@ pub(crate) trait Records {
 pub(crate) async fn load_or_create(
     name: &str,
     database_existed: bool,
+    lost: Lost,
     new: impl FnOnce() -> Keys,
 ) -> Result<Keys, Error> {
     let db = indexeddb::IndexedDb::open(name).await?;
+    if !database_existed && lost == Lost::Refuse {
+        refuse_lost(&db).await?;
+    }
     from_records(&db, name, database_existed, new).await
+}
+
+/// `StorageLost` when `records` hold keys of a database whose file is
+/// gone: the browser dropped its files on OPFS and kept IndexedDB, and an
+/// open would start an empty copy under the old keys, losing every change
+/// no relay confirmed without a word (RFC 0009, "The Rust SDK"; NOC-891).
+pub(crate) async fn refuse_lost(records: &impl Records) -> Result<(), Error> {
+    let stored = records.read().await?;
+    match stored.wrapping_key.is_some() || stored.record.is_some() {
+        true => Err(Error::new(
+            ErrorCode::StorageLost,
+            crate::texts::error::STORAGE_LOST,
+        )),
+        false => Ok(()),
+    }
+}
+
+/// What an open does with keys kept for a database whose file is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lost {
+    /// Refuses with `StorageLost`: an open through the Rust SDK.
+    Refuse,
+    /// Opens an empty copy under the kept keys: an open through the
+    /// bridge, whose TypeScript SDK refuses a lost database on the page
+    /// with its own records, unless the app asked for
+    /// `ifStorageLost: "open-empty"` (NOC-445).
+    OpenEmpty,
 }
 
 /// Keeps `keys` as the key record of the database `name` in IndexedDB,
