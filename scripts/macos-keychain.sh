@@ -53,7 +53,7 @@ identity() {
     -addext "extendedKeyUsage=critical,codeSigning" 2>/dev/null
   local legacy=()
   if openssl version | grep -q '^OpenSSL 3'; then legacy=(-legacy); fi
-  openssl pkcs12 -export "${legacy[@]}" -inkey "$base.key" -in "$base.pem" \
+  openssl pkcs12 -export ${legacy[@]+"${legacy[@]}"} -inkey "$base.key" -in "$base.pem" \
     -out "$base.p12" -passout "pass:$password" -name "$name"
   security import "$base.p12" -k "$keychain" -P "$password" \
     -T /usr/bin/codesign >/dev/null
