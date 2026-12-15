@@ -17,7 +17,7 @@ use crate::db::{Inner, lock};
 use crate::handle::Shared;
 use crate::id::ChangeId;
 
-type Slot = Mutex<Option<Waker>>;
+pub(super) type Slot = Mutex<Option<Waker>>;
 
 /// The followers of the sync status: each one's waker while it waits.
 #[derive(Default)]
@@ -46,7 +46,7 @@ impl Notify {
     }
 }
 
-fn slot_lock(slot: &Slot) -> std::sync::MutexGuard<'_, Option<Waker>> {
+pub(super) fn slot_lock(slot: &Slot) -> std::sync::MutexGuard<'_, Option<Waker>> {
     slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -69,13 +69,17 @@ impl Same for SyncStatus {
 
 /// A stream of what `read` reads of the database: at once, and again
 /// whenever it is not the [`Same`] as what the stream last yielded.
-/// Whatever may change it calls [`Notify::notify`]. Dropping the stream
-/// stops it.
+/// Whatever may change it through this handle calls [`Notify::notify`].
+/// A stream that follows the relay's answers counts those that another
+/// handle of the same file recorded too, and looks again for them every
+/// [`LOOK_AGAIN`](super::look_again::LOOK_AGAIN), since no notify
+/// announces them (NOC-921). Dropping the stream stops it.
 struct Follow<T, F> {
     inner: Shared,
     slot: Arc<Slot>,
     last: Option<T>,
     read: F,
+    answers: bool,
 }
 
 impl<T, F> Stream for Follow<T, F>
@@ -86,7 +90,10 @@ where
     type Item = T;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
-        let inner = lock(&self.inner);
+        let mut inner = lock(&self.inner);
+        if self.answers {
+            read_answers_from_elsewhere(&mut inner);
+        }
         let now = (self.read)(&inner);
         if self.last.as_ref().is_some_and(|last| last.same(&now)) {
             *slot_lock(&self.slot) = Some(cx.waker().clone());
@@ -110,6 +117,25 @@ where
         slot,
         last: None,
         read,
+        answers: false,
+    }
+}
+
+/// Follows what `read` reads of the database `inner`, with the relay's
+/// answers that another handle of the same file recorded; see [`Follow`].
+fn follow_answers<T, F>(inner: &Shared, read: F) -> impl Stream<Item = T> + Unpin + use<T, F>
+where
+    T: Clone + Same + Unpin,
+    F: Fn(&Inner) -> T + Unpin,
+{
+    let slot = lock(inner).status.slot();
+    super::look_again::register(&slot);
+    Follow {
+        inner: inner.clone(),
+        slot,
+        last: None,
+        read,
+        answers: true,
     }
 }
 
@@ -162,7 +188,6 @@ impl<T: Clone + Same> Watch<T> {
 /// Reads the relay's answers that another handle of the database's file
 /// recorded (NOC-913), as [`SyncReport::current`] does. A read that fails
 /// keeps the counts the view holds.
-#[cfg(any(test, feature = "bridge"))]
 fn read_answers_from_elsewhere(inner: &mut Inner) {
     let _ = inner.view.read_answers_from_elsewhere();
 }
@@ -208,9 +233,11 @@ impl SyncReport<'_> {
 
 impl SyncReport<'_> {
     /// Follows the report: the stream yields the status at once, and
-    /// again whenever it changes. Dropping the stream stops it.
+    /// again whenever it changes. It counts the relay's answers that
+    /// another handle of the same database recorded too, within about
+    /// half a second (NOC-921). Dropping the stream stops it.
     pub fn subscribe(&self) -> impl Stream<Item = SyncStatus> + Unpin + use<> {
-        follow(&self.db.inner, status)
+        follow_answers(&self.db.inner, status)
     }
 
     /// Whether the relay holds the change `change`: it recorded a

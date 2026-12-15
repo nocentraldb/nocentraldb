@@ -46,6 +46,16 @@ impl Db {
     pub(crate) async fn remove_lost(&self, member: MemberId) -> Result<Removal, Error> {
         remove_lost(&mut lock(&self.inner), member.0)
     }
+
+    /// Marks this database's own member record removed in its copy, as
+    /// the record another device of the account marked reads once it
+    /// arrives.
+    pub(crate) fn mark_self_removed(&self) -> Result<(), Error> {
+        let mut inner = lock(&self.inner);
+        let account = space(&inner).expect("an account space");
+        let me = inner.member.key().id();
+        mark_removed(&mut inner, account, me)
+    }
 }
 
 /// Removes the lost member `lost` of the account, as the module says. A

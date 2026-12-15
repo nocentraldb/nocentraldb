@@ -147,6 +147,15 @@ pub enum ErrorCode {
     /// write that sets one; nothing is written (RFC 0022, "The inline
     /// file"). The message names the limit.
     FileTooLarge,
+    /// `remove_member` found a newer account key the account space records
+    /// and could not take it in time: the app retries on its own after the
+    /// next sync, without asking the user (NOC-938).
+    AccountKeyNotTaken,
+    /// `remove_member` still could not take a newer account key, 2 minutes
+    /// after it first refused the member with `AccountKeyNotTaken` on this
+    /// open database: the app tells the user plainly that the member is
+    /// not removed yet (NOC-938).
+    RemovalOverdue,
     /// In a browser: the browser dropped the database's files on OPFS
     /// while IndexedDB kept its keys, as Chromium does with a private
     /// window's OPFS. Nothing opens; the app deletes the database with

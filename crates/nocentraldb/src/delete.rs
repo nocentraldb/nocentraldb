@@ -124,6 +124,14 @@ pub(crate) enum Release {
     WhenIdle,
 }
 
+#[cfg(test)]
+impl Held {
+    /// The directory, canonical.
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 impl Drop for Held {
     fn drop(&mut self) {
         let mut open = open();

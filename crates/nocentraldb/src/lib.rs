@@ -75,6 +75,7 @@ mod browser;
 pub mod bridge;
 mod causal;
 mod changes;
+mod choice;
 mod clock;
 mod date;
 mod db;
@@ -145,6 +146,7 @@ pub use account::{AccountOrigin, Removed, verify_account_signature};
 pub use ad_hoc::{AdHoc, AdHocCreated};
 pub use causal::{Order, Version};
 pub use changes::{Change, Changes};
+pub use choice::Choice;
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
@@ -231,6 +233,8 @@ mod split_tests;
 mod status_age_tests;
 #[cfg(test)]
 mod through_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod unknown_option_tests;
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests;
 #[cfg(test)]
