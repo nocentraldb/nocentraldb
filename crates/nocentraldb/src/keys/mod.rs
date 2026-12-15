@@ -18,6 +18,8 @@
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod browser;
 mod file;
+#[cfg(target_os = "macos")]
+mod keychain;
 pub(crate) mod store;
 
 use std::path::PathBuf;
