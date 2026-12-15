@@ -1,0 +1,69 @@
+# RFC 0003, "The member key", "How it is tested" (NOC-988): which builds the
+# macOS keychain admits to a database's entry. scripts/macos-keychain.sh signs
+# copies of examples/keychain_probe.rs with two self-signed identities, and
+# leaves one unsigned, against a temporary keychain made the user's default:
+# a build kept out gets keyStoreAccessDenied, a refused delete deletes
+# nothing, and a locked keychain gets keyStoreUnavailable. That a later build
+# of the same team opens the entry needs an Apple-issued identity, which CI
+# does not hold (Carsten, 2026-12-15, NOC-989); it is checked by hand.
+#
+# It runs on pull requests that touch the Rust SDK or this check, and on
+# main. The repository is public, so the macOS runner costs no money, only
+# CI time. scripts/pr-workflow-trigger.test.mjs asserts when it runs.
+name: macos-keychain
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - "crates/nocentraldb/**"
+      - "scripts/macos-keychain.sh"
+      - ".github/workflows/macos-keychain.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keychain:
+    # NOC-782: a pull request runs when it carries the label `ci`, or is not
+    # a draft and is outside any stack or the top of its stack.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci') ||
+      (!github.event.pull_request.draft &&
+      (!github.event.pull_request.stack ||
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
+    concurrency:
+      group: macos-keychain-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-keychain-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Builds signed with different identities, and unsigned
+        timeout-minutes: 20
+        run: bash scripts/macos-keychain.sh
