@@ -173,8 +173,21 @@ pub(crate) struct Refusal {
 }
 
 /// A read of the entry of `user` that the keystore refused with `error`.
-pub(crate) fn refused(_user: &str, _refusal: Refusal, error: KeyringError) -> Error {
-    failed(error)
+/// `KeyStoreAccessDenied` when the keystore reports itself unlocked and
+/// holds the entry, whose message names the entry and says what to do;
+/// otherwise `KeyStoreUnavailable`, as for a locked keystore (RFC 0003,
+/// "The member key", "A build the keystore keeps out").
+pub(crate) fn refused(user: &str, refusal: Refusal, error: KeyringError) -> Error {
+    match refusal {
+        Refusal {
+            unlocked: true,
+            exists: true,
+        } => Error::new(
+            ErrorCode::KeyStoreAccessDenied,
+            crate::texts::error::keystore_access_denied(user),
+        ),
+        _ => unavailable(error),
+    }
 }
 
 /// `KeyStoreUnavailable`, whose message names `key_file` (RFC 0009, "Open
