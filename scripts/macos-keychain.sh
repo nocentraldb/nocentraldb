@@ -51,9 +51,10 @@ identity() {
     -keyout "$base.key" -out "$base.pem" -subj "/CN=$name" \
     -addext "keyUsage=critical,digitalSignature" \
     -addext "extendedKeyUsage=critical,codeSigning" 2>/dev/null
-  local legacy=()
-  if openssl version | grep -q '^OpenSSL 3'; then legacy=(-legacy); fi
-  openssl pkcs12 -export ${legacy[@]+"${legacy[@]}"} -inkey "$base.key" -in "$base.pem" \
+  # The keychain's import reads 3DES and a SHA-1 MAC; newer defaults of
+  # OpenSSL and LibreSSL fail its MAC check.
+  openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES \
+    -macalg sha1 -inkey "$base.key" -in "$base.pem" \
     -out "$base.p12" -passout "pass:$password" -name "$name"
   security import "$base.p12" -k "$keychain" -P "$password" \
     -T /usr/bin/codesign >/dev/null
