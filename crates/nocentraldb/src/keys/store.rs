@@ -162,6 +162,21 @@ fn failed(error: KeyringError) -> Error {
     }
 }
 
+/// What the keystore reports beside a refused read: whether it is unlocked,
+/// and whether it holds the entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    /// The keystore reports itself unlocked.
+    pub(crate) unlocked: bool,
+    /// The keystore holds the entry of the database.
+    pub(crate) exists: bool,
+}
+
+/// A read of the entry of `user` that the keystore refused with `error`.
+pub(crate) fn refused(_user: &str, _refusal: Refusal, error: KeyringError) -> Error {
+    failed(error)
+}
+
 /// `KeyStoreUnavailable`, whose message names `key_file` (RFC 0009, "Open
 /// and close").
 pub(crate) fn unavailable(error: KeyringError) -> Error {
