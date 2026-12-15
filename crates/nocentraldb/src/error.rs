@@ -51,11 +51,6 @@ pub enum ErrorCode {
     /// No platform keystore is reachable and the app named no key file;
     /// the message names `key_file` (RFC 0009, "Open and close").
     KeyStoreUnavailable,
-    /// The keystore holds the database's entry but refuses it to this
-    /// build, as the macOS keychain refuses a build it does not admit; the
-    /// message names the path and the entry and says what to do (RFC 0003,
-    /// "The member key"; NOC-987).
-    KeyStoreAccessDenied,
     /// The browser window offers no storage that outlives its tabs, as a
     /// private window of Safari or Firefox has no OPFS: the database does
     /// not open there, since its copy could live only in one tab's memory
@@ -167,6 +162,11 @@ pub enum ErrorCode {
     /// `delete_browser_database` and opens a new one, a new device
     /// (RFC 0009, "The Rust SDK"; NOC-891).
     StorageLost,
+    /// The keystore holds the database's entry but refuses it to this
+    /// build, as the macOS keychain refuses a build it does not admit; the
+    /// message names the path and the entry and says what to do (RFC 0003,
+    /// "The member key"; NOC-987).
+    KeyStoreAccessDenied,
 }
 
 impl Error {
