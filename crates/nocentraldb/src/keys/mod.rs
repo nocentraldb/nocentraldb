@@ -393,3 +393,6 @@ pub(crate) fn io(what: &str, error: &std::io::Error) -> Error {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod refused_tests;
