@@ -216,7 +216,9 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
     closed(&open, Path::new(&user))?;
     // An entry the keystore refuses to this build fails here, before any
     // file goes: it holds the only copy of the member key (RFC 0003, "The
-    // member key").
+    // member key"). The whole record is read because reading it is how the
+    // keystore says whether this build may have the entry; deleting it, or
+    // finding it by its attributes, would not ask.
     if let Some(store) = &store {
         store.get(&user)?;
     }
