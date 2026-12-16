@@ -97,7 +97,7 @@ impl Account<'_> {
             plan,
             followed,
         } = self.prepare(kind, invitation)?;
-        let (added, ask_admins) = self.add(&certified, plan, followed).await?;
+        let (added, ask_admins) = self.add(&certified, plan, followed, 1).await?;
         Ok(Paired {
             answer,
             added,
@@ -228,46 +228,71 @@ impl Account<'_> {
     /// Adds the member of a prepared pairing to its spaces: the spaces it
     /// added it to that the app sees, each with its notice, and those whose
     /// admins the app asks.
+    ///
+    /// The member already holds its answer then, so an add that fails is
+    /// tried again inside the call, [`COMMIT_ATTEMPTS`] times in all,
+    /// before the call fails with its error (NOC-942).
     pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
-        self.add(&prepared.certified, prepared.plan, prepared.followed)
-            .await
+        self.add(
+            &prepared.certified,
+            prepared.plan,
+            prepared.followed,
+            COMMIT_ATTEMPTS,
+        )
+        .await
     }
 
-    /// Adds the certified member to the spaces of `plan`; `followed` are the
-    /// app spaces the reconcile of [`Account::prepare`] added it to already.
+    /// Adds the certified member to the spaces of `plan`, trying each add
+    /// up to `attempts` times; `followed` are the app spaces the reconcile
+    /// of [`Account::prepare`] added it to already.
     async fn add(
         &self,
         certified: &Invitation,
         plan: Plan,
         followed: Vec<SpaceId>,
+        attempts: u32,
     ) -> Result<Added, Error> {
-        let options = || AddMember {
-            role: Role::Admin,
-            fingerprint: None,
-        };
         let mut added: Vec<_> = followed
             .into_iter()
             .map(|space| (space, Notice::DEVICE_ADDED))
             .collect();
         for (space, app) in plan.add {
-            let handle = Space::handle(self.db.inner.clone(), space);
-            #[cfg(test)]
-            if let Some(error) = failed_by_test(certified.member()) {
-                return Err(error);
-            }
-            if let Err(error) = handle.members().add(certified, options()).await {
-                // A reconcile of this device may have added the member
-                // since the plan was made (NOC-979): under this account's
-                // certificate, the space is done, as `missing` counts it.
-                if error.code() != ErrorCode::AlreadyMember || !done(self.db, space, certified)? {
+            let mut attempt = 1;
+            while let Err(error) = self.add_to(space, certified).await {
+                if attempt >= attempts {
                     return Err(error);
                 }
+                crate::sync::time::sleep(RETRY_WAIT * attempt).await;
+                attempt += 1;
             }
             if app {
                 added.push((space, Notice::DEVICE_ADDED));
             }
         }
         Ok((added, plan.ask_admins))
+    }
+
+    /// Adds the certified member to `space`, which counts as done when it
+    /// is a member there already under this account's certificate.
+    async fn add_to(&self, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
+        #[cfg(test)]
+        if let Some(error) = failed_by_test(certified.member()) {
+            return Err(error);
+        }
+        let options = AddMember {
+            role: Role::Admin,
+            fingerprint: None,
+        };
+        let handle = Space::handle(self.db.inner.clone(), space);
+        if let Err(error) = handle.members().add(certified, options).await {
+            // A reconcile of this device may have added the member since
+            // the plan was made (NOC-979): under this account's
+            // certificate, the space is done, as `missing` counts it.
+            if error.code() != ErrorCode::AlreadyMember || !done(self.db, space, certified)? {
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -396,6 +421,12 @@ impl Account<'_> {
         Ok(notices)
     }
 }
+
+/// How often [`Account::commit`] tries each add before the call fails.
+const COMMIT_ATTEMPTS: u32 = 3;
+
+/// The wait before the next try of an add, times the tries so far.
+const RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A pairing [`Account::prepare`] checked and built, which
 /// [`Account::commit`] adds to the spaces.
