@@ -29,6 +29,7 @@
 
 mod follow;
 mod handle;
+pub(crate) mod join;
 mod origin;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod origin_tests;

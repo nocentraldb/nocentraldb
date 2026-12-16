@@ -85,7 +85,7 @@ async fn an_agent_pairs_with_one_scan_as_an_agent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired_and_the_member_stays_added() {
+async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired_and_adds_it_to_no_space() {
     let relay = LocalRelay::server(None).await;
     let (laptop, project) = laptop(&relay).await;
     let phone = waiting(&relay.url()).await;
@@ -96,10 +96,84 @@ async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired_and_the_mem
         .await
         .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::PairingExpired);
-    // The RFC's step order: the pairing added the new device to the spaces
-    // before the relay refused the answer (pm, 2026-12-04, NOC-733).
+    // The relay takes the answer before anything is added, so a code
+    // scanned by mistake makes nobody a member (NOC-927).
+    let members = now(project.members().list()).unwrap();
+    assert!(!members.iter().any(|member| member.id == scanned.member()));
+    synced(&laptop).await;
+    let members = now(project.members().list()).unwrap();
+    assert!(!members.iter().any(|member| member.id == scanned.member()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scanned_device_that_waits_is_a_member_of_the_spaces_once_the_call_returns() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, project) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let _wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(phone.invitation());
+    laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap();
     let members = now(project.members().list()).unwrap();
     assert!(members.iter().any(|member| member.id == scanned.member()));
+}
+
+/// The error of an add a test makes fail.
+fn failed_add() -> crate::error::Error {
+    crate::error::Error::new(ErrorCode::StorageFailed, "an add the test made fail")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_that_fails_once_after_the_relay_took_the_answer_succeeds_in_the_same_call() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, project) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(phone.invitation());
+    // The first add fails once the relay took the answer: the SDK tries
+    // it again inside the call, so the app never asks the person to
+    // retry (NOC-942, NOC-938).
+    crate::pairing::fail_next_adds(scanned.member(), 1, failed_add());
+    let paired = laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap();
+    let added: Vec<_> = paired.added.iter().map(|(space, _)| *space).collect();
+    assert_eq!(added, [project.id()]);
+    let members = now(project.members().list()).unwrap();
+    assert!(members.iter().any(|member| member.id == scanned.member()));
+    let notices = tokio::time::timeout(Duration::from_secs(10), wait.completed())
+        .await
+        .expect("completed in time")
+        .unwrap();
+    assert_eq!(notices[0].code, NoticeCode::DevicePaired);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_that_keeps_failing_fails_the_call_and_pair_adds_the_rest() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, project) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let _wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(phone.invitation());
+    crate::pairing::fail_next_adds(scanned.member(), u32::MAX, failed_add());
+    let failed = laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::StorageFailed);
+    crate::pairing::fail_next_adds(scanned.member(), 0, failed_add());
+    let paired = now(laptop.account().pair(PairKind::Device, &scanned)).unwrap();
+    let added: Vec<_> = paired.added.iter().map(|(space, _)| *space).collect();
+    assert_eq!(added, [project.id()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
