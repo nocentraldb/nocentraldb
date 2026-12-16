@@ -292,7 +292,7 @@ const RENEWED = {
   text: "Your account has a new account key. Members that have not learnt it yet still accept the old one.",
 };
 
-const removing = () => {
+const removing = (refusal?: { code: string; message: string }) => {
   const calls: { call: string; args: Record<string, unknown> }[] = [];
   const core: Core = {
     call: async (bytes) => {
@@ -302,6 +302,8 @@ const removing = () => {
         args: Record<string, unknown>;
       };
       calls.push({ call, args });
+      if (call === "account.removeMember" && refusal !== undefined)
+        return encode({ id, error: refusal });
       return call === "account.removeMember"
         ? encode({
             id,
@@ -334,6 +336,42 @@ test("removeMember sends the member and the words, and gives the spaces it was r
     askAdmins: [],
     notice: RENEWED,
   });
+});
+
+test("removeMember rejects with accountKeyNotTaken when the core could not take a newer account key in time", async () => {
+  // NOC-938: the app retries on its own after the next sync, and tells it
+  // apart from a wrong code, which is invalidValue or notAllowed.
+  const { core } = removing({
+    code: "accountKeyNotTaken",
+    message:
+      "the account space records a newer account key, which this device could not take in time; retry after the next sync",
+  });
+  const db = await connect(core, { model, lock });
+  const refused = await db.account
+    .removeMember(MEMBER, { recover: CODE_WORDS })
+    .catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(nc.Error);
+  expect((refused as InstanceType<typeof nc.Error>).code).toBe(
+    "accountKeyNotTaken",
+  );
+});
+
+test("removeMember rejects with removalOverdue once the core says the removal is overdue", async () => {
+  // NOC-938: the app then tells the user plainly that the member is not
+  // removed yet.
+  const { core } = removing({
+    code: "removalOverdue",
+    message:
+      "the member is not removed yet: for 2 minutes this device could not take the account's newer account key; tell the user",
+  });
+  const db = await connect(core, { model, lock });
+  const refused = await db.account
+    .removeMember(MEMBER, { recover: CODE_WORDS })
+    .catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(nc.Error);
+  expect((refused as InstanceType<typeof nc.Error>).code).toBe(
+    "removalOverdue",
+  );
 });
 
 test("the removeMember types are what the owner decided", async () => {

@@ -26,6 +26,7 @@ export interface PairingWait {
 }
 export interface IncomingPairing {
     readonly kind: "device" | "agent";
+    readonly memberId: string;
     readonly fingerprint: string;
     readonly fingerprintWords: readonly string[];
     readonly postedAt: Date;

@@ -449,7 +449,7 @@ export interface Db {
         ) => void,
       ): Stop;
     };
-    /** On a device of the account, with the recovery code the person typed: removes a lost device or an agent of the account from every space this device administers, and renews the account key so that the lost one's is no longer accepted (RFC 0010, "Losing a device"). Gives the spaces it was removed from, each with its notice, the spaces whose admins the app asks, and `accountKeyRenewed`. The words are never logged. */
+    /** On a device of the account, with the recovery code the person typed: removes a lost device or an agent of the account from every space this device administers, and renews the account key so that the lost one's is no longer accepted (RFC 0010, "Losing a device"). Gives the spaces it was removed from, each with its notice, the spaces whose admins the app asks, and `accountKeyRenewed`. When another device of the account renewed the account key and this one has not taken the newer key yet, it takes it first, from the account space it holds or after the next sync, waiting a bounded time, and removes the member on top of it. Rejects with `accountKeyNotTaken` only when it cannot take that key in time: the app retries on its own after the next sync, without asking the user. Once 2 minutes have passed since this open database first rejected the member so, it rejects with `removalOverdue` instead, and the app tells the user plainly that the member is not removed yet. On a device whose own record the account space marks removed, which never takes a newer key, it rejects at once with `notAllowed`. Words that are not a recovery code reject with `invalidValue`, a code of another account with `notAllowed`. The words are never logged. */
     removeMember(
       member: string,
       options: { recover: string },
@@ -461,7 +461,7 @@ export interface Db {
       readonly askAdmins: readonly Id[];
       readonly notice: import("./members.ts").Notice;
     }>;
-    /** On a device of another account, or of the performer's own where every member of a space belongs to it: signs off `request` with the account key in each space where the account may, checked against this copy, and names the others in `notSigned`. A database that holds no account key is refused with `notAllowed` (RFC 0009, "Erasing a person"). */
+    /** On a device of another account, or of the performer's own where every member of a space that may write belongs to it: signs off `request` with the account key in each space where the account may, checked against this copy, and names the others in `notSigned`. A database that holds no account key is refused with `notAllowed` (RFC 0009, "Erasing a person"). */
     signOff(request: import("./erase.ts").ErasureRequest): Promise<{
       readonly signOffs: import("./erase.ts").SignOffs;
       readonly notSigned: readonly Id[];
@@ -499,7 +499,7 @@ interface OpenOptions {
   pairing?: "request";
   /** The twelve words of a recovery code, as the person typed them: recovers the account onto a new database, or onto one opened with `pairing: "request"` that waits to be paired, whose member key drawn for the pairing it drops, so a pairing answer for it fails with `invalidCertificate` (RFC 0010; NOC-710). Fails with `invalidValue`, and changes nothing, on a database that holds an account, or that waits and was already added to spaces. Never logged. */
   recover?: string;
-  /** Fetches an admission from the app's backend for the account's identity, `db.account.identity`, and answers its text, `ncdb-admit-1:...` (RFC 0015, "In the SDK"). The SDK calls it when the relay refuses a new space, presents the answer and pushes the space again, once; a function that throws leaves the space refused. The app handles a string, never a key. */
+  /** Fetches an admission from the app's backend for the account's identity, `db.account.identity`, and answers its text, `ncdb-admit-1:...` (RFC 0015, "In the SDK"). The SDK calls it when the relay refuses a new space, presents the answer and pushes the space again, once. When that fails, the space stays refused, and its genesis's entry in `space.status.refused` names why: `admission_failed` when the function throws, `admission_invalid` when its text is no admission, `admission_refused` when the relay does not take it. Nothing else of the space goes up then, and on each new connection the SDK pushes the genesis again and calls the function again. The app handles a string, never a key. */
   admission?: (identity: string) => Promise<string>;
   /** Where the core runs when not in the page's worker: `tauri()` from `@nocentraldb/sdk/tauri`, the core in a Tauri app's Rust process, on native SQLite and the platform keystore (RFC 0020). `persistentStorage` and `ifStorageLost` then have no effect, since native storage is never evicted. */
   core?: NativeCore;

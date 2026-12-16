@@ -5,7 +5,10 @@
 //! table, and the other's log would keep counting those changes as
 //! unconfirmed. SQLite's data version changes when another connection
 //! commits, so a view that sees it changed reads the answers again for
-//! the changes its log still waits on.
+//! the changes its log still waits on. When the other connection kept a
+//! new relay epoch, it forgot every relay position first (NOC-915), so the
+//! view forgets its confirmations too and reads the answers of the new
+//! epoch for every change.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -16,14 +19,22 @@ impl View {
     /// Reads the relay's confirmations and refusals that another
     /// connection committed to the view's file since the view last
     /// looked, for the changes its log holds as unconfirmed, and counts
-    /// them as [`View::confirm`] and [`View::refuse`] would. When no other
-    /// connection committed, it reads only SQLite's data version.
+    /// them as [`View::confirm`] and [`View::refuse`] would. When the
+    /// other connection kept a new relay epoch, every change counts as
+    /// unconfirmed first, as [`View::forget_relay_positions`] counts them.
+    /// When no other connection committed, it reads only SQLite's data
+    /// version.
     pub fn read_answers_from_elsewhere(&mut self) -> Result<(), Error> {
         let version: i64 = self
             .conn
             .query_row("PRAGMA data_version", [], |row| row.get(0))?;
         if self.answers_seen_at == Some(version) {
             return Ok(());
+        }
+        let epoch = self.relay_epoch()?;
+        if epoch != self.epoch_seen {
+            self.forget_relay_confirmations();
+            self.epoch_seen = epoch;
         }
         let mut statement = self.conn.prepare(
             "SELECT relay_position IS NOT NULL, relay_refusal FROM log

@@ -133,12 +133,14 @@ fn in_a_one_account_space_the_performers_own_account_signs_off_and_the_shred_is_
 }
 
 #[test]
-fn a_member_of_another_account_keeps_the_own_sign_off_invalid() {
+fn a_member_of_another_account_that_could_sign_off_keeps_the_own_sign_off_invalid() {
+    // A reader of another account no longer counts (Carsten, 2026-12-13,
+    // NOC-958; tests/membership_sign_off_one_account.rs); an admin does.
     let mut s = Space::new(ALICE);
     let g = s.genesis.clone();
     let bob = s.add(ALICE, BOB, Role::Writer, &[&g]);
     s.certify_by(CAROL, other_account(1));
-    let carol = s.add(ALICE, CAROL, Role::Reader, &[&bob]);
+    let carol = s.add(ALICE, CAROL, Role::Admin, &[&bob]);
     let key = s.person_key(BOB, 1, 0xc1, &[&carol]);
     let shred = s.shred(BOB, 1, &account(), &[&key]);
     let state = resolve(s.space, [&g, &bob, &carol, &key, &shred]);
