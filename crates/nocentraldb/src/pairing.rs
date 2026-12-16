@@ -251,6 +251,10 @@ impl Account<'_> {
             .collect();
         for (space, app) in plan.add {
             let handle = Space::handle(self.db.inner.clone(), space);
+            #[cfg(test)]
+            if let Some(error) = failed_by_test(certified.member()) {
+                return Err(error);
+            }
             if let Err(error) = handle.members().add(certified, options()).await {
                 // A reconcile of this device may have added the member
                 // since the plan was made (NOC-979): under this account's
@@ -613,6 +617,35 @@ impl fmt::Debug for RecoveryCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("RecoveryCode(redacted)")
     }
+}
+
+/// The members whose next adds by a pairing fail, each with how many.
+#[cfg(test)]
+static FAILING_ADDS: std::sync::Mutex<Vec<(crate::MemberId, u32)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Makes the next `count` adds of `member` by a pairing fail with
+/// `StorageFailed` before they reach the space: only the tests do.
+#[cfg(test)]
+pub(crate) fn fail_next_adds(member: crate::MemberId, count: u32) {
+    let mut failing = FAILING_ADDS.lock().expect("not poisoned");
+    failing.retain(|(failing, _)| *failing != member);
+    failing.push((member, count));
+}
+
+/// The error of an add of `member` that a test made fail.
+#[cfg(test)]
+fn failed_by_test(member: crate::MemberId) -> Option<Error> {
+    let mut failing = FAILING_ADDS.lock().expect("not poisoned");
+    let (_, count) = failing.iter_mut().find(|(failing, _)| *failing == member)?;
+    if *count == 0 {
+        return None;
+    }
+    *count -= 1;
+    Some(Error::new(
+        ErrorCode::StorageFailed,
+        "an add a test made fail",
+    ))
 }
 
 #[cfg(test)]
