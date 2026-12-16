@@ -12,12 +12,17 @@ Every device of the account gives the same fingerprint, the one `members.list()`
 ```ts
 const words = await db.account.fingerprintWords(); // on the new device: 32 words, or null while waiting to be paired
 
-// on the trusted device, with the words the person typed at positions the app picked
-const same = await db.account.fingerprintWordsMatch([
-  { position: 3, word: typed[0] },
-  { position: 17, word: typed[1] },
-  { position: 28, word: typed[2] },
-]);
+// on the trusted device: pick 3 positions at random now, ask the person for
+// the words the new device shows there, then check them
+const positions = new Set<number>();
+while (positions.size < 3) {
+  positions.add(1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 32));
+}
+const asked = [...positions];
+const typed = await askPerson(asked);
+const same = await db.account.fingerprintWordsMatch(
+  asked.map((position, i) => ({ position, word: typed[i] })),
+);
 ```
 
-`db.account.fingerprint()` gives the same fingerprint as twelve blocks of five digits. In Rust, `db.account().fingerprint()` returns `Option<Fingerprint>`, and `db.account().fingerprint_words_match(&[(3, "…"), (17, "…")])` returns `Result<bool, Error>`. Positions count from 1; letter case does not matter. No words, or a position outside 1 to 32, fail with `invalidValue`.
+`db.account.fingerprint()` gives the same fingerprint as twelve blocks of five digits. In Rust, `db.account().fingerprint()` returns `Option<Fingerprint>`, and `db.account().fingerprint_words_match(&[(position, word), …])` returns `Result<bool, Error>`. Pick the positions at random each time you check. Positions count from 1, and letter case does not matter. Fewer than 3 words, a position given twice, or a position outside 1 to 32 fail with `invalidValue`.

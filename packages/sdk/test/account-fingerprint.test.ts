@@ -70,6 +70,7 @@ test("fingerprintWordsMatch sends the positions and words and gives the core's a
   const words = [
     { position: 3, word: "word3" },
     { position: 17, word: "WORD17" },
+    { position: 28, word: " word28 " },
   ];
   expect(await db.account.fingerprintWordsMatch(words)).toBe(true);
   expect(calls.at(-1)).toEqual({

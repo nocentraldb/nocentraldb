@@ -7,6 +7,7 @@
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
 import assert from "node:assert/strict";
+import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build, LOCK, prebuilt } from "./build.mjs";
@@ -98,24 +99,47 @@ test("every device of the account gives the same fingerprint, and the check matc
   assert.equal(onLaptop.listed, onLaptop.fingerprint, "the members list's own");
   assert.deepEqual(onPhone, onLaptop, "the same on both devices");
 
+  // Three positions picked at random now, as an app picks them when it
+  // checks; the person types the words, here in other letter cases.
   const words = onLaptop.words;
+  const positions = new Set();
+  while (positions.size < 3) positions.add(1 + randomInt(32));
+  const [a, b, c] = [...positions];
+  const word = (position) => words[position - 1];
   const checks = await laptop.evaluate(
-    async (chosen) => ({
-      match: await window.db.account.fingerprintWordsMatch(chosen.match),
-      other: await window.db.account.fingerprintWordsMatch(chosen.other),
-      none: await window.db.account
-        .fingerprintWordsMatch([])
-        .catch((error) => error.code),
-    }),
+    async (chosen) => {
+      const check = (words) =>
+        window.db.account
+          .fingerprintWordsMatch(words)
+          .catch((error) => error.code);
+      return {
+        match: await check(chosen.match),
+        other: await check(chosen.other),
+        none: await check([]),
+        two: await check(chosen.match.slice(0, 2)),
+        twice: await check([...chosen.match.slice(0, 2), chosen.match[0]]),
+      };
+    },
     {
       match: [
-        { position: 2, word: words[1].toUpperCase() },
-        { position: 32, word: ` ${words[31]} ` },
+        { position: a, word: word(a).toUpperCase() },
+        { position: b, word: ` ${word(b)} ` },
+        { position: c, word: word(c).toLowerCase() },
       ],
-      other: [{ position: 1, word: words[1] }],
+      other: [
+        { position: a, word: word(a) },
+        { position: b, word: word(b) },
+        { position: c, word: word(c === 1 ? 2 : c - 1) },
+      ],
     },
   );
-  assert.deepEqual(checks, { match: true, other: false, none: "invalidValue" });
+  assert.deepEqual(checks, {
+    match: true,
+    other: false,
+    none: "invalidValue",
+    two: "invalidValue",
+    twice: "invalidValue",
+  });
   assert.deepEqual(errors, []);
   assert.deepEqual(phoneErrors, []);
 });

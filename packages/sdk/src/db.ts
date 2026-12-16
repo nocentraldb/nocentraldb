@@ -415,11 +415,11 @@ export interface Db {
     pairingFingerprint(invitation: Invitation): Promise<string>;
     /** On the device that pairs: the same fingerprint `pairingFingerprint` gives as digits, as its 32 words from the PGP word list, written with the list's own capitals, for a person to compare with the words the new device shows under its own invitation, in eight blocks of four (RFC 0019, "The fingerprint as words"). A text the core does not read as an invitation fails with `invalidValue`. */
     pairingFingerprintWords(invitation: Invitation): Promise<readonly string[]>;
-    /** The fingerprint of this database's own account, twelve blocks of five digits: the `account` that `members.list()` gives for this database's own member, the same on every device and agent of the account, for a person to compare on a device they trust after a pairing (RFC 0009, "Accounts and devices"). `null` while the database waits to be paired. */
+    /** The fingerprint of this database's own account, twelve blocks of five digits: the `account` that `members.list()` gives for this database's own member, the same on every device and agent of the account, for a person to compare on a device they trust after a pairing (RFC 0009, "Accounts and devices"). `null` while the database waits to be paired, and for a sub-agent, which holds no account. */
     fingerprint(): Promise<string | null>;
-    /** The same fingerprint as its 32 words from the PGP word list, written with the list's own capitals, which an app shows in eight blocks of four (RFC 0019, "R2. The fingerprint as words"). `null` while the database waits to be paired. */
+    /** The same fingerprint as its 32 words from the PGP word list, written with the list's own capitals, which an app shows in eight blocks of four (RFC 0019, "R2. The fingerprint as words"). `null` while the database waits to be paired, and for a sub-agent. */
     fingerprintWords(): Promise<readonly string[] | null>;
-    /** Whether each word matches this database's own account fingerprint word at its position, counted from 1 as `fingerprintWords()` lists them; letter case and the spacing around a word do not matter. It answers only whether all match, never which did not, and `false` on a database waiting to be paired. No words, or a position outside 1 to 32, fail with `invalidValue`. */
+    /** Whether each word matches this database's own account fingerprint word at its position, counted from 1 as `fingerprintWords()` lists them; letter case and the spacing around a word do not matter. The app picks at least 3 positions at random at the moment it checks, never fixed or reused ones. It answers only whether all match, never which did not, and `false` on a database without an account. Fewer than 3 words, a position given twice, or a position outside 1 to 32 fail with `invalidValue`. */
     fingerprintWordsMatch(
       words: readonly { readonly position: number; readonly word: string }[],
     ): Promise<boolean>;
