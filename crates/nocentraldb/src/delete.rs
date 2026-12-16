@@ -46,7 +46,8 @@ pub(crate) type Deleting = DeleteDatabase;
 /// [`delete_database_with`] discards them. A database open in this
 /// process fails with `InvalidValue`; one another process has open is not
 /// seen, and that process loses what it writes after. Without a reachable
-/// keystore it fails with `KeyStoreUnavailable`. Either way nothing is
+/// keystore it fails with `KeyStoreUnavailable`, and with an entry the
+/// keystore refuses to this build with `KeyStoreAccessDenied`. Either way nothing is
 /// deleted when it fails. A database that does not exist resolves, and
 /// what is left of it, such as a keystore entry, is deleted.
 pub async fn delete_database(path: impl AsRef<Path>) -> Result<(), Error> {
@@ -203,7 +204,8 @@ pub(crate) fn create_and_hold(dir: &Path) -> Result<Held, Error> {
 /// then its keys. A database that does not exist resolves, and what is
 /// left of it, such as a keystore entry whose directory is gone, is
 /// deleted. Without a key file, no keystore reachable is
-/// `KeyStoreUnavailable`, and nothing is deleted.
+/// `KeyStoreUnavailable`, an entry the keystore refuses to this build is
+/// `KeyStoreAccessDenied`, and either way nothing is deleted.
 pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result<(), Error> {
     let store = match how.key_file {
         Some(_) => None,
@@ -212,6 +214,14 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
     let open = open();
     let user = user(dir)?;
     closed(&open, Path::new(&user))?;
+    // An entry the keystore refuses to this build fails here, before any
+    // file goes: it holds the only copy of the member key (RFC 0003, "The
+    // member key"). The whole record is read because reading it is how the
+    // keystore says whether this build may have the entry; deleting it, or
+    // finding it by its attributes, would not ask.
+    if let Some(store) = &store {
+        store.get(&user)?;
+    }
     let file = dir.join(crate::db::DATABASE_FILE);
     let exists = file
         .try_exists()

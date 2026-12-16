@@ -162,6 +162,11 @@ pub enum ErrorCode {
     /// `delete_browser_database` and opens a new one, a new device
     /// (RFC 0009, "The Rust SDK"; NOC-891).
     StorageLost,
+    /// The keystore holds the database's entry but refuses it to this
+    /// build, as the macOS keychain refuses a build it does not admit; the
+    /// message names the path and the entry and says what to do (RFC 0003,
+    /// "The member key"; NOC-987).
+    KeyStoreAccessDenied,
 }
 
 impl Error {
