@@ -128,10 +128,11 @@ impl Platform {
 
 impl SecretStore for Platform {
     fn get(&self, user: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        let unlocked_before = unlocked();
         match self.entry(user)?.get_secret() {
             Ok(record) => Ok(Some(Zeroizing::new(record))),
             Err(KeyringError::NoEntry) => Ok(None),
-            Err(error) => Err(read_failed(user, error)),
+            Err(error) => Err(read_failed(user, unlocked_before, error)),
         }
     }
 
@@ -147,15 +148,28 @@ impl SecretStore for Platform {
     }
 }
 
-/// A read of the entry of `user` that failed with `error`: on macOS, a read
-/// the keychain refused is [`refused`]; any other failure is [`failed`].
-fn read_failed(user: &str, error: KeyringError) -> Error {
+/// Whether the keystore reports itself unlocked, read before a read of an
+/// entry: on macOS, the keychain's own state; elsewhere it is not asked.
+#[cfg(target_os = "macos")]
+fn unlocked() -> bool {
+    super::keychain::unlocked()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unlocked() -> bool {
+    false
+}
+
+/// A read of the entry of `user` that failed with `error`, with the
+/// keystore unlocked before it or not: on macOS, a read the keychain refused
+/// is [`refused`]; any other failure is [`failed`].
+fn read_failed(user: &str, unlocked_before: bool, error: KeyringError) -> Error {
     #[cfg(target_os = "macos")]
-    if let Some(refusal) = super::keychain::refusal(SERVICE, user, &error) {
+    if let Some(refusal) = super::keychain::refusal(SERVICE, user, unlocked_before, &error) {
         return refused(user, refusal, error);
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = user;
+    let _ = (user, unlocked_before);
     failed(error)
 }
 

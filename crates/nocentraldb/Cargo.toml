@@ -104,6 +104,9 @@ apple-native-keyring-store = { version = "=1.0.2", default-features = false, fea
 # examples/keychain_probe.rs, turning its prompts off. The version
 # apple-native-keyring-store already pulls in.
 security-framework = { version = "=3.7.0", default-features = false }
+# The keychain reference that SecKeychainGetStatus takes, through its
+# TCFType; the version security-framework already pulls in.
+core-foundation = { version = "=0.10.1", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }

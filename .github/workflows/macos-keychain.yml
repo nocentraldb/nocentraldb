@@ -49,6 +49,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain from rust-toolchain.toml
         run: |
@@ -63,6 +65,11 @@ jobs:
             ~/.cargo/git
             target
           key: macos-keychain-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      # The keychain's status codes as the SDK reads them: a person who
+      # denies or cancels the prompt, and a keychain that cannot show one.
+      - name: The keychain's refusal codes
+        run: cargo test --locked -p nocentraldb --lib keys::keychain
 
       - name: Builds signed with different identities, and unsigned
         timeout-minutes: 20
