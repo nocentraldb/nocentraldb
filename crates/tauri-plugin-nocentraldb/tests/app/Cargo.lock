@@ -2460,6 +2460,7 @@ version = "0.6.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
+ "core-foundation",
  "data-encoding",
  "ed25519-dalek",
  "futures-core",
@@ -2471,6 +2472,7 @@ dependencies = [
  "ncdb-plugin",
  "rustls",
  "rustls-native-certs",
+ "security-framework",
  "sha2",
  "tokio",
  "tokio-rustls",

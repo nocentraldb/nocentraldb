@@ -243,7 +243,7 @@ The keys live in the platform keystore, as with the Rust SDK, and never reach th
 
 | Platform | Keystore | What to know |
 | --- | --- | --- |
-| macOS | The Keychain | The Keychain ties an entry to the app's code signature. A build signed with another identity, such as an unsigned development build, asks the user once to allow access. |
+| macOS | The Keychain | The Keychain admits a later build signed by the same team with the app's identifier. Any other build, such as each unsigned or ad-hoc development build, is kept out: macOS asks the user for the keychain password where it can, and otherwise, or when the person denies or cancels the prompt, `nc.open` fails with `keyStoreAccessDenied`, whose text says to allow the build in Keychain Access or to pair the device again. `Builder::new().key_files(dir)` avoids both while you develop. |
 | Windows | The Credential Manager | Every process of the same Windows user can read the entry. |
 | Linux | The Secret Service | Without a running Secret Service, `nc.open` fails with `keyStoreUnavailable`, and the error's text names the missing Secret Service. In a Flatpak, the manifest must grant `org.freedesktop.secrets`. |
 
