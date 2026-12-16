@@ -931,6 +931,7 @@ dependencies = [
  "ncdb-plugin",
  "rustls",
  "rustls-native-certs",
+ "security-framework",
  "sha2",
  "tokio",
  "tokio-rustls",
