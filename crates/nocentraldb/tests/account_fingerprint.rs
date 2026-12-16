@@ -55,7 +55,10 @@ fn every_device_of_the_account_gives_the_same_fingerprint() {
     pair(&laptop, &phone);
     let fingerprint = phone.account().fingerprint().expect("paired");
     assert_eq!(Some(fingerprint), laptop.account().fingerprint());
-    assert_eq!(fingerprint.to_string(), laptop.account().fingerprint().unwrap().to_string());
+    assert_eq!(
+        fingerprint.to_string(),
+        laptop.account().fingerprint().unwrap().to_string()
+    );
     assert_eq!(fingerprint, own_account(&phone));
 }
 
@@ -106,8 +109,15 @@ fn no_words_or_a_position_outside_the_fingerprint_is_an_invalid_value() {
     let dir = TempDir::new("fingerprint-invalid");
     let laptop = open(at(&dir, "laptop"));
     let words = laptop.account().fingerprint().unwrap().words();
-    for chosen in [vec![], vec![(0, words[0])], vec![(1, words[0]), (33, words[0])]] {
-        let refused = laptop.account().fingerprint_words_match(&chosen).unwrap_err();
+    for chosen in [
+        vec![],
+        vec![(0, words[0])],
+        vec![(1, words[0]), (33, words[0])],
+    ] {
+        let refused = laptop
+            .account()
+            .fingerprint_words_match(&chosen)
+            .unwrap_err();
         assert_eq!(refused.code(), ErrorCode::InvalidValue);
     }
 }

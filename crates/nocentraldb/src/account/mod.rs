@@ -27,6 +27,7 @@
 //! An agent keeps no account space: it holds an agent certificate of an
 //! account, and the account's devices record it.
 
+mod fingerprint;
 mod follow;
 mod handle;
 mod origin;

@@ -53,10 +53,23 @@ pub(crate) fn keystore_access_denied(path: impl std::fmt::Display) -> String {
 pub(crate) const ROTATION_MISSING_GENERATION: &str =
     "the member holds no space key of a generation the rotation must chain; it can rotate once the key envelope for that generation arrives";
 
+/// `fingerprintWordsNone` (invalidValue): Account::fingerprint_words_match
+/// (account.fingerprintWordsMatch) with no words: an empty check would match
+/// every account.
+pub(crate) const FINGERPRINT_WORDS_NONE: &str =
+    "give at least one fingerprint word to compare";
+
 /// `pluginStateUnreadable` (storageFailed): A write to a plugin's field whose
 /// stored state the plugin cannot read.
 pub(crate) const PLUGIN_STATE_UNREADABLE: &str =
     "the database holds an unreadable plugin state";
+
+/// `fingerprintPositionOutside` (invalidValue):
+/// Account::fingerprint_words_match (account.fingerprintWordsMatch) with a
+/// position below 1 or above 32.
+pub(crate) fn fingerprint_position_outside(position: impl std::fmt::Display) -> String {
+    format!("position {position} is not one of the fingerprint's 32 words, counted from 1")
+}
 
 /// `valueDoesNotFit` (invalidValue): A write whose value is not of the field's
 /// type.
