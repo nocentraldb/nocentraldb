@@ -236,7 +236,7 @@ const { notice } = await project.members.add(invitation, { role: "writer" });
 console.log(notice.text);
 ```
 
-`pairThroughRelay` adds the scanned device or agent to the spaces only once the relay took the answer. When it no longer waits for an answer from this account, for example because the person scanned another person's device or an old screen, the call fails with `pairingExpired` and adds it nowhere; the app asks the person to scan again. This stops a code scanned by mistake, not one someone planted for a device of their own that also waits: only the person scanning the screen of the device in their hand protects against that.
+`pairThroughRelay` adds the scanned device or agent to the spaces only once the relay took the answer. When it no longer waits for an answer from this account, for example because the person scanned another person's device or an old screen, the call fails with `pairingExpired` and adds it nowhere; the app asks the person to scan again. An add that fails once the relay took the answer is tried again inside the call. When it still fails, the call fails with that add's error, and the app calls `db.account.pair` with the same invitation without asking the person: it adds the device to the spaces it is still missing from. This stops a code scanned by mistake, not one someone planted for a device of their own that also waits: only the person scanning the screen of the device in their hand protects against that.
 
 The agent reads that project and nothing else of the account. To share with people of other accounts, add them as the next sections do.
 
