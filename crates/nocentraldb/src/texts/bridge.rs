@@ -89,6 +89,12 @@ pub(crate) fn no_such_call(call: impl std::fmt::Display) -> String {
     format!("no call {call}")
 }
 
+/// `bridgeFingerprintWords` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: account.fingerprintWordsMatch given words that are not a
+/// list of objects with a position and a word.
+pub(crate) const FINGERPRINT_WORDS: &str =
+    "checking the account's fingerprint takes a list of words, each with its position";
+
 /// `bridgeEditsIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: space.moves.carryOver given edits that are not such a list.
 pub(crate) const EDITS_IS_ALIST: &str =
