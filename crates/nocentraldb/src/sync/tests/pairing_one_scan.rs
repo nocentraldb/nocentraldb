@@ -151,6 +151,27 @@ async fn an_add_that_fails_once_after_the_relay_took_the_answer_succeeds_in_the_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_add_that_keeps_failing_fails_the_call_and_pair_adds_the_rest() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, project) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let phone = waiting(&relay.url()).await;
+    let _wait = phone.account().wait_for_pairing(&identity).await.unwrap();
+    let scanned = now(phone.invitation());
+    crate::pairing::fail_next_adds(scanned.member(), u32::MAX);
+    let failed = laptop
+        .account()
+        .pair_through_relay(PairKind::Device, &scanned)
+        .await
+        .unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::StorageFailed);
+    crate::pairing::fail_next_adds(scanned.member(), 0);
+    let paired = now(laptop.account().pair(PairKind::Device, &scanned)).unwrap();
+    let added: Vec<_> = paired.added.iter().map(|(space, _)| *space).collect();
+    assert_eq!(added, [project.id()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_new_device_takes_no_answer_from_another_account() {
     let other = ed25519_dalek::SigningKey::from_bytes(&[0x42; 32]);
     let allowed = std::collections::BTreeSet::from([other.verifying_key().to_bytes()]);
