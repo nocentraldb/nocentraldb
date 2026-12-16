@@ -341,3 +341,7 @@ mod relay_bound;
 /// Deleting a closed database (NOC-531).
 #[path = "delete_tests.rs"]
 mod delete_tests;
+
+/// Pairing with one scan through the relay with a native device (NOC-993).
+#[path = "pairing_tests.rs"]
+mod pairing;

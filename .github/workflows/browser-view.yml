@@ -22,7 +22,9 @@
 # NOC-175 sync slice: the same step runs the SDK's syncing from the browser
 # against the local relay server, which build.mjs builds on the runner next
 # to the tests and the test starts in the image; it runs on pull requests
-# that touch the relay too.
+# that touch the relay too. NOC-993: it also pairs a database in the worker
+# with one scan through that relay with the Rust device built below, which
+# the test starts.
 #
 # NOC-176 slice 1: the same job runs the TypeScript SDK
 # (scripts/sdk-browser/): the package is built on the runner, its core
