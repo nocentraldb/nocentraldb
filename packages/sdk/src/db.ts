@@ -427,7 +427,7 @@ export interface Db {
     waitForPairing(wait: {
       identity: string;
     }): Promise<import("./account.ts").PairingWait>;
-    /** On a device of the account, after the person scanned the new device's invitation: pairs it as `pair` does, and sends it the answer through the relay, sealed to the new device (RFC 0019, "One scan, the answer through the mailbox"). Gives the spaces it added the new device to, each with its notice, and those whose admins the app asks. Fails as `pair` does; with `pairingExpired` when the new device no longer waits for an answer from this account, and with `unknownMailbox` when the relay does not serve the account. The spaces are added before the relay takes the answer, as `pair` adds them before the app hands its answer over. */
+    /** On a device of the account, after the person scanned the new device's invitation: pairs it as `pair` does, and sends it the answer through the relay, sealed to the new device (RFC 0019, "One scan, the answer through the mailbox"). Gives the spaces it added the new device to, each with its notice, and those whose admins the app asks. Fails as `pair` does; with `pairingExpired` when the new device no longer waits for an answer from this account, and with `unknownMailbox` when the relay does not serve the account. The spaces are added only once the relay took the answer, so a refused answer adds the new device to none; an add that fails after that is tried again inside the call, and only when it still fails does the call fail with that add's error. Then `pair` with the same invitation, run without asking the person, adds it to the spaces it is still missing from. */
     pairThroughRelay(pair: {
       kind: "device" | "agent";
       invitation: import("./members.ts").Invitation;
