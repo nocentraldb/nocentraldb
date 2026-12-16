@@ -13,7 +13,8 @@ impl Account<'_> {
     /// The fingerprint of this database's account: over its recovery key,
     /// the account's identity, so the same on every device and agent of
     /// the account and the one `members().list()` gives as `account` for
-    /// this database's own member. It shows as digits ([`Display`](std::fmt::Display)) and as 32 words
+    /// this database's own member. It shows as digits
+    /// ([`Display`](std::fmt::Display)) and as 32 words
     /// ([`Fingerprint::words`]). `None` while the database waits to be
     /// paired, and for a sub-agent, which holds no account.
     pub fn fingerprint(&self) -> Option<Fingerprint> {

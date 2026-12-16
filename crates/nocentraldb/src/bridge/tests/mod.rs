@@ -6,6 +6,7 @@ use ncdb_core::cbor::{self, Key, Value};
 use super::Bridge;
 
 mod account;
+mod account_fingerprint;
 mod account_identity;
 mod account_origin;
 mod account_signature;
