@@ -23,8 +23,8 @@ pub(super) fn fingerprint(db: &Db) -> Value {
 /// `account.fingerprintWordsMatch` `{"words": [{"position": n, "word":
 /// text}]}`: whether every word matches the account fingerprint's word at
 /// its position, counted from 1. Words that are not such a list are
-/// `invalidValue`; the core refuses an empty list and a position outside
-/// 1 to 32.
+/// `invalidValue`; the core refuses fewer than 3 words, a position given
+/// twice and a position outside 1 to 32.
 pub(super) fn fingerprint_words_match(db: &Db, args: &Value) -> Result<Value, Failed> {
     let shape = || invalid(crate::texts::bridge::FINGERPRINT_WORDS);
     let Some(Value::Array(given)) = get(args, "words") else {

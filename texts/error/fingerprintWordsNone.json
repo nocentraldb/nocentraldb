@@ -1,7 +1,0 @@
-{
-  "id": "error.fingerprintWordsNone",
-  "kind": "error",
-  "code": "invalidValue",
-  "text": "give at least one fingerprint word to compare",
-  "when": "Account::fingerprint_words_match (account.fingerprintWordsMatch) with no words: an empty check would match every account."
-}
