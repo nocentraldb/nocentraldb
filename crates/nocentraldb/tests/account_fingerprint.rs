@@ -80,7 +80,7 @@ fn a_word_at_another_position_does_not_match() {
     let words = laptop.account().fingerprint().unwrap().words();
     // The word lists of even and odd offsets share no word, so the word of
     // position 2 never stands at position 1.
-    let chosen = [(1, words[1]), (3, words[2])];
+    let chosen = [(1, words[1]), (3, words[2]), (5, words[4])];
     assert_eq!(laptop.account().fingerprint_words_match(&chosen), Ok(false));
 }
 
@@ -100,24 +100,42 @@ fn a_database_waiting_to_be_paired_matches_no_words() {
     let laptop = open(at(&dir, "laptop"));
     let phone = open(at(&dir, "phone").pairing());
     let words = laptop.account().fingerprint().unwrap().words();
-    let chosen = [(1, words[0]), (2, words[1])];
+    let chosen = [(1, words[0]), (2, words[1]), (3, words[2])];
     assert_eq!(phone.account().fingerprint_words_match(&chosen), Ok(false));
 }
 
 #[test]
-fn no_words_or_a_position_outside_the_fingerprint_is_an_invalid_value() {
+fn a_position_outside_the_fingerprint_is_an_invalid_value() {
     let dir = TempDir::new("fingerprint-invalid");
     let laptop = open(at(&dir, "laptop"));
     let words = laptop.account().fingerprint().unwrap().words();
     for chosen in [
-        vec![],
-        vec![(0, words[0])],
-        vec![(1, words[0]), (33, words[0])],
+        [(0, words[0]), (2, words[1]), (3, words[2])],
+        [(1, words[0]), (2, words[1]), (33, words[0])],
     ] {
         let refused = laptop
             .account()
             .fingerprint_words_match(&chosen)
             .unwrap_err();
         assert_eq!(refused.code(), ErrorCode::InvalidValue);
+    }
+}
+
+#[test]
+fn fewer_than_three_words_or_a_position_twice_is_an_invalid_value() {
+    let dir = TempDir::new("fingerprint-too-few");
+    let laptop = open(at(&dir, "laptop"));
+    let words = laptop.account().fingerprint().unwrap().words();
+    for chosen in [
+        vec![],
+        vec![(1, words[0])],
+        vec![(1, words[0]), (2, words[1])],
+        vec![(1, words[0]), (2, words[1]), (1, words[0])],
+    ] {
+        let refused = laptop
+            .account()
+            .fingerprint_words_match(&chosen)
+            .unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::InvalidValue, "{chosen:?}");
     }
 }

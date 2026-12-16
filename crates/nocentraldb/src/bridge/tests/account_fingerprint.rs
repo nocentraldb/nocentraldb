@@ -58,12 +58,12 @@ fn the_check_answers_whether_the_words_match() {
     let fingerprint = ok(&mut laptop, "account.fingerprint", map(&[]));
     let words = words(&fingerprint);
     let upper = words[4].to_uppercase();
-    let matching = chosen(&[(1, &words[0]), (5, &upper)]);
+    let matching = chosen(&[(1, &words[0]), (5, &upper), (9, &words[8])]);
     assert_eq!(
         ok(&mut laptop, "account.fingerprintWordsMatch", matching),
         Value::Bool(true)
     );
-    let wrong = chosen(&[(1, &words[0]), (5, &words[0])]);
+    let wrong = chosen(&[(1, &words[0]), (5, &words[0]), (9, &words[8])]);
     assert_eq!(
         ok(&mut laptop, "account.fingerprintWordsMatch", wrong),
         Value::Bool(false)
@@ -76,7 +76,9 @@ fn words_that_are_not_positions_and_words_are_an_invalid_value() {
     for args in [
         map(&[]),
         chosen(&[]),
-        chosen(&[(33, "word")]),
+        chosen(&[(1, "a"), (2, "b"), (33, "word")]),
+        chosen(&[(1, "a"), (2, "b")]),
+        chosen(&[(1, "a"), (2, "b"), (2, "b")]),
         map(&[("words", Value::Array(vec![text("word")]))]),
     ] {
         assert_eq!(
