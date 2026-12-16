@@ -122,6 +122,11 @@ async fn a_scanned_device_that_waits_is_a_member_of_the_spaces_once_the_call_ret
     assert!(members.iter().any(|member| member.id == scanned.member()));
 }
 
+/// The error of an add a test makes fail.
+fn failed_add() -> crate::error::Error {
+    crate::error::Error::new(ErrorCode::StorageFailed, "an add the test made fail")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_add_that_fails_once_after_the_relay_took_the_answer_succeeds_in_the_same_call() {
     let relay = LocalRelay::server(None).await;
@@ -133,7 +138,7 @@ async fn an_add_that_fails_once_after_the_relay_took_the_answer_succeeds_in_the_
     // The first add fails once the relay took the answer: the SDK tries
     // it again inside the call, so the app never asks the person to
     // retry (NOC-942, NOC-938).
-    crate::pairing::fail_next_adds(scanned.member(), 1);
+    crate::pairing::fail_next_adds(scanned.member(), 1, failed_add());
     let paired = laptop
         .account()
         .pair_through_relay(PairKind::Device, &scanned)
@@ -158,14 +163,14 @@ async fn an_add_that_keeps_failing_fails_the_call_and_pair_adds_the_rest() {
     let phone = waiting(&relay.url()).await;
     let _wait = phone.account().wait_for_pairing(&identity).await.unwrap();
     let scanned = now(phone.invitation());
-    crate::pairing::fail_next_adds(scanned.member(), u32::MAX);
+    crate::pairing::fail_next_adds(scanned.member(), u32::MAX, failed_add());
     let failed = laptop
         .account()
         .pair_through_relay(PairKind::Device, &scanned)
         .await
         .unwrap_err();
     assert_eq!(failed.code(), ErrorCode::StorageFailed);
-    crate::pairing::fail_next_adds(scanned.member(), 0);
+    crate::pairing::fail_next_adds(scanned.member(), 0, failed_add());
     let paired = now(laptop.account().pair(PairKind::Device, &scanned)).unwrap();
     let added: Vec<_> = paired.added.iter().map(|(space, _)| *space).collect();
     assert_eq!(added, [project.id()]);

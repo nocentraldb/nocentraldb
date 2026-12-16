@@ -650,33 +650,33 @@ impl fmt::Debug for RecoveryCode {
     }
 }
 
-/// The members whose next adds by a pairing fail, each with how many.
+/// The members whose next adds by a pairing fail, each with how many and
+/// the error.
 #[cfg(test)]
-static FAILING_ADDS: std::sync::Mutex<Vec<(crate::MemberId, u32)>> =
+static FAILING_ADDS: std::sync::Mutex<Vec<(crate::MemberId, u32, Error)>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Makes the next `count` adds of `member` by a pairing fail with
-/// `StorageFailed` before they reach the space: only the tests do.
+/// Makes the next `count` adds of `member` by a pairing fail with `error`
+/// before they reach the space: only the tests do.
 #[cfg(test)]
-pub(crate) fn fail_next_adds(member: crate::MemberId, count: u32) {
+pub(crate) fn fail_next_adds(member: crate::MemberId, count: u32, error: Error) {
     let mut failing = FAILING_ADDS.lock().expect("not poisoned");
-    failing.retain(|(failing, _)| *failing != member);
-    failing.push((member, count));
+    failing.retain(|(failing, _, _)| *failing != member);
+    failing.push((member, count, error));
 }
 
 /// The error of an add of `member` that a test made fail.
 #[cfg(test)]
 fn failed_by_test(member: crate::MemberId) -> Option<Error> {
     let mut failing = FAILING_ADDS.lock().expect("not poisoned");
-    let (_, count) = failing.iter_mut().find(|(failing, _)| *failing == member)?;
+    let (_, count, error) = failing
+        .iter_mut()
+        .find(|(failing, _, _)| *failing == member)?;
     if *count == 0 {
         return None;
     }
     *count -= 1;
-    Some(Error::new(
-        ErrorCode::StorageFailed,
-        "an add a test made fail",
-    ))
+    Some(error.clone())
 }
 
 #[cfg(test)]
