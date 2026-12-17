@@ -14,14 +14,30 @@ use crate::relay::RETRIES;
 use crate::store::{PersonKeyPut, PersonKeyRecord, PutOutcome, RelayStore};
 
 impl<S: RelayStore> Relay<S> {
-    /// `person-keys`: the person-key records of `space`.
+    /// `person-keys`: the person-key records of `space`, except those of a
+    /// key an accepted shred erases and no accepted take-back restored.
+    /// Once a person's key is shredded, nobody may recognize that person
+    /// again (Carsten, 2026-12-13, NOC-962): the relay keeps the record of
+    /// a provisional shred, but serves it to no member until a take-back.
     pub async fn person_keys(
         &self,
         reader: MemberId,
         space: SpaceId,
     ) -> Result<Vec<PersonKeyRecord>, ErrorCode> {
         self.check_reader(reader, space).await?;
-        Ok(self.store().person_keys(space).await?)
+        let records = self.store().person_keys(space).await?;
+        let known = self.known(space).await?;
+        let served = records
+            .into_iter()
+            .filter(|record| {
+                known
+                    .resolved
+                    .person_key(record.id.0)
+                    .is_none_or(|key| !key.erased())
+            })
+            .collect();
+        self.keep(space, known);
+        Ok(served)
     }
 
     /// `put-person-keys`: stores the records, each replacing the record of

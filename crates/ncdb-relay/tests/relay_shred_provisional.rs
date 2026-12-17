@@ -16,7 +16,7 @@ use ncdb_core::ids::SpaceId;
 use ncdb_core::membership::{self, Entry, ErasureDecision, Role};
 use ncdb_relay::conformance::block_on;
 use ncdb_relay::sqlite::SqliteStore;
-use ncdb_relay::store::{PersonKeyId, PersonKeyRecord};
+use ncdb_relay::store::{PersonKeyId, PersonKeyRecord, RelayStore};
 use ncdb_relay::{ErrorCode, Pushed, Relay};
 use support::space::{Space, account, id, key, person, wrapped};
 use support::{TempDir, config, push, push_one};
@@ -75,9 +75,11 @@ fn record(space: SpaceId, generation: u64) -> PersonKeyRecord {
     }
 }
 
+/// The person-key ids of the records the relay's store keeps, whether or
+/// not it serves them (NOC-962).
 fn stored(relay: &Relay<SqliteStore>, space: SpaceId) -> Vec<[u8; 16]> {
-    block_on(relay.person_keys(id(CREATOR), space))
-        .expect("the creator reads the records")
+    block_on(relay.store().person_keys(space))
+        .expect("the store reads the records")
         .into_iter()
         .map(|r| r.id.0)
         .collect()

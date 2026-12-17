@@ -142,6 +142,7 @@ async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
     let request = posted(&agent, &identity).await;
     let shown = requests(&mut followed, 1).await;
     assert_eq!(shown[0].kind(), PairKind::Agent);
+    assert_eq!(shown[0].member_id(), agent.member(), "the agent's own id");
     let [first, second] = shown[0].challenge();
     let words = request.fingerprint_words();
     shown[0]

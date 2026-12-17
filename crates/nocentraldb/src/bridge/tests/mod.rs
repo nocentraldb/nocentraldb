@@ -6,6 +6,7 @@ use ncdb_core::cbor::{self, Key, Value};
 use super::Bridge;
 
 mod account;
+mod account_fingerprint;
 mod account_identity;
 mod account_origin;
 mod account_signature;
@@ -51,6 +52,9 @@ mod shared_relay;
 // a name (NOC-710).
 #[cfg(not(target_arch = "wasm32"))]
 mod recover_waiting;
+// Native sessions on a fake relay's tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
+mod refused_kept;
 // Rich text is built only with the compiler cfg `ncdb_rich_text` (NOC-468).
 #[cfg(ncdb_rich_text)]
 mod rich_text;
@@ -65,6 +69,8 @@ mod rich_text_replay;
 mod spaces;
 mod split;
 mod sync;
+#[cfg(not(target_arch = "wasm32"))]
+mod unknown_options;
 
 const LOCK: &str = include_str!("../../../tests/model/model.lock.json");
 

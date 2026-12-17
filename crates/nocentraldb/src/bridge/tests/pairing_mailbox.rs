@@ -163,6 +163,11 @@ fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
 
     let shown = listed(&laptop, 1, &mut on_laptop);
     assert_eq!(field(&shown[0], "kind"), Some(&text("device")));
+    assert_eq!(
+        field(&shown[0], "member"),
+        field(&invitation, "member"),
+        "the phone's own member id"
+    );
     assert_eq!(words(&shown[0]), phone_words);
     assert!(matches!(
         field(&shown[0], "postedAt"),

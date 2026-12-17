@@ -315,7 +315,7 @@ impl Proxy {
     }
 
     /// Leads new connections to the server at `target`.
-    fn lead_to(&self, target: SocketAddr) {
+    pub fn lead_to(&self, target: SocketAddr) {
         *self.target.lock().unwrap() = target;
     }
 

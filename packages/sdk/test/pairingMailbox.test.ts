@@ -23,6 +23,7 @@ const FINGERPRINT = "12345 ".repeat(12).trim();
 const UNTIL = 1_800_000_000_000;
 const POSTED = UNTIL - 600_000;
 const REQUEST_ID = "0f".repeat(16);
+const MEMBER = "cd".repeat(32);
 const PAIRED = { code: "devicePaired", text: "This device is paired." };
 
 type Call = { call: string; args: Record<string, unknown> };
@@ -191,6 +192,7 @@ test("withdraw asks the core to withdraw the request", async () => {
 const SHOWN = {
   request: REQUEST_ID,
   kind: "device",
+  member: MEMBER,
   fingerprint: FINGERPRINT,
   fingerprintWords: WORDS,
   postedAt: POSTED,
@@ -213,6 +215,7 @@ test("pairingRequests follows the mailbox while subscribed and shows each reques
   expect(shown).toHaveLength(1);
   const [first] = shown as [IncomingPairing];
   expect(first.kind).toBe("device");
+  expect(first.memberId).toBe(MEMBER);
   expect(first.fingerprint).toBe(FINGERPRINT);
   expect(first.fingerprintWords).toEqual(WORDS);
   expect(first.postedAt).toEqual(new Date(POSTED));

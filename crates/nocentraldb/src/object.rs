@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use ncdb_core::basic::Kind;
 use ncdb_core::cbor;
 use ncdb_core::field::FieldType;
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
@@ -30,6 +31,10 @@ pub struct Object {
     moved_to: Option<SpaceId>,
     /// Every field of the collection, with its value when it is set.
     fields: BTreeMap<String, Option<Value>>,
+    /// The fields that hold a choice option the reader's lock does not
+    /// list, each with its value as the bridge shows it: the option kept
+    /// as written (RFC 0005, "What old clients do", point 3; NOC-940).
+    unknown: BTreeMap<String, Value>,
     /// The person id of `$person`, when the object is a person (RFC 0005,
     /// "Identifying the person").
     person: Option<[u8; 16]>,
@@ -64,6 +69,16 @@ impl Object {
     /// the TypeScript SDK's bridge (NOC-176) and an ad-hoc space's copies.
     pub(crate) fn fields(&self) -> &BTreeMap<String, Option<Value>> {
         &self.fields
+    }
+
+    /// The fields that hold a choice option the reader's lock does not
+    /// list, each with the option kept as written beside the known values,
+    /// for the TypeScript SDK's bridge, which reads it as `nc.Unknown`
+    /// (RFC 0005, "Types for the app"), as [`Object::get`] reads it as a
+    /// [`crate::Choice`].
+    #[cfg(any(test, feature = "bridge"))]
+    pub(crate) fn unknown(&self) -> &BTreeMap<String, Value> {
+        &self.unknown
     }
 
     /// The target of the reference field `reference`, as a read of it in
@@ -113,7 +128,11 @@ impl Object {
 
     /// The value of the field `name`, as `T`, or `None` when the field is
     /// unset. A field the collection does not have fails with `NotFound`,
-    /// a value that is no `T` with `InvalidValue`.
+    /// a value that is no `T` with `InvalidValue`. A choice that holds an
+    /// option the reader's lock does not list reads as
+    /// `Choice::Unknown` as a [`crate::Choice`], and as unset as a `&str`;
+    /// a set of choices holds it among its elements as a `Vec<Choice>`,
+    /// and leaves it out as a `&[Value]` (NOC-943).
     pub fn get<'a, T>(&'a self, name: &str) -> Result<Option<T>, Error>
     where
         T: TryFrom<&'a Value, Error = Error>,
@@ -123,8 +142,17 @@ impl Object {
                 ErrorCode::NotFound,
                 crate::texts::error::no_such_field_of_object(name),
             )),
-            Some(None) => Ok(None),
-            Some(Some(value)) => T::try_from(value).map(Some),
+            Some(known) => {
+                // A choice, or a set of choices, that holds an option the
+                // lock does not list reads as it was written where `T`
+                // reads such an option, as `Choice` does, and otherwise as
+                // its known values (NOC-943).
+                let unknown = self.unknown.get(name).map(T::try_from);
+                if let Some(Ok(read)) = unknown {
+                    return Ok(Some(read));
+                }
+                known.as_ref().map(T::try_from).transpose()
+            }
         }
     }
 
@@ -180,6 +208,11 @@ impl Object {
         let model = &inner.model.collections[collection];
         let state = inner.spaces.get(&space);
         let mut erased = Vec::new();
+        let unknown = model
+            .iter()
+            .filter(|(name, _)| inner.model.person(collection, name).is_none())
+            .filter_map(|(name, field)| Some((name.clone(), unknown_option(field, &row, name)?)))
+            .collect();
         let fields = model
             .iter()
             .filter(|(name, _)| !name.starts_with('$'))
@@ -215,6 +248,7 @@ impl Object {
             deleted: row.object.is_deleted(),
             moved_to: row.object.moved_to().map(SpaceId),
             fields,
+            unknown,
             person,
             erased,
             targets: BTreeMap::new(),
@@ -246,6 +280,41 @@ pub(crate) fn value(field: &Field, row: &Row, name: &str) -> Option<Value> {
         (Field::RichText(_), FieldState::RichText(state)) => {
             crate::rich_text_field::RichText::read(state)
                 .map(crate::rich_text_field::RichText::value)
+        }
+        _ => None,
+    }
+}
+
+/// The value of the choice, or the set of choices, `name` of `row` when it
+/// holds an option the reader's lock does not list: the winning write's
+/// option, or the set's elements with each such option among the known
+/// ones, in the order of their canonical bytes. `None` when every option
+/// it holds is listed, and for a field of any other kind.
+fn unknown_option(field: &Field, row: &Row, name: &str) -> Option<Value> {
+    let as_written = |value: &cbor::Value| match value {
+        cbor::Value::Text(option) => Some(Value(Repr::Unknown(option.clone()))),
+        _ => None,
+    };
+    match (field, row.fields.get(name)?) {
+        (Field::Basic(basic), FieldState::Basic(state))
+            if matches!(basic.kind, Kind::Choice(_)) =>
+        {
+            let entry = basic.read(state).value.filter(|entry| !entry.known)?;
+            as_written(&entry.value)
+        }
+        (Field::Set(set), FieldState::Set(state)) if matches!(set.kind, Kind::Choice(_)) => {
+            let read = set.read(state);
+            if read.elements.iter().all(|element| element.known) {
+                return None;
+            }
+            let elements = read
+                .elements
+                .iter()
+                .filter_map(|element| match element.known {
+                    true => Value::from_cbor(&element.value, false),
+                    false => as_written(&element.value),
+                });
+            Some(Value(Repr::List(elements.collect())))
         }
         _ => None,
     }

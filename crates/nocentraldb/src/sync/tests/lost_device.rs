@@ -187,7 +187,8 @@ async fn another_device_of_the_account_removes_the_lost_member_from_its_spaces()
     let Account { laptop, phone, .. } = laptop_and_phone(&relay).await;
     let lost = member_id(&phone);
     // The tablet joins the account space and creates a space of its own,
-    // which the laptop is not in, and adds the phone to it.
+    // which adds the account's other devices, the phone too (NOC-979). The
+    // laptop leaves it, so it is not in it.
     let tablet = open_joining(TABLET, &relay.url()).await;
     add(&laptop, account_space(&laptop), &tablet, Role::Admin);
     synced(&laptop).await;
@@ -196,8 +197,17 @@ async fn another_device_of_the_account_removes_the_lost_member_from_its_spaces()
     })
     .await;
     let own = now(tablet.spaces().create()).unwrap().id();
-    add(&tablet, own, &phone, Role::Writer);
+    assert!(
+        role_in(&tablet, own, lost).is_some(),
+        "the tablet added the phone"
+    );
     synced(&tablet).await;
+    eventually("the laptop reads the tablet's space", || {
+        now(laptop.spaces().get(own)).is_ok()
+    })
+    .await;
+    now(handle(&laptop, own.0).leave()).unwrap();
+    synced(&laptop).await;
     eventually(
         "the laptop reads that the phone is in the tablet's space",
         || {
