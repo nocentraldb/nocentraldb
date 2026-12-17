@@ -33,6 +33,13 @@ pub(crate) fn plugin_namespace_twice(namespace: impl std::fmt::Display) -> Strin
 pub(crate) const ANCHOR_LEASE_MISMATCH: &str =
     "the lease is for another object";
 
+/// `fileAddLength`: The core's reason when a file added to the member's file
+/// store (file_store::StoreAdd) gets more bytes than the size it was begun
+/// with, or ends with fewer. Not shown to a developer today: the SDK gives the
+/// size of the bytes or reader it adds.
+pub(crate) const FILE_ADD_LENGTH: &str =
+    "a stored file being added got more or fewer bytes than its size";
+
 /// `pluginNamespaceReserved`: The whole error of opening with plugins
 /// (OpenOptions::plugin; invalidValue), when a plugin names the built-in types'
 /// namespace. Rust only: TypeScript's nc.open takes no plugins.

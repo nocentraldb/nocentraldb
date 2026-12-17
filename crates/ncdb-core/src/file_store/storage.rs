@@ -43,7 +43,7 @@ impl MemoryStorage {
 
     /// Every name it holds, in order.
     pub fn names(&self) -> Vec<String> {
-        Vec::new()
+        self.0.keys().cloned().collect()
     }
 
     /// Whether it holds nothing.
@@ -91,7 +91,7 @@ impl Storage for MemoryStorage {
     }
 
     fn list(&self) -> io::Result<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self.names())
     }
 }
 
@@ -163,7 +163,30 @@ impl Storage for DirectoryStorage {
         }
     }
 
+    /// The names two levels down, `<space id>/<name>`: the layout has no
+    /// other level.
     fn list(&self) -> io::Result<Vec<String>> {
-        Ok(Vec::new())
+        let spaces = match std::fs::read_dir(&self.0) {
+            Ok(spaces) => spaces,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let mut names = Vec::new();
+        for space in spaces {
+            let space = space?;
+            if !space.file_type()?.is_dir() {
+                continue;
+            }
+            let Some(space_name) = space.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            for file in std::fs::read_dir(space.path())? {
+                if let Some(file) = file?.file_name().to_str() {
+                    names.push(format!("{space_name}/{file}"));
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 }

@@ -7,8 +7,13 @@
 //! ([`crate::file_download`]), so a broken download resumes from what the
 //! `.part` holds; once every chunk and the file id verified it takes the
 //! file's own name, so a file under its own name is always whole. A
-//! download that turns out damaged leaves nothing: its `.part` is removed,
-//! the one thing the store ever removes. Opening a file checks it again as
+//! download that turns out damaged leaves nothing: its `.part` is removed.
+//! A file being added is sealed as its bytes arrive ([`crate::file_sealer`])
+//! under a name of its own, and takes the file's name once its id is known;
+//! a store removes an add a crash left behind when it is opened again, and
+//! an add that got the wrong number of bytes at once. Nothing else is ever
+//! removed: deleting a stored file, and releasing a local copy, come later
+//! (RFC 0022, "Follow-up tickets", steps 5 and 6). Opening a file checks it again as
 //! it reads it, chunk by chunk. An upload reads its parts of 8 MiB from the
 //! store. The table `stored_files` records what the store holds
 //! (`crate::view`).
@@ -26,8 +31,12 @@ use zeroize::Zeroizing;
 
 use crate::file_download::Download;
 use crate::file_reference::FileReference;
+use crate::file_sealer::{Length, Sealer};
 use crate::ids::SpaceId;
-use crate::sealed_file::{CHUNK, CHUNK_OVERHEAD, Damaged, FileId, IdHasher, PART};
+use crate::keys::{self, FileKey};
+use crate::sealed_file::{
+    CHUNK, CHUNK_OVERHEAD, Damaged, FileId, IdHasher, Layout, PART, TooLarge,
+};
 use crate::texts;
 use crate::view::{self, View};
 
@@ -78,8 +87,8 @@ impl fmt::Display for StoreError {
             StoreError::NotLocal => f.write_str(texts::FILE_NOT_LOCAL),
             StoreError::Io(error) => error.fmt(f),
             StoreError::View(error) => error.fmt(f),
-            StoreError::Length => f.write_str(""),
-            StoreError::TooLarge => f.write_str(""),
+            StoreError::Length => f.write_str(texts::FILE_ADD_LENGTH),
+            StoreError::TooLarge => TooLarge.fmt(f),
         }
     }
 }
@@ -118,14 +127,35 @@ pub struct StoreDownload {
 }
 
 impl<S: Storage> FileStore<S> {
-    /// A store over `storage`.
-    pub fn new(storage: S) -> Result<FileStore<S>, StoreError> {
+    /// A store over `storage`. It removes every file being added that a
+    /// crash or a killed app left behind: no write can name one.
+    pub fn new(mut storage: S) -> Result<FileStore<S>, StoreError> {
+        for name in storage.list()? {
+            if layout::is_adding(&name) {
+                storage.remove(&name)?;
+            }
+        }
         Ok(FileStore { storage })
     }
 
-    /// Begins adding a file of `size` bytes to `space`.
-    pub fn add(&mut self, _space: SpaceId, _size: u64) -> Result<StoreAdd, StoreError> {
-        Ok(StoreAdd)
+    /// Begins adding a file of `size` bytes to `space`: draws its file key
+    /// and seals it, as [`StoreAdd::push`] gets its bytes, under a name of
+    /// its own until its id is known. A file above 1 GiB is refused before
+    /// anything is stored.
+    ///
+    /// # Panics
+    ///
+    /// When the platform has no secure random generator.
+    pub fn add(&mut self, space: SpaceId, size: u64) -> Result<StoreAdd, StoreError> {
+        let key = FileKey::generate();
+        let sealer = Sealer::new(&key, size).map_err(|TooLarge| StoreError::TooLarge)?;
+        Ok(StoreAdd {
+            space,
+            name: layout::adding(space, *keys::random::<16>()),
+            sealer,
+            key,
+            sealed_size: Layout::of(size).map_or(0, |layout| layout.sealed_size()),
+        })
     }
 
     /// Its storage.
@@ -264,26 +294,62 @@ impl<S: Storage> FileStore<S> {
     }
 }
 
-/// A file being added to the store.
-pub struct StoreAdd;
+/// A file being added to the store, begun by [`FileStore::add`]
+/// (`space.files.add`).
+pub struct StoreAdd {
+    space: SpaceId,
+    name: String,
+    sealer: Sealer,
+    key: FileKey,
+    sealed_size: u64,
+}
 
 impl StoreAdd {
-    /// Seals the next bytes of the file into the store.
+    /// Seals the next bytes of the file and appends them to the file
+    /// being added. More bytes than its size remove it, and the add is over.
     pub fn push<S: Storage>(
         &mut self,
-        _store: &mut FileStore<S>,
-        _bytes: &[u8],
+        store: &mut FileStore<S>,
+        bytes: &[u8],
     ) -> Result<(), StoreError> {
-        Ok(())
+        match self.sealer.push(bytes) {
+            Ok(sealed) => {
+                if !sealed.is_empty() {
+                    store.storage.append(&self.name, &sealed)?;
+                }
+                Ok(())
+            }
+            Err(Length) => {
+                store.storage.remove(&self.name)?;
+                Err(StoreError::Length)
+            }
+        }
     }
 
-    /// Ends the add, and gives the file's id and key.
+    /// Ends the add once every byte of the file arrived: gives the sealed
+    /// file its own name, records it in `view`, not yet committed, and gives
+    /// its id and key, which the reference carries. Fewer bytes than its
+    /// size remove it.
     pub fn finish<S: Storage>(
         self,
-        _store: &mut FileStore<S>,
-        _view: &mut View,
-    ) -> Result<(FileId, crate::keys::FileKey), StoreError> {
-        Err(StoreError::NotLocal)
+        store: &mut FileStore<S>,
+        view: &mut View,
+    ) -> Result<(FileId, FileKey), StoreError> {
+        let (tail, id) = match self.sealer.finish() {
+            Ok(done) => done,
+            Err(Length) => {
+                store.storage.remove(&self.name)?;
+                return Err(StoreError::Length);
+            }
+        };
+        if !tail.is_empty() {
+            store.storage.append(&self.name, &tail)?;
+        }
+        store
+            .storage
+            .rename(&self.name, &layout::file(self.space, id))?;
+        view.note_stored_file(self.space, id, self.sealed_size)?;
+        Ok((id, self.key))
     }
 }
 
