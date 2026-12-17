@@ -106,10 +106,10 @@ async fn a_member_removed_while_an_erasure_is_provisional_reads_nothing_after_it
         .ids[0];
     let status = synced(&performer).await;
 
-    // The relay refuses the rotation's re-wrap of the provisionally erased
-    // person key, and nothing else of the removal (NOC-960).
-    assert_eq!(status.refused, 1);
-    assert_eq!(refused_entries(&performer, &space), ["person key"]);
+    // The rotation does not re-wrap the provisionally erased person key, so
+    // the relay refuses nothing of the removal (NOC-960, NOC-974).
+    assert_eq!(status.refused, 0);
+    assert!(refused_entries(&performer, &space).is_empty());
     let fresh = {
         let inner = lock(&performer.inner);
         let resolved = inner.spaces[&space.id().0].checks.resolved();
