@@ -8,6 +8,11 @@
 #[path = "support/view.rs"]
 mod view_support;
 
+// Every core test file routes #[test] to wasm-bindgen-test on wasm32
+// (NOC-10); this one compiles to nothing there.
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test as test;
+
 use ncdb_core::file_reference::FileReference;
 use ncdb_core::file_store::{DirectoryStorage, FileStore, Local, layout};
 use ncdb_core::ids::SpaceId;

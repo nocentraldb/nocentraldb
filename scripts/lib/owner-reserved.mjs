@@ -32,6 +32,9 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-core/src/personal.rs",
   "crates/ncdb-core/src/sealed_file.rs",
   "crates/ncdb-core/src/file_reference.rs",
+  "crates/ncdb-core/src/file_sealer.rs",
+  "crates/ncdb-core/src/file_download.rs",
+  "crates/ncdb-core/src/file_store/mod.rs",
   "crates/ncdb-core/src/recovery.rs",
   // The relay's AWS backend, its Lambda function and its server.
   "crates/ncdb-relay-aws/src/lib.rs",
