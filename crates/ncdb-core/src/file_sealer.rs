@@ -36,6 +36,8 @@ pub struct Sealer {
     next: u64,
     /// Bytes of the file taken for the next chunk, not yet sealed.
     pending: Zeroizing<Vec<u8>>,
+    /// Whether the header has been handed out.
+    started: bool,
 }
 
 /// More bytes than the size the sealer was given, or fewer at the end.
@@ -79,6 +81,7 @@ impl Sealer {
             taken: 0,
             next: 0,
             pending: Zeroizing::new(Vec::with_capacity(CHUNK)),
+            started: false,
         })
     }
 
@@ -90,8 +93,9 @@ impl Sealer {
             return Err(Length);
         }
         let mut out = Vec::new();
-        if self.taken == 0 && self.next == 0 && self.pending.is_empty() {
+        if !self.started {
             out.extend_from_slice(&sealed_file::header());
+            self.started = true;
         }
         self.taken += bytes.len() as u64;
         while !bytes.is_empty() {
@@ -139,7 +143,7 @@ impl Sealer {
         }
         // An empty file has no byte to push: its header and its one empty
         // chunk come here.
-        let tail = match self.next == 0 {
+        let tail = match self.next == 0 && self.size == 0 {
             true => self.push(&[])?,
             false => Vec::new(),
         };
