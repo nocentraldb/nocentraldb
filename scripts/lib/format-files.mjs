@@ -65,6 +65,8 @@ export const FORMAT_FILES = [
   "crates/ncdb-core/src/personal.rs",
   "crates/ncdb-core/src/sealed_file.rs",
   "crates/ncdb-core/src/file_reference.rs",
+  // Where a member keeps its stored files, beside the database.
+  "crates/ncdb-core/src/file_store/layout.rs",
   "crates/ncdb-core/src/recovery.rs",
   "crates/ncdb-core/src/recovery/bip39-english.txt",
   // A fingerprint shown as words, which two devices show and compare.
@@ -111,6 +113,7 @@ export const LINE_RULES = [
       "crates/ncdb-core/src/view/person_key_records.rs",
       "crates/ncdb-core/src/view/rich_text_lease.rs",
       "crates/ncdb-core/src/view/shreds_held.rs",
+      "crates/ncdb-core/src/view/stored_files.rs",
     ],
   },
   {

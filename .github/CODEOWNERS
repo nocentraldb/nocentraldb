@@ -59,6 +59,7 @@
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/sealed_file.rs @cabcookie
 /crates/ncdb-core/src/file_reference.rs @cabcookie
+/crates/ncdb-core/src/file_store/layout.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
 /crates/ncdb-core/src/recovery/bip39-english.txt @cabcookie
 /crates/ncdb-core/src/fingerprint_words.rs @cabcookie
@@ -88,6 +89,7 @@
 /crates/ncdb-core/src/view/person_key_records.rs @cabcookie
 /crates/ncdb-core/src/view/rich_text_lease.rs @cabcookie
 /crates/ncdb-core/src/view/shreds_held.rs @cabcookie
+/crates/ncdb-core/src/view/stored_files.rs @cabcookie
 /crates/ncdb-core/src/view/mod.rs @cabcookie
 
 # Owner-reserved by AI_POLICY: key handling and cryptography (NOC-403).
