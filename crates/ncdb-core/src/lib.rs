@@ -52,6 +52,7 @@ pub mod clock;
 pub mod envelope;
 pub mod field;
 pub mod field_op;
+pub mod file_download;
 pub mod file_reference;
 pub mod file_store;
 pub mod fingerprint_words;
