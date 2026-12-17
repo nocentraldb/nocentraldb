@@ -1,15 +1,44 @@
 //! Loading a stored file: checking its sealed bytes as they arrive (RFC
-//! 0022, "At the relay" and "On a member").
+//! 0022, "At the relay" and "On a member"; RFC 0003, "Sealed file").
+//!
+//! A member reads a download from the relay in whatever pieces the network
+//! gives it. [`Download`] checks the header, then opens each chunk only
+//! once it has arrived whole and its tag verifies, and releases the chunk's
+//! sealed bytes, for the member's store, and its bytes of the file, for a
+//! sink, together. It never releases a byte of a chunk that did not verify,
+//! so a store that appends what it releases holds only verified chunks, and
+//! a broken download resumes from [`Download::received`], the start of the
+//! first chunk that did not verify. Once every chunk has arrived,
+//! [`Download::finish`] compares the parts' hashes with the file id.
+//!
+//! The network stays with the SDK: this module reads no byte from anywhere
+//! but its caller.
 
 use zeroize::Zeroizing;
 
 use crate::keys::FileKey;
-use crate::sealed_file::{Damaged, FileId};
+use crate::sealed_file::{
+    self, CHUNK_OVERHEAD, ChunkCipher, Damaged, FileId, HEADER_LEN, IdHasher, Layout,
+};
 
 /// A download of one stored file, checked as it arrives.
-pub struct Download;
+pub struct Download {
+    cipher: ChunkCipher,
+    id: FileId,
+    size: u64,
+    layout: Layout,
+    hasher: IdHasher,
+    /// Sealed bytes that verified and were released.
+    received: u64,
+    /// Bytes of the file released, so that the padding is cut off.
+    released: u64,
+    /// The next chunk to verify.
+    next: u64,
+    /// Bytes of the header or of the next chunk that have not arrived whole.
+    pending: Vec<u8>,
+}
 
-/// What one push released.
+/// What one push released: the chunks that arrived whole and verified.
 pub struct Verified {
     /// The sealed bytes that verified, to append to the member's store.
     pub sealed: Vec<u8>,
@@ -18,31 +47,101 @@ pub struct Verified {
 }
 
 impl Download {
-    /// A download of the file a reference names by `id` and `size`.
-    pub fn new(_key: &FileKey, _id: FileId, _size: u64) -> Result<Download, Damaged> {
-        Ok(Download)
-    }
-
-    /// Checks the next bytes of the sealed file.
-    pub fn push(&mut self, _bytes: &[u8]) -> Result<Verified, Damaged> {
-        Ok(Verified {
-            sealed: Vec::new(),
-            file: Zeroizing::new(Vec::new()),
+    /// A download of the file a reference names by `id` and `size`, its
+    /// length before padding; a size above 1 GiB is [`Damaged::Size`].
+    pub fn new(key: &FileKey, id: FileId, size: u64) -> Result<Download, Damaged> {
+        let layout = Layout::of(size).ok_or(Damaged::Size)?;
+        Ok(Download {
+            cipher: ChunkCipher::new(key),
+            id,
+            size,
+            layout,
+            hasher: IdHasher::new(),
+            received: 0,
+            released: 0,
+            next: 0,
+            pending: Vec::new(),
         })
     }
 
-    /// The sealed bytes that verified so far.
+    /// Checks the next bytes of the sealed file and releases every chunk
+    /// they complete. Bytes beyond the sealed size are [`Damaged::Size`], a
+    /// header not of this format [`Damaged::Header`], and a chunk whose tag
+    /// does not verify at its index and place [`Damaged::Chunk`]; after an
+    /// error the download is over.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {
+        let arrived = self.received + (self.pending.len() + bytes.len()) as u64;
+        if arrived > self.layout.sealed_size() {
+            return Err(Damaged::Size);
+        }
+        self.pending.extend_from_slice(bytes);
+        let mut verified = Verified {
+            sealed: Vec::new(),
+            file: Zeroizing::new(Vec::new()),
+        };
+        let mut used = 0;
+        loop {
+            let rest = &self.pending[used..];
+            if self.received == 0 {
+                if rest.len() < HEADER_LEN {
+                    break;
+                }
+                if rest[..HEADER_LEN] != sealed_file::header() {
+                    return Err(Damaged::Header);
+                }
+                self.take(&mut verified, HEADER_LEN, &mut used);
+                continue;
+            }
+            if self.next == self.layout.chunks() {
+                break;
+            }
+            let len = self.layout.chunk_len(self.next) + CHUNK_OVERHEAD;
+            if rest.len() < len {
+                break;
+            }
+            let opened =
+                self.cipher
+                    .open(self.next, self.layout.is_last(self.next), &rest[..len])?;
+            let keep = (self.size - self.released).min(opened.len() as u64) as usize;
+            verified.file.extend_from_slice(&opened[..keep]);
+            self.released += keep as u64;
+            self.next += 1;
+            self.take(&mut verified, len, &mut used);
+        }
+        self.pending.drain(..used);
+        Ok(verified)
+    }
+
+    /// Releases the next `len` pending bytes, which verified.
+    fn take(&mut self, verified: &mut Verified, len: usize, used: &mut usize) {
+        let bytes = &self.pending[*used..*used + len];
+        self.hasher.update(bytes);
+        verified.sealed.extend_from_slice(bytes);
+        self.received += len as u64;
+        *used += len;
+    }
+
+    /// The sealed bytes that verified and were released so far: where a
+    /// broken download resumes.
     pub fn received(&self) -> u64 {
-        0
+        self.received
     }
 
     /// Whether every sealed byte has arrived and verified.
     pub fn complete(&self) -> bool {
-        false
+        self.received == self.layout.sealed_size()
     }
 
-    /// Checks the file id once the download is complete.
+    /// Compares the parts' hashes with the file id, once the download is
+    /// complete: an incomplete download is [`Damaged::Size`], another id
+    /// [`Damaged::Id`].
     pub fn finish(self) -> Result<(), Damaged> {
-        Err(Damaged::Id)
+        if !self.complete() {
+            return Err(Damaged::Size);
+        }
+        match self.hasher.finish().0 == self.id {
+            true => Ok(()),
+            false => Err(Damaged::Id),
+        }
     }
 }
