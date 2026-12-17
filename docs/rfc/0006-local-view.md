@@ -400,13 +400,14 @@ The log stores ciphertext (RFC 0002). The view does not: it exists so that reads
 
 **Outside the database,** a browser holds one more plaintext: a rich-text edit that waits in the outbox in `localStorage`, from the moment its page hides until its write is answered or, when the page went away first, until the next open of the database in that browser. SQLite's `secure_delete` does not reach it, and neither do shred and erasure ([RFC 0013, "When the page goes away: the outbox"](0013-rich-text.md#when-the-page-goes-away-the-outbox)).
 
-The database holds **no keys**. Private keys live in the platform's keystore, and in the browser as a non-extractable WebCrypto key that wraps the core's keys in IndexedDB ([RFC 0003, "How the SDK hides keys"](0003-keys-and-cryptography.md#how-the-sdk-hides-keys)).
+The database holds **no keys of its own**: private keys live in the platform's keystore, and in the browser as a non-extractable WebCrypto key that wraps the core's keys in IndexedDB ([RFC 0003, "How the SDK hides keys"](0003-keys-and-cryptography.md#how-the-sdk-hides-keys)); the file keys of stored files sit in the references the view holds ([RFC 0022, "How a field refers to a stored file"](0022-files-and-images.md#how-a-field-refers-to-a-stored-file)).
 
 **What that means for a lost device** (principle 4: say plainly what it does not do):
 
 - **Anyone who can read the device's storage can read every space the member on it belongs to.** NoCentralDB protects the data from the relay, not from someone holding an unlocked device or its disk. Whether a stolen disk is readable depends on the device's own encryption: FileVault, BitLocker, LUKS, and the file-based encryption of iOS and Android protect a device that is off or locked. A browser's OPFS files lie in the browser profile, protected only by the operating system's disk encryption.
 - **Removing the lost device's member does not delete its copy.** It stops the member from receiving or writing new changes ([RFC 0003, "Removing a member and rotating the space key"](0003-keys-and-cryptography.md#removing-a-member-and-rotating-the-space-key)). What it already holds, it keeps.
 - **Shredding does not reach a lost device.** Its acknowledgement never arrives, and the audit shows that (RFC 0003).
+- **The database holds the file keys of stored files.** It holds the file key of every stored file that a field that is not personal references, as it holds that field's other values, so whoever can read the device's storage can open those files too. A personal file's key is held only while its person key is ([RFC 0022, "On a member"](0022-files-and-images.md#on-a-member)).
 - **Overwriting is not erasing on flash storage.** `secure_delete` overwrites the bytes SQLite can reach. An SSD or a phone's flash memory may keep old copies of a block where SQLite cannot reach them. Only the device's own disk encryption covers those.
 - **A process running as the user can read the database.** As RFC 0001 says in [What it is not](0001-nocentraldb.md#what-it-is-not), the device is not a security boundary against the user's own processes, agents included.
 
