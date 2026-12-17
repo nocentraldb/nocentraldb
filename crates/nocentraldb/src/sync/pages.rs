@@ -5,7 +5,9 @@
 //! grow with the burst. Each read groups its changes into the pushes
 //! [`wire::batches`] makes of all of them: a page holds back a last push
 //! that more changes could still fill, so the pushes are the same as if the
-//! push had read every change at once.
+//! push had read every change at once. A space's genesis goes in a push
+//! of its own, so its admission does not depend on what else the push
+//! holds (NOC-984).
 
 use ncdb_core::ids::{ChangeId, SpaceId};
 use ncdb_core::view::Error as ViewError;
@@ -71,7 +73,11 @@ pub(super) fn next(
         ids.push(change.id());
         frames.push(change.bytes().to_vec());
     }
-    let mut batches = wire::batches(frames);
+    let genesis = inner
+        .spaces
+        .get(&space)
+        .and_then(|state| state.checks.resolved().genesis());
+    let mut batches = pushes(frames, ids.first().copied() == genesis && genesis.is_some());
     // A last push that is not full could take changes of the next read:
     // it waits for that read, unless it is the only one.
     if !last && batches.len() > 1 && batches.last().is_some_and(|b| b.len() < wire::MAX_PUSH) {
@@ -93,4 +99,16 @@ pub(super) fn next(
         after,
         last,
     })
+}
+
+/// The pushes of `frames`, as [`wire::batches`] makes them, except that
+/// the first frame goes alone when it is the space's genesis.
+pub(super) fn pushes(mut frames: Vec<Vec<u8>>, genesis_first: bool) -> Vec<Vec<Vec<u8>>> {
+    if !genesis_first || frames.is_empty() {
+        return wire::batches(frames);
+    }
+    let rest = frames.split_off(1);
+    let mut pushes = vec![frames];
+    pushes.extend(wire::batches(rest));
+    pushes
 }

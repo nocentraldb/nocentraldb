@@ -10,6 +10,7 @@
 #[path = "../../../../ncdb-relay-server/tests/support/mod.rs"]
 pub(crate) mod relay_support;
 
+mod account_devices;
 mod account_space;
 mod added;
 mod admission;
@@ -68,6 +69,7 @@ mod pull;
 mod push;
 mod push_again;
 mod push_pages;
+mod readd_after_erasure;
 mod reconnect;
 mod recover_waiting;
 mod refusals;
@@ -77,6 +79,7 @@ mod relay_lost;
 mod relay_lost_person_keys;
 mod relay_token;
 mod relay_url;
+mod remove_after_erasure;
 mod remove_member;
 mod remove_member_newer_key;
 mod removed;

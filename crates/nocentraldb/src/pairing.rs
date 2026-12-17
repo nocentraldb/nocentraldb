@@ -10,7 +10,9 @@
 //!
 //! `pair` for a device adds it to every space where this device is an
 //! admin, the account space too, and lists the account's other spaces for
-//! the app to ask their admins.
+//! the app to ask their admins. From then on, the reconcile of each device
+//! of the account adds it to the spaces that device administers
+//! (`crate::account`, NOC-979).
 //!
 //! **What this does not do yet.** Pairing a database that has an account
 //! of its own, which links its account, and recovery.
@@ -18,13 +20,14 @@
 use std::fmt;
 use std::str::FromStr;
 
-use ncdb_core::membership::{Certificate, MemberKind, Role as CoreRole};
+use ncdb_core::membership::{Certificate, MemberKind};
 use ncdb_core::pairing::{self as core, CheckError, LinkStatement};
 use ncdb_core::recovery::{RecoveryCode as CoreCode, WORD_LIST};
 use ncdb_core::view::Origin;
 use zeroize::Zeroizing;
 
-use crate::db::{Db, Inner, lock};
+use crate::account::join::{Plan, done, missing, spaces_to_join};
+use crate::db::{Db, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::handle::Shared;
 use crate::id::SpaceId;
@@ -88,7 +91,31 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
-        let (answer, certified, plan) = {
+        let Prepared {
+            answer,
+            certified,
+            plan,
+            followed,
+        } = self.prepare(kind, invitation)?;
+        let (added, ask_admins) = self.add(&certified, plan, followed, 1).await?;
+        Ok(Paired {
+            answer,
+            added,
+            ask_admins,
+        })
+    }
+
+    /// Everything [`Account::pair`] checks and builds before it adds the
+    /// member anywhere: the answer and the spaces to add it to. Every
+    /// refusal of `pair` comes from here, so a caller that sends the answer
+    /// first, as [`Account::pair_through_relay`] does, sends none that
+    /// would be refused (NOC-927).
+    pub(crate) fn prepare(
+        &self,
+        kind: PairKind,
+        invitation: &Invitation,
+    ) -> Result<Prepared, Error> {
+        let (answer, certified, plan, followed) = {
             let mut inner = self.db.lock();
             let keys::Account::Holds { key, statement } = &inner.account else {
                 return Err(Error::new(
@@ -160,7 +187,7 @@ impl Account<'_> {
                 key: invitation.key,
                 form: Form::Certified(certificate),
             };
-            let plan = match kind {
+            let (plan, followed) = match kind {
                 MemberKind::Device => {
                     // A device of an account that has no account space
                     // yet, as a guest that joined only others' spaces,
@@ -168,32 +195,104 @@ impl Account<'_> {
                     // relay admits it for an account that is a member of
                     // an admitted space (NOC-283).
                     crate::account::create(&mut inner)?;
-                    crate::account::reconcile(&mut inner)?;
+                    // A member paired before is a device of the account
+                    // space already, which the reconcile adds to the
+                    // spaces it is missing from (NOC-979): this call added
+                    // it there.
+                    let followed: Vec<SpaceId> = crate::account::reconcile(&mut inner)?
+                        .into_iter()
+                        .filter(|(_, member)| *member == invitation.key.id())
+                        .map(|(space, _)| space)
+                        .collect();
                     let mut plan = spaces_to_join(&inner)?;
                     plan.add = missing(&inner, plan.add, &invitation.key, account_key, kind)?;
-                    plan
+                    // The account space last: once the new device is a
+                    // member there, every reconcile of this device adds it
+                    // to the spaces it administers, which would refuse this
+                    // call's own add of a later one with `AlreadyMember`.
+                    plan.add.sort_by_key(|(_, app)| !app);
+                    (plan, followed)
                 }
-                MemberKind::Agent | MemberKind::SubAgent => Plan::default(),
+                MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
             };
-            (PairingAnswer(answer), certified, plan)
+            (PairingAnswer(answer), certified, plan, followed)
         };
-        let options = || AddMember {
-            role: Role::Admin,
-            fingerprint: None,
-        };
-        let mut added = Vec::new();
+        Ok(Prepared {
+            answer,
+            certified,
+            plan,
+            followed,
+        })
+    }
+
+    /// Adds the member of a prepared pairing to its spaces: the spaces it
+    /// added it to that the app sees, each with its notice, and those whose
+    /// admins the app asks.
+    ///
+    /// The member already holds its answer then, so an add that fails is
+    /// tried again inside the call, [`COMMIT_ATTEMPTS`] times in all,
+    /// before the call fails with its error (NOC-942).
+    pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
+        self.add(
+            &prepared.certified,
+            prepared.plan,
+            prepared.followed,
+            COMMIT_ATTEMPTS,
+        )
+        .await
+    }
+
+    /// Adds the certified member to the spaces of `plan`, trying each add
+    /// up to `attempts` times; `followed` are the app spaces the reconcile
+    /// of [`Account::prepare`] added it to already.
+    async fn add(
+        &self,
+        certified: &Invitation,
+        plan: Plan,
+        followed: Vec<SpaceId>,
+        attempts: u32,
+    ) -> Result<Added, Error> {
+        let mut added: Vec<_> = followed
+            .into_iter()
+            .map(|space| (space, Notice::DEVICE_ADDED))
+            .collect();
         for (space, app) in plan.add {
-            let handle = Space::handle(self.db.inner.clone(), space);
-            handle.members().add(&certified, options()).await?;
+            let mut attempt = 1;
+            while let Err(error) = self.add_to(space, certified).await {
+                if attempt >= attempts {
+                    return Err(error);
+                }
+                crate::sync::time::sleep(RETRY_WAIT * attempt).await;
+                attempt += 1;
+            }
             if app {
                 added.push((space, Notice::DEVICE_ADDED));
             }
         }
-        Ok(Paired {
-            answer,
-            added,
-            ask_admins: plan.ask_admins,
-        })
+        Ok((added, plan.ask_admins))
+    }
+
+    /// Adds the certified member to `space`, which counts as done when it
+    /// is a member there already under this account's certificate.
+    async fn add_to(&self, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
+        #[cfg(test)]
+        if let Some(error) = failed_by_test(certified.member()) {
+            return Err(error);
+        }
+        let options = AddMember {
+            role: Role::Admin,
+            fingerprint: None,
+        };
+        let handle = Space::handle(self.db.inner.clone(), space);
+        if let Err(error) = handle.members().add(certified, options).await {
+            // A reconcile of this device may have added the member since
+            // the plan was made (NOC-979): under this account's
+            // certificate, the space is done, as `missing` counts it.
+            if error.code() != ErrorCode::AlreadyMember || !done(self.db, space, certified)? {
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -323,93 +422,29 @@ impl Account<'_> {
     }
 }
 
-/// The spaces a new device of the account joins when this device pairs
-/// it, and those whose admins the app asks (RFC 0010, "Which spaces a new
-/// device joins").
-#[derive(Default)]
-struct Plan {
-    /// Each space where this device is an admin, and whether it is an app
-    /// space: the account space joins too, without a notice.
-    add: Vec<(SpaceId, bool)>,
-    /// The app spaces of the account where this device is no admin: the
-    /// ones it holds, and those the account space records for the
-    /// account's other devices that it does not hold.
-    ask_admins: Vec<SpaceId>,
+/// How often [`Account::commit`] tries each add before the call fails.
+const COMMIT_ATTEMPTS: u32 = 3;
+
+/// The wait before the next try of an add, times the tries so far.
+const RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// A pairing [`Account::prepare`] checked and built, which
+/// [`Account::commit`] adds to the spaces.
+pub(crate) struct Prepared {
+    /// The answer for the new member.
+    pub(crate) answer: PairingAnswer,
+    /// The new member's invitation, with the certificate the answer carries.
+    certified: Invitation,
+    /// The spaces to add it to and those whose admins the app asks.
+    plan: Plan,
+    /// The app spaces the reconcile added a member paired before to
+    /// (NOC-979).
+    followed: Vec<SpaceId>,
 }
 
-fn spaces_to_join(inner: &Inner) -> Result<Plan, Error> {
-    let me = inner.member.key().id();
-    let account_space = crate::account::space(inner);
-    // The spaces where a device of the account other than this one is an
-    // admin, by the account space's `memberships` records (RFC 0010, "The
-    // account space"): that device adds the new one, so the app asks no
-    // one. A space with no record of an admin falls back to being listed.
-    let records = match account_space {
-        Some(_) => crate::account::memberships(inner)?,
-        None => Vec::new(),
-    };
-    let administered = |space: &ncdb_core::ids::SpaceId| {
-        records.iter().any(|record| {
-            record.space == space.0 && record.member != me.0 && record.role == Role::Admin
-        })
-    };
-    let mut plan = Plan::default();
-    for (space, state) in &inner.spaces {
-        let account = Some(*space) == account_space;
-        if !account && state.checks.model_id() != Some(inner.model_id) {
-            continue;
-        }
-        let role = state.checks.resolved().role(me);
-        if role == Some(CoreRole::Admin) {
-            plan.add.push((SpaceId(*space), !account));
-        } else if role.is_some() && !account && !administered(space) {
-            plan.ask_admins.push(SpaceId(*space));
-        }
-    }
-    for record in &records {
-        let space = ncdb_core::ids::SpaceId(record.space);
-        if record.member != me.0 && !inner.spaces.contains_key(&space) && !administered(&space) {
-            plan.ask_admins.push(SpaceId(space));
-        }
-    }
-    plan.ask_admins.sort();
-    plan.ask_admins.dedup();
-    Ok(plan)
-}
-
-/// The spaces of `add` the member of `key` is still missing from. A
-/// space where it is a member under a certificate of this account's key
-/// `account_key`, of the kind it is paired as, is done; one where it is a
-/// member under any other certificate refuses the whole pairing with
-/// `AlreadyMember`, before any space is added (RFC 0010, "Adding a device
-/// or an agent to an account"; NOC-907).
-fn missing(
-    inner: &Inner,
-    add: Vec<(SpaceId, bool)>,
-    key: &ncdb_core::keys::MemberPublicKey,
-    account_key: [u8; 32],
-    kind: MemberKind,
-) -> Result<Vec<(SpaceId, bool)>, Error> {
-    let mut missing = Vec::with_capacity(add.len());
-    for (space, app) in add {
-        let resolved = inner.spaces[&space.0].checks.resolved();
-        match resolved.member(key.id()) {
-            Some(state) if state.role.is_some() => {
-                let ours = state.certificate.account_key == account_key
-                    && state.certificate.kind == kind
-                    && state.key == *key;
-                if !ours {
-                    return Err(Error::new(
-                        ErrorCode::AlreadyMember,
-                        crate::texts::error::ALREADY_MEMBER,
-                    ));
-                }
-            }
-            _ => missing.push((space, app)),
-        }
-    }
-    Ok(missing)
-}
+/// The spaces a pairing added the member to, each with its notice, and
+/// those whose admins the app asks.
+pub(crate) type Added = (Vec<(SpaceId, Notice)>, Vec<SpaceId>);
 
 impl PairKind {
     fn member_kind(self) -> MemberKind {
@@ -613,6 +648,35 @@ impl fmt::Debug for RecoveryCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("RecoveryCode(redacted)")
     }
+}
+
+/// The members whose next adds by a pairing fail, each with how many and
+/// the error.
+#[cfg(test)]
+static FAILING_ADDS: std::sync::Mutex<Vec<(crate::MemberId, u32, Error)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Makes the next `count` adds of `member` by a pairing fail with `error`
+/// before they reach the space: only the tests do.
+#[cfg(test)]
+pub(crate) fn fail_next_adds(member: crate::MemberId, count: u32, error: Error) {
+    let mut failing = FAILING_ADDS.lock().expect("not poisoned");
+    failing.retain(|(failing, _, _)| *failing != member);
+    failing.push((member, count, error));
+}
+
+/// The error of an add of `member` that a test made fail.
+#[cfg(test)]
+fn failed_by_test(member: crate::MemberId) -> Option<Error> {
+    let mut failing = FAILING_ADDS.lock().expect("not poisoned");
+    let (_, count, error) = failing
+        .iter_mut()
+        .find(|(failing, _, _)| *failing == member)?;
+    if *count == 0 {
+        return None;
+    }
+    *count -= 1;
+    Some(error.clone())
 }
 
 #[cfg(test)]

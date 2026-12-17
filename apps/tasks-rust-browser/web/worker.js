@@ -19,6 +19,12 @@ const calls = {
   },
   pairingCompleted: () => request.completed(),
   acceptPairing: (words) => device.acceptPairing(words),
+  // Drops the device, which closes its database.
+  close: () => {
+    device?.free();
+    device = undefined;
+  },
+  deleteDatabase: (discard) => Device.deleteDatabase(discard),
 };
 
 self.onmessage = async ({ data: { id, method, args } }) => {

@@ -466,6 +466,7 @@ tasks:
     deps: ["~:wasm-runner"]
     inputs:
       - "/scripts/sdk-keys/**/*"
+      - "/scripts/sdk-browser/peer.mjs"
       - "/crates/nocentraldb/**/*"
       - "/crates/ncdb-relay/**/*"
       - "/crates/ncdb-relay-server/**/*"

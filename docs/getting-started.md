@@ -100,6 +100,8 @@ The member key, which signs everything this database writes, is not in that dire
 
 A server or an agent in a container often has no keystore. `.key_file("agent.keys")` keeps the keys in that file instead, for such a headless agent; only the file's permissions protect it, so let no other user read it. Without a keystore and without a key file, the open fails with `ErrorCode::KeyStoreUnavailable`, whose message names `key_file`. `.in_memory()` keeps the database and its keys in memory, for tests: they are gone when the `Db` is dropped.
 
+On macOS the keychain admits a later build of your app to the entry only when it keeps the app's code-signing identifier and is signed by the same team with an Apple-issued identity. Any other build, such as each unsigned or ad-hoc build you make while developing, is kept out: macOS asks for the keychain password where it can, and otherwise, or when the person denies or cancels the prompt, the open fails with `ErrorCode::KeyStoreAccessDenied`. Its message names the keychain item and says what to do: allow the build in Keychain Access, or open the database at a new path and pair the device again. While you develop on macOS, `.key_file("dev.keys")` avoids both.
+
 For an app, a sensible place is the platform's app-data directory, such as `~/Library/Application Support/<your app>` on macOS, `%APPDATA%\<your app>` on Windows or `$XDG_DATA_HOME/<your app>` on Linux, which a crate such as `directories` finds for you; pass it as `path`. The SDK does not pick one by itself: a server or an agent wants a directory of its own choosing.
 
 ```rust no_run
@@ -452,5 +454,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Where to go next
 
 - [apps/tasks-rust](../apps/tasks-rust/README.md) runs all of this from the command line, with a test that runs two devices end to end.
+- [apps/tasks-rust-browser](../apps/tasks-rust-browser/README.md) runs the same calls from an app's own crate in a browser, on wasm32. It opens its database on OPFS with `OpenOptions::browser("tasks")`, so a reload keeps the device, and runs in one tab at a time.
 - [RFC 0009](rfc/0009-sdk-api.md) describes every call, error and report.
 - [The FAQ](faq.md) answers what the relay sees, how conflicts merge and how the schema changes.

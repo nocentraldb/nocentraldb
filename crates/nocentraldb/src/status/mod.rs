@@ -151,7 +151,12 @@ pub struct Refused {
     /// The change the relay refused.
     pub change: ChangeId,
     /// The relay's code: one RFC 0007 lists, or `unknown_error` for any
-    /// other text (NOC-188), never the relay's own text.
+    /// other text (NOC-188), never the relay's own text. A genesis the
+    /// relay refused with `not_allowed` whose admission failed shows why
+    /// instead (RFC 0015, "In the SDK"; NOC-984): `admission_failed` when
+    /// the app's admission function failed, `admission_invalid` when its
+    /// text is no admission, `admission_refused` when the relay did not
+    /// take the admission.
     pub code: String,
 }
 
@@ -241,7 +246,7 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
             log.refused_by(me)
                 .map(|(change, refusal)| Refused {
                     change: ChangeId(change),
-                    code: crate::sync::mapped_code(&refusal.0),
+                    code: crate::sync::refusal_code(&refusal.0),
                 })
                 .collect()
         })

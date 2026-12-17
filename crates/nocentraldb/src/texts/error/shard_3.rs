@@ -38,6 +38,15 @@ pub(crate) fn move_plugin_later(id: impl std::fmt::Display, name: impl std::fmt:
 pub(crate) const REMOVAL_OVERDUE: &str =
     "the member is not removed yet: for 2 minutes this device could not take the account's newer account key; tell the user";
 
+/// `keystoreAccessDenied` (keyStoreAccessDenied): Opening or deleting a
+/// database at a path when the macOS keychain is unlocked and holds the
+/// database's entry, but refuses it to this build: a build macOS does not admit
+/// to the entry, such as a signed build after an unsigned one (RFC 0003, "The
+/// member key").
+pub(crate) fn keystore_access_denied(path: impl std::fmt::Display) -> String {
+    format!("the keystore holds this database's keys but refuses them to this build: the macOS keychain item (service nocentraldb, account {path}). Allow this build in Keychain Access, which keeps everything; or open the database at a new path and pair this device again, which is a new device: changes the relay had not confirmed stay in the old copy, a space this device was the only member of cannot be read from the new one, an account with only this device comes back with its recovery code, and the old device stays a member until it is removed")
+}
+
 /// `rotationMissingGeneration` (invalidValue): A removal, or an add after a
 /// rotation, when this member lacks a key generation the rotation must chain;
 /// it works once an envelope for it arrives.
@@ -48,6 +57,13 @@ pub(crate) const ROTATION_MISSING_GENERATION: &str =
 /// stored state the plugin cannot read.
 pub(crate) const PLUGIN_STATE_UNREADABLE: &str =
     "the database holds an unreadable plugin state";
+
+/// `fingerprintPositionOutside` (invalidValue):
+/// Account::fingerprint_words_match (account.fingerprintWordsMatch) with a
+/// position below 1 or above 32.
+pub(crate) fn fingerprint_position_outside(position: impl std::fmt::Display) -> String {
+    format!("position {position} is not one of the fingerprint's 32 words, counted from 1")
+}
 
 /// `valueDoesNotFit` (invalidValue): A write whose value is not of the field's
 /// type.

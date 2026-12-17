@@ -141,6 +141,24 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
       (await ask("account.pairingFingerprintWords", {
         invitation: String(invitation),
       })) as readonly string[],
+    fingerprint: async (): Promise<string | null> =>
+      (
+        (await ask("account.fingerprint", {})) as {
+          fingerprint?: string;
+        } | null
+      )?.fingerprint ?? null,
+    fingerprintWords: async (): Promise<readonly string[] | null> =>
+      (
+        (await ask("account.fingerprint", {})) as {
+          fingerprintWords?: readonly string[];
+        } | null
+      )?.fingerprintWords ?? null,
+    fingerprintWordsMatch: async (
+      words: readonly { readonly position: number; readonly word: string }[],
+    ): Promise<boolean> =>
+      (await ask("account.fingerprintWordsMatch", {
+        words: words.map(({ position, word }) => ({ position, word })),
+      })) === true,
     completePairing: async (answer: PairingAnswer) => {
       const completed = (await ask("account.completePairing", {
         answer: String(answer),
