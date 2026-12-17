@@ -22,36 +22,36 @@ use crate::keys;
 use crate::members::{AddMember, MemberId, Notice, Role};
 
 /// The account's laptop, which removes the phone.
-const LAPTOP: Who = 1;
+pub(super) const LAPTOP: Who = 1;
 /// The account's phone, which is lost.
-const PHONE: Who = 2;
+pub(super) const PHONE: Who = 2;
 /// A member of another person.
 const OTHER: Who = 3;
 /// The account's tablet, which remains.
-const TABLET: Who = 4;
+pub(super) const TABLET: Who = 4;
 /// A database that still holds the account's old key.
 const STALE: Who = 5;
 
 /// The words of the test account's recovery code.
-fn words() -> String {
+pub(super) fn words() -> String {
     let bits: [u8; 16] = account().to_bytes()[..16].try_into().unwrap();
     RecoveryCode::from_bits(bits).words().to_string()
 }
 
-fn account_space(db: &Db) -> SpaceId {
+pub(super) fn account_space(db: &Db) -> SpaceId {
     SpaceId(account::space(&lock(&db.inner)).expect("the account space"))
 }
 
-fn member_id(db: &Db) -> [u8; 32] {
+pub(super) fn member_id(db: &Db) -> [u8; 32] {
     lock(&db.inner).member.key().id().0
 }
 
-fn member(db: &Db) -> MemberId {
+pub(super) fn member(db: &Db) -> MemberId {
     MemberId(ncdb_core::ids::MemberId(member_id(db)))
 }
 
 /// The statement the database holds, and its account key.
-fn held(db: &Db) -> (AccountKeyStatement, [u8; 32]) {
+pub(super) fn held(db: &Db) -> (AccountKeyStatement, [u8; 32]) {
     match &lock(&db.inner).account {
         keys::Account::Holds { key, statement } => {
             (statement.clone(), key.verifying_key().to_bytes())
@@ -60,7 +60,7 @@ fn held(db: &Db) -> (AccountKeyStatement, [u8; 32]) {
     }
 }
 
-fn add(by: &Db, space: SpaceId, to: &Db, role: Role) {
+pub(super) fn add(by: &Db, space: SpaceId, to: &Db, role: Role) {
     let invitation = now(to.invitation());
     let options = AddMember {
         role,
@@ -69,7 +69,11 @@ fn add(by: &Db, space: SpaceId, to: &Db, role: Role) {
     now(handle(by, space.0).members().add(&invitation, options)).unwrap();
 }
 
-fn role_in(db: &Db, space: SpaceId, member: [u8; 32]) -> Option<ncdb_core::membership::Role> {
+pub(super) fn role_in(
+    db: &Db,
+    space: SpaceId,
+    member: [u8; 32],
+) -> Option<ncdb_core::membership::Role> {
     let inner = lock(&db.inner);
     let resolved = inner.spaces[&space.0].checks.resolved();
     resolved.role(ncdb_core::ids::MemberId(member))
@@ -77,7 +81,7 @@ fn role_in(db: &Db, space: SpaceId, member: [u8; 32]) -> Option<ncdb_core::membe
 
 /// A laptop with an app space, a phone and a tablet in the account space,
 /// and the phone and the tablet in the app space too, all recorded.
-async fn devices(relay: &LocalRelay) -> (Db, Db, Db, SpaceId) {
+pub(super) async fn devices(relay: &LocalRelay) -> (Db, Db, Db, SpaceId) {
     let laptop = open(LAPTOP, &relay.url()).await;
     let phone = open_joining(PHONE, &relay.url()).await;
     let tablet = open_joining(TABLET, &relay.url()).await;

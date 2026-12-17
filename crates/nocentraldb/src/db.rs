@@ -93,6 +93,9 @@ pub(crate) struct Inner {
     /// Whether the database joins an account another device created: it
     /// then creates no account space (`crate::account`).
     pub(crate) joins_account: bool,
+    /// When `Account::remove_member` first refused each member with
+    /// `AccountKeyNotTaken` on this open database (NOC-938).
+    pub(crate) removals_refused: BTreeMap<[u8; 32], crate::sync::time::Instant>,
     /// The app's function that fetches an admission (RFC 0015).
     pub(crate) admission: Option<crate::admission::Fetch>,
     /// An agent's read versions of rich-text fields and its leases
@@ -216,10 +219,10 @@ pub(crate) const DATABASE_FILE: &str = "nocentraldb.sqlite";
 
 /// A browser database `Db::open` prepared; none exists natively.
 #[cfg(target_arch = "wasm32")]
-type Placed = crate::browser::Placed;
+pub(crate) type Placed = crate::browser::Placed;
 /// A browser database `Db::open` prepared; none exists natively.
 #[cfg(not(target_arch = "wasm32"))]
-enum Placed {}
+pub(crate) enum Placed {}
 
 /// What gives the keystore a database at a path keeps its keys in: the
 /// platform's, or a test's.
@@ -314,18 +317,7 @@ impl Db {
     pub async fn open(options: OpenOptions) -> Result<Db, Error> {
         #[cfg(target_arch = "wasm32")]
         if let Place::Browser { name } = options.place()? {
-            let code = options.recovery_code()?;
-            let drawn = std::cell::Cell::new(false);
-            let mut placed = crate::browser::place(&name, || {
-                drawn.set(true);
-                options.new_keys(code.as_ref())
-            })
-            .await?;
-            ncdb_core::open_marks::mark("db.place");
-            placed.drawn = drawn.get();
-            return Db::open_placed(options, None, &keys::store::platform, Some(placed))?
-                .finish()
-                .await;
+            return crate::browser::open(options, name).await;
         }
         let opened = Db::open_with(options, None, &keys::store::platform)?;
         opened.finish().await
@@ -382,7 +374,7 @@ impl Db {
 
     /// Opens the database at the place the options name; a browser
     /// database comes `placed` already, since preparing it waits.
-    fn open_placed(
+    pub(crate) fn open_placed(
         options: OpenOptions,
         given: Option<Keys>,
         store: &Store<'_>,
@@ -448,7 +440,11 @@ impl Db {
             Place::Browser { .. } => {
                 let placed = placed.expect("Db::open prepares a browser database first");
                 let file = PathBuf::from(&placed.path);
-                held = Some(crate::delete::hold(file.clone()));
+                let release = match options.page {
+                    true => crate::delete::Release::Never,
+                    false => crate::delete::Release::WhenIdle,
+                };
+                held = Some(crate::delete::hold(file.clone(), release));
                 let view = open_view(&file, &placed.keys.member)?;
                 (
                     view,
@@ -558,6 +554,7 @@ impl Db {
             sync: None,
             status: crate::sync::Notify::default(),
             joins_account: options.joins_account,
+            removals_refused: BTreeMap::new(),
             admission: options.admission.clone(),
             #[cfg(ncdb_rich_text)]
             agent: Default::default(),
@@ -623,7 +620,7 @@ impl Db {
 
 /// A database `Db::open_placed` opened, which [`Opened::finish`] hands
 /// the app.
-struct Opened {
+pub(crate) struct Opened {
     db: Db,
     relay: Option<crate::relay::Relay>,
     /// Whether a page opened the database (`OpenOptions::page`).
@@ -638,7 +635,7 @@ impl Opened {
     /// origin back when that fails (NOC-586), then starts the background
     /// work: a rebuild of the view (RFC 0009, step 4), and the sync with a
     /// relay.
-    async fn finish(self) -> Result<Db, Error> {
+    pub(crate) async fn finish(self) -> Result<Db, Error> {
         let Opened {
             db,
             relay,
@@ -654,6 +651,8 @@ impl Opened {
         }
         crate::view_report::start(&db.inner);
         if let Some(relay) = relay {
+            #[cfg(test)]
+            sync::hold::at_cursors(&db).await;
             sync::start(&db.inner, relay, page);
         }
         ncdb_core::open_marks::mark("db.sync_start");

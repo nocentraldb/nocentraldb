@@ -79,6 +79,29 @@ pub(crate) fn put_one(
     }
 }
 
+/// [`hold`]s a record of `space` that the relay served, unless a shred
+/// erases its key and this member does not hold it already: once a
+/// person's key is shredded, nobody may recognize that person again, so a
+/// relay that still serves the record, such as one not upgraded, gives
+/// the key to no one (NOC-962). A member that holds the key keeps it, as
+/// every member does until a finalize.
+pub(crate) fn fetched(
+    view: &mut View,
+    state: &mut SpaceState,
+    space: SpaceId,
+    record: &Record,
+) -> Result<Outcome, ncdb_core::view::Error> {
+    let erased = state
+        .checks
+        .resolved()
+        .person_key(record.person_key)
+        .is_some_and(|key| key.erased());
+    if erased && !state.person_keys.contains_key(&record.person_key) {
+        return Ok(Outcome::Ignored);
+    }
+    hold(view, state, space, record, false)
+}
+
 /// [`accept`]s `record` of `space`, and keeps it in the device's database
 /// when the member holds its key (NOC-547): waiting to be put to a relay
 /// when `waiting`, as a record this member wrote does until a relay took
@@ -119,6 +142,47 @@ pub(crate) fn put_done(
 ) -> Result<(), ncdb_core::view::Error> {
     let stored: Vec<PersonKeyRecord> = records.iter().map(stored).collect();
     view.person_key_records_put(space, &stored)
+}
+
+/// Makes the records this member wrote wait to be put again, and hands
+/// them to syncing: the relay's epoch changed, and a relay that lost
+/// everything holds none of them (RFC 0007, "Restores and the relay
+/// epoch"; NOC-841). The relay keeps one record per person key and
+/// refuses a request with a record that does not descend from the stored
+/// one, so for each person key only the member's newest kept record goes
+/// again: one from whose generation no other kept record of that key
+/// descends. A shred has already removed the records of the key it
+/// destroyed.
+pub(crate) fn again(inner: &mut Inner) -> Result<(), ncdb_core::view::Error> {
+    let me = inner.member.key().id().0;
+    let Inner {
+        view, spaces, sync, ..
+    } = inner;
+    for (&space, state) in spaces.iter() {
+        let kept = view.person_key_records(space)?;
+        let resolved = state.checks.resolved();
+        let chosen: Vec<PersonKeyRecord> = kept
+            .iter()
+            .filter(|record| record.writer == me)
+            .filter(|record| {
+                !kept.iter().any(|other| {
+                    other.person_key == record.person_key
+                        && other.generation != record.generation
+                        && resolved.descends(other.generation, record.generation)
+                })
+            })
+            .cloned()
+            .collect();
+        if chosen.is_empty() {
+            continue;
+        }
+        view.person_key_records_wait_again(space, &chosen)?;
+        if let Some(sync) = sync.as_mut() {
+            let puts = sync.puts.entry(space).or_default();
+            puts.extend(chosen.into_iter().map(from_stored));
+        }
+    }
+    Ok(())
 }
 
 /// Holds again each person key of `space` whose record the device kept,
@@ -277,15 +341,15 @@ pub(crate) fn accept(state: &mut SpaceState, space: SpaceId, record: &Record) ->
 }
 
 /// Whether the log of `space` names a person key that the member does not
-/// hold and that is not destroyed: its record may be at the relay now, so
-/// the session fetches the records again.
+/// hold and that no shred destroyed or erases: its record may be at the
+/// relay now, so the session fetches the records again. The relay serves
+/// no record of an erased key, so the session waits for a take-back
+/// instead (NOC-962).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn missing(inner: &Inner, space: SpaceId) -> bool {
     inner.spaces.get(&space).is_some_and(|state| {
-        state
-            .checks
-            .resolved()
-            .person_keys()
-            .any(|(id, key)| !key.destroyed() && !state.person_keys.contains_key(&id))
+        state.checks.resolved().person_keys().any(|(id, key)| {
+            !key.destroyed() && !key.erased() && !state.person_keys.contains_key(&id)
+        })
     })
 }

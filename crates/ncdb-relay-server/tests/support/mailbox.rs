@@ -130,6 +130,18 @@ pub async fn recv_past(client: &mut Client, id: &[u8]) -> Value {
     }
 }
 
+/// Nothing but a repeat of the `pairing-request` of `id` arrives on a
+/// follower's connection within `ms` milliseconds; see [`recv_past`].
+pub async fn quiet_past(client: &mut Client, ms: u64, id: &[u8]) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while let Ok(next) = tokio::time::timeout_at(deadline, client.recv()).await {
+        assert!(
+            kind(&next) == "pairing-request" && bytes(field(&next, 3)) == id,
+            "unexpected: {next:?}"
+        );
+    }
+}
+
 /// Sends `value` on a follower's connection and returns the answer, past
 /// any repeat of the `pairing-request` of `id`.
 pub async fn ask_past(client: &mut Client, value: &Value, id: &[u8]) -> Value {

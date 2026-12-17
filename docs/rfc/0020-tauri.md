@@ -150,11 +150,11 @@ The core runs the Rust SDK, so keys, pairing and recovery work as [RFC 0009, "Th
 
 | Platform | Keystore | What the app and its user should know |
 | --- | --- | --- |
-| macOS | The Keychain, through `keyring-core`'s Apple store | The Keychain ties an entry to the app's code signature. A build signed with another identity, such as every unsigned development build, asks the user once to allow access. |
+| macOS | The Keychain, through `keyring-core`'s Apple store | The Keychain admits a later build signed by the same team with the app's identifier. Any other build, such as each unsigned or ad-hoc development build, is kept out: macOS asks the user for the keychain password where it can, and otherwise opening fails with `keyStoreAccessDenied` ([RFC 0003, "The member key"](0003-keys-and-cryptography.md#the-member-key)). |
 | Windows | The Credential Manager, through `keyring-core`'s Windows store | Every process of the same Windows user can read the entry; the Credential Manager does not separate apps. |
 | Linux | The Secret Service over D-Bus, through `keyring-core`'s zbus store | Needs a running Secret Service, such as GNOME Keyring or KWallet. Without one, `nc.open` fails with `keyStoreUnavailable`, whose text in a Tauri app names the missing Secret Service, not a key file. In a Flatpak, the manifest must grant `org.freedesktop.secrets`. |
 
-The entry is the Rust SDK's: the service `nocentraldb`, the canonical path of the database's directory as its user, and RFC 0003's key record as its secret. Moving the app's data directory loses the link, as it does for every Rust SDK database.
+The entry is the Rust SDK's: the service `nocentraldb`, the database directory's canonical path as its account, and RFC 0003's key record as its secret. Moving the app's data directory loses the link, as it does for every Rust SDK database.
 
 **Pairing and recovery** are the Rust SDK's: `nc.open({ pairing: "request" })` opens a database waiting to be paired, `recover` opens one from the recovery code, and `db.account` pairs, shows the recovery code and removes members ([RFC 0009, "Accounts and devices"](0009-sdk-api.md#accounts-and-devices); [RFC 0019](0019-pairing-through-the-relay.md) once it is built). The recovery code waits in the keystore entry until the user confirms it, as natively.
 

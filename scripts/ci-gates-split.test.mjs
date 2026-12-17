@@ -132,9 +132,10 @@ const parts = () =>
   Object.entries(ci.jobs)
     .filter(([id]) => id !== "gates" && id !== "should-run")
     .map(([id, job]) => {
-      const last = job.steps.at(-1).run;
+      // The last command; only the Cargo cache save, a `uses` step, follows it.
+      const last = job.steps.filter((step) => step.run).at(-1)?.run;
       const match = /^pnpm (gates:[\w-]+)$/.exec(last);
-      assert.ok(match, `${id} does not end with pnpm gates:<part>: ${last}`);
+      assert.ok(match, `${id} does not run pnpm gates:<part> last: ${last}`);
       const script = pkg.scripts[match[1]];
       assert.ok(script, `package.json has no script ${match[1]}`);
       return { id, exec: parseExec(script) };

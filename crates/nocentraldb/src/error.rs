@@ -147,6 +147,26 @@ pub enum ErrorCode {
     /// write that sets one; nothing is written (RFC 0022, "The inline
     /// file"). The message names the limit.
     FileTooLarge,
+    /// `remove_member` found a newer account key the account space records
+    /// and could not take it in time: the app retries on its own after the
+    /// next sync, without asking the user (NOC-938).
+    AccountKeyNotTaken,
+    /// `remove_member` still could not take a newer account key, 2 minutes
+    /// after it first refused the member with `AccountKeyNotTaken` on this
+    /// open database: the app tells the user plainly that the member is
+    /// not removed yet (NOC-938).
+    RemovalOverdue,
+    /// In a browser: the browser dropped the database's files on OPFS
+    /// while IndexedDB kept its keys, as Chromium does with a private
+    /// window's OPFS. Nothing opens; the app deletes the database with
+    /// `delete_browser_database` and opens a new one, a new device
+    /// (RFC 0009, "The Rust SDK"; NOC-891).
+    StorageLost,
+    /// The keystore holds the database's entry but refuses it to this
+    /// build, as the macOS keychain refuses a build it does not admit; the
+    /// message names the path and the entry and says what to do (RFC 0003,
+    /// "The member key"; NOC-987).
+    KeyStoreAccessDenied,
 }
 
 impl Error {

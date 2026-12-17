@@ -2,8 +2,9 @@
 // These tests pin the facts that went stale after the RFCs were published:
 // the AWS relay backend is built and deployed, the relay stores on SQLite
 // locally or on DynamoDB with S3 at 0.1 (Postgres and adapters come later),
-// and the owning tab of a browser database is RFC 0006's design for 0.1,
-// with its Safari limit, which RFC 0012 replaces later.
+// the owning tab of a browser database is RFC 0006's design for 0.1,
+// with its Safari limit, which RFC 0012 replaces later, and a browser database
+// in memory for tests is built (NOC-919).
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -78,3 +79,19 @@ for (const path of rfcs) {
     }
   });
 }
+
+test("RFC 0009 says a browser database in memory is built (NOC-919)", () => {
+  const line = read("docs/rfc/0009-sdk-api.md")
+    .split("\n")
+    .find((l) => l.startsWith("**At 0.1.**"));
+  const [built, notBuilt] = line.split("Not built:");
+  assert.match(
+    built,
+    /a throwaway database in memory for an app's tests, `nc\.open\(\{ inMemory: true \}\)`, which the TypeScript SDK takes in a browser/,
+  );
+  // The TypeScript SDK in Node.js, with its option inMemory there, is not built yet.
+  assert.match(
+    notBuilt,
+    /the TypeScript SDK in Node\.js, with its options `path`, `keyFile`, `inMemory`, `agent` and `subAgent`/,
+  );
+});
