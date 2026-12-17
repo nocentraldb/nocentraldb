@@ -8,9 +8,7 @@
 //! lies at `<space id>/<16 random bytes>.adding` until it is sealed, then
 //! takes its own name; a store removes a leftover one on its next open.
 //!
-//! The names are relative to the directory, so a store that is no
-//! directory, in memory or in a browser's private file system, keeps its
-//! files under the same names.
+//! The names are relative to the directory.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
