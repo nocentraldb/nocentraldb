@@ -2,9 +2,10 @@
 //! function that fetches an admission from its backend for the account's
 //! identity. When the relay refuses a genesis with `not_allowed`, the SDK
 //! calls it, presents the answer with `admit`, and pushes the genesis
-//! again, once. A function that fails, or a text that is no admission,
-//! leaves the genesis refused as before (pm, 2026-11-23, NOC-469; names by
-//! Carsten, 2026-11-23, NOC-493).
+//! again, once. A function that fails, a text that is no admission, or an
+//! admission the relay does not take leaves the genesis refused, and its
+//! refusal names which (pm, 2026-11-23, NOC-469; names by Carsten,
+//! 2026-11-23, NOC-493; NOC-984).
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -123,26 +124,63 @@ async fn an_admission_with_a_file_limit_admits_the_genesis_too() {
     assert_eq!(synced(&db).await.refused, 0);
 }
 
+/// An admission signed by a key the relay does not take.
+fn foreign(identity: &str) -> String {
+    let theirs = SigningKey::from_bytes(&[0x7b; 32]);
+    let ours = admission_key().verifying_key().to_bytes();
+    let signed = sign(identity);
+    assert_ne!(theirs.verifying_key().to_bytes(), ours);
+    let admission: Admission = signed.parse().unwrap();
+    Admission::sign(
+        &theirs,
+        admission.relay_id,
+        admission.identity,
+        admission.until,
+        admission.spaces,
+    )
+    .to_string()
+}
+
+/// The code of the genesis of `space` in its status, once the relay
+/// refused it.
+async fn genesis_code(space: &crate::Space) -> String {
+    eventually("the relay refused the genesis", || {
+        !space.status().current().refused.is_empty()
+    })
+    .await;
+    let status = space.status().current();
+    let genesis = status.refused.first().expect("a refused change");
+    genesis.code.clone()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_function_that_fails_or_answers_no_admission_leaves_the_genesis_refused() {
-    for answer in [
-        Err("the backend is down"),
-        Ok("ncdb-admit-1:AAAA"),
-        Ok("not one"),
-    ] {
+async fn each_admission_failure_shows_its_reason_on_the_refused_genesis() {
+    type Answer = fn(&str) -> Result<String, &'static str>;
+    let cases: [(Answer, &str); 4] = [
+        (|_| Err("the backend is down"), "admission_failed"),
+        (|_| Ok("ncdb-admit-1:AAAA".to_owned()), "admission_invalid"),
+        (|_| Ok("not one".to_owned()), "admission_invalid"),
+        (|identity| Ok(foreign(identity)), "admission_refused"),
+    ];
+    for (answer, code) in cases {
         let dir = TempDir::new();
         let url = format!("ws://{}", admitting(&dir).await);
         let db = open(&url, move |options| {
-            options.admission(move |_identity: String| async move { answer.map(str::to_owned) })
+            options.admission(move |identity: String| async move { answer(&identity) })
         })
         .await;
-        db.spaces().create().await.unwrap();
-        eventually("the relay refused the geneses", || {
-            let status = db.sync().current();
-            status.unconfirmed == 0 && status.refused > 0
-        })
-        .await;
+        let space = db.spaces().create().await.unwrap();
+        assert_eq!(genesis_code(&space).await, code);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_option_the_refused_genesis_keeps_not_allowed() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    let db = open(&url, |options| options).await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "not_allowed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -156,4 +194,233 @@ async fn without_the_option_a_refused_genesis_stays_refused() {
         status.unconfirmed == 0 && status.refused > 0
     })
     .await;
+}
+
+/// A title of 300 KiB: its change goes up through an upload.
+fn large_title() -> String {
+    "x".repeat(300 * 1024)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_space_whose_first_push_holds_an_uploaded_change_is_admitted_in_one_sync() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    let db = open(&url, |options| {
+        options.admission(|identity: String| async move { Ok::<_, Infallible>(sign(&identity)) })
+    })
+    .await;
+    let space = db.spaces().create().await.unwrap();
+    let big = large_title();
+    for i in 0..40 {
+        let title = if i % 7 == 3 {
+            big.clone()
+        } else {
+            format!("t{i}")
+        };
+        space
+            .write(|tx| {
+                tx.create(
+                    "tasks",
+                    [("title", crate::value::Value::from(title.as_str()))],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    let status = synced(&db).await;
+    assert_eq!(
+        status.refused, 0,
+        "the relay refused a change of the new space"
+    );
+}
+
+/// The app's backend: an admission for the account space alone on its
+/// first call, `then` on its second, for the app's space, and an admission
+/// for 10 spaces from its third on; and its count of calls.
+fn backend(
+    then: fn(&str) -> Result<String, &'static str>,
+) -> (
+    impl Fn(String) -> std::future::Ready<Result<String, &'static str>> + Send + Sync + 'static,
+    Arc<AtomicUsize>,
+) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let fetch = move |identity: String| {
+        let answer = match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(sign_for(&identity, 1)),
+            1 => then(&identity),
+            _ => Ok(sign_for(&identity, 10)),
+        };
+        std::future::ready(answer)
+    };
+    (fetch, calls)
+}
+
+/// Writes a task into `space`, so the space holds a change besides its
+/// genesis.
+async fn write_task(space: &crate::Space) {
+    space
+        .write(|tx| {
+            tx.create("tasks", [("title", crate::value::Value::from("first"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// Syncs `db` until the relay refused the genesis of a new space with
+/// `code`, connects again and checks that the space, with a change written
+/// before its first push, reaches the relay.
+async fn refused_then_admitted(db: &Db, calls: &AtomicUsize, code: &str) {
+    synced(db).await;
+    db.sync().pause().await;
+    let space = db.spaces().create().await.unwrap();
+    write_task(&space).await;
+    db.sync().resume().await;
+    assert_eq!(genesis_code(&space).await, code);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    db.sync().pause().await;
+    db.sync().resume().await;
+    let status = synced(db).await;
+    assert_eq!(status.refused, 0, "a change of the space stayed refused");
+    assert!(space.status().current().refused.is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_genesis_whose_admission_failed_goes_up_again_on_the_next_connection() {
+    type Answer = fn(&str) -> Result<String, &'static str>;
+    let cases: [(Answer, &str); 4] = [
+        (|_| Err("the backend is down"), "admission_failed"),
+        (|_| Ok("not one".to_owned()), "admission_invalid"),
+        (|identity| Ok(foreign(identity)), "admission_refused"),
+        // An admission the relay takes, whose one space is spent.
+        (|identity| Ok(sign_for(identity, 1)), "not_allowed"),
+    ];
+    for (then, code) in cases {
+        let dir = TempDir::new();
+        let url = format!("ws://{}", admitting(&dir).await);
+        let (fetch, calls) = backend(then);
+        let db = open(&url, move |options| options.admission(fetch)).await;
+        refused_then_admitted(&db, &calls, code).await;
+    }
+}
+
+/// An admission of `identity` for `spaces` spaces, for an hour.
+fn sign_for(identity: &str, spaces: u64) -> String {
+    let admission: Admission = sign(identity).parse().unwrap();
+    Admission::sign(
+        &admission_key(),
+        admission.relay_id,
+        admission.identity,
+        admission.until,
+        spaces,
+    )
+    .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_option_a_refused_genesis_stays_refused_on_the_next_connection() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    let db = open(&url, |options| options).await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+    db.sync().pause().await;
+    db.sync().resume().await;
+    eventually("connected again", || {
+        db.sync().current().connection == crate::sync::Connection::Connected
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+}
+
+/// The refusals of `space` in its status, by code.
+fn refusal_codes(space: &crate::Space) -> Vec<String> {
+    let status = space.status().current();
+    status.refused.iter().map(|r| r.code.clone()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_keeps_refusing_gets_only_the_genesis_and_one_call_per_connection() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", admitting(&dir).await);
+    // The backend admits the account space, then stays down.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let fetch = move |identity: String| {
+        std::future::ready(match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(sign_for(&identity, 1)),
+            _ => Err("the backend is down"),
+        })
+    };
+    let db = open(&url, move |options| options.admission(fetch)).await;
+    synced(&db).await;
+    db.sync().pause().await;
+    let space = db.spaces().create().await.unwrap();
+    write_task(&space).await;
+    db.sync().resume().await;
+    assert_eq!(genesis_code(&space).await, "admission_failed");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // A sustained connection: a later write calls the function no more,
+    // and nothing after the genesis goes up to be refused.
+    write_task(&space).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(refusal_codes(&space), ["admission_failed"]);
+
+    for connection in 3..5 {
+        db.sync().pause().await;
+        db.sync().resume().await;
+        eventually("the function was called again", || {
+            calls.load(Ordering::SeqCst) == connection
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(calls.load(Ordering::SeqCst), connection);
+        assert_eq!(refusal_codes(&space), ["admission_failed"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admit_the_relay_cannot_take_now_keeps_not_allowed() {
+    let relay = super::fake::FakeRelay::start(super::fake::Trouble::AdmitUnavailable).await;
+    let db = open(&relay.url(), |options| {
+        options.admission(|identity: String| async move { Ok::<_, Infallible>(sign(&identity)) })
+    })
+    .await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "not_allowed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_refused_for_another_reason_stays_refused_across_a_reconnect() {
+    let relay =
+        super::fake::FakeRelay::start(super::fake::Trouble::RejectPush("author_not_member")).await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let db = open(&relay.url(), move |options| {
+        options.admission(move |identity: String| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async move { Ok::<_, Infallible>(sign(&identity)) }
+        })
+    })
+    .await;
+    let space = db.spaces().create().await.unwrap();
+    assert_eq!(genesis_code(&space).await, "author_not_member");
+    let connections = relay.connections();
+    db.sync().pause().await;
+    db.sync().resume().await;
+    eventually("connected again", || relay.connections() > connections).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        refusal_codes(&space)
+            .iter()
+            .all(|c| c == "author_not_member")
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }

@@ -211,6 +211,15 @@ pub trait PairingStore: RelayStore {
         &self,
         now: u64,
     ) -> impl Future<Output = Result<Vec<Lapsed>, StoreError>> + Send;
+
+    /// Deletes every request and wait of the identity's mailbox that lapsed
+    /// at or before `now`, and returns them. It reads that mailbox only,
+    /// whatever the others hold.
+    fn sweep_mailbox(
+        &self,
+        identity: [u8; 32],
+        now: u64,
+    ) -> impl Future<Output = Result<Vec<Lapsed>, StoreError>> + Send;
 }
 
 /// Debug output shows ids, members, times and sizes: never sealed bytes or a

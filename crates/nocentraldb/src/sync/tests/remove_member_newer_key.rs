@@ -220,23 +220,41 @@ async fn a_device_only_the_relay_stopped_serving_waits_for_the_key_and_is_accoun
     assert_eq!(refused.code(), ErrorCode::AccountKeyNotTaken);
 }
 
+/// Moves the first refusal `db` recorded for removing `lost` to `ago`
+/// before now, as if that much time had passed since: the test drives
+/// the time the bound checks instead of waiting for it.
+fn first_refused_ago(db: &Db, lost: [u8; 32], ago: Duration) {
+    let mut inner = lock(&db.inner);
+    let first = inner
+        .removals_refused
+        .get_mut(&lost)
+        .expect("a first refusal recorded");
+    *first = crate::sync::time::Instant::now()
+        .checked_sub(ago)
+        .expect("the clock reaches that far back");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal_overdue() {
     let relay = LocalRelay::start().await;
     let r = renewed_by_tablet(&relay).await;
-    // No device hands the tablet key 2. The test counts 300 ms for the
-    // 2 minutes.
-    if let Some(sync) = lock(&r.tablet.inner).sync.as_mut() {
+    // No device hands the tablet key 2. The bound is the real 2 minutes;
+    // the test moves the first refusal back instead of waiting.
+    let bound = {
+        let mut inner = lock(&r.tablet.inner);
+        let sync = inner.sync.as_mut().unwrap();
         sync.account_key_wait = Duration::from_millis(50);
-        sync.removal_overdue = Duration::from_millis(300);
-    }
+        sync.removal_overdue
+    };
     let before = held(&r.tablet);
+    let lost = member_id(&r.phone);
     let account = r.tablet.account();
     let first = account
         .remove_member(member(&r.phone), &words())
         .await
         .unwrap_err();
     assert_eq!(first.code(), ErrorCode::AccountKeyNotTaken);
+    first_refused_ago(&r.tablet, lost, bound - Duration::from_secs(30));
     let again = account
         .remove_member(member(&r.phone), &words())
         .await
@@ -247,7 +265,7 @@ async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal
         "within the bound"
     );
 
-    tokio::time::sleep(Duration::from_millis(350)).await;
+    first_refused_ago(&r.tablet, lost, bound);
     let overdue = account
         .remove_member(member(&r.phone), &words())
         .await
@@ -256,7 +274,6 @@ async fn a_removal_still_not_done_two_minutes_after_the_first_refusal_is_removal
     assert_eq!(overdue.code(), ErrorCode::RemovalOverdue);
     assert_eq!(held(&r.tablet), before);
     assert_eq!(statement_numbers(&r.tablet), [2]);
-    let lost = member_id(&r.phone);
     let records = account::members(&lock(&r.tablet.inner)).unwrap();
     assert!(records.iter().any(|m| m.member == lost && !m.removed));
 }

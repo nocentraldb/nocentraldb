@@ -150,6 +150,8 @@ pub use choice::Choice;
 pub use date::{Date, Timestamp};
 pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
+#[cfg(target_arch = "wasm32")]
+pub use delete::{delete_browser_database, delete_browser_database_with};
 pub use inline_file::InlineFile;
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,

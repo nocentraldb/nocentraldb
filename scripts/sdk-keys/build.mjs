@@ -5,6 +5,8 @@
 // `wasm-runner` installs into target/tools. The browser's sync tests reach
 // the local relay server at RELAY_URL, which the module is built with, so it
 // also builds that server, target/sdk-keys/ncdb-relay, for the test to start.
+// The pairing test reaches the native device through PEER_URL (NOC-993),
+// which keys.e2e.test.mjs builds with scripts/sdk-browser/peer.mjs.
 //
 // Run as a script, it builds. The workflow browser-view.yml builds on the
 // runner this way and runs the test in Playwright's image, which has no
@@ -24,6 +26,20 @@ export const OUT = join(
 /** The local relay server, as the browser's sync tests reach it. */
 export const RELAY_URL = "ws://127.0.0.1:7711";
 export const RELAY = join(ROOT, "target", "sdk-keys", "ncdb-relay");
+/**
+ * The HTTP server in front of the native device of the pairing test
+ * (NOC-993), as the browser's pairing test reaches it.
+ */
+export const PEER_URL = "http://127.0.0.1:7712";
+/** The test lock, which the native device opens as the module does. */
+export const LOCK = join(
+  ROOT,
+  "crates",
+  "nocentraldb",
+  "tests",
+  "model",
+  "model.lock.json",
+);
 
 export const RUNNER = join(
   ROOT,
@@ -54,7 +70,11 @@ export const buildTests = () => {
     {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, NCDB_TEST_RELAY: RELAY_URL },
+      env: {
+        ...process.env,
+        NCDB_TEST_RELAY: RELAY_URL,
+        NCDB_TEST_PEER: PEER_URL,
+      },
       stdio: ["ignore", "pipe", "inherit"],
       maxBuffer: 1 << 28,
     },

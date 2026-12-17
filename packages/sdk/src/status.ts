@@ -19,7 +19,7 @@ export interface SpaceStatus {
   readonly newestModel?: number;
   /** The rejected changes, per reason, such as `badSignature`. */
   readonly rejected: Readonly<Record<string, number>>;
-  /** This member's changes in this space the relay refused, by change id and RFC 0007 code. */
+  /** This member's changes in this space the relay refused, by change id and RFC 0007 code. A new space's genesis whose admission failed gives the reason instead of `not_allowed`: `admission_failed` when the `admission` function throws, `admission_invalid` when its text is no admission, `admission_refused` when the relay does not take it (RFC 0015, "In the SDK"; NOC-984). */
   readonly refused: readonly {
     readonly change: string;
     readonly code: string;

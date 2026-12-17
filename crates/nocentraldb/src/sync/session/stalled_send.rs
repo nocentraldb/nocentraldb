@@ -56,6 +56,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
         uploads: Retries::default(),
         due: Instant::now(),
         mailbox: super::mailbox::Mailbox::default(),
+        not_admitted: Default::default(),
     };
     let start = Instant::now();
     let req = session.req();

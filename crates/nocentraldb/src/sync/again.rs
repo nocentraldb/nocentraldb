@@ -7,7 +7,10 @@
 //! against the change, and the relay may take it now: `unknown_space` and
 //! `not_member` once the relay names the space or its epoch changes
 //! (NOC-818), `unsupported_suite` on each new connection, which may reach
-//! an upgraded relay (NOC-844).
+//! an upgraded relay (NOC-844). And a new space's genesis the relay did
+//! not admit, while the app passed an admission function, on each new
+//! connection, and once it is admitted, the changes the relay refused for
+//! want of it (NOC-984).
 //!
 //! The sync state keeps each refused change and whether the fold has
 //! rejected it since the refusal. When a rejected one is folded again, its
@@ -114,6 +117,40 @@ const ABSENT: [&str; 2] = ["unknown_space", "not_member"];
 /// connection to the upgraded relay carries it (NOC-844).
 const UNKNOWN_SUITE: [&str; 1] = ["unsupported_suite"];
 
+/// The codes of a genesis the relay did not admit: `not_allowed`, which
+/// the relay sends only for a genesis (RFC 0007, "Who may create a
+/// space"), and the reasons the session records when its admission failed
+/// (`session::admission`).
+const NOT_ADMITTED: [&str; 4] = [
+    "not_allowed",
+    super::session::admission::FAILED,
+    super::session::admission::INVALID,
+    super::session::admission::REFUSED,
+];
+
+/// Forgets, on a new connection, the refusal of the genesis of `space`
+/// the relay did not admit, when the app passed an admission function:
+/// the genesis goes up again, which fetches an admission again (RFC 0015,
+/// "In the SDK"; pm, 2026-12-14, NOC-984). The space's changes after it
+/// wait until it is admitted ([`genesis_pushed`]). Once per connection, so
+/// a relay that keeps refusing makes no loop. Returns whether any was
+/// forgotten.
+pub(super) fn admission(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError> {
+    if inner.admission.is_none() {
+        return Ok(false);
+    }
+    let not_admitted = inner.view.log(space).is_some_and(|log| {
+        log.refused().any(|id| {
+            log.relay_refusal(id)
+                .is_some_and(|refusal| NOT_ADMITTED.contains(&refusal.0.as_str()))
+        })
+    });
+    if !not_admitted {
+        return Ok(false);
+    }
+    forget(inner, space, &NOT_ADMITTED)
+}
+
 /// Forgets the refusals of `space` whose code is in [`ABSENT`]: the relay
 /// holds the space with this member in it again, or its epoch changed.
 /// Returns whether any was forgotten.
@@ -157,4 +194,47 @@ fn forget(inner: &mut Inner, space: SpaceId, codes: &[&str]) -> Result<bool, Vie
     // Whatever was stored, sync reads the refusals again from the log.
     reload(inner, space);
     stored.map(|()| true)
+}
+
+/// What became of a push whose first change is `first`, for the push of
+/// the rest of the space.
+pub(super) enum Genesis {
+    /// `first` is not the space's genesis, or the relay refused it for
+    /// another reason, or the app passed no admission function: the push
+    /// goes on as before.
+    Other,
+    /// The relay did not admit the genesis, and the app passed an
+    /// admission function: nothing more of the space goes up on this
+    /// connection, so a relay that keeps refusing gets only the genesis.
+    NotAdmitted,
+    /// The relay took the genesis, and the changes it had refused with
+    /// `unknown_space` for want of it are unconfirmed again: the push reads
+    /// again.
+    Admitted,
+}
+
+/// What became of the push of `first`, the first change of a push of
+/// `space`, once its results are recorded (NOC-984).
+pub(super) fn genesis_pushed(
+    inner: &mut Inner,
+    space: SpaceId,
+    first: ChangeId,
+) -> Result<Genesis, ViewError> {
+    let genesis = inner
+        .spaces
+        .get(&space)
+        .and_then(|state| state.checks.resolved().genesis());
+    if genesis != Some(first) || inner.admission.is_none() {
+        return Ok(Genesis::Other);
+    }
+    let refusal = inner
+        .view
+        .log(space)
+        .and_then(|log| log.relay_refusal(first).map(|refusal| refusal.0.clone()));
+    Ok(match refusal {
+        Some(code) if NOT_ADMITTED.contains(&code.as_str()) => Genesis::NotAdmitted,
+        Some(_) => Genesis::Other,
+        None if forget(inner, space, &["unknown_space"])? => Genesis::Admitted,
+        None => Genesis::Other,
+    })
 }

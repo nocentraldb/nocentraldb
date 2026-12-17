@@ -45,7 +45,7 @@ test("RFC 0009 names the keystore entry and the database file", () => {
     "RFC 0009's Rust SDK has no bullet on where the database lives",
   );
   assert.match(where, /service `nocentraldb`/);
-  assert.match(where, /canonical absolute path of the database directory/);
+  assert.match(where, /the database directory.s canonical path as its account/);
   assert.match(where, /one SQLite file, `nocentraldb\.sqlite`/);
   // NOC-165: the reasons stand in the bullet, not in a decision S30 or S31.
   assert.match(where, /copied database then shares/);

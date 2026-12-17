@@ -406,7 +406,10 @@ where
                 self.answer(call, req, admitted.map(|()| wire::ok(req)))
                     .await
             }
-            Request::Ping { req } => self.send(call, wire::pong(req)).await,
+            Request::Ping { req } => {
+                self.send(call, wire::pong(req)).await;
+                self.sweep_followed(call).await;
+            }
             Request::Pairing(pairing) => self.pairing(call, member, pairing).await,
             // The relay keeps no file store yet (NOC-852): a request of
             // stored files reads as a message it does not know.

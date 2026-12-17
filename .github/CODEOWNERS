@@ -58,6 +58,7 @@
 /crates/ncdb-core/src/membership/person_key_wrap.rs @cabcookie
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/sealed_file.rs @cabcookie
+/crates/ncdb-core/src/file_reference.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
 /crates/ncdb-core/src/recovery/bip39-english.txt @cabcookie
 /crates/ncdb-core/src/fingerprint_words.rs @cabcookie
@@ -110,6 +111,7 @@
 /crates/ncdb-core/src/pairing.rs @cabcookie
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/sealed_file.rs @cabcookie
+/crates/ncdb-core/src/file_reference.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
 /crates/ncdb-relay-aws/src/lib.rs @cabcookie
 /crates/ncdb-relay-aws/src/keys.rs @cabcookie
@@ -122,6 +124,7 @@
 /crates/ncdb-relay-server/src/local.rs @cabcookie
 /crates/ncdb-relay-server/src/main.rs @cabcookie
 /crates/nocentraldb/src/browser/mod.rs @cabcookie
+/crates/nocentraldb/src/browser/open.rs @cabcookie
 /crates/nocentraldb/src/bridge/account.rs @cabcookie
 /crates/nocentraldb/src/bridge/erase.rs @cabcookie
 /crates/nocentraldb/src/bridge/erasures.rs @cabcookie

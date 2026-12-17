@@ -33,10 +33,13 @@ async fn a_lapsed_request_closes_for_the_followers_and_is_gone() {
     assert_eq!(until, 1_700_000_000_000 + 10 * 60 * 1000);
     assert_eq!(kind(&phone.recv().await), "pairing-request");
 
+    // The phone was listed among the followers before it read the open
+    // requests, so the request may reach it a second time, replayed
+    // (RFC 0019, "In the protocol"; NOC-807).
     NOW.store(until - 1, Ordering::SeqCst);
-    phone.quiet(200).await;
+    quiet_past(&mut phone, 200, &id).await;
     NOW.store(until, Ordering::SeqCst);
-    assert_closed(&phone.recv().await, &id, "lapsed");
+    assert_closed(&recv_past(&mut phone, &id).await, &id, "lapsed");
     assert_eq!(
         new.ask(&about("pairing-status", 2, &id)).await,
         error(Some(2), "unknown_request")

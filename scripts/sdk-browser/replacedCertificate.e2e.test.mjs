@@ -1,6 +1,7 @@
 // `members.add` refuses an invitation whose certificate a newer account
 // key statement replaced, when the adding database holds that statement
-// only in another space (RFC 0010, "Losing a device"; NOC-977). The
+// only in another space (RFC 0010, "Losing a device"; NOC-977), whether
+// the certificate carries a statement of its own or not (NOC-978). The
 // refusal is `invalidCertificate` with the replaced-key text.
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
@@ -90,7 +91,27 @@ const firstOpen = (at, name, words) =>
     { lock, name, words },
   );
 
-test("an add is refused when a newer statement replaced the certificate in another space only", async () => {
+/**
+ * The invitation `text` with its certificate's statement left out: the
+ * layout without one, which ends in a zero byte (RFC 0003, "Invitation").
+ * The certificate's signature does not cover the statement.
+ */
+const withoutStatement = (text) => {
+  const prefix = "ncdb-invite-1:";
+  const bytes = Buffer.from(text.slice(prefix.length), "base64url");
+  assert.equal(bytes.length, 267);
+  const plain = Buffer.concat([bytes.subarray(0, 162), Buffer.from([0])]);
+  return prefix + plain.toString("base64url");
+};
+
+/**
+ * Bob holds the newer statement only in the space he shares with Laila's
+ * laptop, and adds the phone her laptop replaced to his own space, with
+ * the phone's invitation passed through `offered`. Gives what the add
+ * gave: "added", or the refusal's code and message.
+ */
+const addReplaced = async (offered) => {
+  let added;
   const { page: laptop, errors } = await page();
   const { page: bob, errors: bobErrors } = await page();
   const { page: phone, errors: phoneErrors } = await page();
@@ -197,8 +218,10 @@ test("an add is refused when a newer statement replaced the certificate in anoth
     assert.equal(notice, "accountKeyRenewed");
 
     // Bob reads the task, so he holds the statement written before it, in
-    // the shared space only. He adds the phone to his own space.
-    const refused = await bob.evaluate(
+    // the shared space only. He adds the phone to his own space, with the
+    // fingerprint of the invitation he was given, so the account check
+    // passes and only the replaced key can refuse the add.
+    added = await bob.evaluate(
       async ({ shared, own, task, stale }) => {
         const { nc, db, model } = window;
         const space = await db.spaces.get(shared);
@@ -206,17 +229,16 @@ test("an add is refused when a newer statement replaced the certificate in anoth
           space.get(model.tasks, task),
         );
         const mine = await db.spaces.get(own);
-        return mine.members.add(nc.invitation(stale), { role: "writer" }).then(
-          () => "added",
-          (error) => ({ code: error.code, message: error.message }),
-        );
+        const invitation = nc.invitation(stale);
+        const fingerprint = await db.account.pairingFingerprint(invitation);
+        return mine.members
+          .add(invitation, { role: "writer", fingerprint })
+          .then(
+            () => "added",
+            (error) => ({ code: error.code, message: error.message }),
+          );
       },
-      { shared, own, task, stale: stale.text },
-    );
-    assert.equal(refused.code, "invalidCertificate");
-    assert.match(
-      refused.message,
-      /the invitation's certificate is under an account key its account replaced/,
+      { shared, own, task, stale: offered(stale.text) },
     );
   } finally {
     relay.stop();
@@ -224,4 +246,20 @@ test("an add is refused when a newer statement replaced the certificate in anoth
   assert.deepEqual(errors, []);
   assert.deepEqual(bobErrors, []);
   assert.deepEqual(phoneErrors, []);
+  return added;
+};
+
+const REPLACED =
+  /the invitation's certificate is under an account key its account replaced/;
+
+test("an add is refused when a newer statement replaced the certificate in another space only", async () => {
+  const refused = await addReplaced((text) => text);
+  assert.equal(refused.code, "invalidCertificate");
+  assert.match(refused.message, REPLACED);
+});
+
+test("an add is refused when a held statement replaced the key of a certificate without a statement", async () => {
+  const refused = await addReplaced(withoutStatement);
+  assert.equal(refused.code, "invalidCertificate");
+  assert.match(refused.message, REPLACED);
 });

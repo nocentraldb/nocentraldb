@@ -1,0 +1,7 @@
+# 2026-12-13 · NOC-927 · A device holds one pairing request or wait at a time, and `pairThroughRelay` adds the scanned device to the spaces only once the relay took the answer
+
+- Decided by: pm, 2026-12-13, on NOC-942, under the owner's standard of 2026-12-13-NOC-934-pairing-is-as-simple-for-the-user-as-possible-and-very-secure-like-a-device-code-flow.md (as simple for the user and as secure as Face ID)
+- Why: The first half keeps NOC-733's rule, which applies NOC-744's rule for requests to waits: the relay refuses a second one with `rate_limited`, which the SDK reports as `notAllowed`, so the app sees the same code, only before anything reaches the relay. The second half reverses NOC-733's order (pair, then send): a code scanned by mistake made a stranger's device a member of every space the account administers. Sending the answer first lets the relay's existing check, that the member waits for this account, stop that, with no new message.
+- Instead of: letting a wait reach the relay while a request or wait is open; adding first and sending after, which keeps the stranger's device in the spaces; asking the relay first with a new message, which changes the wire format and still leaves a member added when the wait lapses in between.
+- Topics: sdk, pairing, rfc-0019, rfc-0010
+- Supersedes: 2026-12-04-NOC-733-a-device-holds-one-pairing-request-or-wait-at-a-time-and-pair-through-relay-keeps-the-member-added-when-the-wait-is-gone.md
