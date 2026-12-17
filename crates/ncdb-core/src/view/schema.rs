@@ -11,7 +11,9 @@
 //! an ad-hoc space came from (`super::ad_hoc`), nor `pending_moves`: the
 //! moves whose second change this device has still to write
 //! (`super::pending_moves`), nor `person_key_records`: the person-key
-//! records whose keys this device holds (`super::person_key_records`).
+//! records whose keys this device holds (`super::person_key_records`),
+//! nor `stored_files`: the stored files this device holds
+//! (`super::stored_files`).
 
 use crate::plugins::Registry;
 use std::collections::BTreeMap;
@@ -95,6 +97,14 @@ CREATE TABLE IF NOT EXISTS person_key_records (
     signature BLOB NOT NULL,
     waiting INTEGER NOT NULL,
     PRIMARY KEY (space_id, person_key_id, generation, writer)
+) STRICT;
+CREATE TABLE IF NOT EXISTS stored_files (
+    space_id BLOB NOT NULL,
+    file_id BLOB NOT NULL,
+    sealed_size INTEGER NOT NULL,
+    committed INTEGER NOT NULL DEFAULT 0,
+    last_opened INTEGER,
+    PRIMARY KEY (space_id, file_id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS objects (
     space_id BLOB NOT NULL,
