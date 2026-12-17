@@ -54,6 +54,8 @@ mod rich_text_fold;
 mod rich_text_lease;
 mod schema;
 mod shreds_held;
+mod stored_files;
+pub use stored_files::StoredFileRecord;
 mod state;
 mod stored_lock;
 mod through;
