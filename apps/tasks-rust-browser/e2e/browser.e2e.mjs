@@ -7,9 +7,9 @@
 // first through the relay's pairing mailbox (RFC 0019) and sees the first
 // context's change.
 //
-// The database is in memory: an app's crate cannot open one on OPFS, since
-// `OpenOptions::browser` is crate-internal (RFC 0009: "the Rust SDK opens
-// no browser database"; NOC-274, point 1).
+// Each context's database lives on OPFS, opened with
+// `OpenOptions::browser` (NOC-891); opfs.e2e.mjs tests what that keeps
+// across a reload, and the one-tab limit.
 //
 // The relay lets the first context's account create spaces. That account is
 // drawn when the context opens, so the test reads its invitation, then

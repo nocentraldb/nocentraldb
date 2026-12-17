@@ -44,6 +44,11 @@ export const REPO_DOCS = [
     label: "Bursts of writes",
   },
   {
+    file: "rich-text.md",
+    slug: "docs/guides/rich-text",
+    label: "Rich text for editors and agents",
+  },
+  {
     file: "spaces-and-invitations.md",
     slug: "docs/guides/spaces-and-invitations",
     label: "Spaces and invitations",

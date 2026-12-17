@@ -224,6 +224,19 @@ fn a_browser_name_together_with_another_place_is_refused() {
     assert_eq!(refused.code(), ErrorCode::InvalidValue);
 }
 
+#[test]
+fn a_browser_delete_with_a_key_file_is_refused() {
+    use crate::{DeleteDatabase, delete_browser_database_with};
+    let options = DeleteDatabase {
+        key_file: Some("keys".into()),
+        ..DeleteDatabase::default()
+    };
+    let Err(refused) = now_ready(delete_browser_database_with("default", options)) else {
+        panic!("a browser delete with a key file went ahead");
+    };
+    assert_eq!(refused.code(), ErrorCode::InvalidValue);
+}
+
 /// The result of a future that does not wait, as an open refused before
 /// anything opens.
 fn now_ready<F: std::future::Future>(future: F) -> F::Output {
@@ -328,3 +341,7 @@ mod relay_bound;
 /// Deleting a closed database (NOC-531).
 #[path = "delete_tests.rs"]
 mod delete_tests;
+
+/// Pairing with one scan through the relay with a native device (NOC-993).
+#[path = "pairing_tests.rs"]
+mod pairing;

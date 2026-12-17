@@ -123,6 +123,10 @@ pub struct View {
     /// that other connections to its file committed (NOC-913); none
     /// before the first read.
     answers_seen_at: Option<i64>,
+    /// The relay epoch the view's relay positions belong to, as the view
+    /// last read or kept it. When another connection keeps a new one, it
+    /// forgot every position first (NOC-915).
+    epoch_seen: Option<[u8; 16]>,
 }
 
 impl fmt::Debug for View {
@@ -334,7 +338,7 @@ impl View {
         crate::open_marks::mark("view.load");
         tx.commit()?;
         crate::open_marks::mark("view.commit");
-        Ok(View {
+        let mut view = View {
             conn,
             model: serving,
             logs,
@@ -345,7 +349,12 @@ impl View {
             kept: kept::Kept::default(),
             unconfirmed_after: BTreeMap::new(),
             answers_seen_at: None,
-        })
+            epoch_seen: None,
+        };
+        // An epoch the view cannot read is a corrupt file that the sync
+        // reports when it reads the epoch; the view opens all the same.
+        view.epoch_seen = view.relay_epoch().ok().flatten();
+        Ok(view)
     }
 
     /// The model the view folds by: during a rebuild, the one its tables

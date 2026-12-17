@@ -30,6 +30,8 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-core/src/mailbox/seal.rs",
   "crates/ncdb-core/src/pairing.rs",
   "crates/ncdb-core/src/personal.rs",
+  "crates/ncdb-core/src/sealed_file.rs",
+  "crates/ncdb-core/src/file_reference.rs",
   "crates/ncdb-core/src/recovery.rs",
   // The relay's AWS backend, its Lambda function and its server.
   "crates/ncdb-relay-aws/src/lib.rs",
@@ -44,6 +46,7 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay-server/src/main.rs",
   // The Rust SDK.
   "crates/nocentraldb/src/browser/mod.rs",
+  "crates/nocentraldb/src/browser/open.rs",
   "crates/nocentraldb/src/bridge/account.rs",
   "crates/nocentraldb/src/bridge/erase.rs",
   "crates/nocentraldb/src/bridge/erasures.rs",

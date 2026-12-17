@@ -232,3 +232,51 @@ test("a removed or added line that looks like a diff header is a changed line", 
   assert.equal(ddl.status, 1, ddl.out);
   assert.match(ddl.out, /view\/accounts\.rs: a line of SQL DDL/);
 });
+
+const LIST = "scripts/lib/format-files.mjs";
+const NEW = "crates/ncdb-core/src/stored_file/sealed.rs";
+
+test("an entry the pull request adds to the format list counts with main's list (NOC-959)", () => {
+  const base = { [LIST]: "export const FORMAT_FILES = [\n];\n" };
+  const head = {
+    [LIST]: `export const FORMAT_FILES = [\n  "${NEW}",\n  "crates/ncdb-core/src/stored_files/",\n];\n`,
+    [NEW]: "pub const FORMAT: u8 = 1;\n",
+  };
+  const without = pr(base, head);
+  assert.equal(without.status, 1, without.out);
+  assert.match(
+    without.out,
+    /scripts\/lib\/format-files\.mjs: adds crates\/ncdb-core\/src\/stored_file\/sealed\.rs to the format list/,
+  );
+  assert.match(
+    without.out,
+    /stored_file\/sealed\.rs: a file that defines a format/,
+  );
+  assert.equal(pr(base, head, "format").status, 0);
+  // A directory entry covers the files under it.
+  const dir = pr(
+    { [LIST]: "[\n];\n" },
+    { [LIST]: '[\n  "crates/x/",\n];\n', "crates/x/a.rs": "a\n" },
+    "format",
+  );
+  assert.match(dir.out, /crates\/x\/a\.rs: a file that defines a format/);
+});
+
+test("an entry the pull request removes from the format list still counts (NOC-959)", () => {
+  const head = {
+    [LIST]: "export const FORMAT_FILES = [\n];\n",
+    [SCHEMA]: "b\n",
+  };
+  const out = pr(
+    {
+      [LIST]: `export const FORMAT_FILES = [\n  "${SCHEMA}",\n];\n`,
+      [SCHEMA]: "a\n",
+    },
+    head,
+  );
+  assert.equal(out.status, 1, out.out);
+  assert.match(out.out, /sqlite\/schema\.rs: a file that defines a format/);
+  // Removing an entry alone, with no format file changed, adds nothing.
+  const removed = pr({ [LIST]: `[\n  "${NEW}",\n];\n` }, { [LIST]: "[\n];\n" });
+  assert.equal(removed.status, 0, removed.out);
+});

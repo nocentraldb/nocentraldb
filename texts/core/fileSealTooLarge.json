@@ -1,0 +1,6 @@
+{
+  "id": "core.fileSealTooLarge",
+  "kind": "core",
+  "text": "a stored file holds at most 1 GiB",
+  "when": "The core's reason when it is asked to seal a stored file above 1 GiB (sealed_file::seal). Not shown to a developer today: the SDK refuses such a file with fileTooLarge before it calls the core."
+}
