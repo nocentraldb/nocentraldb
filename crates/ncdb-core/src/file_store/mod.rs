@@ -65,6 +65,10 @@ pub enum StoreError {
     Io(io::Error),
     /// Recording the file in the view failed.
     View(view::Error),
+    /// A file being added got more or fewer bytes than its size.
+    Length,
+    /// A file to add is above 1 GiB.
+    TooLarge,
 }
 
 impl fmt::Display for StoreError {
@@ -74,6 +78,8 @@ impl fmt::Display for StoreError {
             StoreError::NotLocal => f.write_str(texts::FILE_NOT_LOCAL),
             StoreError::Io(error) => error.fmt(f),
             StoreError::View(error) => error.fmt(f),
+            StoreError::Length => f.write_str(""),
+            StoreError::TooLarge => f.write_str(""),
         }
     }
 }
@@ -113,8 +119,13 @@ pub struct StoreDownload {
 
 impl<S: Storage> FileStore<S> {
     /// A store over `storage`.
-    pub fn new(storage: S) -> FileStore<S> {
-        FileStore { storage }
+    pub fn new(storage: S) -> Result<FileStore<S>, StoreError> {
+        Ok(FileStore { storage })
+    }
+
+    /// Begins adding a file of `size` bytes to `space`.
+    pub fn add(&mut self, _space: SpaceId, _size: u64) -> Result<StoreAdd, StoreError> {
+        Ok(StoreAdd)
     }
 
     /// Its storage.
@@ -250,6 +261,29 @@ impl<S: Storage> FileStore<S> {
         let read = self.storage.read(&name, start, &mut part)?;
         part.truncate(read);
         Ok(part)
+    }
+}
+
+/// A file being added to the store.
+pub struct StoreAdd;
+
+impl StoreAdd {
+    /// Seals the next bytes of the file into the store.
+    pub fn push<S: Storage>(
+        &mut self,
+        _store: &mut FileStore<S>,
+        _bytes: &[u8],
+    ) -> Result<(), StoreError> {
+        Ok(())
+    }
+
+    /// Ends the add, and gives the file's id and key.
+    pub fn finish<S: Storage>(
+        self,
+        _store: &mut FileStore<S>,
+        _view: &mut View,
+    ) -> Result<(FileId, crate::keys::FileKey), StoreError> {
+        Err(StoreError::NotLocal)
     }
 }
 

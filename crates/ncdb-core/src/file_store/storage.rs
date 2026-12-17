@@ -22,6 +22,8 @@ pub trait Storage {
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()>;
     /// Removes `name`; a name that does not exist is no error.
     fn remove(&mut self, name: &str) -> io::Result<()>;
+    /// Every name it holds.
+    fn list(&self) -> io::Result<Vec<String>>;
 }
 
 /// A store in memory.
@@ -37,6 +39,11 @@ impl MemoryStorage {
     /// The bytes under `name`, to change.
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Vec<u8>> {
         self.0.get_mut(name)
+    }
+
+    /// Every name it holds, in order.
+    pub fn names(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Whether it holds nothing.
@@ -81,6 +88,10 @@ impl Storage for MemoryStorage {
     fn remove(&mut self, name: &str) -> io::Result<()> {
         self.0.remove(name);
         Ok(())
+    }
+
+    fn list(&self) -> io::Result<Vec<String>> {
+        Ok(Vec::new())
     }
 }
 
@@ -150,5 +161,9 @@ impl Storage for DirectoryStorage {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
+    }
+
+    fn list(&self) -> io::Result<Vec<String>> {
+        Ok(Vec::new())
     }
 }

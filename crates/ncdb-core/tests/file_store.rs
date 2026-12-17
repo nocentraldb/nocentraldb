@@ -67,7 +67,7 @@ fn a_download_lands_under_its_name_only_once_it_verified_and_is_recorded() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     let (file, sealed, reference) = sealed(2 * CHUNK + 9);
     assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Absent);
 
@@ -112,7 +112,7 @@ fn a_broken_download_resumes_from_what_its_part_holds() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     let (file, sealed, reference) = sealed(3 * CHUNK);
     let cut = sealed_file::HEADER_LEN + CHUNK + 40 + 500;
     let mut first = store.download(SPACE, &reference).unwrap();
@@ -120,7 +120,7 @@ fn a_broken_download_resumes_from_what_its_part_holds() {
     drop(first);
 
     // The app restarts: a new download picks up what the store kept.
-    let mut store = FileStore::new(store.into_storage());
+    let mut store = FileStore::new(store.into_storage()).unwrap();
     let mut resumed = store.download(SPACE, &reference).unwrap();
     let from = resumed.resume_from() as usize;
     assert_eq!(from, sealed_file::HEADER_LEN + CHUNK + 40);
@@ -134,7 +134,7 @@ fn a_damaged_download_leaves_nothing_behind() {
     let db = MemDb::new();
     let _keep = db.connect();
     let view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     let (_, sealed, reference) = sealed(2 * CHUNK);
     let mut bytes = sealed.bytes.clone();
     bytes[sealed_file::HEADER_LEN + CHUNK + 40 + 7] ^= 1;
@@ -154,7 +154,7 @@ fn chunks_that_verify_under_another_id_leave_nothing_behind() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     let (_, sealed, mut reference) = sealed(CHUNK + 1);
     reference.id = sealed_file::FileId([7; 32]);
     let mut download = store.download(SPACE, &reference).unwrap();
@@ -173,7 +173,7 @@ fn opening_a_file_notes_the_last_opening_and_a_changed_byte_is_damage() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     let (_, sealed, reference) = sealed(CHUNK + 1);
     let mut download = store.download(SPACE, &reference).unwrap();
     download.push(&mut store, &sealed.bytes).unwrap();
@@ -201,7 +201,7 @@ fn opening_a_file_the_store_does_not_hold_is_not_local() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let store = FileStore::new(MemoryStorage::default());
+    let store = FileStore::new(MemoryStorage::default()).unwrap();
     let (_, _, reference) = sealed(10);
     assert!(matches!(
         read(&store, &mut view, &reference),
@@ -214,7 +214,7 @@ fn an_upload_reads_its_parts_from_the_store_and_they_hash_to_the_id() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = view(&db);
-    let mut store = FileStore::new(MemoryStorage::default());
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
     // Above one part of 8 MiB.
     let (_, sealed, reference) = sealed(sealed_file::PART + 1000);
     let mut download = store.download(SPACE, &reference).unwrap();
@@ -228,4 +228,105 @@ fn an_upload_reads_its_parts_from_the_store_and_they_hash_to_the_id() {
     let second = store.read_part(SPACE, reference.id, 1).unwrap();
     assert_eq!(first.len(), sealed_file::PART);
     assert_eq!([first, second].concat(), sealed.bytes);
+}
+
+/// Adds `file` to `store` in pieces of `piece` bytes.
+fn add(
+    store: &mut FileStore<MemoryStorage>,
+    view: &mut View,
+    file: &[u8],
+    piece: usize,
+) -> Result<(sealed_file::FileId, FileKey), StoreError> {
+    let mut adding = store.add(SPACE, file.len() as u64)?;
+    for piece in file.chunks(piece) {
+        adding.push(store, piece)?;
+    }
+    adding.finish(store, view)
+}
+
+#[test]
+fn an_added_file_is_sealed_as_it_is_read_and_recorded_uncommitted() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
+    let file = file(3 * CHUNK + 5);
+    let mut adding = store.add(SPACE, file.len() as u64).unwrap();
+    adding.push(&mut store, &file[..CHUNK + 3]).unwrap();
+    assert!(
+        store
+            .storage()
+            .names()
+            .iter()
+            .all(|name| layout::is_adding(name))
+    );
+    adding.push(&mut store, &file[CHUNK + 3..]).unwrap();
+    let (id, key) = adding.finish(&mut store, &mut view).unwrap();
+
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+    assert_eq!(store.storage().names(), vec![layout::file(SPACE, id)]);
+    let sealed = store.storage().get(&layout::file(SPACE, id)).unwrap();
+    let opened = sealed_file::open(&key, id, file.len() as u64, sealed).unwrap();
+    assert_eq!(*opened, file);
+    let record = view.stored_file(SPACE, id).unwrap().unwrap();
+    assert_eq!(record.sealed_size, sealed.len() as u64);
+    assert!(!record.committed, "the relay has not seen it yet");
+    assert_eq!(view.uncommitted_stored_files().unwrap(), vec![(SPACE, id)]);
+}
+
+#[test]
+fn an_empty_file_can_be_added() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
+    let (id, key) = add(&mut store, &mut view, &[], 1).unwrap();
+    let sealed = store.storage().get(&layout::file(SPACE, id)).unwrap();
+    assert!(sealed_file::open(&key, id, 0, sealed).unwrap().is_empty());
+}
+
+#[test]
+fn an_add_given_more_or_fewer_bytes_than_its_size_leaves_nothing() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
+    let mut adding = store.add(SPACE, 10).unwrap();
+    let error = adding.push(&mut store, &file(11)).err();
+    assert!(matches!(error, Some(StoreError::Length)), "{error:?}");
+    assert!(store.storage().is_empty());
+
+    let mut adding = store.add(SPACE, 10).unwrap();
+    adding.push(&mut store, &file(9)).unwrap();
+    let error = adding.finish(&mut store, &mut view).err();
+    assert!(matches!(error, Some(StoreError::Length)), "{error:?}");
+    assert!(store.storage().is_empty());
+    assert_eq!(view.uncommitted_stored_files().unwrap(), vec![]);
+}
+
+#[test]
+fn a_file_above_one_gib_is_refused_before_anything_is_stored() {
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
+    let error = store.add(SPACE, sealed_file::LARGEST + 1).err();
+    assert!(matches!(error, Some(StoreError::TooLarge)), "{error:?}");
+    assert!(store.storage().is_empty());
+}
+
+#[test]
+fn opening_the_store_again_removes_a_leftover_add_and_keeps_a_download() {
+    let mut store = FileStore::new(MemoryStorage::default()).unwrap();
+    let mut adding = store.add(SPACE, 3 * CHUNK as u64).unwrap();
+    adding.push(&mut store, &file(CHUNK)).unwrap();
+    drop(adding);
+    let (_, sealed, reference) = sealed(2 * CHUNK);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes[..CHUNK]).unwrap();
+    drop(download);
+    assert_eq!(store.storage().names().len(), 2);
+
+    let store = FileStore::new(store.into_storage()).unwrap();
+    assert_eq!(
+        store.storage().names(),
+        vec![layout::part(SPACE, reference.id)]
+    );
 }

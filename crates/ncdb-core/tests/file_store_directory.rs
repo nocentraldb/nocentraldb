@@ -36,7 +36,7 @@ fn a_download_lands_beside_the_database_and_outlives_its_store() {
         name: None,
     };
 
-    let mut store = FileStore::new(DirectoryStorage::new(directory.clone()));
+    let mut store = FileStore::new(DirectoryStorage::new(directory.clone())).unwrap();
     let mut download = store.download(SPACE, &reference).unwrap();
     download.push(&mut store, &sealed.bytes[..1000]).unwrap();
     assert!(directory.join(layout::part(SPACE, reference.id)).exists());
@@ -46,7 +46,7 @@ fn a_download_lands_beside_the_database_and_outlives_its_store() {
     assert_eq!(std::fs::read(&path).unwrap(), sealed.bytes);
     assert!(!directory.join(layout::part(SPACE, reference.id)).exists());
 
-    let store = FileStore::new(DirectoryStorage::new(directory.clone()));
+    let store = FileStore::new(DirectoryStorage::new(directory.clone())).unwrap();
     assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Here);
     let mut opened = Vec::new();
     store
@@ -55,5 +55,26 @@ fn a_download_lands_beside_the_database_and_outlives_its_store() {
         })
         .unwrap();
     assert_eq!(opened, file);
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn a_leftover_add_in_the_directory_is_removed_on_the_next_open() {
+    let db = TempDb::new("file-store-sweep");
+    let directory = layout::directory(&db.0);
+    let _ = std::fs::remove_dir_all(&directory);
+    let mut store = FileStore::new(DirectoryStorage::new(directory.clone())).unwrap();
+    let mut adding = store.add(SPACE, 200_000).unwrap();
+    adding.push(&mut store, &[7; 100_000]).unwrap();
+    drop(adding);
+    let space_dir = directory
+        .join(layout::file(SPACE, ncdb_core::sealed_file::FileId([0; 32])))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(std::fs::read_dir(&space_dir).unwrap().count(), 1);
+
+    let _store = FileStore::new(DirectoryStorage::new(directory.clone())).unwrap();
+    assert_eq!(std::fs::read_dir(&space_dir).unwrap().count(), 0);
     std::fs::remove_dir_all(&directory).unwrap();
 }
