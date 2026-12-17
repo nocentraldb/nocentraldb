@@ -8,7 +8,7 @@ It builds on the pairing mailbox of [RFC 0019](0019-pairing-through-the-relay.md
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0023 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft. It adds messages to the relay protocol, an item to the relay's storage, a seal to RFC 0003's formats and calls to both SDKs, which GENESIS.md reserves for the owner. The owner decided on 2026-12-13 where the invitation travels, how its place is named, the seal, the limits, who receives it, the check before the add, the public names and the wire names, under one condition: an invitation never gives the app's backend or a compromised relay access to a space's content ([History](#history)). That reverses a decided line of RFC 0009, that invitations do not travel through a mailbox at the relay. The rules the drops share with RFC 0019's pairing requests, the delivery's layout, a drop's life, the error codes, the messages' keys and what the SDK calls return are still open; [Questions for the owner](#questions-for-the-owner) lists them, Q12 to Q18, and the text below describes their recommended answers.
+**Status.** Draft. It adds messages to the relay protocol, an item to the relay's storage, a seal to RFC 0003's formats and calls to both SDKs, which GENESIS.md reserves for the owner. The owner set one condition on 2026-12-13: an invitation never gives the app's backend or a compromised relay access to a space's content. Under it, pm decided every choice this RFC makes on 2026-12-13 and 2026-12-17, and the owner decided on 2026-12-17 that `accept` checks the directory's fingerprint for now and that the RFC names an opt-in check of fingerprint words from the start ([History](#history)). That reverses a decided line of RFC 0009, that invitations do not travel through a mailbox at the relay. The owner reviews this text before it merges.
 
 **At 0.1.** Not built. No release carries an invitation through the relay: the app carries it to an admin, or its backend's directory holds it ([RFC 0015, "Inviting someone"](0015-relay-admission.md#inviting-someone)). The [follow-up tickets](#follow-up-tickets) build it once the owner decides.
 
@@ -24,7 +24,7 @@ It builds on the pairing mailbox of [RFC 0019](0019-pairing-through-the-relay.md
 | How is the delivery sealed? | With HPKE to the account's mailbox key of RFC 0019, which the invited device checks against the identity first. The seal binds the drop's id. |
 | How long does a drop live? | Until a time the app chooses, at most 14 days. It takes one delivery. |
 | Who receives deliveries? | A device of the inviting account that shows its certificate to the relay, as a device that follows the pairing mailbox does. Agents do not. |
-| What does the person check? | The delivered invitation's account fingerprint against the one the app's directory reports for the invited person. The SDK adds from a delivery only with that fingerprint, and returns the directory's notice. |
+| What does the person check? | The delivered invitation's account fingerprint against the one the app's directory reports for the invited person. The SDK adds from a delivery only with that fingerprint, and returns the directory's notice. Where the app switches it on, the person also checks at least 3 of the invited account's fingerprint words. |
 | What does the relay see? | That an account opened a drop, when, and until when; which member delivered to it, from which address, and when. Not the invitation, not the scope, not the role. |
 | What limits abuse? | Only who holds the drop's id can deliver, a drop takes one delivery, an account holds at most 64 open drops, deliveries have one size, and the fingerprint check refuses an invitation of another account. |
 
@@ -70,6 +70,7 @@ db.invitations.delivered().subscribe((deliveries) => {
 });
 const fingerprint = await app.backend.fingerprintOf(email);   // what the directory reports
 const { added, notices } = await chosen.accept({ spaces, role, fingerprint });
+// with the opt-in check of fingerprint words, also: words: [{ position, word }, …]
 // or: await chosen.decline();
 ```
 
@@ -85,7 +86,7 @@ Only the first device of the invited person that opens the link delivers. Its la
 
 A device of the inviting account opens a drop with its member certificate, the account key statement it carries and the mailbox record, which the relay checks exactly as it checks a device that follows the pairing mailbox ([RFC 0019, "Who reads and who posts"](0019-pairing-through-the-relay.md#who-reads-and-who-posts)): the certificate's member id is the connection's, its kind is a device, the statement verifies under the identity and the certificate under the account key, the statement's number is no lower than the highest the relay has seen for the identity, and the record's statement is the certificate's. The relay stores the record as RFC 0019 does, so that an invited device can fetch it.
 
-The device draws the **drop id**, 16 random bytes, and gives it with a time `until`. The relay records the drop under the identity and the id, and refuses a drop whose id the identity already holds, or an `until` more than 14 days ahead, with the code Q18 names, and a 65th open drop of the identity with `rate_limited` and the time until the oldest one lapses. The drop id is the only thing that lets a stranger deliver, so it is drawn, not derived, and travels only in the app's link.
+The device draws the **drop id**, 16 random bytes, and gives it with a time `until`. The relay records the drop under the identity and the id, and refuses a drop whose id the identity already holds, or an `until` more than 14 days ahead, with `invalid_drop`, and a 65th open drop of the identity with `rate_limited` and the time until the oldest one lapses. The drop id is the only thing that lets a stranger deliver, so it is drawn, not derived, and travels only in the app's link.
 
 The relay keeps drops only for an account it already serves ([RFC 0015, "How the relay takes it"](0015-relay-admission.md#how-the-relay-takes-it)), as it keeps mailboxes.
 
@@ -121,7 +122,9 @@ The drop proves nothing about who delivered. Its id travels in an e-mail, so the
 
 So `accept` adds only with a fingerprint: the fingerprint of the account the app's directory reports for the invited person, as RFC 0015 lets an app pass it ([RFC 0015, "Inviting someone"](0015-relay-admission.md#inviting-someone)). The SDK compares it with the account fingerprint of the delivered invitation, and refuses with `invalidValue` when they differ, for a new account and a known one alike; `members.add` asks for a fingerprint only for an account new to the database ([RFC 0009, "Invitations and members"](0009-sdk-api.md#invitations-and-members)). For an account new to the database, `accept` returns the directory's notice, which says that the app's directory vouched for the account (NOC-472). The app offers the screen where people compare fingerprints later, as RFC 0015 says.
 
-The check moves trust to the app's backend, not away from it: a backend that reports a fingerprint of its own and delivers its own invitation adds a reader nobody chose, as with the directory today. An app whose people compare fingerprints passes the one they compared.
+The directory's fingerprint moves trust to the app's backend, not away from it: a backend that reports a fingerprint of its own and delivers its own invitation adds a reader nobody chose, as with the directory today. With this check alone, an invitation keeps the backend away from a space's content only while the backend is honest. An app whose people compare fingerprints passes the one they compared.
+
+**Checking fingerprint words.** An app can switch on a second check that does not rest on the backend. The invited person's device shows its account's fingerprint words, `db.account.fingerprintWords()` ([RFC 0009, "Accounts and devices"](0009-sdk-api.md#accounts-and-devices)), and the person who invites reads at least 3 of them through any channel they trust, such as a call, before the account becomes a member. The app passes them to `accept` as `words`, each a `{ position, word }` as `db.account.fingerprintWordsMatch` takes them, at positions it picks at random at the moment it checks, never fixed or reused ones. The SDK adds only when every word matches the delivered invitation's account fingerprint words, ignoring letter case and the spacing around a word. So an invitation of another account than the one whose words the person read adds nobody, whatever the directory reports. As with the two words of pairing, a few words check only part of the fingerprint; the whole fingerprint compared on both screens is the full check. The check runs on the inviting device and nothing of it travels, so switching it on changes no format.
 
 ## In the protocol
 
@@ -155,7 +158,7 @@ relay → other devices     drop-closed           {drop id, reason: "closed"}
 - **`deliver-invitation`** is refused with `unknown_mailbox` when the relay holds no record for the identity, and with `unknown_request` when the identity holds no open drop of that id, or the drop already holds a delivery. The relay does not tell these apart for a stranger, so a delivering member cannot probe which drops exist.
 - **`follow-deliveries`** lasts as long as its connection, or until `unfollow-deliveries`, and replays every open drop that holds a delivery, as `follow-mailbox` replays requests. The same delivery may arrive twice, live and replayed; a client keys it by its drop id.
 - **`drop-closed`** gives `"closed"` when a device of the account closed it, after an add or a decline, and `"lapsed"` when its `until` passed.
-- **Error codes.** `not_allowed`, `malformed`, `rate_limited`, `unknown_mailbox` and `unknown_request` keep their meaning, for a certificate that does not pass, bytes of the wrong shape or length, the 65th open drop, a missing record, and a drop that is not open. A repeated drop id and an `until` past 14 days get the code Q18 names.
+- **Error codes.** `not_allowed`, `malformed`, `rate_limited`, `unknown_mailbox` and `unknown_request` keep their meaning, for a certificate that does not pass, bytes of the wrong shape or length, the 65th open drop, a missing record, and a drop that is not open. A repeated drop id and an `until` past 14 days get a new code, `invalid_drop`, which the SDK reports as `invalidValue`: the client draws a new id or a shorter `until` and tries again, and `malformed` keeps meaning a bug.
 
 ## In the backend
 
@@ -167,7 +170,7 @@ Both SDKs gain a handle `db.invitations`:
 
 - **`openDrop({ until })`**, on a device of the account, opens a drop and returns `{ identity, id, until }`, the identity and the id as hexadecimal text for the app's link. `until` defaults to 7 days, and more than 14 fails with `invalidValue` before anything reaches the relay.
 - **`deliver({ identity, drop })`**, on any database with an account, fetches and checks the mailbox record, seals the database's own invitation and delivers it. It fails with `invalidValue` for an identity or drop id of the wrong form, `invalidCertificate` for a record that does not verify, `unknownMailbox` when the relay holds no record, and `invitationExpired` when the drop is not open.
-- **`delivered()`**, on a device of the account, returns a report whose `current()` gives the open deliveries and whose `subscribe(listener)` follows them, as `pairingRequests()` does. Each gives its `drop` id, the `invitation`, its account `fingerprint`, `deliveredAt`, `until`, `accept({ spaces, role, fingerprint })` and `decline()`. `accept` refuses a fingerprint that is not the invitation's with `invalidValue`, adds the member to each space as `members.add` does, returns `{ added, notices }` and closes the drop; `decline` closes it without an add.
+- **`delivered()`**, on a device of the account, returns a report whose `current()` gives the open deliveries and whose `subscribe(listener)` follows them, as `pairingRequests()` does. Each gives its `drop` id, the `invitation`, its account `fingerprint`, `deliveredAt`, `until`, `accept({ spaces, role, fingerprint, words })`, where `words` is optional, and `decline()`. `accept` refuses a fingerprint that is not the invitation's with `invalidValue`. With `words`, the opt-in check of [Checking fingerprint words](#what-the-person-checks), it also refuses fewer than 3 words or a position given twice with `invalidValue`, and a word that does not match with `invalidValue` naming its position, never a word, and the delivery stays open. It adds the member to each space as `members.add` does, returns `{ added, notices }` and closes the drop; `decline` closes it without an add.
 - **`closeDrop(id)`** withdraws a drop the person no longer wants.
 - **No key bytes** reach the app on either side. It handles an identity and a drop id, which it mails, an invitation and a fingerprint, which are public.
 
@@ -180,37 +183,24 @@ The relay reads no delivery and holds no key that opens one. Stated plainly (pri
 - **Who is about to join:** with a drop, at the delivery, before the member is in any space of the inviting account. This is what RFC 0009 did not take a mailbox for.
 - **Invitations that did not happen.** A drop that was declined or lapsed shows an attempt.
 
-It does not learn the scope or the role, which stay with the app. The relay's logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery (Q12). Backups hold sealed deliveries for as long as they are kept: 35 days of point-in-time recovery on AWS.
+It does not learn the scope or the role, which stay with the app. The relay's logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery. Backups hold sealed deliveries for as long as they are kept: 35 days of point-in-time recovery on AWS.
 
 ## What this does not do
 
 - **It does not prove who delivered.** Anyone with the drop id can deliver, the relay included. The fingerprint the app's directory reports decides; the drop only carries.
+- **It does not stop a dishonest backend unless the app checks words.** Until the app switches on the check of fingerprint words, a backend that reports a fingerprint of its own and delivers its own invitation gets a member added.
 - **It does not add anyone by itself.** A person taps "Add" on a device of the inviting account, and no server adds a member.
 - **It does not stop the relay from withholding.** The relay can drop a drop, a delivery or a record, or tell a device that a drop lapsed. It cannot read a delivery, nor make the SDK add an account whose fingerprint differs from the one the app passes.
 - **It does not work without the relay.** In island mode the invitation is carried by hand.
 - **Not post-quantum,** as all of v1's seals ([RFC 0003, "Not post-quantum in v1"](0003-keys-and-cryptography.md#not-post-quantum-in-v1)). A delivery holds only public data, so a future break reveals the invitation, not a key.
 
-## Questions for the owner
-
-These questions are still open. Each has options and a recommendation, and the text above describes the recommended answers. pm puts them to the owner in a ticket of their own.
-
-| | Question | Options | Recommended |
-| --- | --- | --- | --- |
-| Q12 | Do drops and deliveries follow RFC 0019's rules for pairing requests? | **A.** Yes, each rule applied to them: `open-drop` and `follow-deliveries` are checked as `follow-mailbox` is; `open-drop` stores the mailbox record as `follow-mailbox` does; drops are kept only for accounts the relay serves; a reader checks that the invitation's member id is the member that delivered it, and refuses a length field past the padding or non-zero padding (NOC-746); a delivery that does not open is neither shown nor declined, one that names another member is declined and never shown (NOC-732); `follow-deliveries` lasts as long as its connection, and a delivery may arrive twice and is keyed by its drop id (NOC-807); on AWS drops are partitioned by identity with `until` as time to live, and a drop past its `until` counts as gone; the logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery. **B.** Rules of their own, decided one by one. | A |
-| Q13 | The delivery's layout. | **A.** As a pairing request's: HPKE base mode with RFC 0003's suite; only an invitation of version 1, which `deliver` checks before it seals and a reader checks after it opens; a 2-byte big-endian length, zero padding up to 269 bytes; `info` with the recovery key (32 bytes), the statement number (8 bytes, big-endian) and the drop id (16 bytes); empty `aad`; 32 bytes of encapsulated key and 285 of ciphertext and tag. **B.** Another layout. | A |
-| Q14 | A drop's life. | **A.** `accept` and `decline` close the drop; a delivery stays with its drop until then, so every device of the account sees it; closing deletes the drop with its delivery and sends `drop-closed` with `"closed"` to the account's other followers, and a lapse sends `"lapsed"`. **B.** A delivery is deleted once one device received it. | A |
-| Q15 | Which code answers which case? | **A.** `rate_limited`, with the time until the oldest lapses, for a 65th drop, and the code of Q18 for a repeated drop id or an `until` past 14 days; `unknown_mailbox` when the identity has no record; `unknown_request` for a drop that is not open, has a delivery, or does not exist, alike, so a stranger cannot probe which drops exist; in the SDK `invalidValue` for an identity or drop id of the wrong form, an `until` past 14 days, checked before anything reaches the relay, and a fingerprint at `accept` that is not the invitation's; `invalidCertificate` for a mailbox record that does not verify; `unknownMailbox`; `invitationExpired` when the drop is not open. **B.** Other codes, or a new relay code for drops. | A |
-| Q16 | The messages' directions, keys and fields. | **A.** As the table in [In the protocol](#in-the-protocol). **B.** Another layout. | A |
-| Q17 | What the SDK calls return. | **A.** `openDrop` returns `{ identity, id, until }`, both as hexadecimal text; `deliver` works on any database with an account; `delivered()` is a report with `current()` and `subscribe(listener)`, each delivery with its `drop`, `invitation`, `fingerprint`, `deliveredAt` and `until`; `accept` returns `{ added, notices }`; `decline` closes without an add. **B.** Other shapes. | A |
-| Q18 | Which relay code answers a repeated drop id or an `until` past 14 days? | **A.** A new code, `invalid_drop`, which the SDK reports as `invalidValue`: the client draws a new id or a shorter `until` and tries again. **B.** `malformed`, widened to cover them, which changes RFC 0007's definition ("the frame is not well-formed or not canonical CBOR", reported as a bug and never retried) and RFC 0019's use of it. **C.** `rate_limited` for the `until`, as a limit, and `invalid_drop` for the id. | A |
-
 ## Agreement with GENESIS.md
 
-- **The owner's condition: an invitation never gives the app's backend or a compromised relay access to a space's content** (2026-12-13). The relay and the app's backend pass along only a delivery sealed to the inviting account's mailbox key, and `accept` adds only the account whose fingerprint the app passes, so a relay that delivers another account's invitation adds nobody.
+- **The owner's condition: an invitation never gives the app's backend or a compromised relay access to a space's content** (2026-12-13). The relay and the app's backend pass along only a delivery sealed to the inviting account's mailbox key, and `accept` adds only the account whose fingerprint the app passes, so a relay that delivers another account's invitation adds nobody. Against the app's backend itself, the condition holds only while the backend is honest, until the app switches on the check of fingerprint words, with which an invitation of another account than the one whose words the person read adds nobody.
 - **Principle 1, the relay never reads content.** A delivery is sealed with HPKE to a key the relay does not hold, and holds public data only.
 - **Principle 4, say plainly what it does not do.** [What the relay sees](#what-the-relay-sees) lists the new metadata, the early link between the inviting account and the joining member included, and [What this does not do](#what-this-does-not-do) the limits.
 - **Principle 5, developers do not handle keys.** The app handles an identity, a drop id, an invitation and a fingerprint, all public.
-- **Never add a hidden reader.** The person adds the member, only with the fingerprint the app's directory reports or the people compared, and the new member is visible in the member list.
+- **Never add a hidden reader.** The person adds the member, only with the fingerprint the app's directory reports or the people compared, and the fingerprint words the person read where the app checks them, and the new member is visible in the member list.
 - **Never invent cryptography.** HPKE base mode with the suite and the mailbox key of RFC 0019; the drop id is random bytes, not a key.
 - **Conflicts.** None with GENESIS.md. It reverses RFC 0009's line against a mailbox for invitations, and RFC 0003, 0007, 0009 and 0019 change once this RFC is decided ([History](#history)).
 
@@ -220,7 +210,7 @@ Once the owner decides, each is its own build ticket, test first:
 
 - **The seal** in the core: the delivery, with vectors under `docs/rfc/vectors/`.
 - **The relay:** the messages, the checks and limits, the SQLite and AWS backends, and the backend test suite.
-- **The SDKs:** `db.invitations` in both SDKs, and an end-to-end test in which a device of one account invites a device of another through a relay.
+- **The SDKs:** `db.invitations` in both SDKs, with `accept`'s opt-in check of fingerprint words, and an end-to-end test in which a device of one account invites a device of another through a relay.
 - **The directory's notice** from `accept`, with NOC-472, which builds it for `members.add`.
 - **The guides:** how an app mails the link, keeps the scope and role, and reports the fingerprint.
 
