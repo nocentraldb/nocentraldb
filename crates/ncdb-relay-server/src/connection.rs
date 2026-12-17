@@ -421,6 +421,9 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
                 self.pairing(member, id, request).await;
                 true
             }
+            // The relay keeps no file store yet (NOC-852): a request of
+            // stored files reads as a message it does not know.
+            Request::File(request) => self.fail(Some(request.req()), ErrorCode::Malformed).await,
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(None, ErrorCode::Malformed).await
             }
