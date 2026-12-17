@@ -5,8 +5,11 @@
 //! sign-off makes the erasure provisional, and members keep the person key.
 //! The re-add then rotates to a fresh generation, which leaves the erased
 //! person's key out (Carsten, 2026-12-13, NOC-962; NOC-974), and the relay
-//! accepts every change it writes. The helper reads what is written after
-//! the re-add, but never holds the erased key nor reads the person.
+//! accepts every change it writes. The helper held the person's key
+//! before its removal; a key a device already held stays on it. After the
+//! re-add the helper reads what is written after it, reads the person's
+//! name unset, and the relay keeps no record of her key under the fresh
+//! generation.
 
 use super::support::*;
 use crate::Value;
@@ -56,9 +59,17 @@ async fn anna(space: &Space) -> Object {
     space.get("projects", id).await.unwrap().unwrap()
 }
 
-/// Whether `db` holds a person key of `space` that `performer` folds as
+/// Whether `db` holds a person key of `space`.
+fn holds_a_person_key(db: &Db, space: &Space) -> bool {
+    lock(&db.inner)
+        .spaces
+        .get(&space.id().0)
+        .is_some_and(|state| !state.person_keys.is_empty())
+}
+
+/// The id of the one person key of `space` that `performer` folds as
 /// shredded.
-fn holds_the_erased_key(db: &Db, performer: &Db, space: &Space) -> bool {
+fn erased_key(performer: &Db, space: &Space) -> [u8; 16] {
     let erased: Vec<[u8; 16]> = lock(&performer.inner).spaces[&space.id().0]
         .checks
         .resolved()
@@ -66,12 +77,8 @@ fn holds_the_erased_key(db: &Db, performer: &Db, space: &Space) -> bool {
         .filter(|(_, key)| key.shred.is_some())
         .map(|(id, _)| id)
         .collect();
-    assert!(!erased.is_empty(), "the performer folds the shred");
-    let inner = lock(&db.inner);
-    inner
-        .spaces
-        .get(&space.id().0)
-        .is_some_and(|state| erased.iter().any(|id| state.person_keys.contains_key(id)))
+    assert_eq!(erased.len(), 1, "the performer folds the shred");
+    erased[0]
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -89,6 +96,10 @@ async fn a_removed_member_is_added_again_after_a_provisional_erasure() {
         .unwrap();
     let person = anna(&space).await;
     synced(&performer).await;
+    eventually("the helper holds Anna's key before its removal", || {
+        holds_a_person_key(&helper, &space)
+    })
+    .await;
     space
         .members()
         .remove(MemberId(invitation.key.id()))
@@ -139,13 +150,25 @@ async fn a_removed_member_is_added_again_after_a_provisional_erasure() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(name.as_deref(), Some("after the re-add"));
-    // But it never holds the erased key, and never reads the person.
-    assert!(
-        !holds_the_erased_key(&helper, &performer, &space),
-        "the helper holds no key of the erased person"
-    );
+    // It reads Anna's name unset, and the relay keeps no record of her key
+    // under the fresh generation.
     let read = on_helper.get("projects", person.id()).await.unwrap();
     let read = read.expect("the helper holds the object");
     assert_eq!(read.get::<&str>("name").unwrap(), None);
     assert_eq!(read.erased(), ["name"]);
+    let fresh = lock(&performer.inner).spaces[&space.id().0]
+        .checks
+        .resolved()
+        .current_generation()
+        .unwrap();
+    let anna_key = erased_key(&performer, &space);
+    let generations: Vec<u64> = relay
+        .person_keys(space.id().0)
+        .await
+        .iter()
+        .filter(|record| record.id.0 == anna_key)
+        .map(|record| record.generation)
+        .collect();
+    assert!(!generations.is_empty(), "the relay keeps her old record");
+    assert!(!generations.contains(&fresh), "no record under {fresh}");
 }
