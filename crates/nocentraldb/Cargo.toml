@@ -99,6 +99,14 @@ tokio = { version = "=1.54.1", default-features = false, features = ["sync", "ma
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.2", default-features = false, features = ["keychain"] }
+# The keychain's own signals beside a refused read, whether it is unlocked and
+# whether it holds the entry (RFC 0003, "The member key"; NOC-988), and, in
+# examples/keychain_probe.rs, turning its prompts off. The version
+# apple-native-keyring-store already pulls in.
+security-framework = { version = "=3.7.0", default-features = false }
+# The keychain reference that SecKeychainGetStatus takes, through its
+# TCFType; the version security-framework already pulls in.
+core-foundation = { version = "=0.10.1", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }

@@ -1,0 +1,7 @@
+{
+  "id": "error.deviceRemovedFromAccount",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this device was removed from the account, so it no longer removes members or takes a new account key",
+  "when": "Account::remove_member (db.account.removeMember) on a device whose own member record the account space marks removed."
+}

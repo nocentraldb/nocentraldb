@@ -1,0 +1,7 @@
+{
+  "id": "error.removalOverdue",
+  "kind": "error",
+  "code": "removalOverdue",
+  "text": "the member is not removed yet: for 2 minutes this device could not take the account's newer account key; tell the user",
+  "when": "Account::remove_member (db.account.removeMember) that still cannot take a newer account key 2 minutes after it first refused the member with accountKeyNotTaken on this open database."
+}

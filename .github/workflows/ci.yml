@@ -10,7 +10,8 @@
 # `pnpm gates`. Only self-validating caches are reused: the Cargo registry and
 # target dir, the pnpm store, and the proto toolchain (~/.proto, keyed
 # exactly on .prototools and scripts/install-toolchain.sh). The Cargo cache is
-# keyed on the job, rust-toolchain.toml, Cargo.lock and the root Cargo.toml.
+# keyed on the job, rust-toolchain.toml, Cargo.lock and the root Cargo.toml;
+# pull requests and the merge queue restore it, and only a push to main saves.
 # Each job is bounded in time, superseded pull-request runs are cancelled while
 # every push to main runs to the end, and the Cargo cache is bounded in size.
 # scripts/ci-workflow.test.mjs asserts these rules, and
@@ -105,17 +106,21 @@ jobs:
           rustup toolchain install --no-self-update
           rustup show active-toolchain
 
-      # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
-      # builds different crates and targets, so each keys its own entry on its
-      # id. The root Cargo.toml holds the build profiles: a new or changed
-      # profile (such as wasm-test, NOC-629) saves a new entry instead of
-      # building cold on every exact hit of the old one (NOC-875). No
-      # restore-keys on purpose: a fallback would seed each new entry with the
-      # previous target/ and let it grow across entries. A toolchain,
-      # Cargo.lock or root Cargo.toml change builds cold.
-      - name: Cache Cargo registry and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Bounded: the save at the end of the job runs only on a key miss, so an
+      # entry holds one build for one job, toolchain, lockfile and root
+      # Cargo.toml. Each job builds different crates and targets, so each keys
+      # its own entry on its id. The root Cargo.toml holds the build profiles:
+      # a new or changed profile (such as wasm-test, NOC-629) saves a new
+      # entry instead of building cold on every exact hit of the old one
+      # (NOC-875). No restore-keys on purpose: a fallback would seed each new
+      # entry with the previous target/ and let it grow across entries. A
+      # toolchain, Cargo.lock or root Cargo.toml change builds cold.
+      # Restore only: pull requests and the merge queue read main's entry
+      # and save none of their own, which only they could read and which
+      # evicted main's under the repository's 10 GB cache limit (NOC-877).
+      - name: Restore the Cargo registry and target
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -136,6 +141,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm gates:core-native
+
+      # Only a push to main saves, once its part of the gate passed, and only
+      # on a miss: an exact hit already holds this key (NOC-877).
+      - name: Save the Cargo registry and target
+        if: ${{ github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
   # Part 2 of the gate: ncdb-core's wasm suites: test-wasm and test-wasm-rich-text.
   gates-core-wasm:
@@ -182,17 +199,21 @@ jobs:
           rustup toolchain install --no-self-update
           rustup show active-toolchain
 
-      # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
-      # builds different crates and targets, so each keys its own entry on its
-      # id. The root Cargo.toml holds the build profiles: a new or changed
-      # profile (such as wasm-test, NOC-629) saves a new entry instead of
-      # building cold on every exact hit of the old one (NOC-875). No
-      # restore-keys on purpose: a fallback would seed each new entry with the
-      # previous target/ and let it grow across entries. A toolchain,
-      # Cargo.lock or root Cargo.toml change builds cold.
-      - name: Cache Cargo registry and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Bounded: the save at the end of the job runs only on a key miss, so an
+      # entry holds one build for one job, toolchain, lockfile and root
+      # Cargo.toml. Each job builds different crates and targets, so each keys
+      # its own entry on its id. The root Cargo.toml holds the build profiles:
+      # a new or changed profile (such as wasm-test, NOC-629) saves a new
+      # entry instead of building cold on every exact hit of the old one
+      # (NOC-875). No restore-keys on purpose: a fallback would seed each new
+      # entry with the previous target/ and let it grow across entries. A
+      # toolchain, Cargo.lock or root Cargo.toml change builds cold.
+      # Restore only: pull requests and the merge queue read main's entry
+      # and save none of their own, which only they could read and which
+      # evicted main's under the repository's 10 GB cache limit (NOC-877).
+      - name: Restore the Cargo registry and target
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -213,6 +234,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm gates:core-wasm
+
+      # Only a push to main saves, once its part of the gate passed, and only
+      # on a miss: an exact hit already holds this key (NOC-877).
+      - name: Save the Cargo registry and target
+        if: ${{ github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
   # Part 3 of the gate: every other task of `pnpm gates`.
   gates-other:
@@ -259,17 +292,21 @@ jobs:
           rustup toolchain install --no-self-update
           rustup show active-toolchain
 
-      # Bounded: actions/cache saves only on a key miss, so an entry holds one
-      # build for one job, toolchain, lockfile and root Cargo.toml. Each job
-      # builds different crates and targets, so each keys its own entry on its
-      # id. The root Cargo.toml holds the build profiles: a new or changed
-      # profile (such as wasm-test, NOC-629) saves a new entry instead of
-      # building cold on every exact hit of the old one (NOC-875). No
-      # restore-keys on purpose: a fallback would seed each new entry with the
-      # previous target/ and let it grow across entries. A toolchain,
-      # Cargo.lock or root Cargo.toml change builds cold.
-      - name: Cache Cargo registry and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Bounded: the save at the end of the job runs only on a key miss, so an
+      # entry holds one build for one job, toolchain, lockfile and root
+      # Cargo.toml. Each job builds different crates and targets, so each keys
+      # its own entry on its id. The root Cargo.toml holds the build profiles:
+      # a new or changed profile (such as wasm-test, NOC-629) saves a new
+      # entry instead of building cold on every exact hit of the old one
+      # (NOC-875). No restore-keys on purpose: a fallback would seed each new
+      # entry with the previous target/ and let it grow across entries. A
+      # toolchain, Cargo.lock or root Cargo.toml change builds cold.
+      # Restore only: pull requests and the merge queue read main's entry
+      # and save none of their own, which only they could read and which
+      # evicted main's under the repository's 10 GB cache limit (NOC-877).
+      - name: Restore the Cargo registry and target
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -290,6 +327,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm gates:other
+
+      # Only a push to main saves, once its part of the gate passed, and only
+      # on a miss: an exact hit already holds this key (NOC-877).
+      - name: Save the Cargo registry and target
+        if: ${{ github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml') }}
 
   # The required check: branch protection and the merge queue require
   # `gates`, so it stays one job. It needs the three parts and passes only

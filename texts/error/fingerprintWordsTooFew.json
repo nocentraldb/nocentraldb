@@ -1,0 +1,7 @@
+{
+  "id": "error.fingerprintWordsTooFew",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "checking the account's fingerprint takes at least 3 of its words, each at a different position",
+  "when": "Account::fingerprint_words_match (account.fingerprintWordsMatch) with fewer than 3 words, or with a position given twice."
+}

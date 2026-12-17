@@ -90,7 +90,7 @@ impl<T: Transport> Session<'_, T> {
                         if let Some(state) = spaces.get_mut(&space) {
                             let mut bad = std::collections::BTreeSet::new();
                             for record in &records {
-                                let outcome = person_keys::hold(view, state, space, record, false)?;
+                                let outcome = person_keys::fetched(view, state, space, record)?;
                                 if let person_keys::Outcome::Bad(account) = outcome {
                                     bad.insert(account);
                                 }

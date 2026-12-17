@@ -276,7 +276,9 @@ impl Model {
     /// knows (NOC-719): an old client "cannot read, query or index data in
     /// fields it does not know" (RFC 0005, "Data from a newer model").
     /// Everything kept stays as this model declares it, since its tables
-    /// answer.
+    /// answer, except the options of a choice: those are the app's, so
+    /// that an option its lock does not list reads as unknown, as it does
+    /// once the rebuild is done (NOC-944).
     pub fn named_by(&self, app: &Model) -> Model {
         let named = |collection: &str, name: &str| {
             app.collections
@@ -290,6 +292,13 @@ impl Model {
             .retain(|collection, _| app.collections.contains_key(collection));
         for (collection, fields) in &mut model.collections {
             fields.retain(|name, _| named(collection, name));
+            for (name, field) in fields.iter_mut() {
+                if let Some(options) = app.field(collection, name).and_then(choice_kind)
+                    && let Some(kind @ Kind::Choice(_)) = field_kind(field)
+                {
+                    *kind = options.clone();
+                }
+            }
         }
         for (collection, fields) in &mut model.unregistered {
             fields.retain(|name, _| named(collection, name));
@@ -459,5 +468,24 @@ fn describe(kind: &Kind) -> Value {
         Kind::Choice(options) => {
             Value::Array(options.iter().map(|o| Value::Text(o.clone())).collect())
         }
+    }
+}
+
+/// The kind of a basic value or of a set's elements, which a member may
+/// change in place.
+fn field_kind(field: &mut Field) -> Option<&mut Kind> {
+    match field {
+        Field::Basic(BasicValue { kind }) | Field::Set(Set { kind }) => Some(kind),
+        _ => None,
+    }
+}
+
+/// The kind of a choice, or of a set of choices.
+fn choice_kind(field: &Field) -> Option<&Kind> {
+    match field {
+        Field::Basic(BasicValue { kind }) | Field::Set(Set { kind }) => {
+            matches!(kind, Kind::Choice(_)).then_some(kind)
+        }
+        _ => None,
     }
 }
