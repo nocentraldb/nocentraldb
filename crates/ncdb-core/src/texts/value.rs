@@ -69,6 +69,13 @@ pub(crate) fn file_damaged_chunk(index: impl std::fmt::Display) -> String {
     format!("chunk {index} of the sealed file does not open")
 }
 
+/// `fileSealLength`: The core's reason when a stored file sealed as it is read
+/// (file_sealer::Sealer) gets more bytes than the size it was given, or ends
+/// with fewer. Not shown to a developer today: the SDK gives the size of the
+/// bytes or Blob it reads.
+pub(crate) const FILE_SEAL_LENGTH: &str =
+    "a stored file's bytes do not match the size given to seal it";
+
 /// `valueOutsideSchema`: The core's reason when a value does not fit its
 /// field's kind. Not shown to a developer today: the SDK replaces it with
 /// error.valueDoesNotFit.
