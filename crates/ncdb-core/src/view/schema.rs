@@ -333,15 +333,15 @@ fn without_stored_files(model: &Model, lock: Option<&ModelLock>) -> Option<Model
             if !matches!(f.kind, crate::model_lock::Kind::File { inline: false }) {
                 continue;
             }
-            if let Some(fields) = before.collections.get_mut(name) {
-                if fields.remove(field).is_some() {
-                    before
-                        .unregistered
-                        .entry(name.clone())
-                        .or_default()
-                        .insert(field.clone(), (f.kind.type_id().to_owned(), f.rule));
-                    changed = true;
-                }
+            if let Some(fields) = before.collections.get_mut(name)
+                && fields.remove(field).is_some()
+            {
+                before
+                    .unregistered
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(field.clone(), (f.kind.type_id().to_owned(), f.rule));
+                changed = true;
             }
         }
     }
