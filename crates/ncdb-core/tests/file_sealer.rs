@@ -100,3 +100,17 @@ fn a_size_above_one_gib_is_refused_before_a_byte_is_sealed() {
         Some(TooLarge)
     );
 }
+
+#[test]
+fn an_empty_piece_before_the_first_bytes_gives_the_header_once() {
+    let file = file(10);
+    let whole = sealed_file::seal_with_nonces(&key(), &file, nonce).expect("below 1 GiB");
+    let mut sealer = Sealer::with_nonces(&key(), 10, nonce).expect("below 1 GiB");
+    let mut bytes = sealer.push(&[]).expect("within the size");
+    bytes.extend_from_slice(&sealer.push(&[]).expect("within the size"));
+    bytes.extend_from_slice(&sealer.push(&file).expect("within the size"));
+    let (tail, id) = sealer.finish().expect("every byte arrived");
+    bytes.extend_from_slice(&tail);
+    assert_eq!(bytes, whole.bytes);
+    assert_eq!(id, whole.id);
+}
