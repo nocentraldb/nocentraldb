@@ -279,6 +279,8 @@ The relay takes the answer only while the scanned member waits for this account,
 
 **Without a scan,** the person types the new device's words at the two positions `challenge()` names, and `accept` pairs only when they match. Only someone who sees the new device's screen knows them, so a request the relay or a stranger posted is not accepted with one tap, and the person has to look at the new device to accept at all. The full fingerprint, the one RFC 0010 shows under a waiting device's invitation (2026-11-13, NOC-288), stays on both screens, as 60 digits and as [fingerprint words](#r2-the-fingerprint-as-words), for the person to compare. Two words are about 16 bits of the full fingerprint: a poster that sees the new device's public keys, as the relay does when it authenticates the new device, can draw keys until its own fingerprint shares some words with the real one, and passes the two typed words when the SDK happens to pick those positions. What fully proves that a request came from the device in the person's hand is the whole fingerprint, compared on both screens, or a scan. An app shows the request beside the words, and says that they must match the new device's screen. For a database that links its own account, the invitation's fingerprint is its old account's, as with the two codes.
 
+**After a pairing,** the person can confirm on a device they trust that it and the new device hold the same account. Every device of the account gives the account's fingerprint, `db.account.fingerprint()` and `db.account.fingerprintWords()`, in Rust `Account::fingerprint()`; the app shows it on the new device, and the trusted device checks the words the person types from it with `db.account.fingerprintWordsMatch`, in Rust `Account::fingerprint_words_match`, so the app does not index the words itself ([RFC 0009, "Accounts and devices"](0009-sdk-api.md#accounts-and-devices)). The app picks at least 3 positions at random at the moment it checks, never fixed or reused ones. As with the two words of `accept`, a few words check only part of the fingerprint; the whole fingerprint compared on both screens is the full check.
+
 ### Options not taken
 
 - **Leaving out the one-scan way.** A person who can scan would pair with the two codes, and one who can scan only once, or does not want to copy the answer back, would fall back to a request and its typed words, which prove less than a scan.
@@ -323,6 +325,7 @@ The words are a second way to show the same digest, not a shorter one: they carr
 
 - **Rust:** `Fingerprint::words()` returns `[&'static str; 32]`. `Display` keeps the digits.
 - **TypeScript:** where the SDK returns a fingerprint for pairing, it returns its words beside it: the invitation that `db.invitation()` returns gains `fingerprintWords`, `db.account.pairingFingerprintWords(invitation)` gives the words `db.account.pairingFingerprint(invitation)` gives as digits (NOC-583), and the mailbox's request objects carry both.
+- **The account's own fingerprint:** `db.account.fingerprint()` and `db.account.fingerprintWords()` in TypeScript, `Account::fingerprint()` in Rust, give it in both forms (NOC-994).
 - The fingerprint an app passes to `members.add` stays the digits, which is what it matches.
 
 ### Options not taken

@@ -151,6 +151,12 @@ pub(crate) const KEY_FILE_FORMAT: &str =
 pub(crate) const UNKNOWN_ACCOUNT: &str =
     "the invitation's account is new to this database: pass its fingerprint once a person compared it";
 
+/// `fingerprintWordsTooFew` (invalidValue): Account::fingerprint_words_match
+/// (account.fingerprintWordsMatch) with fewer than 3 words, or with a position
+/// given twice.
+pub(crate) const FINGERPRINT_WORDS_TOO_FEW: &str =
+    "checking the account's fingerprint takes at least 3 of its words, each at a different position";
+
 /// `signatureBytesTooLarge` (invalidValue): Account::sign (db.account.sign)
 /// with more than 65,536 bytes.
 pub(crate) fn signature_bytes_too_large(size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {

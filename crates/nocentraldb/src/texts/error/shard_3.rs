@@ -58,6 +58,13 @@ pub(crate) const ROTATION_MISSING_GENERATION: &str =
 pub(crate) const PLUGIN_STATE_UNREADABLE: &str =
     "the database holds an unreadable plugin state";
 
+/// `fingerprintPositionOutside` (invalidValue):
+/// Account::fingerprint_words_match (account.fingerprintWordsMatch) with a
+/// position below 1 or above 32.
+pub(crate) fn fingerprint_position_outside(position: impl std::fmt::Display) -> String {
+    format!("position {position} is not one of the fingerprint's 32 words, counted from 1")
+}
+
 /// `valueDoesNotFit` (invalidValue): A write whose value is not of the field's
 /// type.
 pub(crate) fn value_does_not_fit(field: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
