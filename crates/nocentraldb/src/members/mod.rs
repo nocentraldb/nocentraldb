@@ -16,7 +16,9 @@ use std::collections::BTreeSet;
 
 use ncdb_core::envelope;
 use ncdb_core::ids::{ChangeId, SpaceId};
-use ncdb_core::membership::{self, Action, Certificate, Entry, MembershipEntry, Resolved};
+use ncdb_core::membership::{
+    self, AccountKeyStatement, Action, Certificate, Entry, MembershipEntry, Resolved,
+};
 use ncdb_core::view::View;
 
 use crate::db::{Inner, lock};
@@ -137,66 +139,81 @@ impl Members<'_> {
     /// remembers the account, in its file or in memory, and a later add of
     /// any member of it needs no fingerprint (NOC-154 point 3).
     pub async fn add(&self, invitation: &Invitation, options: AddMember) -> Result<Notice, Error> {
-        let mut inner = lock(self.space.inner());
-        let space = self.space.id();
-        // An app space, or the account space, whose devices the SDK adds
-        // (RFC 0010, "The account space").
-        crate::space::writable_or_account(&inner, space)?;
-        not_stopped(&inner, space)?;
-        let resolved = inner.spaces[&space.0].checks.resolved();
-        let former = allowed(resolved, inner.member.key().id(), invitation.key.id())?;
-        let (certificate, confirming) = match invitation.form {
-            // A sub-agent's account is its parent's own: no fingerprint to
-            // compare (NOC-320 Q2).
-            invitation::Form::SubAgent => (sub_agent(&inner, invitation)?, false),
-            _ => {
-                let certificate = certified(invitation)?.clone();
-                current(&inner, &certificate)?;
-                let confirming = known(&inner, invitation, options.fingerprint)?;
-                (certificate, confirming)
-            }
-        };
-        let member = inner.member.key();
-        let Inner {
-            view,
-            spaces,
-            member: secrets,
-            ..
-        } = &mut *inner;
-        let state = spaces.get_mut(&space.0).expect("a writable space is held");
-        let mut batch = Batch::new(view, state, &member, space.0);
-        if former {
-            rotate::rotatable(state)?;
-            rotate::rotate(&mut batch, state, &member, space.0, BTreeSet::new(), None);
-        }
-        let added = batch.write(
-            &member,
-            Entry::Membership(MembershipEntry {
-                subject: invitation.key.id(),
-                action: Action::Add {
-                    role: options.role.into(),
-                    key: invitation.key,
-                    certificate: Box::new(certificate),
-                    from_generation: batch.generation,
-                },
-            }),
-            None,
-        );
-        let sealed = envelope::seal(batch.key(state), space.0, batch.generation, &invitation.key)
-            .expect("a member's public key takes an envelope");
-        batch.write(
-            &member,
-            Entry::KeyEnvelope(sealed),
-            Some(BTreeSet::from([added])),
-        );
-        let records = batch.commit(view, state, secrets)?;
-        if confirming {
-            confirm(view, &invitation.fingerprint().0)?;
-        }
-        crate::sync::put_person_keys(&mut inner, space.0, records);
-        crate::sync::wake(&inner);
-        Ok(Notice::MEMBER_ADDED)
+        add(
+            &mut lock(self.space.inner()),
+            self.space.id(),
+            invitation,
+            options,
+        )
     }
+}
+
+/// [`Members::add`] under the database's lock, as the account's devices
+/// add each other to the spaces one of them administers (RFC 0010, "Which
+/// spaces a new device joins"; NOC-979).
+pub(crate) fn add(
+    inner: &mut Inner,
+    space: crate::id::SpaceId,
+    invitation: &Invitation,
+    options: AddMember,
+) -> Result<Notice, Error> {
+    // An app space, or the account space, whose devices the SDK adds
+    // (RFC 0010, "The account space").
+    crate::space::writable_or_account(inner, space)?;
+    not_stopped(inner, space)?;
+    let resolved = inner.spaces[&space.0].checks.resolved();
+    let former = allowed(resolved, inner.member.key().id(), invitation.key.id())?;
+    let (certificate, confirming) = match invitation.form {
+        // A sub-agent's account is its parent's own: no fingerprint to
+        // compare (NOC-320 Q2).
+        invitation::Form::SubAgent => (sub_agent(inner, invitation)?, false),
+        _ => {
+            let certificate = certified(invitation)?.clone();
+            current(inner, &certificate)?;
+            let confirming = known(inner, invitation, options.fingerprint)?;
+            (certificate, confirming)
+        }
+    };
+    let member = inner.member.key();
+    let Inner {
+        view,
+        spaces,
+        member: secrets,
+        ..
+    } = &mut *inner;
+    let state = spaces.get_mut(&space.0).expect("a writable space is held");
+    let mut batch = Batch::new(view, state, &member, space.0);
+    if former {
+        rotate::rotatable(state)?;
+        rotate::rotate(&mut batch, state, &member, space.0, BTreeSet::new(), None);
+    }
+    let added = batch.write(
+        &member,
+        Entry::Membership(MembershipEntry {
+            subject: invitation.key.id(),
+            action: Action::Add {
+                role: options.role.into(),
+                key: invitation.key,
+                certificate: Box::new(certificate),
+                from_generation: batch.generation,
+            },
+        }),
+        None,
+    );
+    let sealed = envelope::seal(batch.key(state), space.0, batch.generation, &invitation.key)
+        .expect("a member's public key takes an envelope");
+    batch.write(
+        &member,
+        Entry::KeyEnvelope(sealed),
+        Some(BTreeSet::from([added])),
+    );
+    let records = batch.commit(view, state, secrets)?;
+    if confirming {
+        confirm(view, &invitation.fingerprint().0)?;
+    }
+    crate::sync::put_person_keys(inner, space.0, records);
+    crate::sync::wake(inner);
+    Ok(Notice::MEMBER_ADDED)
 }
 
 /// Whether `member` holds at least the role `needed` in the membership
@@ -276,28 +293,37 @@ fn certified(invitation: &Invitation) -> Result<&Certificate, Error> {
 }
 
 /// Whether `certificate` is under its account's current account key, as
-/// far as this member knows (RFC 0010, "Losing a device"): a statement of
-/// the same recovery key with a higher number supersedes it, wherever this
-/// database holds that statement, in a certificate or a statement entry of
-/// any space it holds, the account space included, or for its own account
-/// (NOC-977). The add is then refused with `InvalidCertificate`. A
-/// certificate without a statement is judged as before.
+/// far as this member knows (RFC 0010, "Losing a device"): its account key
+/// is replaced when a statement names it, the certificate's own or one
+/// this database holds, and another held statement of the same recovery
+/// key has a higher number, as RFC 0008 defines a superseded key for one
+/// space. This database holds the statements in the certificates and
+/// statement entries of every space it holds, the account space included,
+/// and its own account's (NOC-977), so a certificate without a statement
+/// is judged by the held ones too (NOC-978). The add is then refused with
+/// `InvalidCertificate`.
 fn current(inner: &Inner, certificate: &Certificate) -> Result<(), Error> {
-    let Some(statement) = certificate.statement.as_deref() else {
-        return Ok(());
-    };
     let own = match &inner.account {
         crate::keys::Account::Holds { statement, .. }
         | crate::keys::Account::Agent { statement, .. } => Some(statement),
         crate::keys::Account::None => None,
     };
-    let superseded = inner
+    let held: Vec<&AccountKeyStatement> = inner
         .spaces
         .values()
         .flat_map(|state| state.checks.resolved().all_statements())
         .chain(own)
-        .any(|s| s.recovery_key == statement.recovery_key && s.number > statement.number);
-    match superseded {
+        .collect();
+    let replaced = held
+        .iter()
+        .copied()
+        .filter(|s| s.account_key == certificate.account_key)
+        .chain(certificate.statement.as_deref())
+        .any(|named| {
+            held.iter()
+                .any(|s| s.recovery_key == named.recovery_key && s.number > named.number)
+        });
+    match replaced {
         false => Ok(()),
         true => Err(Error::new(
             ErrorCode::InvalidCertificate,

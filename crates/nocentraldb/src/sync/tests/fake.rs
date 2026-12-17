@@ -54,6 +54,9 @@ pub enum Trouble {
     /// `hello` is answered with the error of this code, and the connection
     /// ends.
     Refuse(&'static str),
+    /// Every frame of a push: rejected with `not_allowed`, as a genesis
+    /// the relay does not admit; every `admit`: the error `unavailable`.
+    AdmitUnavailable,
     /// Every `upload` is answered with a URL of the fake's S3, which
     /// refuses the first `n` PUTs with 403 and takes the others.
     RefuseUploads(usize),
@@ -309,6 +312,8 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
             ],
         )),
         (Trouble::Unavailable, "push") => rejected(request, req, "unavailable"),
+        (Trouble::AdmitUnavailable, "push") => rejected(request, req, "not_allowed"),
+        (Trouble::AdmitUnavailable, "admit") => Some(error("unavailable", Vec::new())),
         (Trouble::RejectPush(code) | Trouble::RejectThenEpochChanged(code), "push") => {
             rejected(request, req, code)
         }

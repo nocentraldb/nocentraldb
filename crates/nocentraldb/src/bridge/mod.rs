@@ -144,6 +144,12 @@
 //! array of texts (RFC 0019, "Where it shows"), as `invitation` answers
 //! `"fingerprintWords"` beside `"fingerprint"`.
 //!
+//! The calls of NOC-994, in `fingerprint.rs`: `account.fingerprint` `{}`
+//! answers `{"fingerprint": text, "fingerprintWords": [text; 32]}` for
+//! this database's own account, or `null` while it waits to be paired;
+//! `account.fingerprintWordsMatch` `{"words": [{"position": n, "word":
+//! text}]}` answers whether each word matches at its position.
+//!
 //! Under the compiler cfg `ncdb_rich_text`, which every build sets
 //! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -190,6 +196,7 @@ mod erase;
 mod erasures;
 mod events;
 mod find;
+mod fingerprint;
 mod members;
 mod moves;
 mod pairing;
@@ -397,6 +404,8 @@ impl Bridge {
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "account.sign" => account::sign(&db, args),
+            "account.fingerprint" => Ok(fingerprint::fingerprint(&db)),
+            "account.fingerprintWordsMatch" => fingerprint::fingerprint_words_match(&db, args),
             name if pairing::CALLS.contains(&name) => match &self.events {
                 Some(events) => pairing::call(&db, &events.pairing, name, args),
                 None => Ok(Value::Null),

@@ -124,6 +124,9 @@ pub(super) fn welcome(
     let held: Vec<SpaceId> = inner.spaces.keys().copied().collect();
     for space in held {
         again::connected(inner, space)?;
+        // A genesis the relay did not admit goes up again when the app
+        // passed an admission function (NOC-984).
+        again::admission(inner, space)?;
     }
     if known != Some(epoch) {
         super::person_keys::again(inner)?;
@@ -381,6 +384,18 @@ pub(super) fn pushed(
             Err(error)
         }
     }
+}
+
+/// Records `reason` as the refusal of the genesis `id` of `space`, which
+/// the relay refused with `not_allowed` and whose admission failed
+/// (`session::admission`; NOC-984).
+pub(super) fn not_admitted(
+    inner: &mut Inner,
+    space: SpaceId,
+    id: ChangeId,
+    reason: &str,
+) -> Result<(), ViewError> {
+    inner.view.refuse(space, id, reason)
 }
 
 /// Records the results [`pushed`] stores in one commit.

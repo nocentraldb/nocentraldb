@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeFingerprintWords",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "checking the account's fingerprint takes a list of words, each with its position",
+  "when": "The bridge, on a request from the TypeScript SDK: account.fingerprintWordsMatch given words that are not a list of objects with a position and a word."
+}

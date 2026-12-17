@@ -134,13 +134,19 @@ async fn a_second_pairing_adds_the_space_a_first_one_failed_on() {
     stop(true);
     let refused = now(laptop.account().pair(PairKind::Device, &invitation)).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotMember);
+    // The pairing adds the app spaces first, the account space last
+    // (NOC-979), so an app space before the stopped one took the member.
     let member = invitation.key.id();
-    assert_eq!(grants(&laptop, spaces[0], member), 1);
+    let account_space = crate::account::space(&crate::db::lock(&laptop.inner));
+    let earlier = *spaces
+        .iter()
+        .find(|space| **space != last && Some(space.0) != account_space)
+        .expect("an app space besides the stopped one");
+    assert_eq!(grants(&laptop, earlier, member), 1);
     assert_eq!(grants(&laptop, last, member), 0);
 
     stop(false);
     let second = now(laptop.account().pair(PairKind::Device, &invitation)).unwrap();
-    let account_space = crate::account::space(&crate::db::lock(&laptop.inner));
     let expected: Vec<_> = [last]
         .into_iter()
         .filter(|space| Some(space.0) != account_space)

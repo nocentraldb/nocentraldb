@@ -30,7 +30,7 @@ where
     future_to_promise(async move { call.await.map_err(rejected) })
 }
 
-/// This device's database, in memory.
+/// This device's database, on OPFS.
 #[wasm_bindgen]
 pub struct Device {
     db: Db,
@@ -49,6 +49,17 @@ impl Device {
         Ok(Device {
             db,
             requests: Rc::default(),
+        })
+    }
+
+    /// Deletes this device's closed database with its keys (`close` it
+    /// first); with `discard_unconfirmed`, also when it holds changes no
+    /// relay confirmed.
+    #[wasm_bindgen(js_name = deleteDatabase)]
+    pub fn delete_database(discard_unconfirmed: bool) -> Promise {
+        promise(async move {
+            tasks::delete(discard_unconfirmed).await?;
+            Ok(JsValue::UNDEFINED)
         })
     }
 

@@ -29,6 +29,12 @@
 //!   `ok <json>`.
 //! - `fingerprint`: this device's account fingerprint, as `members.add`
 //!   shows it with `unknownAccount`; `ok <fingerprint>`.
+//! - `identity`: this device's account identity, 64 hexadecimal digits,
+//!   which a new device waits for with `wait_for_pairing`; `ok <identity>`.
+//! - `pair <invitation>`: pairs the new device whose invitation a person
+//!   scanned, as a device, the answer through the relay
+//!   (`pair_through_relay`, NOC-993); `ok <space>...`, the spaces it added
+//!   the new device to.
 //!
 //! Built with the compiler cfg `ncdb_rich_text`, as `scripts/sdk-browser/peer.mjs`
 //! builds it, for a lock whose tasks have a rich-text `body` (NOC-591):
@@ -44,8 +50,8 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use nocentraldb::{
-    AddMember, Connection, Db, ErrorCode, Invitation, ObjectId, OpenOptions, Reference, Role,
-    Space, SpaceId, Value,
+    AddMember, Connection, Db, ErrorCode, Invitation, ObjectId, OpenOptions, PairKind, Reference,
+    Role, Space, SpaceId, Value,
 };
 
 /// How long a command waits for syncing.
@@ -58,6 +64,30 @@ fn now<F: std::future::Future>(future: F) -> F::Output {
     match std::pin::pin!(future).poll(&mut cx) {
         std::task::Poll::Ready(output) => output,
         std::task::Poll::Pending => panic!("an SDK call waited"),
+    }
+}
+
+/// The output of an SDK future that waits for the relay, polled on this
+/// thread, which sleeps until the future wakes it or [`WAIT`] passes.
+fn wait<F: std::future::Future>(future: F) -> Result<F::Output, String> {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    let start = Instant::now();
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return Ok(output);
+        }
+        if start.elapsed() > WAIT {
+            return Err("the relay did not answer in time".into());
+        }
+        std::thread::park_timeout(Duration::from_millis(100));
     }
 }
 
@@ -273,6 +303,17 @@ fn command(db: &Db, line: &str) -> Result<String, String> {
             Ok(format!("[{}]", read_.join(",")))
         }
         ["fingerprint"] => Ok(now(db.invitation()).fingerprint().to_string()),
+        ["identity"] => db.account().identity().ok_or("no account identity".into()),
+        ["pair", invitation] => {
+            let invitation = Invitation::from_str(invitation).map_err(|e| format!("{e}"))?;
+            let paired = wait(
+                db.account()
+                    .pair_through_relay(PairKind::Device, &invitation),
+            )?
+            .map_err(|e| format!("{e}"))?;
+            let added: Vec<String> = paired.added.iter().map(|(s, _)| s.to_string()).collect();
+            Ok(added.join(" "))
+        }
         #[cfg(ncdb_rich_text)]
         ["rich", project, _, ..] => {
             let markdown = line
