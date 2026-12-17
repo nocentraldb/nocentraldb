@@ -264,6 +264,9 @@ impl Kind {
             (Kind::Date, value) => integer(value).is_some_and(|n| DAYS.contains(&n)),
             (Kind::Timestamp, value) => integer(value).is_some_and(|n| MILLISECONDS.contains(&n)),
             (Kind::InlineFile, value) => inline_file(value),
+            (Kind::StoredFile, value) => {
+                crate::file_reference::FileReference::from_value(value).is_ok()
+            }
             _ => false,
         }
     }
