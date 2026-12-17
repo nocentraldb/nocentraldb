@@ -20,9 +20,10 @@
 //!   text}`, on a device of the account, later `{"added": [{"space": id,
 //!   "notice": notice}], "askAdmins": [id]}`, as `account.acceptPairing`.
 //! - `account.followPairingRequests` `{}` answers the open requests, `[{"request":
-//!   id, "kind": "device" | "agent", "fingerprint": text,
+//!   id, "kind": "device" | "agent", "member": id, "fingerprint": text,
 //!   "fingerprintWords": [text], "postedAt": ms, "until": ms}]`, with the
-//!   request id as 32 hexadecimal digits, and from then on the event
+//!   request id as 32 hexadecimal digits and the requesting member's id as
+//!   64 (NOC-983), and from then on the event
 //!   `{"event": "pairingRequests", "requests": [...]}` whenever they
 //!   change. The device follows the mailbox until
 //!   `account.unfollowPairingRequests` `{}`, which answers `null`, or the
@@ -216,6 +217,7 @@ fn request_value(request: &IncomingPairing) -> Value {
     entries([
         ("request", Value::Text(hex(&request.id()))),
         ("kind", Value::Text(kind.into())),
+        ("member", Value::Text(request.member_id().to_string())),
         (
             "fingerprint",
             Value::Text(request.fingerprint().to_string()),

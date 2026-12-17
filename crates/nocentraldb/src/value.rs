@@ -51,6 +51,10 @@ pub(crate) enum Repr {
     /// The clear of a basic field, a link or a reference: a set (1) with
     /// no value.
     Clear,
+    /// A choice option the reader's lock does not list, kept as written,
+    /// which [`crate::Choice`] and the bridge read (RFC 0005, "What old
+    /// clients do", point 3; NOC-940, NOC-943).
+    Unknown(String),
     /// A rich-text update under a leased client id, which only the bridge's
     /// editor binding writes (RFC 0013, "An editor: the binding").
     #[cfg(ncdb_rich_text)]
@@ -207,13 +211,13 @@ pub(crate) fn other_kind(asked: &str) -> Error {
 }
 
 macro_rules! read_as {
-    ($t:ty, $asked:expr, $pattern:pat => $out:expr) => {
+    ($t:ty, $asked:expr, $pattern:pat $(if $guard:expr)? => $out:expr) => {
         impl<'a> TryFrom<&'a Value> for $t {
             type Error = Error;
 
             fn try_from(value: &'a Value) -> Result<$t, Error> {
                 match &value.0 {
-                    $pattern => Ok($out),
+                    $pattern $(if $guard)? => Ok($out),
                     _ => Err(other_kind($asked)),
                 }
             }
@@ -230,7 +234,11 @@ read_as!(Timestamp, crate::texts::part::KIND_TIMESTAMP, Repr::Timestamp(point) =
 read_as!(InlineFile, crate::texts::part::KIND_INLINE_FILE, Repr::InlineFile(file) => file.clone());
 read_as!(ObjectId, crate::texts::part::KIND_OBJECT_ID, Repr::Id(id) => *id);
 read_as!(Reference, crate::texts::part::KIND_REFERENCE, Repr::Ref(reference) => *reference);
-read_as!(&'a [Value], crate::texts::part::KIND_LIST, Repr::List(elements) => elements.as_slice());
+// A set that holds an option the lock does not list reads, as a list,
+// without it, from the object's known values (NOC-943).
+read_as!(&'a [Value], crate::texts::part::KIND_LIST,
+    Repr::List(elements) if !elements.iter().any(|e| matches!(e.0, Repr::Unknown(_)))
+        => elements.as_slice());
 read_as!(Data, crate::texts::part::KIND_DATA, Repr::Data(data) => data.clone());
 
 impl From<Data> for Value {
@@ -268,6 +276,8 @@ impl Value {
             Repr::List(_) | Repr::Add(_) | Repr::Remove(_) | Repr::Data(_) | Repr::Clear => {
                 return None;
             }
+            // Only a read holds an unknown option.
+            Repr::Unknown(_) => return None,
             // Operation 5's arguments, which `crate::encode` makes.
             #[cfg(ncdb_rich_text)]
             Repr::RichText(_) => return None,

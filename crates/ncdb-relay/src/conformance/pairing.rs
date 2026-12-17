@@ -41,6 +41,7 @@ macro_rules! pairing_conformance_suite {
             open_requests_leave_out_waits_and_closed_ones,
             a_pairing_is_withdrawn_only_by_its_member_while_open,
             a_sweep_deletes_what_lapsed,
+            a_mailbox_sweep_deletes_what_lapsed_in_that_mailbox_only,
         );
     };
 }
@@ -357,6 +358,52 @@ where
     assert!(block_on(store.pairing(id(4), NOW + 11)).unwrap().is_some());
     assert!(
         block_on(store.sweep_pairings(NOW + LIFE + 2))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+pub fn a_mailbox_sweep_deletes_what_lapsed_in_that_mailbox_only<B: Backend>(backend: &B)
+where
+    B::Store: PairingStore,
+{
+    let store = backend.connect();
+    open(&store, request(1, ACCOUNT, NOW), NOW);
+    open(&store, wait(2, OTHER, NOW + 1), NOW + 1);
+    open(&store, request(3, ACCOUNT, NOW + 2), NOW + 2);
+    let answer = Close::Answer(vec![0xAA; 398]);
+    block_on(store.close_request(id(3), ACCOUNT, answer, NOW + 3)).unwrap();
+    open(&store, request(4, ACCOUNT, NOW + 10), NOW + 10);
+    assert!(
+        block_on(store.sweep_mailbox(ACCOUNT, NOW + LIFE - 1))
+            .unwrap()
+            .is_empty()
+    );
+    let mut lapsed: Vec<_> = block_on(store.sweep_mailbox(ACCOUNT, NOW + LIFE + 2))
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.id, l.identity, l.wait, l.open))
+        .collect();
+    lapsed.sort();
+    assert_eq!(
+        lapsed,
+        [
+            (id(1), ACCOUNT, false, true),
+            (id(3), ACCOUNT, false, false)
+        ]
+    );
+    // Gone, also when read at an earlier time; the other mailbox's wait
+    // and the request that has not lapsed stay.
+    assert_eq!(block_on(store.pairing(id(1), NOW + 4)).unwrap(), None);
+    assert_eq!(block_on(store.pairing(id(3), NOW + 4)).unwrap(), None);
+    assert!(block_on(store.pairing(id(2), NOW + 4)).unwrap().is_some());
+    assert!(block_on(store.pairing(id(4), NOW + 11)).unwrap().is_some());
+    // The lapsed request's member may post again at once.
+    let mut again = request(1, ACCOUNT, NOW + LIFE + 3);
+    again.id = id(5);
+    assert_eq!(open(&store, again, NOW + LIFE + 3), Opened::Opened);
+    assert!(
+        block_on(store.sweep_mailbox(ACCOUNT, NOW + LIFE + 3))
             .unwrap()
             .is_empty()
     );

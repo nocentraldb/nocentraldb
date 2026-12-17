@@ -248,6 +248,45 @@ fn a_named_key_file_is_deleted_with_the_database() {
     assert!(!key_file.exists());
 }
 
+/// A keystore that holds every entry the fake holds but refuses each to
+/// this build, as the macOS keychain refuses a build it does not admit
+/// (RFC 0003, "The member key"; NOC-987 B plus C).
+struct Denying(Fake);
+
+impl SecretStore for Denying {
+    fn get(&self, user: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        let refusal = crate::keys::store::Refusal {
+            unlocked: true,
+            exists: true,
+        };
+        let failure = keyring_core::Error::PlatformFailure("refused".into());
+        Err(crate::keys::store::refused(user, refusal, failure))
+    }
+
+    fn set(&self, user: &str, record: &[u8]) -> Result<(), Error> {
+        self.0.set(user, record)
+    }
+
+    fn delete(&self, user: &str) -> Result<(), Error> {
+        self.0.delete(user)
+    }
+}
+
+#[test]
+fn a_database_whose_entry_the_keystore_refuses_is_not_deleted() {
+    let dir = Dir::new("denied");
+    let data = dir.0.join("data");
+    let store = Fake::default();
+    written(&data, &store);
+    let denying = || Ok(Box::new(Denying(store.clone())) as Box<dyn SecretStore>);
+
+    let error = delete_at(&data, &discard(), &denying).unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::KeyStoreAccessDenied);
+    assert!(data.join("nocentraldb.sqlite").exists(), "the files stay");
+    assert_eq!(store.users().len(), 1, "the entry stays");
+}
+
 #[test]
 fn without_a_keystore_or_a_key_file_nothing_is_deleted() {
     let dir = Dir::new("no-keystore");

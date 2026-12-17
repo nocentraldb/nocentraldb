@@ -292,6 +292,8 @@ pub(super) fn value_of(field: &Field) -> Value {
         Repr::Data(data) => data.to_value().unwrap_or(Value::Null),
         // A read never holds a clear; an unset field reads null.
         Repr::Clear => Value::Null,
+        // An option the lock does not list reads as `nc.Unknown`.
+        Repr::Unknown(option) => entries([("unknown", Value::Text(option.clone()))]),
         // Nor a rich-text update, which only a binding writes.
         #[cfg(ncdb_rich_text)]
         Repr::RichText(_) => Value::Null,
@@ -340,7 +342,8 @@ pub(super) fn read(object: &Object) -> Value {
         .fields()
         .iter()
         .map(|(name, value)| {
-            let value = value.as_ref().map_or(Value::Null, value_of);
+            let value = object.unknown().get(name).or(value.as_ref());
+            let value = value.map_or(Value::Null, value_of);
             (Key::Text(name.clone()), value)
         })
         .collect();

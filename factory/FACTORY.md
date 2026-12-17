@@ -21,7 +21,7 @@ flowchart TD
     pr --> approve{Owner approves?}
     approve -->|changes asked| pr
     approve -->|yes| main["main<br/>pm merges"]
-    main -.->|"daily note: goals, how automatic, diff, what works, communication, decisions, approvals"| source
+    main -.->|"daily note: goals, how automatic, what a developer can do"| source
 ```
 
 - **Source: the owner.** Says what to build, in GENESIS.md and in conversation with pm. Approves every merge that the merge rule in CONFIG.md reserves for the owner.
@@ -30,7 +30,7 @@ flowchart TD
 - **Drain: the coding agents.** As many as CONFIG.md allows, each on one ticket.
 - **Check: the design reviewer.** A fresh session for each round of review of an RFC pull request. It checks that every statement the RFC decides has a reference that covers it, and reports to pm. It reads and reports; it never edits.
 
-The factory runs for days without the owner, up to the point where a PR is ready. The merge rule in CONFIG.md says which PRs wait for the owner's review, such as every design decision, and which pm may merge itself, such as a faithful implementation of a decided design. The owner's review is the bottleneck by design; pm keeps it small by listing the waiting PRs in the daily note and keeping PRs small.
+The factory runs for days without the owner, up to the point where a PR is ready. The merge rule in CONFIG.md says which PRs wait for the owner's review, such as every design decision, and which pm may merge itself, such as a faithful implementation of a decided design. The owner's review is the bottleneck by design; pm keeps it small by bundling the waiting PRs for the owner and keeping PRs small.
 
 ## The life of a ticket
 
@@ -43,7 +43,7 @@ A ticket moves through these steps. Each step has one owner, and nothing skips a
 5. **Built.** The agent works on the ticket's own branch, runs the gate until it is green, and opens a draft PR that names the ticket.
 6. **Design review.** A PR that adds an RFC or changes a decided one carries the RFC's sidecar, which names what decided each statement (`docs/rfc/README.md`, "The sidecar"). pm starts a design reviewer on it, a session that did not write the RFC (`roles/design-reviewer.md`). The agent answers each finding, and pm starts a fresh reviewer for the next round, until the reviewer approves. Every other PR skips this step.
 7. **Reviewed.** pm reviews the PR against the ticket and GENESIS.md, and a PR that follows a decided RFC against its sidecar. The agent fixes what pm, CI or a reviewer finds.
-8. **Waiting for the owner.** When the merge rule in CONFIG.md reserves the PR for the owner, pm lists it in the daily note, and it waits until the owner approves it. A PR the merge rule lets pm merge skips this step, and pm lists it in the next daily note after the merge. CONFIG.md says whether the PR still holds its lane while it waits; its coding session stays open either way, to answer review.
+8. **Waiting for the owner.** When the merge rule in CONFIG.md reserves the PR for the owner, pm sends it to the owner in a review bundle, and it waits until the owner approves it. A PR the merge rule lets pm merge skips this step; pm names the exception on the PR, and the next daily note counts it. CONFIG.md says whether the PR still holds its lane while it waits; its coding session stays open either way, to answer review.
 9. **Merged.** pm merges, closes the ticket, and archives the coding session, which frees its lane if it still held one.
 
 A ticket that depends on an unmerged PR does not wait: its agent branches from that PR (a stacked PR), and pm merges the stack in order.
@@ -78,7 +78,7 @@ pm never:
 - **Rewrite, don't append a correction.** When a change makes existing text wrong or incomplete, rewrite the passage so that it reads as one consistent statement, as if it had been written that way from the start. Never leave the old sentence and add one that takes it back ("it sees more than that", "that is not all").
 - **Green before ready.** Run the gate command from CONFIG.md until it passes. Never weaken a gate to get there.
 - **An RFC carries its references.** A PR that adds an RFC or changes a decided one writes the RFC's sidecar, one line for each statement that decides something, with what decided it (`docs/rfc/README.md`, "The sidecar"). A statement nothing decided yet is a question for the owner, through pm, never a sentence that passes for decided.
-- **Say why a test gets weaker.** A PR that removes a test, skips one, removes an assertion or changes an expected value carries a `Test-change: <reason>` trailer in one of its commits, with the reason in words. The gate (`repo:test-changes`) and the `changes` check in CI hold the PR until it does; pm reads the reason in review, and the daily note lists the PR.
+- **Say why a test gets weaker.** A PR that removes a test, skips one, removes an assertion or changes an expected value carries a `Test-change: <reason>` trailer in one of its commits, with the reason in words. The gate (`repo:test-changes`) and the `changes` check in CI hold the PR until it does; pm reads the reason in review.
 - **Promises become tickets.** Anything you would do "later" goes into a ticket or the PR, never only into your session: the session ends, the ticket stays.
 - **Record your calls.** A decision that changes a contract (an RFC, a public API, a format, the factory) goes into the decision log with the ticket id. A choice inside the core goes into the PR and the commit message.
 - **Stop when the ticket needs the owner.** If the work hits something GENESIS.md reserves for the owner, stop, say so on the ticket, and tell pm.
@@ -128,14 +128,13 @@ A decision the owner made carries the owner's name and the date. At start, a ses
 
 ## How the owner hears back
 
-pm posts one note a day as a status update on the initiative in CONFIG.md, which sits above all projects. The update sets the initiative's health (on track, at risk, off track) and says, in plain words:
+pm writes one note a day as a new Claude Docs doc, "NoCentralDB · Tagesnotiz · <YYYY-MM-DD>", in German, covering the 24 hours before it (owner, 2026-12-05). It names no ticket ids or PR numbers and lists no merged items; the queue of waiting items belongs to the coordinator. It says, in plain words:
 
-1. Where each goal in `factory/GOALS.md` stands, and how automatic the chain runs.
-2. What shipped, with PR and ticket.
-3. Which PRs wait for the owner, the one that blocks most first.
-4. What broke or is blocked.
-5. What pm decided without the owner.
-6. The open questions to the owner, each linked to its ticket.
+1. Where each goal in `factory/GOALS.md` stands, what is missing, and the one owner decision that would move the goals most.
+2. How automatic the chain ran: who merged, how long ready PRs waited against the owner's windows, recommendations, incidents and the one blocker.
+3. What a developer can do now that they could not before, split into released stable, released beta and on main.
+
+`roles/pm.md` ("The daily note") gives the details.
 
 ## Running it
 
@@ -158,4 +157,4 @@ To set up the factory in a new repository:
 - [ ] Point `AGENTS.md` (or `CLAUDE.md`) at the three files, to be read before any work.
 - [ ] Connect the tracker to the cloud sessions.
 - [ ] Set up the cloud environment and test its setup script in a fresh session.
-- [ ] Start a cloud session with the message "Read factory/roles/pm.md and act as pm." Its first run creates the initiative, the label and its scheduled tasks. To replace pm later, for example after a settings change, start a new session the same way: it takes over from the old one.
+- [ ] Start a cloud session with the message "Read factory/roles/pm.md and act as pm." Its first run creates the label and its scheduled tasks. To replace pm later, for example after a settings change, start a new session the same way: it takes over from the old one.

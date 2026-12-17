@@ -291,6 +291,13 @@ impl<S: PairingStore> Relay<S> {
         Ok(self.store().sweep_pairings(self.clock()).await?)
     }
 
+    /// Deletes every request and wait of the identity's mailbox that lapsed
+    /// by the relay's clock, and returns them, reading no other mailbox: a
+    /// deployment without a timer sweeps each mailbox as it reads it.
+    pub async fn sweep_mailbox(&self, identity: [u8; 32]) -> Result<Vec<Lapsed>, ErrorCode> {
+        Ok(self.store().sweep_mailbox(identity, self.clock()).await?)
+    }
+
     /// Opens a request (with its sealed bytes) or a wait (without) for 10
     /// minutes, within the limits.
     async fn open(

@@ -13,7 +13,7 @@ pub(crate) use change::*;
 /// The texts of the model's lock: reading it, and the changes it refuses.
 mod lock;
 pub(crate) use lock::*;
-/// The texts of a field's value, and of the plugins that define one.
+/// The texts of a field's value, of a stored file's sealed bytes, and of the plugins that define one.
 mod value;
 pub(crate) use value::*;
 /// The texts of the local view, and what it could not read.

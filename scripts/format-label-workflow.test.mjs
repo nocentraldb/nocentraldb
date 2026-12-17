@@ -357,3 +357,27 @@ test("the label step fails with a clear error when the token may not write, as o
     );
   }
 });
+
+test("the label step adds format to a pull request that adds a new format file to the list (NOC-959)", (t) => {
+  const added = "crates/ncdb-core/src/stored_file/sealed.rs";
+  const diff = [
+    `diff --git a/${added} b/${added}`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ b/${added}`,
+    "@@ -0,0 +1 @@",
+    "+pub const FORMAT: u8 = 1;",
+    "diff --git a/scripts/lib/format-files.mjs b/scripts/lib/format-files.mjs",
+    "--- a/scripts/lib/format-files.mjs",
+    "+++ b/scripts/lib/format-files.mjs",
+    "@@ -90,0 +91 @@",
+    `+  "${added}",`,
+    "",
+  ].join("\n");
+  const run = runLabel(t, diff, false);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(
+    run.calls,
+    "api -X POST repos/nocentraldb/nocentraldb/issues/7/labels -f labels[]=format",
+  );
+});

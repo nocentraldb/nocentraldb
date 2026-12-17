@@ -85,6 +85,8 @@ export interface PairingWait {
 export interface IncomingPairing {
   /** Whether a person's device or an agent asks. */
   readonly kind: "device" | "agent";
+  /** The id of the member that asks, 64 lowercase hex digits: the member the relay named as the request's sender. The device listed the request only after checking that its invitation derives the same id. It is the id `members.list()` shows once the member is added, which `members.remove` takes, and what `db.member` gives on the new member's own database (NOC-983). */
+  readonly memberId: string;
   /** The fingerprint the new device's invitation gives, twelve blocks of five digits, for the person to compare with the new device's screen. */
   readonly fingerprint: string;
   /** The same fingerprint as its 32 words. */
