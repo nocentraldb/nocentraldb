@@ -174,6 +174,60 @@ fn older(db: &MemDb, with_set: bool) {
     }
 }
 
+/// The view's tables as [`view_bytes`] gives them, with each table's
+/// columns in the order of their names: a migration in place adds a column
+/// last, where a fresh view orders the columns by field.
+fn by_name(conn: &rusqlite::Connection) -> Vec<u8> {
+    let tables: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'
+             AND (name = 'objects' OR name LIKE 'c\\_%' ESCAPE '\\' OR name LIKE 'fs\\_%' ESCAPE '\\')",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let copy = rusqlite::Connection::open_in_memory().unwrap();
+    for table in tables {
+        let mut columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info(?1)")
+            .unwrap()
+            .query_map([&table], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        columns.sort();
+        let list = columns
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let rows: Vec<Vec<rusqlite::types::Value>> = conn
+            .prepare(&format!("SELECT {list} FROM \"{table}\""))
+            .unwrap()
+            .query_map([], |row| {
+                (0..columns.len())
+                    .map(|i| row.get(i))
+                    .collect::<Result<_, _>>()
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        copy.execute_batch(&format!("CREATE TABLE \"{table}\" ({list})"))
+            .unwrap();
+        let marks = vec!["?"; columns.len()].join(", ");
+        for row in rows {
+            copy.execute(
+                &format!("INSERT INTO \"{table}\" VALUES ({marks})"),
+                rusqlite::params_from_iter(row),
+            )
+            .unwrap();
+        }
+    }
+    view_bytes(&copy)
+}
+
 #[test]
 fn the_first_open_by_this_core_folds_a_stored_files_set_an_older_core_parked() {
     let db = MemDb::new();
@@ -207,7 +261,7 @@ fn the_first_open_by_this_core_folds_a_stored_files_set_an_older_core_parked() {
         expected.receive(frame, &mut control_checks).unwrap();
     }
     drop(expected);
-    assert_eq!(view_bytes(&db.connect()), view_bytes(&fresh.connect()));
+    assert_eq!(by_name(&db.connect()), by_name(&fresh.connect()));
     drop(keep);
 }
 
