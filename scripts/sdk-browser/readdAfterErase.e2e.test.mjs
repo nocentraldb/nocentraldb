@@ -5,8 +5,10 @@
 // account, as a writer, and removes it, so the space has one account
 // again. It erases Anna with its own sign-off, which is provisional, and
 // adds the helper again with the same invitation. The re-add rotates to a
-// fresh generation, and the relay accepts every change it writes: the
-// space reports no refused change.
+// fresh generation, which leaves the erased person's key out (Carsten,
+// 2026-12-13, NOC-962; NOC-974), and the relay accepts every change it
+// writes: the space reports no refused change. The helper reads a person
+// written after the re-add, but reads Anna's name unset.
 //
 // The model is erase/model.ts, with its lock beside it, as
 // erase.e2e.test.mjs uses it. The relay lets the performer's account
@@ -133,6 +135,10 @@ test("a removed member is added again after a provisional erasure, and the relay
           fingerprint,
         });
         await confirmed("the relay answered the re-add");
+        const after = await space.create(model.people, {
+          name: "after the re-add",
+        });
+        await confirmed("the relay confirmed the write after the re-add");
         const helperAgain = (await space.members.list()).find(
           (member) => member.id === helperId,
         );
@@ -141,6 +147,9 @@ test("a removed member is added again after a provisional erasure, and the relay
           notice: added.notice.code,
           role: helperAgain?.role ?? null,
           refused: space.status.current().refused,
+          space: space.id,
+          anna: ids[0],
+          after: after.ids[0],
         };
       },
       { lock, url: relay.url, helperInvitation },
@@ -149,6 +158,29 @@ test("a removed member is added again after a provisional erasure, and the relay
     assert.equal(result.notice, "memberAdded");
     assert.equal(result.role, "writer");
     assert.deepEqual(result.refused, []);
+
+    // The helper reads the person written after the re-add, once it holds
+    // her key, but never reads Anna's name.
+    const onHelper = await helper.evaluate(
+      async ({ space, anna, after }) => {
+        const { db, model, until } = window;
+        const project = await until("the helper holds the space", () =>
+          db.spaces.get(space).catch(() => null),
+        );
+        const name = await until("the helper reads what follows", async () => {
+          const read = await project.get(model.people, after);
+          return read?.name ?? null;
+        });
+        const read = await project.get(model.people, anna);
+        return {
+          name,
+          anna: read === undefined ? "missing" : (read.name ?? null),
+        };
+      },
+      { space: result.space, anna: result.anna, after: result.after },
+    );
+    assert.equal(onHelper.name, "after the re-add");
+    assert.equal(onHelper.anna, null, "Anna's name reads unset");
     assert.deepEqual(errors, []);
     assert.deepEqual(helperErrors, []);
   } finally {
