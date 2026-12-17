@@ -44,8 +44,9 @@ pub struct PersonKey {
     /// The accepted shred that erased it, the first in the order.
     pub shred: Option<ChangeId>,
     /// Whether that shred is provisional: the performer's own account
-    /// signed it off, in a space whose members all belonged to it (RFC
-    /// 0008, "A provisional erasure in a space with one account").
+    /// signed it off, in a space where every member that may write
+    /// belonged to it (RFC 0008, "A provisional erasure in a space with
+    /// one account").
     pub provisional: bool,
     /// The first accepted erasure decision that finalizes that shred.
     pub finalized: Option<ChangeId>,
@@ -317,18 +318,21 @@ impl PersonKeys {
 }
 
 /// The rules of step 5 for the whole set, after the order is applied: a
-/// person-key entry that an accepted shred of its id did not see is
-/// rejected, wherever it falls in the order; and a take-back of a
-/// provisional shred is rejected when the set holds an accepted finalize of
-/// it, the first in the order (Carsten, 2026-11-11, NOC-230). Returns the
+/// take-back of a provisional shred is rejected when the set holds an
+/// accepted finalize of it, the first in the order (Carsten, 2026-11-11,
+/// NOC-230); and a person-key entry that an accepted shred of its id did
+/// not see is rejected, wherever it falls in the order, unless the entry
+/// saw an accepted take-back of that shred (Carsten, 2026-12-13, NOC-962).
+/// The take-backs are judged first, since an entry's verdict reads them
+/// and theirs reads no person-key entry. Returns the
 /// person keys of the changes accepted then, applied in the order, where of
 /// the shreds of one id the first that no accepted take-back names takes
 /// effect (Carsten, 2026-11-12, NOC-242).
 /// `saw(a, b)` is whether `b` is in `a`'s causal past, and
 /// `provisional(shred)` whether a shred is provisional, and
 /// `past_members(shred)` the members of its causal past. Also returns the
-/// shreds an accepted take-back names, and the first accepted shred of
-/// each id, which a change after every one of `order` reads (NOC-442).
+/// shreds an accepted take-back names, and the accepted shreds of each id
+/// in the order, which a change after every one of `order` reads (NOC-442).
 pub(crate) fn settle(
     order: &[ChangeId],
     nodes: &BTreeMap<ChangeId, &Node>,
@@ -336,24 +340,17 @@ pub(crate) fn settle(
     saw: impl Fn(ChangeId, ChangeId) -> bool,
     provisional: impl Fn(ChangeId) -> bool,
     past_members: impl Fn(ChangeId) -> BTreeSet<MemberId>,
-) -> (PersonKeys, BTreeSet<ChangeId>, BTreeMap<[u8; 16], ChangeId>) {
+) -> (
+    PersonKeys,
+    BTreeSet<ChangeId>,
+    BTreeMap<[u8; 16], Vec<ChangeId>>,
+) {
     let accepted =
         |verdicts: &BTreeMap<ChangeId, Verdict>, id| verdicts.get(id) == Some(&Verdict::Accepted);
     let mut shreds: BTreeMap<[u8; 16], Vec<ChangeId>> = BTreeMap::new();
     for id in order.iter().filter(|id| accepted(verdicts, id)) {
         if let Entry::Shred(shred) = &nodes[id].body.entry {
             shreds.entry(shred.person_key).or_default().push(*id);
-        }
-    }
-    for id in order {
-        let Entry::PersonKey(entry) = &nodes[id].body.entry else {
-            continue;
-        };
-        let unseen = shreds
-            .get(&entry.person_key)
-            .and_then(|shreds| shreds.iter().find(|shred| !saw(**shred, *id)));
-        if let Some(shred) = unseen.filter(|_| accepted(verdicts, id)) {
-            verdicts.insert(*id, Verdict::Rejected(Rejection::Shredded(*shred)));
         }
     }
     let mut finalizes: BTreeMap<ChangeId, ChangeId> = BTreeMap::new();
@@ -375,18 +372,36 @@ pub(crate) fn settle(
             verdicts.insert(*id, Verdict::Rejected(Rejection::Finalized(*finalize)));
         }
     }
-    let taken_back: BTreeSet<ChangeId> = order
-        .iter()
-        .filter(|id| accepted(verdicts, id))
-        .filter_map(|id| match &nodes[id].body.entry {
-            Entry::ErasureDecision(decision) if !decision.finalize => Some(decision.shred),
-            _ => None,
-        })
-        .collect();
+    let mut take_backs: BTreeMap<ChangeId, Vec<ChangeId>> = BTreeMap::new();
+    for id in order.iter().filter(|id| accepted(verdicts, id)) {
+        if let Entry::ErasureDecision(decision) = &nodes[id].body.entry
+            && !decision.finalize
+        {
+            take_backs.entry(decision.shred).or_default().push(*id);
+        }
+    }
+    for id in order {
+        let Entry::PersonKey(entry) = &nodes[id].body.entry else {
+            continue;
+        };
+        let restored = |shred: &ChangeId| {
+            take_backs
+                .get(shred)
+                .is_some_and(|decisions| decisions.iter().any(|t| saw(*id, *t)))
+        };
+        let unseen = shreds.get(&entry.person_key).and_then(|shreds| {
+            shreds
+                .iter()
+                .find(|shred| !saw(**shred, *id) && !restored(shred))
+        });
+        if let Some(shred) = unseen.filter(|_| accepted(verdicts, id)) {
+            verdicts.insert(*id, Verdict::Rejected(Rejection::Shredded(*shred)));
+        }
+    }
+    let taken_back: BTreeSet<ChangeId> = take_backs.into_keys().collect();
     let mut keys = PersonKeys::default();
     for id in order.iter().filter(|id| accepted(verdicts, id)) {
         keys.apply(nodes[id], provisional(*id), &past_members(*id), &taken_back);
     }
-    let first = shreds.into_iter().map(|(key, ids)| (key, ids[0]));
-    (keys, taken_back, first.collect())
+    (keys, taken_back, shreds)
 }

@@ -81,7 +81,11 @@ pub(super) fn load(inner: &mut Inner) -> Result<(), ViewError> {
 /// database does not hold yet is joined: its changes fold as they arrive,
 /// and its keys come with them. The changes the relay refused with
 /// `unknown_space` or `not_member`, in a space `welcome` names or, after
-/// a new epoch, in any space, are pushed again (NOC-818).
+/// a new epoch, in any space, are pushed again (NOC-818); those it refused
+/// with `unsupported_suite`, in any space, are pushed again on each
+/// `welcome`, which may come from an upgraded relay (NOC-844). In a new
+/// epoch the member also puts its person-key records again
+/// (`person_keys::again`; NOC-841).
 pub(super) fn welcome(
     inner: &mut Inner,
     epoch: [u8; 16],
@@ -113,6 +117,19 @@ pub(super) fn welcome(
     };
     for space in present {
         again::present(inner, space)?;
+    }
+    // A change refused because the relay did not know its suite is pushed
+    // again on each new connection, which may reach an upgraded relay
+    // (NOC-844).
+    let held: Vec<SpaceId> = inner.spaces.keys().copied().collect();
+    for space in held {
+        again::connected(inner, space)?;
+        // A genesis the relay did not admit goes up again when the app
+        // passed an admission function (NOC-984).
+        again::admission(inner, space)?;
+    }
+    if known != Some(epoch) {
+        super::person_keys::again(inner)?;
     }
     Ok(())
 }
@@ -367,6 +384,18 @@ pub(super) fn pushed(
             Err(error)
         }
     }
+}
+
+/// Records `reason` as the refusal of the genesis `id` of `space`, which
+/// the relay refused with `not_allowed` and whose admission failed
+/// (`session::admission`; NOC-984).
+pub(super) fn not_admitted(
+    inner: &mut Inner,
+    space: SpaceId,
+    id: ChangeId,
+    reason: &str,
+) -> Result<(), ViewError> {
+    inner.view.refuse(space, id, reason)
 }
 
 /// Records the results [`pushed`] stores in one commit.

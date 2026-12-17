@@ -1,0 +1,6 @@
+{
+  "id": "core.fileDamagedHeader",
+  "kind": "core",
+  "text": "the sealed file's header is not format 1 of suite 1",
+  "when": "The core's reason when a stored file's sealed bytes do not open (sealed_file::open). Not shown to a developer today: the SDK reports the file as damaged. The sealed file's header is not this format's and suite's."
+}

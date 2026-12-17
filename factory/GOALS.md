@@ -6,6 +6,14 @@ Only the owner sets, changes or drops a goal. pm adds one here only from a recor
 
 The consumers are NexusFlow's own products, as GENESIS names them (owner, 2026-12-02, NOC-756). nexflow.it is the first consumer: the app whose launch comes first. nexus-flow is the second, a tool through which agents coordinate work. manufakt.io is the third, an app built on nexus-flow.
 
+## The top goal now (2026-12-14)
+
+Above every other goal for now: the repository watch-bundestag becomes the test environment of the new chain, checked by the morning of 2026-12-15 at the latest. Its workspace migrates to the new nexus-flow version and syncs through manufakt.io's staging chain. A Claude Code cloud environment syncs against that relay, and the factory of nexus-flow builds the app watch-bundestag with it. Requests from the manufakt.io and nexus-flow pm sessions that serve this goal come first. Every owner card names the goal it serves, this one above all.
+
+- **Set:** 2026-12-14, by the owner.
+- **Decision:** [`2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md`](decisions/2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md)
+- **Reached when:** the owner has checked the chain: the workspace runs on the new nexus-flow version, syncs through manufakt.io's staging relay, and a cloud environment syncs against it while the nexus-flow factory builds watch-bundestag.
+
 ## The order (2026-11-29)
 
 nexflow.it's launch comes first, then nexus-flow's migration to NoCentralDB, then manufakt.io. On desktop the order is macOS, then Windows, then Linux.

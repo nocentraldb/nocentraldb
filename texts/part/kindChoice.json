@@ -1,0 +1,6 @@
+{
+  "id": "part.kindChoice",
+  "kind": "part",
+  "text": "a choice",
+  "when": "What the read asked for, in fieldDoesNotHold: a choice (Choice), a listed option or one the lock does not list."
+}

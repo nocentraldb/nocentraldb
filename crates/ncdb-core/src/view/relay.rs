@@ -283,6 +283,7 @@ impl View {
              ON CONFLICT DO UPDATE SET value = excluded.value",
             [RELAY_EPOCH, &text],
         )?;
+        self.epoch_seen = Some(epoch);
         Ok(())
     }
 
@@ -331,11 +332,17 @@ impl View {
     pub fn forget_relay_positions(&mut self) -> Result<(), Error> {
         self.conn
             .execute("UPDATE log SET relay_position = NULL", [])?;
+        self.forget_relay_confirmations();
+        Ok(())
+    }
+
+    /// Forgets every confirmation the view holds in memory, as
+    /// [`View::forget_relay_positions`] does in the log table.
+    pub(super) fn forget_relay_confirmations(&mut self) {
         self.unconfirmed_after.clear();
         for log in self.logs.values_mut() {
             log.forget_relay_confirmations();
         }
-        Ok(())
     }
 
     fn frames(&self, sql: &str, space: SpaceId) -> Result<Vec<Change>, Error> {

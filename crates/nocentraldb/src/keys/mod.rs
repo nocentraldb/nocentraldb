@@ -18,6 +18,8 @@
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod browser;
 mod file;
+#[cfg(target_os = "macos")]
+mod keychain;
 pub(crate) mod store;
 
 use std::path::PathBuf;
@@ -393,3 +395,6 @@ pub(crate) fn io(what: &str, error: &std::io::Error) -> Error {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod refused_tests;

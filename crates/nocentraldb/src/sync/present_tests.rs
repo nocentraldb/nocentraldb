@@ -14,16 +14,29 @@ use crate::value::Value;
 
 const ME: Who = 1;
 
+/// The codes [`refused`] gives its changes, one each.
+const CODES: [&str; 3] = ["unknown_space", "not_member", "author_not_member"];
+
 /// A database whose relay is cut off, with a space and three changes of
 /// this member's in it, which the relay refused with `unknown_space`,
 /// `not_member` and `author_not_member`, in the relay epoch `epoch`.
 async fn refused(epoch: [u8; 16]) -> (LocalRelay, Db, CoreSpaceId, Vec<CoreChangeId>) {
+    refused_with(epoch, CODES).await
+}
+
+/// A database whose relay is cut off, with a space and one change of this
+/// member's in it for each of `codes`, which the relay refused with that
+/// code, in the relay epoch `epoch`.
+async fn refused_with<const N: usize>(
+    epoch: [u8; 16],
+    codes: [&str; N],
+) -> (LocalRelay, Db, CoreSpaceId, Vec<CoreChangeId>) {
     let relay = LocalRelay::start().await;
     relay.proxy.cut();
     let db = open(ME, &relay.url()).await;
     let space = db.spaces().create().await.unwrap();
     let mut ids = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..N {
         let written = space
             .write(|tx| {
                 tx.create("tasks", [("title", Value::from("refused"))])?;
@@ -37,7 +50,7 @@ async fn refused(epoch: [u8; 16]) -> (LocalRelay, Db, CoreSpaceId, Vec<CoreChang
     {
         let mut inner = lock(&db.inner);
         welcome(&mut inner, epoch, &[]).unwrap();
-        let results = ["unknown_space", "not_member", "author_not_member"]
+        let results = codes
             .into_iter()
             .map(|code| Pushed::Rejected(code.to_owned()))
             .collect();
@@ -100,4 +113,21 @@ async fn a_welcome_that_names_the_space_pushes_again_what_its_absence_refused() 
     assert!(!still_refused(&inner, space, ids[0]));
     assert!(!still_refused(&inner, space, ids[1]));
     assert!(still_refused(&inner, space, ids[2]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_welcome_pushes_again_what_an_unsupported_suite_refused() {
+    let codes = ["unsupported_suite", "author_not_member"];
+    let (_relay, db, space, ids) = refused_with([1; 16], codes).await;
+    let mut inner = lock(&db.inner);
+    assert!(
+        !added(&mut inner, space).unwrap(),
+        "added pushes nothing again"
+    );
+    assert!(still_refused(&inner, space, ids[0]));
+
+    // A new connection, to the same epoch, that names no space.
+    welcome(&mut inner, [1; 16], &[]).unwrap();
+    assert!(!still_refused(&inner, space, ids[0]), "unsupported_suite");
+    assert!(still_refused(&inner, space, ids[1]), "author_not_member");
 }

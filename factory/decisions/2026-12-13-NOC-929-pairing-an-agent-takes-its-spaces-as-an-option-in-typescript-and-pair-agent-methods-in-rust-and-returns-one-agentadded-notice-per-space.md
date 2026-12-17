@@ -1,0 +1,6 @@
+# 2026-12-13 · NOC-929 · Pairing an agent takes its spaces as an option in TypeScript and through pair_agent methods in Rust, and returns one agentAdded notice per space
+
+- Decided by: Carsten, 2026-12-13, NOC-929
+- Why: in TypeScript an option `spaces: [{ space, role? }]` on `db.account.pair`, `db.account.pairThroughRelay` and the mailbox's `accept(answers, { spaces })` gives each space its own role, a role left out making the agent a writer. In Rust new methods `Account::pair_agent(&invitation, &[(SpaceId, Role)])`, `pair_agent_through_relay` and `IncomingPairing::accept_agent(answers, &spaces)` name the role, as `Members::add` does, and the existing `pair(PairKind::Agent, …)` stays and adds the agent to no space, so no caller breaks. A new notice `agentAdded` / `AgentAdded`, one per space, reads "This agent was added to this space and reads its whole history."; `AgentPaired` keeps its text.
+- Instead of: `spaces: string[]` with one `role` for all; a new call `db.account.pairAgent`; a third argument on Rust's `pair`, which breaks existing callers; `PairKind::Agent` carrying the spaces, which costs the enum `Copy`; reusing `memberAdded` for the notice.
+- Topics: rfc-0009, rfc-0010, rfc-0019

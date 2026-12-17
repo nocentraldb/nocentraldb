@@ -39,16 +39,20 @@ pub(crate) mod acknowledge;
 mod again;
 mod apply;
 mod finalize;
+// A test's hold on `Db::open` before the cursors load (NOC-950).
+#[cfg(test)]
+pub(crate) mod hold;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(target_arch = "wasm32")]
 #[path = "http_browser.rs"]
 mod http;
 mod large;
+mod look_again;
 mod merge;
 mod pages;
 mod pause;
-mod person_keys;
+pub(crate) mod person_keys;
 #[cfg(test)]
 mod person_keys_tests;
 mod run;
@@ -207,6 +211,15 @@ const FINALIZE_AFTER: std::time::Duration = std::time::Duration::from_secs(7 * 2
 /// an hour, since the device cannot read the relay's clock (pm, NOC-234).
 const TOO_EARLY_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
+/// How long `Account::remove_member` waits for a newer account key the
+/// account space records but has not handed this device yet (NOC-938).
+const ACCOUNT_KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long after its first `AccountKeyNotTaken` for a member
+/// `Account::remove_member` refuses it with `RemovalOverdue` instead:
+/// 2 minutes (NOC-938).
+pub(crate) const REMOVAL_OVERDUE: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
 /// What a database that syncs keeps of its relay.
 pub(crate) struct SyncState {
     pub(crate) connection: Connection,
@@ -276,6 +289,12 @@ pub(crate) struct SyncState {
     /// How long after a `too_early` refusal the finalize is pushed again:
     /// an hour, which the tests change (pm, NOC-234).
     pub(crate) too_early_retry: std::time::Duration,
+    /// How long `Account::remove_member` waits for the sync to bring a
+    /// newer account key this device has not taken: 10 s, which the tests
+    /// change (NOC-938).
+    pub(crate) account_key_wait: std::time::Duration,
+    /// [`REMOVAL_OVERDUE`], which the tests change (NOC-938).
+    pub(crate) removal_overdue: std::time::Duration,
     /// When each space whose finalize the relay refused as `too_early` is
     /// pushed again (`finalize`).
     pub(crate) retries: BTreeMap<CoreSpaceId, time::Instant>,
@@ -327,6 +346,8 @@ impl SyncState {
             merge_exact: false,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
+            account_key_wait: ACCOUNT_KEY_WAIT,
+            removal_overdue: REMOVAL_OVERDUE,
             retries: BTreeMap::new(),
             wake,
             back,
@@ -370,6 +391,21 @@ pub(crate) fn progress(inner: &Inner, space: CoreSpaceId) -> (bool, u64) {
 /// or `unknown_error` (NOC-188).
 pub(crate) fn mapped_code(code: &str) -> String {
     wire::mapped_code(code)
+}
+
+/// The code of a refusal the log records, as the status shows it: the
+/// reason the SDK records for a genesis it could not get admitted
+/// (`session::admission`), or the relay's code as [`mapped_code`] maps it.
+/// A relay's code passes [`mapped_code`] before the log records it, so a
+/// relay cannot put one of the SDK's reasons there.
+pub(crate) fn refusal_code(code: &str) -> String {
+    match session::admission::REASONS
+        .iter()
+        .find(|reason| **reason == code)
+    {
+        Some(reason) => (*reason).to_owned(),
+        None => mapped_code(code),
+    }
 }
 
 /// Tells the sync thread, if there is one, and the followers of the sync
