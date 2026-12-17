@@ -1,0 +1,6 @@
+{
+  "id": "core.fileNotLocal",
+  "kind": "core",
+  "text": "this device does not hold the stored file",
+  "when": "The core's reason when it is asked to open or upload a stored file its file store does not hold whole (file_store::FileStore). Not shown to a developer today: the SDK reads the file's state first and loads it."
+}

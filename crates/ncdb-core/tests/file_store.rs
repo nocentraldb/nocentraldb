@@ -133,7 +133,7 @@ fn a_broken_download_resumes_from_what_its_part_holds() {
 fn a_damaged_download_leaves_nothing_behind() {
     let db = MemDb::new();
     let _keep = db.connect();
-    let mut view = view(&db);
+    let view = view(&db);
     let mut store = FileStore::new(MemoryStorage::default());
     let (_, sealed, reference) = sealed(2 * CHUNK);
     let mut bytes = sealed.bytes.clone();

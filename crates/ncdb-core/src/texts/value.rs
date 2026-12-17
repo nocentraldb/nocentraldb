@@ -82,6 +82,13 @@ pub(crate) const FILE_SEAL_LENGTH: &str =
 pub(crate) const VALUE_OUTSIDE_SCHEMA: &str =
     "the value is outside the field's schema";
 
+/// `fileNotLocal`: The core's reason when it is asked to open or upload a
+/// stored file its file store does not hold whole (file_store::FileStore). Not
+/// shown to a developer today: the SDK reads the file's state first and loads
+/// it.
+pub(crate) const FILE_NOT_LOCAL: &str =
+    "this device does not hold the stored file";
+
 /// `anchorLeaseBehind`: When the version an edit names holds fewer of the
 /// lease's items than the lease wrote. An agent's anchored rich-text edit (RFC
 /// 0013, step 5), behind the cfg ncdb_rich_text; not shown to a developer

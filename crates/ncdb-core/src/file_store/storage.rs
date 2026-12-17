@@ -1,21 +1,26 @@
-//! Where the store keeps its bytes.
+//! Where the member's file store keeps its bytes: under the relative names
+//! of [`super::layout`], in a directory natively, in memory for tests and
+//! for a database in memory. A browser's private file system comes with
+//! the SDKs (RFC 0022, "Follow-up tickets", step 5; NOC-853).
 
 use std::collections::BTreeMap;
 use std::io;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
-/// Bytes under relative names.
+/// Bytes under relative names, whose parts are separated by `/`.
 pub trait Storage {
     /// The length of `name`, or `None` when it does not exist.
     fn size(&self, name: &str) -> io::Result<Option<u64>>;
-    /// Reads from `offset` into `buf`, and gives how many bytes it read.
+    /// Reads from `offset` into `buf` until it is full or `name` ends, and
+    /// gives how many bytes it read.
     fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize>;
-    /// Appends `bytes` to `name`, creating it.
+    /// Appends `bytes` to `name`, creating it when it does not exist.
     fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()>;
-    /// Renames `from` to `to`.
+    /// Gives `from` the name `to`, once `from` is durable where the storage
+    /// can make it so.
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()>;
-    /// Removes `name`.
+    /// Removes `name`; a name that does not exist is no error.
     fn remove(&mut self, name: &str) -> io::Result<()>;
 }
 
@@ -28,61 +33,122 @@ impl MemoryStorage {
     pub fn get(&self, name: &str) -> Option<&Vec<u8>> {
         self.0.get(name)
     }
+
     /// The bytes under `name`, to change.
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Vec<u8>> {
         self.0.get_mut(name)
     }
+
     /// Whether it holds nothing.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 }
 
+fn not_found() -> io::Error {
+    io::Error::from(io::ErrorKind::NotFound)
+}
+
 impl Storage for MemoryStorage {
-    fn size(&self, _name: &str) -> io::Result<Option<u64>> {
-        Ok(None)
+    fn size(&self, name: &str) -> io::Result<Option<u64>> {
+        Ok(self.0.get(name).map(|bytes| bytes.len() as u64))
     }
-    fn read(&self, _name: &str, _offset: u64, _buf: &mut [u8]) -> io::Result<usize> {
-        Ok(0)
+
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let bytes = self.0.get(name).ok_or_else(not_found)?;
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let len = buf.len().min(bytes.len() - start);
+        buf[..len].copy_from_slice(&bytes[start..start + len]);
+        Ok(len)
     }
-    fn append(&mut self, _name: &str, _bytes: &[u8]) -> io::Result<()> {
+
+    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0
+            .entry(name.to_owned())
+            .or_default()
+            .extend_from_slice(bytes);
         Ok(())
     }
-    fn rename(&mut self, _from: &str, _to: &str) -> io::Result<()> {
+
+    fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let bytes = self.0.remove(from).ok_or_else(not_found)?;
+        self.0.insert(to.to_owned(), bytes);
         Ok(())
     }
-    fn remove(&mut self, _name: &str) -> io::Result<()> {
+
+    fn remove(&mut self, name: &str) -> io::Result<()> {
+        self.0.remove(name);
         Ok(())
     }
 }
 
-/// A store in a directory.
+/// A store in a directory, natively: `<database file>-files`
+/// ([`super::layout::directory`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub struct DirectoryStorage(PathBuf);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl DirectoryStorage {
-    /// A store in `root`.
+    /// A store in the directory `root`, created with the first file.
     pub fn new(root: PathBuf) -> DirectoryStorage {
         DirectoryStorage(root)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        name.split('/')
+            .fold(self.0.clone(), |path, part| path.join(part))
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Storage for DirectoryStorage {
-    fn size(&self, _name: &str) -> io::Result<Option<u64>> {
-        Ok(None)
+    fn size(&self, name: &str) -> io::Result<Option<u64>> {
+        match std::fs::metadata(self.path(name)) {
+            Ok(metadata) => Ok(Some(metadata.len())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
-    fn read(&self, _name: &str, _offset: u64, _buf: &mut [u8]) -> io::Result<usize> {
-        Ok(0)
+
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(self.path(name))?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut read = 0;
+        while read < buf.len() {
+            match file.read(&mut buf[read..])? {
+                0 => break,
+                n => read += n,
+            }
+        }
+        Ok(read)
     }
-    fn append(&mut self, _name: &str, _bytes: &[u8]) -> io::Result<()> {
-        Ok(())
+
+    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        let path = self.path(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?
+            .write_all(bytes)
     }
-    fn rename(&mut self, _from: &str, _to: &str) -> io::Result<()> {
-        Ok(())
+
+    fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let from = self.path(from);
+        std::fs::File::open(&from)?.sync_all()?;
+        std::fs::rename(from, self.path(to))
     }
-    fn remove(&mut self, _name: &str) -> io::Result<()> {
-        Ok(())
+
+    fn remove(&mut self, name: &str) -> io::Result<()> {
+        match std::fs::remove_file(self.path(name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
     }
 }
