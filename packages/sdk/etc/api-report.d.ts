@@ -302,6 +302,12 @@ export interface Db {
         }>;
         pairingFingerprint(invitation: Invitation): Promise<string>;
         pairingFingerprintWords(invitation: Invitation): Promise<readonly string[]>;
+        fingerprint(): Promise<string | null>;
+        fingerprintWords(): Promise<readonly string[] | null>;
+        fingerprintWordsMatch(words: readonly {
+            readonly position: number;
+            readonly word: string;
+        }[]): Promise<boolean>;
         completePairing(answer: import("./account.ts").PairingAnswer): Promise<{
             readonly notices: readonly import("./members.ts").Notice[];
         }>;
