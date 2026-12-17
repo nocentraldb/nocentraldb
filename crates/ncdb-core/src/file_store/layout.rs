@@ -46,3 +46,13 @@ pub fn file(space: SpaceId, id: FileId) -> String {
 pub fn part(space: SpaceId, id: FileId) -> String {
     file(space, id) + PART_SUFFIX
 }
+
+/// The name of a stored file being added.
+pub fn adding(_space: SpaceId, _nonce: [u8; 16]) -> String {
+    String::new()
+}
+
+/// Whether `name` is that of a stored file being added.
+pub fn is_adding(_name: &str) -> bool {
+    false
+}

@@ -2,7 +2,9 @@
 //! member"; pm, 2026-12-17, NOC-953): in a directory beside the database,
 //! `<database file>-files`, each file under `<space id>/<file id>` in
 //! lowercase hex, holding its sealed bytes as the relay holds them, and a
-//! download in progress under the same name with `.part` appended.
+//! download in progress under the same name with `.part` appended. A file
+//! being added, whose id is known only once it is sealed, lies at
+//! `<space id>/<16 random bytes>.adding` until then.
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -34,4 +36,19 @@ fn a_file_lies_under_its_space_and_its_id_in_lowercase_hex() {
         format!("000102030405060708090a0b0c0d0eff/{}", "ab".repeat(32))
     );
     assert_eq!(layout::part(SPACE, FILE), format!("{name}.part"));
+}
+
+#[test]
+fn a_file_being_added_lies_under_its_space_by_a_random_name() {
+    let name = layout::adding(SPACE, [0x5c; 16]);
+    assert_eq!(
+        name,
+        format!(
+            "000102030405060708090a0b0c0d0eff/{}.adding",
+            "5c".repeat(16)
+        )
+    );
+    assert!(layout::is_adding(&name));
+    assert!(!layout::is_adding(&layout::part(SPACE, FILE)));
+    assert!(!layout::is_adding(&layout::file(SPACE, FILE)));
 }
