@@ -126,10 +126,11 @@ async fn a_member_removed_while_an_erasure_is_provisional_reads_nothing_after_it
     })
     .await;
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let inner = lock(&device.inner);
-    let state = &inner.spaces[&space.id().0];
-    assert!(state.checks.space_key(fresh).is_none());
-    drop(inner);
+    {
+        let inner = lock(&device.inner);
+        let state = &inner.spaces[&space.id().0];
+        assert!(state.checks.space_key(fresh).is_none());
+    }
     let on_device = device.spaces().get(space.id()).await.unwrap();
     assert!(on_device.get("projects", after).await.unwrap().is_none());
     // The relay's record of Anna's person key stays wrapped under the
