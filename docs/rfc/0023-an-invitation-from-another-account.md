@@ -8,23 +8,23 @@ It builds on the pairing mailbox of [RFC 0019](0019-pairing-through-the-relay.md
 
 **How to give feedback.** Start a discussion in the category [RFC feedback](https://github.com/nocentraldb/nocentraldb/discussions/categories/rfc-feedback), naming RFC 0023 and the section you mean, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
-**Status.** Draft, for the owner to decide. It adds messages to the relay protocol, an item to the relay's storage, a seal to RFC 0003's formats and calls to both SDKs, which GENESIS.md reserves for the owner, and it would reverse a decided line of RFC 0009, that invitations do not travel through a mailbox at the relay. Every choice names its options and a recommendation; [Questions for the owner](#questions-for-the-owner) lists them, Q1 to Q18. The text below describes the recommended answers, and every name in it is a proposal.
+**Status.** Draft. It adds messages to the relay protocol, an item to the relay's storage, a seal to RFC 0003's formats and calls to both SDKs, which GENESIS.md reserves for the owner. The owner decided on 2026-12-13 where the invitation travels, how its place is named, the seal, the limits, who receives it, the check before the add, the public names and the wire names, under one condition: an invitation never gives the app's backend or a compromised relay access to a space's content ([History](#history)). That reverses a decided line of RFC 0009, that invitations do not travel through a mailbox at the relay. The rules the drops share with RFC 0019's pairing requests, the delivery's layout, a drop's life, the error codes, the messages' keys and what the SDK calls return are still open; [Questions for the owner](#questions-for-the-owner) lists them, Q12 to Q18, and the text below describes their recommended answers.
 
 **At 0.1.** Not built. No release carries an invitation through the relay: the app carries it to an admin, or its backend's directory holds it ([RFC 0015, "Inviting someone"](0015-relay-admission.md#inviting-someone)). The [follow-up tickets](#follow-up-tickets) build it once the owner decides.
 
-**Out of scope.** The app's invitation dialog, its e-mail and its member list, which are the app's. Where the app keeps the scope and the role a person chose, beyond the drop's id ([Q10](#questions-for-the-owner)). Inviting a person into a space without an e-mail or another channel the app provides: the drop's id has to reach the invited person. Pairing a device of the same account, which RFC 0019 does. Moving a project into a space of its own before it is shared ([RFC 0016](0016-moving-an-object.md)).
+**Out of scope.** The app's invitation dialog, its e-mail and its member list, which are the app's. Where the app keeps the scope and the role a person chose, beyond the drop's id. Inviting a person into a space without an e-mail or another channel the app provides: the drop's id has to reach the invited person. Pairing a device of the same account, which RFC 0019 does. Moving a project into a space of its own before it is shared ([RFC 0016](0016-moving-an-object.md)).
 
 ## Summary
 
 | Question | Answer |
 | --- | --- |
 | What does the person do? | Chooses "Invite", enters an e-mail address, the scope and a role. Later taps "Add" once the invited person's device delivered its invitation. Nobody copies text. |
-| Where does the invitation travel? | Through the relay, to an invitation drop the inviting account opened (Q1). |
-| How does the inviting account name the place? | A device of the account opens a drop under the account's identity with a random 16-byte id, and the app hands the identity and the id to the invited person, for example in the e-mail's link (Q3). |
-| How is the delivery sealed? | With HPKE to the account's mailbox key of RFC 0019, which the invited device checks against the identity first. The seal binds the drop's id (Q4). |
-| How long does a drop live? | Until a time the app chooses, at most 14 days. It takes one delivery (Q5). |
-| Who receives deliveries? | A device of the inviting account that shows its certificate to the relay, as a device that follows the pairing mailbox does. Agents do not (Q6). |
-| What does the person check? | The delivered invitation's account fingerprint against the one the app's directory reports for the invited person. The SDK adds from a delivery only with that fingerprint, and returns the directory's notice (Q7). |
+| Where does the invitation travel? | Through the relay, to an invitation drop the inviting account opened. |
+| How does the inviting account name the place? | A device of the account opens a drop under the account's identity with a random 16-byte id, and the app hands the identity and the id to the invited person, for example in the e-mail's link. |
+| How is the delivery sealed? | With HPKE to the account's mailbox key of RFC 0019, which the invited device checks against the identity first. The seal binds the drop's id. |
+| How long does a drop live? | Until a time the app chooses, at most 14 days. It takes one delivery. |
+| Who receives deliveries? | A device of the inviting account that shows its certificate to the relay, as a device that follows the pairing mailbox does. Agents do not. |
+| What does the person check? | The delivered invitation's account fingerprint against the one the app's directory reports for the invited person. The SDK adds from a delivery only with that fingerprint, and returns the directory's notice. |
 | What does the relay see? | That an account opened a drop, when, and until when; which member delivered to it, from which address, and when. Not the invitation, not the scope, not the role. |
 | What limits abuse? | Only who holds the drop's id can deliver, a drop takes one delivery, an account holds at most 64 open drops, deliveries have one size, and the fingerprint check refuses an invitation of another account. |
 
@@ -40,7 +40,7 @@ The owner's target picture for inviting a person of another account is:
 
 NoCentralDB has every part except step 3. An invitation is the joining member's public identity and flows from the joining member to an admin ([RFC 0015, "A user's journey"](0015-relay-admission.md#a-users-journey)). RFC 0009 lets the app carry it by any channel, and did not take a mailbox at the relay that carries invitations, because it changes RFC 0007 and lets the relay see who is about to join ([RFC 0009, "Invitations and members"](0009-sdk-api.md#invitations-and-members)). RFC 0015 lets an app's backend keep a directory of its users' invitations and tell the inviting devices when a pending invitation can be carried out. RFC 0019's pairing mailbox serves only devices of the same account: a request there is a pairing request, sealed to a key the account derives, and lives 10 minutes.
 
-So today step 3 is the app's to build, through its own backend, or the person copies the invitation by hand. This RFC proposes that the relay carries it, since every device of both accounts already reaches the relay, and says plainly what the relay learns in exchange ([What the relay sees](#what-the-relay-sees)). Carrying it through the app's backend alone remains the option that changes nothing in NoCentralDB ([Q1](#questions-for-the-owner)).
+So today step 3 is the app's to build, through its own backend, or the person copies the invitation by hand. In this RFC the relay carries it, since every device of both accounts already reaches the relay, and it says plainly what the relay learns in exchange ([What the relay sees](#what-the-relay-sees)). Carrying it through the app's backend alone, which changes nothing in NoCentralDB, was not taken.
 
 ## Terms
 
@@ -50,7 +50,7 @@ So today step 3 is the app's to build, through its own backend, or the person co
 | Invitation, member certificate | As in RFC 0003. |
 | Mailbox key, mailbox record | As in RFC 0019. |
 | Inviting account | The account of the person who invites. |
-| Invitation drop | A place at the relay for one delivered invitation, under the inviting account's identity and a 16-byte id (Q11). |
+| Invitation drop | A place at the relay for one delivered invitation, under the inviting account's identity and a 16-byte id. |
 | Drop id | The 16 random bytes that name a drop. |
 | Delivery | An invitation sealed to the inviting account's mailbox key and left in a drop. |
 
@@ -79,7 +79,7 @@ const { added, notices } = await chosen.accept({ spaces, role, fingerprint });
 4. **A device of the inviting account receives it,** when it connects or, live, while its app follows deliveries ([Who receives deliveries](#who-receives-deliveries)). It opens the delivery with the mailbox key, checks that the invitation belongs to the member that delivered it, and the app shows "Anna accepted your invitation. Add her?", matching the drop id to the scope and role it kept.
 5. **One tap adds her.** `accept` takes the spaces, the role and the fingerprint the app's directory reports for the invited person, refuses an invitation whose account fingerprint is another, adds the member to each space as `members.add` does, and closes the drop ([What the person checks](#what-the-person-checks)).
 
-The invited person's later devices join the spaces as any new device of a member does: their SDK lists the spaces whose admins the app asks, and an admin adds them without a fingerprint, since the account is known by then ([RFC 0015, "How Ben learns of it, and what happens next"](0015-relay-admission.md#how-ben-learns-of-it-and-what-happens-next); Q8).
+Only the first device of the invited person that opens the link delivers. Its later devices join the spaces as any new device of a member does ([RFC 0010, "Adding a device or an agent to an account"](0010-accounts.md#adding-a-device-or-an-agent-to-an-account)): where a device of their account is an admin, it adds them; elsewhere their SDK lists the spaces at pairing, and the app asks those spaces' admins, whose SDK adds them without a fingerprint, since the account is known by then ([RFC 0015, "How Ben learns of it, and what happens next"](0015-relay-admission.md#how-ben-learns-of-it-and-what-happens-next)).
 
 ## Opening a drop
 
@@ -163,7 +163,7 @@ The checks run in the relay core; a backend only stores ([RFC 0007, "The backend
 
 ## In the SDK
 
-Both SDKs gain a handle `db.invitations` (Q9):
+Both SDKs gain a handle `db.invitations`:
 
 - **`openDrop({ until })`**, on a device of the account, opens a drop and returns `{ identity, id, until }`, the identity and the id as hexadecimal text for the app's link. `until` defaults to 7 days, and more than 14 fails with `invalidValue` before anything reaches the relay.
 - **`deliver({ identity, drop })`**, on any database with an account, fetches and checks the mailbox record, seals the database's own invitation and delivers it. It fails with `invalidValue` for an identity or drop id of the wrong form, `invalidCertificate` for a record that does not verify, `unknownMailbox` when the relay holds no record, and `invitationExpired` when the drop is not open.
@@ -180,33 +180,22 @@ The relay reads no delivery and holds no key that opens one. Stated plainly (pri
 - **Who is about to join:** with a drop, at the delivery, before the member is in any space of the inviting account. This is what RFC 0009 did not take a mailbox for.
 - **Invitations that did not happen.** A drop that was declined or lapsed shows an attempt.
 
-It does not learn the scope or the role, which stay with the app (Q10). The relay's logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery (Q12). Backups hold sealed deliveries for as long as they are kept: 35 days of point-in-time recovery on AWS.
+It does not learn the scope or the role, which stay with the app. The relay's logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery (Q12). Backups hold sealed deliveries for as long as they are kept: 35 days of point-in-time recovery on AWS.
 
 ## What this does not do
 
 - **It does not prove who delivered.** Anyone with the drop id can deliver, the relay included. The fingerprint the app's directory reports decides; the drop only carries.
 - **It does not add anyone by itself.** A person taps "Add" on a device of the inviting account, and no server adds a member.
-- **It does not stop the relay from withholding.** The relay can drop a drop, a delivery or a record, or tell a device that a drop lapsed. It cannot read a delivery, nor make the SDK add an account whose fingerprint differs from the one the app passes (Q7).
+- **It does not stop the relay from withholding.** The relay can drop a drop, a delivery or a record, or tell a device that a drop lapsed. It cannot read a delivery, nor make the SDK add an account whose fingerprint differs from the one the app passes.
 - **It does not work without the relay.** In island mode the invitation is carried by hand.
 - **Not post-quantum,** as all of v1's seals ([RFC 0003, "Not post-quantum in v1"](0003-keys-and-cryptography.md#not-post-quantum-in-v1)). A delivery holds only public data, so a future break reveals the invitation, not a key.
 
 ## Questions for the owner
 
-Each question has options and a recommendation. The text above describes the recommended answers. pm puts them to the owner in a ticket of their own.
+These questions are still open. Each has options and a recommendation, and the text above describes the recommended answers. pm puts them to the owner in a ticket of their own.
 
 | | Question | Options | Recommended |
 | --- | --- | --- | --- |
-| Q1 | Where does the invitation travel? | **A.** Through the relay, to a drop the inviting account opened; RFC 0009's line that a mailbox at the relay carrying invitations was not taken (NOC-64) is reversed. **B.** Through the app's backend only, as RFC 0015 describes; NoCentralDB changes nothing and the guides show how. **C.** Through the inviting account's pairing mailbox of RFC 0019, by identity, with no drop. | A |
-| Q2 | Is this a new RFC or a change to RFC 0019? | **A.** A new RFC 0023, which changes RFC 0003, 0007, 0009 and 0019 once decided. **B.** A part R3 of RFC 0019. | A |
-| Q3 | How does the inviting account name the place to deliver to? | **A.** A device of the account opens a drop with a random 16-byte id under the identity, and the app mails the identity and the id. **B.** The app's backend mints the id, and the relay takes a delivery for any id of an identity it serves. **C.** No id: anybody who knows the identity delivers. | A |
-| Q4 | How is the delivery sealed? | **A.** HPKE to RFC 0019's mailbox key, checked against the identity, `info` `"nocentraldb/invitation-delivery"` with the drop id, padded to 317 bytes. **B.** To a key drawn for each drop, kept in the account space. **C.** Not sealed: the invitation is public. | A |
-| Q5 | How long does a drop live, and what does it hold? | **A.** Until the app's `until`, 7 days by default and 14 at most; one delivery; at most 64 open drops per identity. **B.** 30 days at most, several deliveries per drop. **C.** 10 minutes, as a pairing request. | A |
-| Q6 | Who receives deliveries? | **A.** A device of the inviting account, checked as for following the pairing mailbox, when the app subscribes and once at each connection while drops are open. **B.** Only while the app subscribes. **C.** Agents of the account too. | A |
-| Q7 | What does the person check before the add? | **A.** `accept` requires the fingerprint the directory reports, for a new and a known account alike, and returns the directory's notice for a new one. **B.** As `members.add`: a fingerprint only for an account new to the database. **C.** The people always compare fingerprints. | A |
-| Q8 | Which of the invited person's devices deliver? | **A.** The first device that opens the link; later devices join through the admins, as RFC 0015 says. **B.** Every device of the invited account, into one drop that takes several. | A |
-| Q9 | The public names in the SDK. | **A.** `db.invitations` with `openDrop`, `deliver`, `delivered`, `accept`, `decline`, `closeDrop`, and the error `invitationExpired`. **B.** Other names the owner gives. | A |
-| Q10 | Where do the scope and the role live? | **A.** With the app, under the drop id; the relay holds only the drop. **B.** Sealed in the drop at the relay, so the invited device can show them. | A |
-| Q11 | The wire and storage names. | **A.** The term invitation drop; the messages of [In the protocol](#in-the-protocol), with no new error code beyond Q18's; drops in the table `pairing` on AWS. **B.** Other names, or a table of their own. | A |
 | Q12 | Do drops and deliveries follow RFC 0019's rules for pairing requests? | **A.** Yes, each rule applied to them: `open-drop` and `follow-deliveries` are checked as `follow-mailbox` is; `open-drop` stores the mailbox record as `follow-mailbox` does; drops are kept only for accounts the relay serves; a reader checks that the invitation's member id is the member that delivered it, and refuses a length field past the padding or non-zero padding (NOC-746); a delivery that does not open is neither shown nor declined, one that names another member is declined and never shown (NOC-732); `follow-deliveries` lasts as long as its connection, and a delivery may arrive twice and is keyed by its drop id (NOC-807); on AWS drops are partitioned by identity with `until` as time to live, and a drop past its `until` counts as gone; the logs hold identities, drop ids, member ids, sizes and times, never a sealed delivery. **B.** Rules of their own, decided one by one. | A |
 | Q13 | The delivery's layout. | **A.** As a pairing request's: HPKE base mode with RFC 0003's suite; only an invitation of version 1, which `deliver` checks before it seals and a reader checks after it opens; a 2-byte big-endian length, zero padding up to 269 bytes; `info` with the recovery key (32 bytes), the statement number (8 bytes, big-endian) and the drop id (16 bytes); empty `aad`; 32 bytes of encapsulated key and 285 of ciphertext and tag. **B.** Another layout. | A |
 | Q14 | A drop's life. | **A.** `accept` and `decline` close the drop; a delivery stays with its drop until then, so every device of the account sees it; closing deletes the drop with its delivery and sends `drop-closed` with `"closed"` to the account's other followers, and a lapse sends `"lapsed"`. **B.** A delivery is deleted once one device received it. | A |
@@ -217,12 +206,13 @@ Each question has options and a recommendation. The text above describes the rec
 
 ## Agreement with GENESIS.md
 
+- **The owner's condition: an invitation never gives the app's backend or a compromised relay access to a space's content** (2026-12-13). The relay and the app's backend pass along only a delivery sealed to the inviting account's mailbox key, and `accept` adds only the account whose fingerprint the app passes, so a relay that delivers another account's invitation adds nobody.
 - **Principle 1, the relay never reads content.** A delivery is sealed with HPKE to a key the relay does not hold, and holds public data only.
 - **Principle 4, say plainly what it does not do.** [What the relay sees](#what-the-relay-sees) lists the new metadata, the early link between the inviting account and the joining member included, and [What this does not do](#what-this-does-not-do) the limits.
 - **Principle 5, developers do not handle keys.** The app handles an identity, a drop id, an invitation and a fingerprint, all public.
 - **Never add a hidden reader.** The person adds the member, only with the fingerprint the app's directory reports or the people compared, and the new member is visible in the member list.
 - **Never invent cryptography.** HPKE base mode with the suite and the mailbox key of RFC 0019; the drop id is random bytes, not a key.
-- **Conflicts.** None with GENESIS.md. It conflicts with RFC 0009's decided line against a mailbox for invitations ([Q1](#questions-for-the-owner)).
+- **Conflicts.** None with GENESIS.md. It reverses RFC 0009's line against a mailbox for invitations, and RFC 0003, 0007, 0009 and 0019 change once this RFC is decided ([History](#history)).
 
 ## Follow-up tickets
 
