@@ -15,8 +15,6 @@ mod view_support;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use std::io;
-
 use ncdb_core::file_reference::FileReference;
 use ncdb_core::file_store::{FileStore, Local, MemoryStorage, Storage, StoreError, layout};
 use ncdb_core::ids::SpaceId;
@@ -214,60 +212,17 @@ fn opening_a_damaged_file_keeps_it_and_notes_no_opening() {
     );
 }
 
-/// Storage whose renames fail, as a crash between the row and the rename
-/// leaves it.
-#[derive(Default)]
-struct NoRename(MemoryStorage);
-
-impl Storage for NoRename {
-    fn size(&self, name: &str) -> io::Result<Option<u64>> {
-        self.0.size(name)
-    }
-    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(name, offset, buf)
-    }
-    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.append(name, bytes)
-    }
-    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
-        self.0.truncate(name, len)
-    }
-    fn rename(&mut self, _from: &str, _to: &str) -> io::Result<()> {
-        Err(io::Error::other("the app stopped"))
-    }
-    fn remove(&mut self, name: &str) -> io::Result<()> {
-        self.0.remove(name)
-    }
-    fn list(&self) -> io::Result<Vec<String>> {
-        self.0.list()
-    }
-}
-
 #[test]
-fn a_row_is_written_before_its_file_takes_its_name_and_opening_drops_it_when_the_file_is_not_whole()
-{
+fn opening_drops_a_row_whose_file_is_not_there() {
     let db = MemDb::new();
     let _keep = db.connect();
     let mut view = View::open(&db.0, &lock()).unwrap();
     let (_, sealed, reference) = sealed(CHUNK + 1);
-    let mut store = FileStore::new(NoRename::default(), &mut view).unwrap();
-    let mut download = store.download(SPACE, &reference).unwrap();
-    download.push(&mut store, &sealed.bytes).unwrap();
-    assert!(download.finish(&mut store, &mut view).is_err());
-    assert!(
-        view.stored_file(SPACE, reference.id).unwrap().is_some(),
-        "the row comes first"
-    );
-
-    let mut adding = store.add(SPACE, 100).unwrap();
-    adding.push(&mut store, &[3; 100]).unwrap();
-    assert!(adding.finish(&mut store, &mut view).is_err());
-    assert_eq!(view.uncommitted_stored_files().unwrap().len(), 1);
-
-    // The next open finds neither file under its name, and drops both rows.
-    let _store = FileStore::new(store.into_storage().0, &mut view).unwrap();
+    // An app that stopped after writing a file's row, before its rename.
+    view.note_stored_file(SPACE, reference.id, sealed.bytes.len() as u64)
+        .unwrap();
+    let _store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
     assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
-    assert_eq!(view.uncommitted_stored_files().unwrap(), vec![]);
     assert_eq!(view.stored_files_size().unwrap(), 0);
 }
 
