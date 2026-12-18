@@ -141,7 +141,7 @@ fn a_set_with_an_unknown_must_understand_key_parks_as_an_unknown_argument() {
 }
 
 #[test]
-fn the_view_folds_an_inline_file_and_parks_a_stored_one() {
+fn the_view_folds_an_inline_file_as_an_inline_file() {
     let lock = ModelLock::from_json(
         r#"{
   "collections": {
@@ -165,10 +165,5 @@ fn the_view_folds_an_inline_file_and_parks_a_stored_one() {
         Some(&Field::Basic(BasicValue {
             kind: Kind::InlineFile
         }))
-    );
-    assert_eq!(model.collections["images"].get("original"), None);
-    assert_eq!(
-        model.unregistered["images"].get("original"),
-        Some(&("ncdb/file".to_owned(), 1))
     );
 }

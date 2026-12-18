@@ -11,7 +11,9 @@
 //! an ad-hoc space came from (`super::ad_hoc`), nor `pending_moves`: the
 //! moves whose second change this device has still to write
 //! (`super::pending_moves`), nor `person_key_records`: the person-key
-//! records whose keys this device holds (`super::person_key_records`).
+//! records whose keys this device holds (`super::person_key_records`),
+//! nor `stored_files`: the stored files this device holds
+//! (`super::stored_files`).
 
 use crate::plugins::Registry;
 use std::collections::BTreeMap;
@@ -95,6 +97,14 @@ CREATE TABLE IF NOT EXISTS person_key_records (
     signature BLOB NOT NULL,
     waiting INTEGER NOT NULL,
     PRIMARY KEY (space_id, person_key_id, generation, writer)
+) STRICT;
+CREATE TABLE IF NOT EXISTS stored_files (
+    space_id BLOB NOT NULL,
+    file_id BLOB NOT NULL,
+    sealed_size INTEGER NOT NULL,
+    committed INTEGER NOT NULL DEFAULT 0,
+    last_opened INTEGER,
+    PRIMARY KEY (space_id, file_id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS objects (
     space_id BLOB NOT NULL,
@@ -212,9 +222,9 @@ pub(super) fn column_type(field: &Field) -> &'static str {
             Kind::Text | Kind::Choice(_) => "TEXT",
             Kind::Integer | Kind::Boolean | Kind::Date | Kind::Timestamp => "INTEGER",
             Kind::Float => "REAL",
-            // An inline file's column stays NULL: no index uses it, and its
-            // bytes are read from the merge state.
-            Kind::InlineFile => "BLOB",
+            // An inline file's and a stored file's column stays NULL: no
+            // index uses it, and the value is read from the merge state.
+            Kind::InlineFile | Kind::StoredFile => "BLOB",
         },
         _ => "BLOB",
     }
@@ -286,11 +296,19 @@ pub(super) fn open(
             // The model the tables were folded by: the stored lock's, with
             // the plugins of this open or with none, so that a plugin
             // registered now finds the fields it adds (RFC 0011, "A type
-            // that is not registered"; NOC-84).
+            // that is not registered"; NOC-84). Each also as a core before
+            // the stored file's field read it, with that field unregistered,
+            // so that its column is added and the sets parked on it fold,
+            // as a plugin's do (RFC 0022, "How a field refers to a stored
+            // file"; NOC-953).
             let stored = stored.and_then(|text| ModelLock::from_json(&text).ok());
             let old = [registry, &Registry::default()]
                 .into_iter()
                 .filter_map(|registry| Model::from_lock_with(stored.as_ref()?, registry).ok())
+                .flat_map(|old| {
+                    let before = without_stored_files(&old, stored.as_ref());
+                    [Some(old), before].into_iter().flatten()
+                })
                 .find(|old| folded_by.as_deref() == Some(hex(&old.hash()).as_str()));
             Ok(match old {
                 Some(old) => match Additions::between(&old, model) {
@@ -301,6 +319,33 @@ pub(super) fn open(
             })
         }
     }
+}
+
+/// `model` as a core before NOC-953 read `lock`: each stored file's field,
+/// `ncdb/file` without `inline`, unregistered and without a column. None
+/// when `model` has no such field.
+fn without_stored_files(model: &Model, lock: Option<&ModelLock>) -> Option<Model> {
+    let lock = lock?;
+    let mut before = model.clone();
+    let mut changed = false;
+    for (name, collection) in &lock.collections {
+        for (field, f) in &collection.fields {
+            if !matches!(f.kind, crate::model_lock::Kind::File { inline: false }) {
+                continue;
+            }
+            if let Some(fields) = before.collections.get_mut(name)
+                && fields.remove(field).is_some()
+            {
+                before
+                    .unregistered
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(field.clone(), (f.kind.type_id().to_owned(), f.rule));
+                changed = true;
+            }
+        }
+    }
+    changed.then_some(before)
 }
 
 /// Drops the tables of every collection, with their indexes, and the
