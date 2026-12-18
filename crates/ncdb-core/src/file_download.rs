@@ -36,6 +36,8 @@ pub struct Download {
     next: u64,
     /// Bytes of the header or of the next chunk that have not arrived whole.
     pending: Vec<u8>,
+    /// The error that ended the download, which every later call gives.
+    failed: Option<Damaged>,
 }
 
 /// What one push released: the chunks that arrived whole and verified.
@@ -61,15 +63,29 @@ impl Download {
             released: 0,
             next: 0,
             pending: Vec::new(),
+            failed: None,
         })
     }
 
     /// Checks the next bytes of the sealed file and releases every chunk
     /// they complete. Bytes beyond the sealed size are [`Damaged::Size`], a
     /// header not of this format [`Damaged::Header`], and a chunk whose tag
-    /// does not verify at its index and place [`Damaged::Chunk`]; after an
-    /// error the download is over.
+    /// does not verify at its index and place [`Damaged::Chunk`]. After an
+    /// error the download is over: every later push and its finish give
+    /// that error, and starting again takes a new download from
+    /// [`Download::received`].
     pub fn push(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {
+        if let Some(failed) = self.failed {
+            return Err(failed);
+        }
+        let pushed = self.verify(bytes);
+        if let Err(damaged) = pushed {
+            self.failed = Some(damaged);
+        }
+        pushed
+    }
+
+    fn verify(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {
         let arrived = self.received + (self.pending.len() + bytes.len()) as u64;
         if arrived > self.layout.sealed_size() {
             return Err(Damaged::Size);
@@ -129,13 +145,16 @@ impl Download {
 
     /// Whether every sealed byte has arrived and verified.
     pub fn complete(&self) -> bool {
-        self.received == self.layout.sealed_size()
+        self.failed.is_none() && self.received == self.layout.sealed_size()
     }
 
     /// Compares the parts' hashes with the file id, once the download is
     /// complete: an incomplete download is [`Damaged::Size`], another id
     /// [`Damaged::Id`].
     pub fn finish(self) -> Result<(), Damaged> {
+        if let Some(failed) = self.failed {
+            return Err(failed);
+        }
         if !self.complete() {
             return Err(Damaged::Size);
         }
