@@ -1,0 +1,6 @@
+# 2026-12-17 · NOC-928 · `openDrop` returns `{ identity, id, until }`, `delivered()` is a report, and `accept` returns `{ added, notices }`
+
+- Decided by: pm, 2026-12-17, NOC-928 (Q17 A), under the owner's condition (2026-12-13-NOC-928-an-invitation-never-gives-the-apps-backend-or-the-relay-access-to-a-spaces-content.md)
+- Why: the owner left RFC 0023's details to pm under one condition, that no principle breaks and an invitation never gives the app's backend or a compromised relay access to a space's content; under it pm answered A for Q12 to Q18. None of them lets the relay or the backend see an invitation or a space's content: the delivery stays sealed to the inviting account's mailbox key (Q13), and the relay only stores and forwards ciphertext (Q12, Q14, Q16). The shapes: `openDrop` returns `{ identity, id, until }`, the first two as hex text; `deliver` works on any database with an account; `delivered()` is a report with `current()` and `subscribe(listener)`, and each delivery has `drop`, `invitation`, `fingerprint`, `deliveredAt` and `until`; `accept` returns `{ added, notices }`; `decline` closes the drop without an add.
+- Instead of: other shapes (Q17 B).
+- Topics: rfc-0023, rfc-0009, public-api, sdk, invitations
