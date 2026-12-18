@@ -24,7 +24,7 @@
 pub mod layout;
 mod storage;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -138,7 +138,15 @@ pub struct FileStore<S> {
 
 /// The files a download is running for, shared with each download so that
 /// it leaves the set when it is dropped.
-type Running = Arc<Mutex<BTreeSet<(SpaceId, FileId)>>>;
+type Running = Arc<Mutex<RunningSet>>;
+
+/// Each running download's file, with the token of the download that holds
+/// it, so that a download frees only its own place.
+#[derive(Default)]
+struct RunningSet {
+    next: u64,
+    files: BTreeMap<(SpaceId, FileId), u64>,
+}
 
 /// A download of one stored file into the store, begun or resumed by
 /// [`FileStore::download`].
@@ -150,17 +158,28 @@ pub struct StoreDownload {
     running: RunningGuard,
 }
 
-/// Takes a download's file out of the running set when the download ends.
+/// Takes a download's file out of the running set when the download ends,
+/// once, and only while the entry is its own.
 struct RunningGuard {
     running: Running,
     file: (SpaceId, FileId),
+    token: u64,
+    released: bool,
 }
 
 impl RunningGuard {
-    /// Takes the file out of the running set: the download is over.
-    fn release(&self) {
-        if let Ok(mut running) = self.running.lock() {
-            running.remove(&self.file);
+    /// Takes the file out of the running set: the download is over. A guard
+    /// that released before, or whose entry another download holds now,
+    /// does nothing.
+    fn release(&mut self) {
+        if self.released {
+            return;
+        }
+        self.released = true;
+        if let Ok(mut running) = self.running.lock()
+            && running.files.get(&self.file) == Some(&self.token)
+        {
+            running.files.remove(&self.file);
         }
     }
 }
@@ -275,9 +294,16 @@ impl<S: Storage> FileStore<S> {
                 }
             }
         }
-        if let Ok(mut running) = self.running.lock() {
-            running.insert((space, id));
-        }
+        let token = {
+            let mut running = self.running.lock().map_err(|_| StoreError::Running)?;
+            if running.files.contains_key(&(space, id)) {
+                return Err(StoreError::Running);
+            }
+            running.next += 1;
+            let token = running.next;
+            running.files.insert((space, id), token);
+            token
+        };
         Ok(StoreDownload {
             space,
             id,
@@ -286,15 +312,18 @@ impl<S: Storage> FileStore<S> {
             running: RunningGuard {
                 running: Arc::clone(&self.running),
                 file: (space, id),
+                token,
+                released: false,
             },
         })
     }
 
-    /// Whether a download of the file `id` of `space` is running.
+    /// Whether a download of the file `id` of `space` is running; a store
+    /// that cannot tell, its lock poisoned, answers that one is.
     fn is_running(&self, space: SpaceId, id: FileId) -> bool {
         self.running
             .lock()
-            .is_ok_and(|running| running.contains(&(space, id)))
+            .map_or(true, |running| running.files.contains_key(&(space, id)))
     }
 
     /// Feeds the `len` bytes under `name` to `download`, giving `sink` the
@@ -469,8 +498,10 @@ impl StoreAdd {
     }
 }
 
-/// Records the stored file `id` of `space` in `view`, committed when it came
-/// from the relay, in one statement, then gives `from` the file's name. When
+/// Checks that `from` holds `sealed_size` bytes on storage, and removes it as
+/// damaged otherwise; then records the stored file `id` of `space` in
+/// `view`, committed when it came from the relay, in one statement, and
+/// gives `from` the file's name. When
 /// the rename fails it drops the row again before it returns the error, if
 /// this call wrote it.
 fn name_after_row<S: Storage>(
@@ -482,6 +513,10 @@ fn name_after_row<S: Storage>(
     committed: bool,
     from: &str,
 ) -> Result<(), StoreError> {
+    if store.storage.size(from)? != Some(sealed_size) {
+        store.storage.remove(from)?;
+        return Err(Damaged::Size.into());
+    }
     let inserted = view.note_stored_file_as(space, id, sealed_size, committed)?;
     if let Err(error) = store.storage.rename(from, &layout::file(space, id)) {
         if inserted {
