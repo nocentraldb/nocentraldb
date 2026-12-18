@@ -177,3 +177,13 @@ fn a_size_above_one_gib_is_damage_before_a_byte_arrives() {
         Some(Damaged::Size)
     );
 }
+
+#[test]
+fn after_an_error_a_download_refuses_every_push_and_its_finish() {
+    let (_, sealed) = seal_file(CHUNK + 1);
+    let mut download = Download::new(&key(), sealed.id, (CHUNK + 1) as u64).expect("a size");
+    let past = [sealed.bytes.as_slice(), &[0]].concat();
+    assert_eq!(download.push(&past).err(), Some(Damaged::Size));
+    assert!(download.push(&sealed.bytes).is_err());
+    assert!(download.finish().is_err());
+}

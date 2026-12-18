@@ -129,7 +129,7 @@ pub struct StoreDownload {
 impl<S: Storage> FileStore<S> {
     /// A store over `storage`. It removes every file being added that a
     /// crash or a killed app left behind: no write can name one.
-    pub fn new(mut storage: S) -> Result<FileStore<S>, StoreError> {
+    pub fn new(mut storage: S, _view: &mut View) -> Result<FileStore<S>, StoreError> {
         for name in storage.list()? {
             if layout::is_adding(&name) {
                 storage.remove(&name)?;

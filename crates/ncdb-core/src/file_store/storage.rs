@@ -17,6 +17,8 @@ pub trait Storage {
     fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize>;
     /// Appends `bytes` to `name`, creating it when it does not exist.
     fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()>;
+    /// Cuts `name` back to its first `len` bytes.
+    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()>;
     /// Gives `from` the name `to`, once `from` is durable where the storage
     /// can make it so.
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()>;
@@ -76,6 +78,10 @@ impl Storage for MemoryStorage {
             .entry(name.to_owned())
             .or_default()
             .extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn truncate(&mut self, _name: &str, _len: u64) -> io::Result<()> {
         Ok(())
     }
 
@@ -148,6 +154,10 @@ impl Storage for DirectoryStorage {
             .append(true)
             .open(path)?
             .write_all(bytes)
+    }
+
+    fn truncate(&mut self, _name: &str, _len: u64) -> io::Result<()> {
+        Ok(())
     }
 
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
