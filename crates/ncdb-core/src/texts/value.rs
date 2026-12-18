@@ -40,6 +40,13 @@ pub(crate) const ANCHOR_LEASE_MISMATCH: &str =
 pub(crate) const FILE_ADD_LENGTH: &str =
     "a stored file being added got more or fewer bytes than its size";
 
+/// `fileHere`: The core's reason when a download into the member's file store
+/// is asked for a file the store already holds whole
+/// (file_store::FileStore::download). Not shown to a developer today: the SDK
+/// reads the file's state first.
+pub(crate) const FILE_HERE: &str =
+    "this device holds the stored file whole already";
+
 /// `pluginNamespaceReserved`: The whole error of opening with plugins
 /// (OpenOptions::plugin; invalidValue), when a plugin names the built-in types'
 /// namespace. Rust only: TypeScript's nc.open takes no plugins.
@@ -138,6 +145,12 @@ pub(crate) const FILE_DAMAGED_ID: &str =
 pub(crate) fn anchor_invalid_value(edit: impl std::fmt::Display) -> String {
     format!("edit {edit}: an ncdb: link is not a mention")
 }
+
+/// `fileRunning`: The core's reason when a second download of a stored file is
+/// asked for while the first runs (file_store::FileStore::download). Not shown
+/// to a developer today: the SDK runs one download per file.
+pub(crate) const FILE_RUNNING: &str =
+    "a download of this stored file is already running";
 
 /// `anchorAmbiguous`: When edit {edit}'s quote occurs more than once in the
 /// version read. An agent's anchored rich-text edit (RFC 0013, step 5), behind

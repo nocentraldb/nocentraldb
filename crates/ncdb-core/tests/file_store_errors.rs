@@ -170,8 +170,14 @@ fn after_an_error_an_add_refuses_every_push_and_its_finish() {
         adding.push(&mut store, &[1; 11]),
         Err(StoreError::Length)
     ));
-    assert!(adding.push(&mut store, &[1; 10]).is_err());
-    assert!(adding.finish(&mut store, &mut view).is_err());
+    assert!(matches!(
+        adding.push(&mut store, &[1; 10]),
+        Err(StoreError::Over)
+    ));
+    assert!(matches!(
+        adding.finish(&mut store, &mut view),
+        Err(StoreError::Over)
+    ));
     assert!(names(&store).is_empty());
     assert_eq!(view.uncommitted_stored_files().unwrap(), vec![]);
 }
@@ -190,8 +196,14 @@ fn after_a_storage_error_an_add_refuses_every_push_and_its_finish() {
         Err(StoreError::Io(_))
     ));
     store.storage_mut().appends = None;
-    assert!(adding.push(&mut store, &[1; 5]).is_err());
-    assert!(adding.finish(&mut store, &mut view).is_err());
+    assert!(matches!(
+        adding.push(&mut store, &[1; 5]),
+        Err(StoreError::Over)
+    ));
+    assert!(matches!(
+        adding.finish(&mut store, &mut view),
+        Err(StoreError::Over)
+    ));
     assert!(names(&store).iter().all(|name| layout::is_adding(name)));
     assert_eq!(view.uncommitted_stored_files().unwrap(), vec![]);
 }
@@ -213,8 +225,14 @@ fn after_a_storage_error_a_download_refuses_the_rest_of_its_bytes() {
     ));
     store.storage_mut().appends = None;
     // The chunks the failed append lost must not be skipped.
-    assert!(download.push(&mut store, &sealed.bytes[first..]).is_err());
-    assert!(download.finish(&mut store, &mut view).is_err());
+    assert!(matches!(
+        download.push(&mut store, &sealed.bytes[first..]),
+        Err(StoreError::Over)
+    ));
+    assert!(matches!(
+        download.finish(&mut store, &mut view),
+        Err(StoreError::Over)
+    ));
     assert!(!names(&store).contains(&layout::file(SPACE, reference.id)));
     assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
 }
@@ -234,7 +252,10 @@ fn after_a_storage_error_a_download_refuses_its_finish() {
         Err(StoreError::Io(_))
     ));
     store.storage_mut().appends = None;
-    assert!(download.finish(&mut store, &mut view).is_err());
+    assert!(matches!(
+        download.finish(&mut store, &mut view),
+        Err(StoreError::Over)
+    ));
     assert!(!names(&store).contains(&layout::file(SPACE, reference.id)));
     assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
 }
@@ -267,4 +288,122 @@ fn a_download_finished_early_is_incomplete_keeps_its_part_and_a_new_one_resumes_
     again.push(&mut store, &sealed.bytes[held..]).unwrap();
     again.finish(&mut store, &mut view).unwrap();
     assert!(names(&store).contains(&layout::file(SPACE, reference.id)));
+}
+
+/// Downloads `sealed` whole into `store`.
+fn download_whole(
+    store: &mut FileStore<Faulty>,
+    view: &mut View,
+    sealed: &Sealed,
+    reference: &FileReference,
+) {
+    let mut download = store.download(SPACE, reference).unwrap();
+    download.push(store, &sealed.bytes).unwrap();
+    download.finish(store, view).unwrap();
+}
+
+#[test]
+fn a_download_of_a_file_held_whole_is_refused_and_touches_nothing() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let (sealed, reference) = sealed(CHUNK + 1);
+    download_whole(&mut store, &mut view, &sealed, &reference);
+    view.note_stored_file_opened(SPACE, reference.id, 42)
+        .unwrap();
+    let record = view.stored_file(SPACE, reference.id).unwrap();
+
+    assert!(matches!(
+        store.download(SPACE, &reference),
+        Err(StoreError::Here)
+    ));
+    assert_eq!(names(&store), vec![layout::file(SPACE, reference.id)]);
+    assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), record);
+}
+
+#[test]
+fn a_failed_rename_keeps_a_row_this_download_did_not_write() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut storage = Faulty::new();
+    storage.fail_rename = true;
+    let mut store = FileStore::new(storage, &mut view).unwrap();
+    let (sealed, reference) = sealed(CHUNK + 1);
+    // A row written by someone else, which the next open reconciles.
+    view.note_stored_file(SPACE, reference.id, sealed.bytes.len() as u64)
+        .unwrap();
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes).unwrap();
+    assert!(matches!(
+        download.finish(&mut store, &mut view),
+        Err(StoreError::Io(_))
+    ));
+    assert!(view.stored_file(SPACE, reference.id).unwrap().is_some());
+}
+
+#[test]
+fn a_downloaded_file_s_row_is_written_committed_in_one_step() {
+    let db = MemDb::new();
+    let keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    // A database that refuses every update of the table: a row that needs
+    // an update after its insert is never committed.
+    keep.execute_batch(
+        "CREATE TRIGGER no_update BEFORE UPDATE ON stored_files
+         BEGIN SELECT RAISE(ABORT, 'no update'); END;",
+    )
+    .unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let (sealed, reference) = sealed(CHUNK + 1);
+    download_whole(&mut store, &mut view, &sealed, &reference);
+    let record = view.stored_file(SPACE, reference.id).unwrap().unwrap();
+    assert!(record.committed);
+    assert!(names(&store).contains(&layout::file(SPACE, reference.id)));
+}
+
+#[test]
+fn a_second_download_of_a_file_is_refused_while_the_first_runs() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let (sealed, reference) = sealed(3 * CHUNK);
+    let mut first = store.download(SPACE, &reference).unwrap();
+    first.push(&mut store, &sealed.bytes[..1000]).unwrap();
+    assert!(matches!(
+        store.download(SPACE, &reference),
+        Err(StoreError::Running)
+    ));
+
+    // Once the first is gone, a new one resumes from its `.part`.
+    drop(first);
+    let mut again = store.download(SPACE, &reference).unwrap();
+    let from = again.resume_from() as usize;
+    again.push(&mut store, &sealed.bytes[from..]).unwrap();
+    again.finish(&mut store, &mut view).unwrap();
+    assert_eq!(
+        store
+            .storage()
+            .inner
+            .get(&layout::file(SPACE, reference.id)),
+        Some(&sealed.bytes)
+    );
+}
+
+#[test]
+fn two_adds_never_share_a_name() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let mut one = store.add(SPACE, 100).unwrap();
+    let mut two = store.add(SPACE, 100).unwrap();
+    one.push(&mut store, &[1; 100]).unwrap();
+    two.push(&mut store, &[1; 100]).unwrap();
+    assert_eq!(names(&store).len(), 2);
+    let (a, _) = one.finish(&mut store, &mut view).unwrap();
+    let (b, _) = two.finish(&mut store, &mut view).unwrap();
+    assert_ne!(a, b);
 }

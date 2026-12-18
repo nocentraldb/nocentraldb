@@ -76,6 +76,10 @@ pub enum StoreError {
     /// The add or download met an error before and is over; a new add, or
     /// a new download from [`StoreDownload::resume_from`], starts again.
     Over,
+    /// The store holds the file whole already; nothing was touched.
+    Here,
+    /// A download of the file is already running.
+    Running,
     /// Reading or writing the storage failed.
     Io(io::Error),
     /// Recording the file in the view failed.
@@ -93,6 +97,8 @@ impl fmt::Display for StoreError {
             StoreError::NotLocal => f.write_str(texts::FILE_NOT_LOCAL),
             StoreError::Incomplete => f.write_str(texts::FILE_DOWNLOAD_INCOMPLETE),
             StoreError::Over => f.write_str(texts::FILE_WORK_OVER),
+            StoreError::Here => f.write_str(texts::FILE_HERE),
+            StoreError::Running => f.write_str(texts::FILE_RUNNING),
             StoreError::Io(error) => error.fmt(f),
             StoreError::View(error) => error.fmt(f),
             StoreError::Length => f.write_str(texts::FILE_ADD_LENGTH),
