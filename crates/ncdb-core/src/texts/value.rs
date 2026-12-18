@@ -61,6 +61,13 @@ pub(crate) const ANCHOR_VERSION_UNKNOWN: &str =
 pub(crate) const FILE_DAMAGED_HEADER: &str =
     "the sealed file's header is not format 1 of suite 1";
 
+/// `fileDownloadIncomplete`: The core's reason when a download into the
+/// member's file store is finished before every sealed byte arrived
+/// (file_store::StoreDownload::finish). Not shown to a developer today: the SDK
+/// resumes the download from the bytes it holds.
+pub(crate) const FILE_DOWNLOAD_INCOMPLETE: &str =
+    "the download of the stored file has not received every sealed byte";
+
 /// `fileDamagedSize`: The core's reason when a stored file's sealed bytes do
 /// not open (sealed_file::open). Not shown to a developer today: the SDK
 /// reports the file as damaged. The sealed file's length is not the sealed size

@@ -114,7 +114,10 @@ fn a_changed_byte_is_damage_at_its_chunk_and_releases_nothing_of_it() {
         .expect("chunk 0 verifies");
     assert_eq!(verified.file.len(), CHUNK);
     assert_eq!(
-        download.push(&bytes[HEADER + SEALED_CHUNK..]).err(),
+        download
+            .push(&bytes[HEADER + SEALED_CHUNK..])
+            .err()
+            .map(|s| s.damaged),
         Some(Damaged::Chunk(1))
     );
 }
@@ -124,7 +127,10 @@ fn another_key_is_damage_at_the_first_chunk() {
     let (_, sealed) = seal_file(10);
     let other = FileKey::from_bytes([0x43; 32]);
     let mut download = Download::new(&other, sealed.id, 10).expect("a size");
-    assert_eq!(download.push(&sealed.bytes).err(), Some(Damaged::Chunk(0)));
+    assert_eq!(
+        download.push(&sealed.bytes).err().map(|s| s.damaged),
+        Some(Damaged::Chunk(0))
+    );
 }
 
 #[test]
@@ -133,7 +139,10 @@ fn a_header_not_of_this_format_is_damage() {
     let mut bytes = sealed.bytes.clone();
     bytes[16] = 2;
     let mut download = Download::new(&key(), sealed.id, 10).expect("a size");
-    assert_eq!(download.push(&bytes).err(), Some(Damaged::Header));
+    assert_eq!(
+        download.push(&bytes).err().map(|s| s.damaged),
+        Some(Damaged::Header)
+    );
 }
 
 #[test]
@@ -141,11 +150,17 @@ fn bytes_beyond_the_sealed_size_are_damage() {
     let (_, sealed) = seal_file(10);
     let mut download = Download::new(&key(), sealed.id, 10).expect("a size");
     let bytes = [sealed.bytes.as_slice(), &[0]].concat();
-    assert_eq!(download.push(&bytes).err(), Some(Damaged::Size));
+    assert_eq!(
+        download.push(&bytes).err().map(|s| s.damaged),
+        Some(Damaged::Size)
+    );
     // A reference whose size gives a shorter sealed file is the same damage.
     let (_, longer) = seal_file(CHUNK + 1);
     let mut download = Download::new(&key(), longer.id, CHUNK as u64).expect("a size");
-    assert_eq!(download.push(&longer.bytes).err(), Some(Damaged::Size));
+    assert_eq!(
+        download.push(&longer.bytes).err().map(|s| s.damaged),
+        Some(Damaged::Size)
+    );
 }
 
 #[test]
@@ -183,7 +198,26 @@ fn after_an_error_a_download_refuses_every_push_and_its_finish() {
     let (_, sealed) = seal_file(CHUNK + 1);
     let mut download = Download::new(&key(), sealed.id, (CHUNK + 1) as u64).expect("a size");
     let past = [sealed.bytes.as_slice(), &[0]].concat();
-    assert_eq!(download.push(&past).err(), Some(Damaged::Size));
+    assert_eq!(
+        download.push(&past).err().map(|s| s.damaged),
+        Some(Damaged::Size)
+    );
     assert!(download.push(&sealed.bytes).is_err());
     assert!(download.finish().is_err());
+}
+
+#[test]
+fn a_push_that_meets_damage_gives_the_chunks_that_verified_before_it() {
+    let (file, sealed) = seal_file(3 * CHUNK);
+    let mut bytes = sealed.bytes.clone();
+    bytes[HEADER + SEALED_CHUNK + 7] ^= 1;
+    let mut download = Download::new(&key(), sealed.id, (3 * CHUNK) as u64).expect("a size");
+    let stopped = download.push(&bytes).err().expect("chunk 1 fails");
+    assert_eq!(stopped.damaged, Damaged::Chunk(1));
+    assert_eq!(
+        stopped.verified.sealed,
+        sealed.bytes[..HEADER + SEALED_CHUNK].to_vec()
+    );
+    assert_eq!(*stopped.verified.file, file[..CHUNK].to_vec());
+    assert_eq!(download.received(), (HEADER + SEALED_CHUNK) as u64);
 }

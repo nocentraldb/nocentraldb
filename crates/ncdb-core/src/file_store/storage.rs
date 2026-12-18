@@ -81,7 +81,9 @@ impl Storage for MemoryStorage {
         Ok(())
     }
 
-    fn truncate(&mut self, _name: &str, _len: u64) -> io::Result<()> {
+    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
+        let bytes = self.0.get_mut(name).ok_or_else(not_found)?;
+        bytes.truncate(usize::try_from(len).unwrap_or(usize::MAX));
         Ok(())
     }
 
@@ -117,6 +119,20 @@ impl DirectoryStorage {
         name.split('/')
             .fold(self.0.clone(), |path, part| path.join(part))
     }
+}
+
+/// Makes a rename into the directory of `path` durable, where the platform
+/// lets a directory be opened; elsewhere the rename stands as the file
+/// system keeps it.
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_directory(path: &std::path::Path) -> io::Result<()> {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        std::fs::File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -156,14 +172,20 @@ impl Storage for DirectoryStorage {
             .write_all(bytes)
     }
 
-    fn truncate(&mut self, _name: &str, _len: u64) -> io::Result<()> {
-        Ok(())
+    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(self.path(name))?;
+        file.set_len(len)?;
+        file.sync_all()
     }
 
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
         let from = self.path(from);
         std::fs::File::open(&from)?.sync_all()?;
-        std::fs::rename(from, self.path(to))
+        let to = self.path(to);
+        std::fs::rename(from, &to)?;
+        sync_directory(&to)
     }
 
     fn remove(&mut self, name: &str) -> io::Result<()> {

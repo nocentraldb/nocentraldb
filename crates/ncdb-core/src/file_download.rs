@@ -14,9 +14,12 @@
 //! The network stays with the SDK: this module reads no byte from anywhere
 //! but its caller.
 
+use std::fmt;
+
 use zeroize::Zeroizing;
 
 use crate::keys::FileKey;
+use crate::redact;
 use crate::sealed_file::{
     self, CHUNK_OVERHEAD, ChunkCipher, Damaged, FileId, HEADER_LEN, IdHasher, Layout,
 };
@@ -38,6 +41,28 @@ pub struct Download {
     pending: Vec<u8>,
     /// The error that ended the download, which every later call gives.
     failed: Option<Damaged>,
+}
+
+/// A push that met damage: the damage, and the chunks of the same push that
+/// verified before it, which a store keeps so that a new download resumes
+/// after them.
+pub struct Stopped {
+    /// Why the download stopped.
+    pub damaged: Damaged,
+    /// The chunks of this push that verified before the damage.
+    pub verified: Verified,
+}
+
+impl fmt::Debug for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stopped")
+            .field("damaged", &self.damaged)
+            .field(
+                "verified",
+                &redact::Size(self.verified.sealed.len(), "bytes"),
+            )
+            .finish()
+    }
 }
 
 /// What one push released: the chunks that arrived whole and verified.
@@ -74,15 +99,27 @@ impl Download {
     /// error the download is over: every later push and its finish give
     /// that error, and starting again takes a new download from
     /// [`Download::received`].
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {
-        if let Some(failed) = self.failed {
-            return Err(failed);
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Verified, Stopped> {
+        let empty = || Verified {
+            sealed: Vec::new(),
+            file: Zeroizing::new(Vec::new()),
+        };
+        if let Some(damaged) = self.failed {
+            return Err(Stopped {
+                damaged,
+                verified: empty(),
+            });
         }
-        let pushed = self.verify(bytes);
-        if let Err(damaged) = pushed {
-            self.failed = Some(damaged);
+        match self.verify(bytes) {
+            Ok(verified) => Ok(verified),
+            Err(damaged) => {
+                self.failed = Some(damaged);
+                Err(Stopped {
+                    damaged,
+                    verified: empty(),
+                })
+            }
         }
-        pushed
     }
 
     fn verify(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {

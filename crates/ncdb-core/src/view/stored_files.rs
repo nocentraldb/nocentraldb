@@ -148,4 +148,43 @@ impl View {
         )?;
         unsigned(size)
     }
+
+    /// Every stored file this device records, by space and file id, with
+    /// its sealed size: what the member's file store checks against what it
+    /// holds when it opens.
+    pub fn stored_file_records(&self) -> Result<Vec<(SpaceId, FileId, u64)>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT space_id, file_id, sealed_size FROM stored_files ORDER BY space_id, file_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut records = Vec::new();
+        for row in rows {
+            let (space, id, size) = row?;
+            let space = space
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            let id = id
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            records.push((SpaceId(space), FileId(id), unsigned(size)?));
+        }
+        Ok(records)
+    }
+
+    /// Drops the record of a stored file the member's file store does not
+    /// hold whole: its row was written before the file took its name, and
+    /// the app stopped in between.
+    pub fn forget_stored_file(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM stored_files WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+        )?;
+        Ok(())
+    }
 }
