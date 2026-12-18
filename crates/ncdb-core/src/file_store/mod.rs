@@ -24,8 +24,10 @@
 pub mod layout;
 mod storage;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
+use std::sync::{Arc, Mutex};
 
 use zeroize::Zeroizing;
 
@@ -130,7 +132,13 @@ impl From<Damaged> for StoreError {
 /// The stored files of one member, in `S`.
 pub struct FileStore<S> {
     storage: S,
+    /// The files a download is running for.
+    running: Running,
 }
+
+/// The files a download is running for, shared with each download so that
+/// it leaves the set when it is dropped.
+type Running = Arc<Mutex<BTreeSet<(SpaceId, FileId)>>>;
 
 /// A download of one stored file into the store, begun or resumed by
 /// [`FileStore::download`].
@@ -139,6 +147,28 @@ pub struct StoreDownload {
     id: FileId,
     download: Download,
     over: bool,
+    running: RunningGuard,
+}
+
+/// Takes a download's file out of the running set when the download ends.
+struct RunningGuard {
+    running: Running,
+    file: (SpaceId, FileId),
+}
+
+impl RunningGuard {
+    /// Takes the file out of the running set: the download is over.
+    fn release(&self) {
+        if let Ok(mut running) = self.running.lock() {
+            running.remove(&self.file);
+        }
+    }
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl<S: Storage> FileStore<S> {
@@ -155,7 +185,10 @@ impl<S: Storage> FileStore<S> {
                 view.forget_stored_file(space, id)?;
             }
         }
-        Ok(FileStore { storage })
+        Ok(FileStore {
+            storage,
+            running: Running::default(),
+        })
     }
 
     /// Begins adding a file of `size` bytes to `space`: draws its file key
@@ -218,6 +251,12 @@ impl<S: Storage> FileStore<S> {
         reference: &FileReference,
     ) -> Result<StoreDownload, StoreError> {
         let id = reference.id;
+        if self.local(space, id)? == Local::Here {
+            return Err(StoreError::Here);
+        }
+        if self.is_running(space, id) {
+            return Err(StoreError::Running);
+        }
         let fresh = || Download::new(&reference.key, id, reference.size);
         let part = layout::part(space, id);
         let mut download = fresh()?;
@@ -236,12 +275,26 @@ impl<S: Storage> FileStore<S> {
                 }
             }
         }
+        if let Ok(mut running) = self.running.lock() {
+            running.insert((space, id));
+        }
         Ok(StoreDownload {
             space,
             id,
             download,
             over: false,
+            running: RunningGuard {
+                running: Arc::clone(&self.running),
+                file: (space, id),
+            },
         })
+    }
+
+    /// Whether a download of the file `id` of `space` is running.
+    fn is_running(&self, space: SpaceId, id: FileId) -> bool {
+        self.running
+            .lock()
+            .is_ok_and(|running| running.contains(&(space, id)))
     }
 
     /// Feeds the `len` bytes under `name` to `download`, giving `sink` the
@@ -417,8 +470,9 @@ impl StoreAdd {
 }
 
 /// Records the stored file `id` of `space` in `view`, committed when it came
-/// from the relay, then gives `from` the file's name. When the rename fails
-/// it drops the row again before it returns the error.
+/// from the relay, in one statement, then gives `from` the file's name. When
+/// the rename fails it drops the row again before it returns the error, if
+/// this call wrote it.
 fn name_after_row<S: Storage>(
     store: &mut FileStore<S>,
     view: &mut View,
@@ -428,12 +482,11 @@ fn name_after_row<S: Storage>(
     committed: bool,
     from: &str,
 ) -> Result<(), StoreError> {
-    view.note_stored_file(space, id, sealed_size)?;
-    if committed {
-        view.note_stored_file_committed(space, id)?;
-    }
+    let inserted = view.note_stored_file_as(space, id, sealed_size, committed)?;
     if let Err(error) = store.storage.rename(from, &layout::file(space, id)) {
-        view.forget_stored_file(space, id)?;
+        if inserted {
+            view.forget_stored_file(space, id)?;
+        }
         return Err(error.into());
     }
     Ok(())
@@ -462,7 +515,10 @@ impl StoreDownload {
             return Err(StoreError::Over);
         }
         let pushed = self.keep(store, bytes);
-        self.over = pushed.is_err();
+        if pushed.is_err() {
+            self.over = true;
+            self.running.release();
+        }
         pushed
     }
 

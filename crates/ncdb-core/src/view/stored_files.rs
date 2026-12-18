@@ -48,20 +48,34 @@ fn unsigned(n: i64) -> Result<u64, Error> {
 
 impl View {
     /// Notes that the member's file store holds the stored file `id` of
-    /// `space` whole, `sealed_size` sealed bytes. A file noted before keeps
-    /// its record.
+    /// `space` whole, `sealed_size` sealed bytes, not yet committed. A file
+    /// noted before keeps its record. Says whether it wrote a new row.
     pub fn note_stored_file(
         &mut self,
         space: SpaceId,
         id: FileId,
         sealed_size: u64,
-    ) -> Result<(), Error> {
-        self.conn.execute(
-            "INSERT INTO stored_files (space_id, file_id, sealed_size) VALUES (?1, ?2, ?3)
+    ) -> Result<bool, Error> {
+        self.note_stored_file_as(space, id, sealed_size, false)
+    }
+
+    /// [`View::note_stored_file`] with whether the relay committed the file,
+    /// written in the same statement as the row. Says whether it wrote a new
+    /// row; a file noted before keeps its record.
+    pub fn note_stored_file_as(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        sealed_size: u64,
+        committed: bool,
+    ) -> Result<bool, Error> {
+        let written = self.conn.execute(
+            "INSERT INTO stored_files (space_id, file_id, sealed_size, committed)
+             VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (space_id, file_id) DO NOTHING",
-            params![space.0, id.0, integer(sealed_size)?],
+            params![space.0, id.0, integer(sealed_size)?, committed],
         )?;
-        Ok(())
+        Ok(written == 1)
     }
 
     /// Notes that the relay committed the stored file, or answered that it
