@@ -50,6 +50,9 @@ struct Faulty {
     appends: Option<usize>,
     db: Option<rusqlite::Connection>,
     rows_at_rename: Option<i64>,
+    /// A length to report for every `.part` and `.adding`, as a storage
+    /// whose bytes did not all arrive does.
+    lie: Option<u64>,
 }
 
 impl Faulty {
@@ -60,13 +63,17 @@ impl Faulty {
             appends: None,
             db: None,
             rows_at_rename: None,
+            lie: None,
         }
     }
 }
 
 impl Storage for Faulty {
     fn size(&self, name: &str) -> io::Result<Option<u64>> {
-        self.inner.size(name)
+        match self.lie {
+            Some(len) if name.ends_with(".part") || layout::is_adding(name) => Ok(Some(len)),
+            _ => self.inner.size(name),
+        }
     }
     fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         self.inner.read(name, offset, buf)
@@ -406,4 +413,62 @@ fn two_adds_never_share_a_name() {
     let (a, _) = one.finish(&mut store, &mut view).unwrap();
     let (b, _) = two.finish(&mut store, &mut view).unwrap();
     assert_ne!(a, b);
+}
+
+#[test]
+fn a_download_that_is_over_never_frees_the_place_of_the_next_one() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let (sealed, reference) = sealed(3 * CHUNK);
+    let mut bytes = sealed.bytes.clone();
+    bytes[sealed_file::HEADER_LEN + 9] ^= 1;
+    let mut first = store.download(SPACE, &reference).unwrap();
+    assert!(first.push(&mut store, &bytes).is_err());
+    let second = store.download(SPACE, &reference).unwrap();
+    drop(first);
+    assert!(matches!(
+        store.download(SPACE, &reference),
+        Err(StoreError::Running)
+    ));
+    drop(second);
+    assert!(store.download(SPACE, &reference).is_ok());
+}
+
+#[test]
+fn a_download_whose_part_has_another_length_does_not_take_the_name() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let (sealed, reference) = sealed(CHUNK + 1);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes).unwrap();
+    store.storage_mut().lie = Some(sealed.bytes.len() as u64 - 1);
+    assert!(matches!(
+        download.finish(&mut store, &mut view),
+        Err(StoreError::Damaged(sealed_file::Damaged::Size))
+    ));
+    store.storage_mut().lie = None;
+    assert!(!names(&store).contains(&layout::file(SPACE, reference.id)));
+    assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
+}
+
+#[test]
+fn an_add_whose_file_has_another_length_does_not_take_the_name() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::new(Faulty::new(), &mut view).unwrap();
+    let mut adding = store.add(SPACE, 100).unwrap();
+    adding.push(&mut store, &[5; 100]).unwrap();
+    store.storage_mut().lie = Some(3);
+    assert!(matches!(
+        adding.finish(&mut store, &mut view),
+        Err(StoreError::Damaged(sealed_file::Damaged::Size))
+    ));
+    store.storage_mut().lie = None;
+    assert!(names(&store).iter().all(|name| layout::is_adding(name)));
+    assert_eq!(view.uncommitted_stored_files().unwrap(), vec![]);
 }
