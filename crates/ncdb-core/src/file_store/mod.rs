@@ -73,6 +73,9 @@ pub enum StoreError {
     /// A download was finished before every sealed byte arrived; its
     /// `.part` stays, and a new download resumes from it.
     Incomplete,
+    /// The add or download met an error before and is over; a new add, or
+    /// a new download from [`StoreDownload::resume_from`], starts again.
+    Over,
     /// Reading or writing the storage failed.
     Io(io::Error),
     /// Recording the file in the view failed.
@@ -89,6 +92,7 @@ impl fmt::Display for StoreError {
             StoreError::Damaged(damaged) => damaged.fmt(f),
             StoreError::NotLocal => f.write_str(texts::FILE_NOT_LOCAL),
             StoreError::Incomplete => f.write_str(texts::FILE_DOWNLOAD_INCOMPLETE),
+            StoreError::Over => f.write_str(texts::FILE_WORK_OVER),
             StoreError::Io(error) => error.fmt(f),
             StoreError::View(error) => error.fmt(f),
             StoreError::Length => f.write_str(texts::FILE_ADD_LENGTH),
@@ -128,7 +132,7 @@ pub struct StoreDownload {
     space: SpaceId,
     id: FileId,
     download: Download,
-    failed: Option<Damaged>,
+    over: bool,
 }
 
 impl<S: Storage> FileStore<S> {
@@ -165,6 +169,7 @@ impl<S: Storage> FileStore<S> {
             sealer,
             key,
             sealed_size: Layout::of(size).map_or(0, |layout| layout.sealed_size()),
+            over: false,
         })
     }
 
@@ -196,9 +201,11 @@ impl<S: Storage> FileStore<S> {
 
     /// Begins the download of the file `reference` names, or resumes it
     /// from what its `.part` holds: those bytes are checked again, and a
-    /// `.part` that does not check, or ends inside a chunk, is removed and
-    /// the download begins anew. The SDK then asks the relay for the
-    /// sealed bytes from [`StoreDownload::resume_from`] on.
+    /// `.part` that does not check, or ends inside a chunk, is cut back to
+    /// the end of the last chunk that verified, and the download resumes
+    /// from there; a `.part` with no chunk that verifies, not even its
+    /// header, is removed and the download begins anew. The SDK then asks
+    /// the relay for the sealed bytes from [`StoreDownload::resume_from`] on.
     pub fn download(
         &mut self,
         space: SpaceId,
@@ -227,7 +234,7 @@ impl<S: Storage> FileStore<S> {
             space,
             id,
             download,
-            failed: None,
+            over: false,
         })
     }
 
@@ -326,12 +333,28 @@ pub struct StoreAdd {
     sealer: Sealer,
     key: FileKey,
     sealed_size: u64,
+    over: bool,
 }
 
 impl StoreAdd {
     /// Seals the next bytes of the file and appends them to the file
-    /// being added. More bytes than its size remove it, and the add is over.
+    /// being added. More bytes than its size remove it. After any error the
+    /// add is over: every later push and its finish give
+    /// [`StoreError::Over`], and it never gives the file a name.
     pub fn push<S: Storage>(
+        &mut self,
+        store: &mut FileStore<S>,
+        bytes: &[u8],
+    ) -> Result<(), StoreError> {
+        if self.over {
+            return Err(StoreError::Over);
+        }
+        let pushed = self.seal(store, bytes);
+        self.over = pushed.is_err();
+        pushed
+    }
+
+    fn seal<S: Storage>(
         &mut self,
         store: &mut FileStore<S>,
         bytes: &[u8],
@@ -354,12 +377,16 @@ impl StoreAdd {
     /// file in `view`, not yet committed, then gives it its own name, so the
     /// store never holds a file under its name without its row, and gives
     /// its id and key, which the reference carries. Fewer bytes than its
-    /// size remove it.
+    /// size remove it. A rename that fails drops the row again, so the
+    /// table holds a row only for a file the store holds whole.
     pub fn finish<S: Storage>(
         self,
         store: &mut FileStore<S>,
         view: &mut View,
     ) -> Result<(FileId, FileKey), StoreError> {
+        if self.over {
+            return Err(StoreError::Over);
+        }
         let (tail, id) = match self.sealer.finish() {
             Ok(done) => done,
             Err(Length) => {
@@ -370,12 +397,40 @@ impl StoreAdd {
         if !tail.is_empty() {
             store.storage.append(&self.name, &tail)?;
         }
-        view.note_stored_file(self.space, id, self.sealed_size)?;
-        store
-            .storage
-            .rename(&self.name, &layout::file(self.space, id))?;
+        name_after_row(
+            store,
+            view,
+            self.space,
+            id,
+            self.sealed_size,
+            false,
+            &self.name,
+        )?;
         Ok((id, self.key))
     }
+}
+
+/// Records the stored file `id` of `space` in `view`, committed when it came
+/// from the relay, then gives `from` the file's name. When the rename fails
+/// it drops the row again before it returns the error.
+fn name_after_row<S: Storage>(
+    store: &mut FileStore<S>,
+    view: &mut View,
+    space: SpaceId,
+    id: FileId,
+    sealed_size: u64,
+    committed: bool,
+    from: &str,
+) -> Result<(), StoreError> {
+    view.note_stored_file(space, id, sealed_size)?;
+    if committed {
+        view.note_stored_file_committed(space, id)?;
+    }
+    if let Err(error) = store.storage.rename(from, &layout::file(space, id)) {
+        view.forget_stored_file(space, id)?;
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 impl StoreDownload {
@@ -389,16 +444,27 @@ impl StoreDownload {
     /// verified to the file's `.part`, and gives their file bytes, without
     /// padding. A chunk that fails keeps the chunks before it in the `.part`
     /// for a new download to resume after; a download damaged in its size
-    /// or header removes its `.part`. After an error the download is over,
-    /// and every later push and its finish give that error.
+    /// or header removes its `.part`. After any error, of the bytes or of
+    /// the storage, the download is over: every later push and its finish
+    /// give [`StoreError::Over`], and it never gives the file a name.
     pub fn push<S: Storage>(
         &mut self,
         store: &mut FileStore<S>,
         bytes: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, StoreError> {
-        if let Some(failed) = self.failed {
-            return Err(failed.into());
+        if self.over {
+            return Err(StoreError::Over);
         }
+        let pushed = self.keep(store, bytes);
+        self.over = pushed.is_err();
+        pushed
+    }
+
+    fn keep<S: Storage>(
+        &mut self,
+        store: &mut FileStore<S>,
+        bytes: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, StoreError> {
         let part = layout::part(self.space, self.id);
         match self.download.push(bytes) {
             Ok(verified) => {
@@ -409,7 +475,6 @@ impl StoreDownload {
             }
             Err(stopped) => {
                 let damaged = stopped.damaged;
-                self.failed = Some(damaged);
                 match damaged {
                     Damaged::Chunk(_) if !stopped.verified.sealed.is_empty() => {
                         store.storage.append(&part, &stopped.verified.sealed)?;
@@ -425,17 +490,18 @@ impl StoreDownload {
     /// Ends a download that has received every sealed byte: checks the file
     /// id, records the file in `view`, committed, since it came from the
     /// relay, and then gives the `.part` the file's name, so the store never
-    /// holds a file under its name without its row. A download whose id
-    /// does not match is damaged and removes its `.part`. One finished
-    /// before every byte arrived is [`StoreError::Incomplete`] and keeps
-    /// its `.part`.
+    /// holds a file under its name without its row; a rename that fails
+    /// drops the row again. A download whose id does not match is damaged
+    /// and removes its `.part`. One finished before every byte arrived is
+    /// [`StoreError::Incomplete`] and keeps its `.part`. A download that met
+    /// an error before gives [`StoreError::Over`].
     pub fn finish<S: Storage>(
         self,
         store: &mut FileStore<S>,
         view: &mut View,
     ) -> Result<(), StoreError> {
-        if let Some(failed) = self.failed {
-            return Err(failed.into());
+        if self.over {
+            return Err(StoreError::Over);
         }
         if !self.download.complete() {
             return Err(StoreError::Incomplete);
@@ -446,11 +512,6 @@ impl StoreDownload {
             store.storage.remove(&part)?;
             return Err(damaged.into());
         }
-        view.note_stored_file(self.space, self.id, sealed_size)?;
-        view.note_stored_file_committed(self.space, self.id)?;
-        store
-            .storage
-            .rename(&part, &layout::file(self.space, self.id))?;
-        Ok(())
+        name_after_row(store, view, self.space, self.id, sealed_size, true, &part)
     }
 }

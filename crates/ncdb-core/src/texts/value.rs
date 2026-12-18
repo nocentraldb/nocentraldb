@@ -47,6 +47,13 @@ pub(crate) fn plugin_namespace_reserved(namespace: impl std::fmt::Display) -> St
     format!("a plugin names the namespace {namespace}, which is reserved for the built-in types")
 }
 
+/// `fileWorkOver`: The core's reason when an add or a download of the member's
+/// file store is called again after it met an error (file_store::StoreAdd,
+/// file_store::StoreDownload). Not shown to a developer today: the SDK starts a
+/// new add, or a new download from resume_from.
+pub(crate) const FILE_WORK_OVER: &str =
+    "this add or download of a stored file ended at an earlier error";
+
 /// `anchorVersionUnknown`: When the cache of read versions no longer holds the
 /// version an edit names. An agent's anchored rich-text edit (RFC 0013, step
 /// 5), behind the cfg ncdb_rich_text; not shown to a developer today, the SDK
