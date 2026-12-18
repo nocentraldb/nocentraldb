@@ -110,28 +110,24 @@ impl Download {
                 verified: empty(),
             });
         }
-        match self.verify(bytes) {
-            Ok(verified) => Ok(verified),
+        let mut verified = empty();
+        match self.verify(bytes, &mut verified) {
+            Ok(()) => Ok(verified),
             Err(damaged) => {
                 self.failed = Some(damaged);
-                Err(Stopped {
-                    damaged,
-                    verified: empty(),
-                })
+                Err(Stopped { damaged, verified })
             }
         }
     }
 
-    fn verify(&mut self, bytes: &[u8]) -> Result<Verified, Damaged> {
+    /// Checks `bytes` and adds every chunk they complete to `verified`, up
+    /// to the first damage.
+    fn verify(&mut self, bytes: &[u8], verified: &mut Verified) -> Result<(), Damaged> {
         let arrived = self.received + (self.pending.len() + bytes.len()) as u64;
         if arrived > self.layout.sealed_size() {
             return Err(Damaged::Size);
         }
         self.pending.extend_from_slice(bytes);
-        let mut verified = Verified {
-            sealed: Vec::new(),
-            file: Zeroizing::new(Vec::new()),
-        };
         let mut used = 0;
         loop {
             let rest = &self.pending[used..];
@@ -142,7 +138,7 @@ impl Download {
                 if rest[..HEADER_LEN] != sealed_file::header() {
                     return Err(Damaged::Header);
                 }
-                self.take(&mut verified, HEADER_LEN, &mut used);
+                self.take(verified, HEADER_LEN, &mut used);
                 continue;
             }
             if self.next == self.layout.chunks() {
@@ -159,10 +155,10 @@ impl Download {
             verified.file.extend_from_slice(&opened[..keep]);
             self.released += keep as u64;
             self.next += 1;
-            self.take(&mut verified, len, &mut used);
+            self.take(verified, len, &mut used);
         }
         self.pending.drain(..used);
-        Ok(verified)
+        Ok(())
     }
 
     /// Releases the next `len` pending bytes, which verified.

@@ -410,8 +410,12 @@ impl StoreDownload {
             Err(stopped) => {
                 let damaged = stopped.damaged;
                 self.failed = Some(damaged);
-                if !matches!(damaged, Damaged::Chunk(_)) {
-                    store.storage.remove(&part)?;
+                match damaged {
+                    Damaged::Chunk(_) if !stopped.verified.sealed.is_empty() => {
+                        store.storage.append(&part, &stopped.verified.sealed)?;
+                    }
+                    Damaged::Chunk(_) => {}
+                    _ => store.storage.remove(&part)?,
                 }
                 Err(damaged.into())
             }
