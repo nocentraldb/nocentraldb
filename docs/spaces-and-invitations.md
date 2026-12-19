@@ -153,7 +153,7 @@ An invitation flows from the joining member to an admin, never the other way: an
 
 A person's devices and agents share one account. A new one joins the account by **pairing**: a device of the account confirms it and signs its certificate ([RFC 0010, "Adding a device or an agent to an account"](rfc/0010-accounts.md#adding-a-device-or-an-agent-to-an-account)). A new device joins every space where a device of the account is an admin, with the role the account's devices hold there, so the person finds their data on it; the SDK returns one notice per space, because it changes who can read. An agent joins no space by pairing: you add it to the spaces its task needs, and no more.
 
-Through the relay, the new device needs no scan. It opens for pairing and asks the account, by the account's identity, which the app gives it, for example from its backend's directory. It shows its fingerprint words while it waits:
+Through the relay, the new device needs no scan. It opens for pairing and asks the account, by the account's identity, which the app gives it, for example from its backend's directory. Once a device of the account challenged the request, it shows two of its fingerprint words, at the positions that device drew, and nothing else of the fingerprint ([RFC 0019, "The challenge"](rfc/0019-pairing-through-the-relay.md#the-challenge)):
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -170,12 +170,13 @@ const db = await nc.open({
 
 const identity = await (await fetch("/me/account")).text();
 const request = await db.account.requestPairing({ identity });
-console.log(request.fingerprintWords.join(" "));
+const { words } = await request.challenged;
+console.log(words.join(" "));
 const { notices } = await request.completed;
 console.log(notices.length);
 ```
 
-A device of the account follows the requests. The person types two of the new device's words, at the positions the SDK picks, and the device accepts:
+A device of the account follows the requests and shows none of their words. For the request the person chose, `challenge()` draws two positions and sends them to the new device; the person types the two words the new device then shows, in order, and the device accepts. A wrong word fails with `invalidValue`, naming the first or the second; the third pair that does not match declines the request. `nc.fingerprintWordList(position)` gives the words an app can offer to complete what the person types:
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -187,10 +188,10 @@ const db = await nc.open({ model, lock, name: "notes", relay: "wss://relay.examp
 const stop = db.account.pairingRequests().subscribe(async (requests) => {
   const [chosen] = requests;
   if (!chosen) return;
-  const [first, second] = chosen.challenge();
+  await chosen.challenge();
   const { added, askAdmins } = await chosen.accept([
-    prompt(`Word ${first} on the new ${chosen.kind}`) ?? "",
-    prompt(`Word ${second} on the new ${chosen.kind}`) ?? "",
+    prompt(`The first word on the new ${chosen.kind}`) ?? "",
+    prompt(`The second word on the new ${chosen.kind}`) ?? "",
   ]);
   console.log(`paired ${chosen.memberId}: added to ${added.length} spaces, ask ${askAdmins.length} admins`);
 });
