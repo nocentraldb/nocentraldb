@@ -79,7 +79,13 @@ test("every pairing message the relay reads or writes has its row in RFC 0007", 
   const types = new Set(
     [...wire.matchAll(/(?:=> |message\(\s*)"([a-z-]+)"/g)].map((m) => m[1]),
   );
-  for (const reason of ["answered", "declined", "withdrawn", "lapsed"]) {
+  for (const reason of [
+    "answered",
+    "declined",
+    "withdrawn",
+    "lapsed",
+    "challenged",
+  ]) {
     types.delete(reason);
   }
   assert.ok(types.size >= 13, `found only ${[...types]} in ${WIRE}`);
