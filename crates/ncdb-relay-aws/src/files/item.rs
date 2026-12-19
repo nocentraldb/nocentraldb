@@ -195,14 +195,23 @@ mod tests {
             uploader: MemberId([4; 32]),
             committed_at: 1_700_000_000_123,
         };
+        let identity = [7; 32];
         for pending in [
             None,
-            Some(Pending::Complete("an-upload".into())),
-            Some(Pending::Copy(SpaceId([0x5b; 16]))),
+            Some(Pending::Complete {
+                upload_id: "an-upload".into(),
+                identity,
+            }),
+            Some(Pending::Copy {
+                from: SpaceId([0x5b; 16]),
+                identity,
+            }),
         ] {
             let item = file_item(SPACE, FILE, &file, pending.as_ref());
             assert_eq!(item.get(attr::SPACE), Some(&b(&SPACE.0)));
             assert_eq!(item.get(attr::ID), Some(&b(&FILE.0)));
+            let charged = pending.is_some().then(|| b(&identity));
+            assert_eq!(item.get(attr::IDENTITY), charged.as_ref());
             assert_eq!(file_of(&item).unwrap(), (file, pending));
         }
     }
