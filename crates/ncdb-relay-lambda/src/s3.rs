@@ -28,9 +28,9 @@ use ncdb_relay::{
     DOWNLOAD_URL_VALID_FOR, ErrorCode, FILE_URL_VALID_FOR, GrantedPart, PART_URL_VALID_FOR, Relay,
     UPLOAD_URL_VALID_FOR,
 };
-use ncdb_relay_aws::{AwsStore, file_key, frame_key, upload_key};
+use ncdb_relay_aws::{file_key, frame_key, upload_key};
 
-use crate::handler::{FileUrls, Urls};
+use crate::handler::Urls;
 
 /// The presigned URLs of the bucket `bucket`, signed with the client's
 /// credentials.
@@ -98,35 +98,6 @@ impl S3Urls {
             .await
             .map_err(|_| ErrorCode::Unavailable)?;
         Ok(presigned.uri().to_owned())
-    }
-}
-
-/// The relay core's tokens play no part here either: a part's URL names
-/// the upload's multipart upload, which the AWS backend records.
-impl FileUrls<AwsStore> for S3Urls {
-    async fn part(
-        &self,
-        relay: &Relay<AwsStore>,
-        space: SpaceId,
-        id: FileId,
-        part: &GrantedPart,
-    ) -> Result<String, ErrorCode> {
-        let upload_id = relay
-            .store()
-            .file_upload_id(space, id)
-            .await?
-            .ok_or(ErrorCode::Unavailable)?;
-        self.part_url(space, id, &upload_id, part).await
-    }
-
-    async fn file(
-        &self,
-        _: &Relay<AwsStore>,
-        space: SpaceId,
-        id: FileId,
-        _: Token,
-    ) -> Result<String, ErrorCode> {
-        self.file_url(space, id).await
     }
 }
 

@@ -1,0 +1,39 @@
+//! The URLs of stored files on AWS (RFC 0007, "How stored files go to
+//! S3"), for the handler: [`S3Urls`] presigns them, and a part's URL names
+//! the upload's S3 multipart upload, which the AWS backend records. The
+//! relay core's tokens play no part here.
+
+use ncdb_core::ids::SpaceId;
+use ncdb_relay::store::{FileId, Token};
+use ncdb_relay::{ErrorCode, GrantedPart, Relay};
+use ncdb_relay_aws::AwsStore;
+
+use crate::handler::FileUrls;
+use crate::s3::S3Urls;
+
+impl FileUrls<AwsStore> for S3Urls {
+    async fn part(
+        &self,
+        relay: &Relay<AwsStore>,
+        space: SpaceId,
+        id: FileId,
+        part: &GrantedPart,
+    ) -> Result<String, ErrorCode> {
+        let upload_id = relay
+            .store()
+            .file_upload_id(space, id)
+            .await?
+            .ok_or(ErrorCode::Unavailable)?;
+        self.part_url(space, id, &upload_id, part).await
+    }
+
+    async fn file(
+        &self,
+        _: &Relay<AwsStore>,
+        space: SpaceId,
+        id: FileId,
+        _: Token,
+    ) -> Result<String, ErrorCode> {
+        self.file_url(space, id).await
+    }
+}
