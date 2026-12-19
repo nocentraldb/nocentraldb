@@ -70,8 +70,10 @@ impl S3Urls {
         upload_id: &str,
         part: &GrantedPart,
     ) -> Result<String, ErrorCode> {
-        let number = i32::try_from(part.n + 1).map_err(|_| ErrorCode::FileTooLarge)?;
-        let size = i64::try_from(part.size).map_err(|_| ErrorCode::FileTooLarge)?;
+        // The relay core grants parts of a sealed file no larger than its
+        // largest size: at most a few hundred parts of 8 MiB each.
+        let number = i32::try_from(part.n + 1).expect("a granted part's number fits S3's");
+        let size = i64::try_from(part.size).expect("a granted part's size fits S3's");
         let presigned = self
             .s3
             .upload_part()
