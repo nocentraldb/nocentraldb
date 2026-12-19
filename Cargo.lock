@@ -3202,7 +3202,9 @@ dependencies = [
  "ncdb-relay-aws",
  "ncdb-relay-lambda",
  "ncdb-relay-server",
+ "reqwest",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
 ]
