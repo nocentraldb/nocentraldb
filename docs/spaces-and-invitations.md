@@ -198,6 +198,8 @@ const stop = db.account.pairingRequests().subscribe(async (requests) => {
 console.log(typeof stop);
 ```
 
+`accept` sends the answer first and adds the new device once the relay took it. If that add still fails, `accept` rejects, and the SDK adds the device by itself the next time the database opens or connects to the relay. The app does not ask the person again.
+
 Where the device of the account has a camera, one scan does it. The new device waits for an answer from the account and shows its invitation as a QR code:
 
 ```ts
