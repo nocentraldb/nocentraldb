@@ -7,7 +7,6 @@
 #[path = "backend/fresh.rs"]
 mod fresh;
 #[path = "../../ncdb-core/tests/support/space.rs"]
-#[allow(dead_code)]
 mod space;
 
 use std::collections::BTreeSet;
