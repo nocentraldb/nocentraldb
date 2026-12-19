@@ -24,12 +24,18 @@ const MESSAGES = [
   ["unfollow-mailbox", "member → relay", "2 req"],
   ["request-pairing", "member → relay", "2 req, 3 identity, 4 sealed"],
   ["wait-pairing", "member → relay", "2 req, 3 identity"],
-  ["pairing-posted", "relay → member", "2 req, 3 request id, 4 until"],
+  [
+    "pairing-posted",
+    "relay → member",
+    "2 req, 3 request id, 4 until, 5 positions (absent until challenged)",
+  ],
   [
     "pairing-request",
     "relay → member",
     "3 request id, 4 member id, 5 posted at, 6 until, 7 sealed",
   ],
+  ["challenge-pairing", "member → relay", "2 req, 3 request id, 4 positions"],
+  ["pairing-challenge", "relay → member", "3 request id, 4 positions"],
   [
     "answer-pairing",
     "member → relay",
@@ -92,7 +98,10 @@ test("RFC 0007 has a section on the pairing mailbox with its limits and lifetime
   assert.match(text, /Eight open requests and waits per mailbox/);
   assert.match(text, /One open request or wait per member/);
   assert.match(text, /\*\*10 minutes\*\*/);
-  assert.match(text, /"answered"`, `"declined"`, `"withdrawn"` or `"lapsed"`/);
+  assert.match(
+    text,
+    /"answered"`, `"declined"`, `"withdrawn"`, `"lapsed"` or `"challenged"`/,
+  );
   assert.match(text, /0019-pairing-through-the-relay\.md/);
 });
 
