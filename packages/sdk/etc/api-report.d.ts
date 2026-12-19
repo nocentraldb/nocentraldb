@@ -732,9 +732,9 @@ export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
-export { fingerprintWordList } from "./words.ts";
 export { invitation } from "./members.ts";
 export { verifyAccountSignature } from "./signature.ts";
+export { fingerprintWordList } from "./words.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = string;
 // file: references.d.ts
