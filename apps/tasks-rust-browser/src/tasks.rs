@@ -143,24 +143,30 @@ pub fn follow_pairing(db: &Db) -> Result<Requests, Failed> {
     Ok(Box::new(requests.subscribe()))
 }
 
-/// Waits for the next pairing request `requests` brings, and accepts it
-/// with the two of `words` its challenge asks for: the words the new
-/// device shows, which a person types. Returns how many spaces the new
-/// device was added to.
-pub async fn accept_pairing(requests: &mut Requests, words: &[String]) -> Result<usize, Failed> {
+/// Waits for the next pairing request `requests` brings and challenges it:
+/// the SDK draws two positions and sends them to the new device, which
+/// shows its two words at them (RFC 0019, "The challenge"). Returns the
+/// request, for [`accept_pairing`], and the two positions.
+pub async fn challenge_pairing(
+    requests: &mut Requests,
+) -> Result<(IncomingPairing, [usize; 2]), Failed> {
     while let Some(list) = next(requests).await {
         let Some(request) = list.into_iter().next() else {
             continue;
         };
-        let [first, second] = request.challenge();
-        let typed = |at: usize| words.get(at - 1).map_or("", String::as_str);
-        let accepted = request
-            .accept([typed(first), typed(second)])
-            .await
-            .map_err(failed)?;
-        return Ok(accepted.added.len());
+        let positions = request.challenge().await.map_err(failed)?;
+        return Ok((request, positions));
     }
     Err("the requests ended".to_owned())
+}
+
+/// Accepts the challenged `request` with the two words the new device
+/// shows, which a person types, in their order. Returns how many spaces
+/// the new device was added to.
+pub async fn accept_pairing(request: &IncomingPairing, words: &[String]) -> Result<usize, Failed> {
+    let typed = |i: usize| words.get(i).map_or("", String::as_str);
+    let accepted = request.accept([typed(0), typed(1)]).await.map_err(failed)?;
+    Ok(accepted.added.len())
 }
 
 /// The next item of `stream`.

@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use js_sys::{Array, Promise};
-use nocentraldb::{Db, PairingRequest, SpaceId};
+use nocentraldb::{Db, IncomingPairing, PairingRequest, SpaceId};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 
@@ -36,6 +36,9 @@ pub struct Device {
     db: Db,
     /// The account's pairing requests, while this device follows them.
     requests: Rc<RefCell<Option<Requests>>>,
+    /// The request this device challenged, with the requests it still
+    /// follows, until it accepts it.
+    challenged: Rc<RefCell<Option<(Requests, IncomingPairing)>>>,
 }
 
 #[wasm_bindgen]
@@ -49,6 +52,7 @@ impl Device {
         Ok(Device {
             db,
             requests: Rc::default(),
+            challenged: Rc::default(),
         })
     }
 
@@ -133,7 +137,10 @@ impl Device {
                 .request_pairing(&identity)
                 .await
                 .map_err(tasks::failed)?;
-            Ok(Request { request }.into())
+            Ok(Request {
+                request: Rc::new(request),
+            }
+            .into())
         })
     }
 
@@ -146,16 +153,32 @@ impl Device {
         Ok(())
     }
 
-    /// Accepts the next pairing request with the two of `words` its
-    /// challenge asks for, then stops following; resolves to the number of
-    /// spaces the new device was added to.
-    #[wasm_bindgen(js_name = acceptPairing)]
-    pub fn accept_pairing(&self, words: Vec<String>) -> Promise {
+    /// Challenges the next pairing request: the new device then shows its
+    /// two words. Resolves to the two positions, counted from 1.
+    #[wasm_bindgen(js_name = challengePairing)]
+    pub fn challenge_pairing(&self) -> Promise {
         let followed = self.requests.borrow_mut().take();
+        let challenged = self.challenged.clone();
         promise(async move {
             let mut requests =
                 followed.ok_or("NotAllowed: follow the pairing requests first".to_owned())?;
-            let added = tasks::accept_pairing(&mut requests, &words).await?;
+            let (request, positions) = tasks::challenge_pairing(&mut requests).await?;
+            *challenged.borrow_mut() = Some((requests, request));
+            let positions = positions.map(|p| JsValue::from(p as u32));
+            Ok(positions.into_iter().collect::<Array>().into())
+        })
+    }
+
+    /// Accepts the challenged request with the two words the new device
+    /// shows, then stops following; resolves to the number of spaces the
+    /// new device was added to.
+    #[wasm_bindgen(js_name = acceptPairing)]
+    pub fn accept_pairing(&self, words: Vec<String>) -> Promise {
+        let challenged = self.challenged.borrow_mut().take();
+        promise(async move {
+            let (_requests, request) =
+                challenged.ok_or("NotAllowed: challenge a pairing request first".to_owned())?;
+            let added = tasks::accept_pairing(&request, &words).await?;
             Ok(JsValue::from(added as u32))
         })
     }
@@ -164,15 +187,20 @@ impl Device {
 /// A pairing request this device posted.
 #[wasm_bindgen]
 pub struct Request {
-    request: PairingRequest,
+    request: Rc<PairingRequest>,
 }
 
 #[wasm_bindgen]
 impl Request {
-    /// The 32 words of this device's fingerprint, which the person types
-    /// two of into a device of the account.
-    pub fn words(&self) -> Array {
-        strings(self.request.fingerprint_words().map(str::to_owned).to_vec()).into()
+    /// Resolves to the two words of this device's fingerprint at the
+    /// positions a device of the account drew, which the person types into
+    /// that device; the only words this device shows.
+    pub fn challenged(&self) -> Promise {
+        let request = self.request.clone();
+        promise(async move {
+            let challenge = request.challenged().await.map_err(tasks::failed)?;
+            Ok(strings(challenge.words().map(str::to_owned).to_vec()))
+        })
     }
 
     /// Resolves once a device of the account accepted the request.
