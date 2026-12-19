@@ -566,6 +566,10 @@ impl Db {
         ncdb_core::open_marks::mark("db.settle");
         crate::account::reconcile(&mut inner)?;
         ncdb_core::open_marks::mark("db.reconcile");
+        // The adds this device owes new members it answered through the
+        // pairing mailbox (pm, 2026-12-19, NOC-935).
+        crate::pairing::add_owed(&mut inner);
+        ncdb_core::open_marks::mark("db.owed_adds");
         crate::moving::resume(&mut inner)?;
         ncdb_core::open_marks::mark("db.moving");
         Ok(Opened {

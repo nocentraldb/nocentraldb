@@ -222,6 +222,10 @@ impl<T: Transport> Session<'_, T> {
             for state in inner.spaces.values_mut() {
                 state.person_keys_fetched = false;
             }
+            // The adds this device owes new members it answered through
+            // the pairing mailbox, tried again on each connection (pm,
+            // 2026-12-19, NOC-935).
+            crate::pairing::add_owed(inner);
             Ok(())
         })?
         .map_err(|_: ncdb_core::view::Error| lost())

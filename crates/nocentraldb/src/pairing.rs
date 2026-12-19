@@ -27,14 +27,13 @@ use ncdb_core::view::Origin;
 use zeroize::Zeroizing;
 
 use crate::account::join::{Plan, done, missing, spaces_to_join};
-use crate::db::{Db, lock};
+use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys::{self, Keys};
 use crate::members::invitation::Form;
 use crate::members::{AddMember, Invitation, Notice, Role};
-use crate::space::Space;
 
 /// The account of a database, from [`Db::account`]: a handle, as
 /// [`Db::spaces`] is.
@@ -115,114 +114,7 @@ impl Account<'_> {
         kind: PairKind,
         invitation: &Invitation,
     ) -> Result<Prepared, Error> {
-        let (answer, certified, plan, followed) = {
-            let mut inner = self.db.lock();
-            let keys::Account::Holds { key, statement } = &inner.account else {
-                return Err(Error::new(
-                    ErrorCode::NotAllowed,
-                    crate::texts::error::PAIR_NEEDS_ACCOUNT_KEY,
-                ));
-            };
-            let kind = kind.member_kind();
-            // A database with an account of its own is linked into this
-            // one: its device's answer carries the account key's half of
-            // the link statement (RFC 0010, "Linking accounts drawn per
-            // database"). An agent's is not built yet: it has no place to
-            // keep the statement (pm, NOC-267).
-            let (asked, old) = match &invitation.form {
-                Form::Waiting(asked) => (*asked, None),
-                // A sub-agent is not paired into an account: its parent
-                // adds it to the spaces it works in (NOC-320 Q1).
-                Form::SubAgent => {
-                    return Err(Error::new(
-                        ErrorCode::NotAllowed,
-                        crate::texts::error::SUB_AGENT_NOT_PAIRED,
-                    ));
-                }
-                Form::Certified(certificate) => {
-                    if certificate.kind != MemberKind::Device || kind != MemberKind::Device {
-                        return Err(Error::new(
-                            ErrorCode::NotAllowed,
-                            crate::texts::error::AGENT_HAS_ACCOUNT,
-                        ));
-                    }
-                    if certificate.member != invitation.key.id()
-                        || !certificate.verify(&certificate.account_key)
-                    {
-                        return Err(Error::new(
-                            ErrorCode::InvalidCertificate,
-                            crate::texts::error::CERTIFICATE_DOES_NOT_HOLD,
-                        ));
-                    }
-                    if crate::members::Fingerprint::of(certificate)
-                        == Invitation::of(&inner).fingerprint()
-                    {
-                        return Err(Error::new(
-                            ErrorCode::NotAllowed,
-                            crate::texts::error::ALREADY_ADEVICE,
-                        ));
-                    }
-                    (certificate.kind, Some(certificate.account_key))
-                }
-            };
-            if asked != kind {
-                return Err(Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::PAIRED_AS_OTHER_KIND,
-                ));
-            }
-            let account_key = key.verifying_key().to_bytes();
-            let answer = core::PairingAnswer::build(key, statement, &invitation.key, kind, old)
-                .map_err(|_| {
-                    Error::new(
-                        ErrorCode::InvalidValue,
-                        crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
-                    )
-                })?;
-            // The new member's certificate, as its pairing answer carries
-            // it, with which this device adds it to spaces.
-            let certificate =
-                Certificate::sign(key, invitation.key.id(), kind).with_statement(statement.clone());
-            let certified = Invitation {
-                key: invitation.key,
-                form: Form::Certified(certificate),
-            };
-            let (plan, followed) = match kind {
-                MemberKind::Device => {
-                    // A device of an account that has no account space
-                    // yet, as a guest that joined only others' spaces,
-                    // creates it now: the new device joins it, and the
-                    // relay admits it for an account that is a member of
-                    // an admitted space (NOC-283).
-                    crate::account::create(&mut inner)?;
-                    // A member paired before is a device of the account
-                    // space already, which the reconcile adds to the
-                    // spaces it is missing from (NOC-979): this call added
-                    // it there.
-                    let followed: Vec<SpaceId> = crate::account::reconcile(&mut inner)?
-                        .into_iter()
-                        .filter(|(_, member)| *member == invitation.key.id())
-                        .map(|(space, _)| space)
-                        .collect();
-                    let mut plan = spaces_to_join(&inner)?;
-                    plan.add = missing(&inner, plan.add, &invitation.key, account_key, kind)?;
-                    // The account space last: once the new device is a
-                    // member there, every reconcile of this device adds it
-                    // to the spaces it administers, which would refuse this
-                    // call's own add of a later one with `AlreadyMember`.
-                    plan.add.sort_by_key(|(_, app)| !app);
-                    (plan, followed)
-                }
-                MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
-            };
-            (PairingAnswer(answer), certified, plan, followed)
-        };
-        Ok(Prepared {
-            answer,
-            certified,
-            plan,
-            followed,
-        })
+        prepare(&mut self.db.lock(), kind, invitation)
     }
 
     /// Adds the member of a prepared pairing to its spaces: the spaces it
@@ -275,24 +167,7 @@ impl Account<'_> {
     /// Adds the certified member to `space`, which counts as done when it
     /// is a member there already under this account's certificate.
     async fn add_to(&self, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
-        #[cfg(test)]
-        if let Some(error) = failed_by_test(certified.member()) {
-            return Err(error);
-        }
-        let options = AddMember {
-            role: Role::Admin,
-            fingerprint: None,
-        };
-        let handle = Space::handle(self.db.inner.clone(), space);
-        if let Err(error) = handle.members().add(certified, options).await {
-            // A reconcile of this device may have added the member since
-            // the plan was made (NOC-979): under this account's
-            // certificate, the space is done, as `missing` counts it.
-            if error.code() != ErrorCode::AlreadyMember || !done(self.db, space, certified)? {
-                return Err(error);
-            }
-        }
-        Ok(())
+        add_to(&mut self.db.lock(), space, certified)
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -420,6 +295,199 @@ impl Account<'_> {
         let _ = crate::account::reconcile(&mut inner);
         Ok(notices)
     }
+}
+
+/// [`Account::prepare`] under the database's lock.
+fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result<Prepared, Error> {
+    let (answer, certified, plan, followed) = {
+        let keys::Account::Holds { key, statement } = &inner.account else {
+            return Err(Error::new(
+                ErrorCode::NotAllowed,
+                crate::texts::error::PAIR_NEEDS_ACCOUNT_KEY,
+            ));
+        };
+        let kind = kind.member_kind();
+        // A database with an account of its own is linked into this
+        // one: its device's answer carries the account key's half of
+        // the link statement (RFC 0010, "Linking accounts drawn per
+        // database"). An agent's is not built yet: it has no place to
+        // keep the statement (pm, NOC-267).
+        let (asked, old) = match &invitation.form {
+            Form::Waiting(asked) => (*asked, None),
+            // A sub-agent is not paired into an account: its parent
+            // adds it to the spaces it works in (NOC-320 Q1).
+            Form::SubAgent => {
+                return Err(Error::new(
+                    ErrorCode::NotAllowed,
+                    crate::texts::error::SUB_AGENT_NOT_PAIRED,
+                ));
+            }
+            Form::Certified(certificate) => {
+                if certificate.kind != MemberKind::Device || kind != MemberKind::Device {
+                    return Err(Error::new(
+                        ErrorCode::NotAllowed,
+                        crate::texts::error::AGENT_HAS_ACCOUNT,
+                    ));
+                }
+                if certificate.member != invitation.key.id()
+                    || !certificate.verify(&certificate.account_key)
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidCertificate,
+                        crate::texts::error::CERTIFICATE_DOES_NOT_HOLD,
+                    ));
+                }
+                if crate::members::Fingerprint::of(certificate)
+                    == Invitation::of(inner).fingerprint()
+                {
+                    return Err(Error::new(
+                        ErrorCode::NotAllowed,
+                        crate::texts::error::ALREADY_ADEVICE,
+                    ));
+                }
+                (certificate.kind, Some(certificate.account_key))
+            }
+        };
+        if asked != kind {
+            return Err(Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::PAIRED_AS_OTHER_KIND,
+            ));
+        }
+        let account_key = key.verifying_key().to_bytes();
+        let answer = core::PairingAnswer::build(key, statement, &invitation.key, kind, old)
+            .map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidValue,
+                    crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
+                )
+            })?;
+        // The new member's certificate, as its pairing answer carries
+        // it, with which this device adds it to spaces.
+        let certificate =
+            Certificate::sign(key, invitation.key.id(), kind).with_statement(statement.clone());
+        let certified = Invitation {
+            key: invitation.key,
+            form: Form::Certified(certificate),
+        };
+        let (plan, followed) = match kind {
+            MemberKind::Device => {
+                // A device of an account that has no account space
+                // yet, as a guest that joined only others' spaces,
+                // creates it now: the new device joins it, and the
+                // relay admits it for an account that is a member of
+                // an admitted space (NOC-283).
+                crate::account::create(inner)?;
+                // A member paired before is a device of the account
+                // space already, which the reconcile adds to the
+                // spaces it is missing from (NOC-979): this call added
+                // it there.
+                let followed: Vec<SpaceId> = crate::account::reconcile(inner)?
+                    .into_iter()
+                    .filter(|(_, member)| *member == invitation.key.id())
+                    .map(|(space, _)| space)
+                    .collect();
+                let mut plan = spaces_to_join(inner)?;
+                plan.add = missing(inner, plan.add, &invitation.key, account_key, kind)?;
+                // The account space last: once the new device is a
+                // member there, every reconcile of this device adds it
+                // to the spaces it administers, which would refuse this
+                // call's own add of a later one with `AlreadyMember`.
+                plan.add.sort_by_key(|(_, app)| !app);
+                (plan, followed)
+            }
+            MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
+        };
+        (PairingAnswer(answer), certified, plan, followed)
+    };
+    Ok(Prepared {
+        answer,
+        certified,
+        plan,
+        followed,
+    })
+}
+
+/// Adds the certified member to `space` under the database's lock, which
+/// counts as done when it is a member there already under this account's
+/// certificate.
+fn add_to(inner: &mut Inner, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
+    #[cfg(test)]
+    if let Some(error) = failed_by_test(certified.member()) {
+        return Err(error);
+    }
+    let options = AddMember {
+        role: Role::Admin,
+        fingerprint: None,
+    };
+    if let Err(error) = crate::members::add(inner, space, certified, options) {
+        // A reconcile of this device may have added the member since the
+        // plan was made (NOC-979): under this account's certificate, the
+        // space is done, as `missing` counts it.
+        if error.code() != ErrorCode::AlreadyMember || !done(inner, space, certified)? {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Adds the new members this device answered through the pairing mailbox
+/// and has not added yet (pm, 2026-12-19, NOC-935): the relay took each
+/// answer and closed the request, so the app holds no invitation to pair
+/// with again. The device marked each one before it sent the answer, and
+/// tries it here, without asking the person, on each open of the database
+/// and each connection to the relay, until the add succeeds; then it
+/// forgets it. An add that fails stays for the next time. One that can
+/// never succeed is forgotten: an invitation that does not read, a member
+/// of a kind no device adds to spaces, or a pairing [`Account::prepare`]
+/// refuses, such as on a device that no longer holds the account key or
+/// for a member that another account certified.
+pub(crate) fn add_owed(inner: &mut Inner) {
+    let Ok(owed) = inner.view.answered_pairings() else {
+        return;
+    };
+    for (id, bytes) in owed {
+        let done = match Invitation::read(&bytes) {
+            Ok(invitation) => add_owed_one(inner, &invitation),
+            Err(_) => true,
+        };
+        if done {
+            let _ = inner.view.forget_pairing_challenge(id);
+        }
+    }
+}
+
+/// Whether the owed add of `invitation` is done: it succeeded, or it can
+/// never succeed.
+fn add_owed_one(inner: &mut Inner, invitation: &Invitation) -> bool {
+    let kind = match &invitation.form {
+        Form::Waiting(MemberKind::Device) | Form::Certified(_) => PairKind::Device,
+        Form::Waiting(MemberKind::Agent) => PairKind::Agent,
+        Form::Waiting(MemberKind::SubAgent) | Form::SubAgent => return true,
+    };
+    let Prepared {
+        certified, plan, ..
+    } = match prepare(inner, kind, invitation) {
+        Ok(prepared) => prepared,
+        // A refusal of the pairing stays one; anything else, such as
+        // storage that failed, may pass.
+        Err(error) => return refusal(error.code()),
+    };
+    plan.add
+        .into_iter()
+        .all(|(space, _)| add_to(inner, space, &certified).is_ok())
+}
+
+/// Whether `code` refuses a pairing for good, so that trying it again
+/// cannot change the outcome.
+fn refusal(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::NotAllowed
+            | ErrorCode::InvalidValue
+            | ErrorCode::InvalidCertificate
+            | ErrorCode::AlreadyMember
+    )
 }
 
 /// How often [`Account::commit`] tries each add before the call fails.

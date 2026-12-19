@@ -308,6 +308,7 @@ impl IncomingPairing {
                 until: self.received.until,
                 positions: positions.map(|p| p as u8),
                 wrong_answers: 0,
+                answered_at: None,
             };
             if !inner
                 .view
@@ -352,16 +353,26 @@ impl IncomingPairing {
 
     /// Pairs the new device, with the two words the person typed from its
     /// screen, in the order it shows them. Letter case and the spacing
-    /// around a word do not matter. When both match the new device's
-    /// fingerprint words at the positions this device drew, the SDK pairs
-    /// it as [`Account::pair`] does, sends it the answer through the relay,
-    /// sealed to its agreement key, and returns the spaces it added it to.
+    /// around a word do not matter.
     ///
     /// Before the relay took this device's challenge, from its answer to
     /// [`IncomingPairing::challenge`] or, after a restart, from the replay
     /// of the challenged request, it is `NotAllowed`. When what the device
     /// kept of the challenge cannot be read, it declines the request and
     /// fails with `PairingDeclined`.
+    ///
+    /// When both words match the new device's fingerprint words at the
+    /// positions this device drew, the SDK sends the answer through the
+    /// relay, sealed to the new device's agreement key, adds the new device
+    /// to its spaces as [`Account::pair`](crate::Account::pair) does once
+    /// the relay took the answer, and returns the spaces it added it to.
+    /// When the relay refuses the answer, it declines the request, adds
+    /// nothing and fails with `PairingDeclined`. An add that fails is tried
+    /// again inside the call; one that still fails makes the call fail, and
+    /// the SDK tries the add again by itself, without the app, on the next
+    /// open of the database and the next connection to the relay, until it
+    /// succeeds.
+    ///
     /// A word that does not match fails with `InvalidValue`, naming which of
     /// the two it is, first or second, never a word, and the request stays
     /// open for a corrected answer, up to three pairs of words: the third
@@ -444,24 +455,54 @@ impl IncomingPairing {
                 crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
             )
         })?;
+        // Before the answer goes out, the device keeps the add it will owe
+        // the new member, so that a failed add or a restart after the relay
+        // took the answer is tried again (pm, 2026-12-19, NOC-935).
+        let marked = lock(&self.db)
+            .view
+            .mark_pairing_answered(id, crate::clock::now_millis())
+            .map_err(storage)?;
+        if !marked {
+            return Err(expired());
+        }
+        // A lost connection leaves the mark: whether the relay took the
+        // answer is not known, and the words matched.
         let refusal = self.send_answer(Some(sealed.to_vec())).await?;
-        forget_challenge(&mut lock(&self.db), id);
         match refusal.as_deref() {
             None => {}
             // Not this device's challenge, or none: it declines and adds
             // nothing. The relay takes the decline only when no other
             // device challenged the request.
             Some("not_allowed") => {
+                forget_challenge(&mut lock(&self.db), id);
                 let _ = self.send_answer(None).await;
                 return Err(Error::new(
                     ErrorCode::PairingDeclined,
                     crate::texts::error::PAIRING_ANSWER_REFUSED,
                 ));
             }
-            Some(code) => return Err(refused(code)),
+            Some(code) => {
+                forget_challenge(&mut lock(&self.db), id);
+                return Err(refused(code));
+            }
         }
-        let (added, ask_admins) = account.commit(prepared).await?;
-        Ok(PairedThroughRelay { added, ask_admins })
+        // The add stays owed until it succeeds: an add that still fails
+        // here is tried again on the next open and the next connection.
+        let committed = account.commit(prepared).await;
+        let mut inner = lock(&self.db);
+        match committed {
+            Ok((added, ask_admins)) => {
+                forget_challenge(&mut inner, id);
+                Ok(PairedThroughRelay { added, ask_admins })
+            }
+            Err(error) => {
+                if let Some(sync) = inner.sync.as_mut() {
+                    sync.mailbox.challenging.remove(&id);
+                    sync.mailbox.taken.remove(&id);
+                }
+                Err(error)
+            }
+        }
     }
 
     /// [`IncomingPairing::accept`] with the positions given beside the
