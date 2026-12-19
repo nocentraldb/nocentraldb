@@ -205,8 +205,10 @@ export class Relay extends Construct {
         },
       ],
       // A browser uses the presigned URLs directly (NOC-245 A): PUT to
-      // uploads/, GET from frames/. A CORS rule cannot name a prefix; the
-      // presigned signature decides what each URL may do.
+      // uploads/, GET from frames/, and for stored files PUT of each part
+      // to files/, with its header x-amz-checksum-sha256, and GET from
+      // files/, with Range. A CORS rule cannot name a prefix; the presigned
+      // signature decides what each URL may do.
       cors: [
         {
           allowedOrigins: ["*"],

@@ -42,6 +42,9 @@ pub(crate) mod attr {
     pub(crate) const CHANGE: &str = "change";
     /// When the relay committed a stored file (NOC-852).
     pub(crate) const COMMITTED_AT: &str = "committed_at";
+    /// The space a stored file is copied from, on its `files` item until
+    /// S3 holds the copy (NOC-852).
+    pub(crate) const COPY_FROM: &str = "copy_from";
     /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
     /// Q1). A `keys` read tells from the numbers it gets whether the index
     /// lags behind the log.
@@ -90,7 +93,8 @@ pub(crate) mod attr {
     pub(crate) const STATEMENT: &str = "statement";
     pub(crate) const TTL: &str = "ttl";
     pub(crate) const UNTIL: &str = "until";
-    /// The S3 multipart upload of a stored file's upload (NOC-852).
+    /// The S3 multipart upload of a stored file's upload, and on its
+    /// `files` item until S3 completed it (NOC-852).
     pub(crate) const UPLOAD_ID: &str = "upload_id";
     /// The member that uploaded a stored file (NOC-852).
     pub(crate) const UPLOADER: &str = "uploader";

@@ -31,6 +31,9 @@
 //!   aborts what no begin reached, and `ttl` deletes the items.
 
 mod commit;
+// Used from the next change on (NOC-852).
+#[allow(dead_code)]
+mod item;
 mod upload;
 
 use std::collections::BTreeMap;

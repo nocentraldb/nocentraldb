@@ -33,10 +33,6 @@ export interface RelaySettings {
   /// 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653;
   /// RFC 0007, "What the relay sees").
   readonly logRetentionDays?: number;
-  /// The operator's limit of stored file bytes per identity whose
-  /// admission names none, in bytes (RFC 0015, "Stored file bytes"). Left
-  /// out, there is none, and the function gets no `NCDB_FILE_BYTES`.
-  readonly fileBytes?: number;
 }
 
 /// The periods CloudWatch Logs offers that are no shorter than RFC 0007's
@@ -81,13 +77,6 @@ export function relayEnvironment(
       "keepConnectionRecordsDays is a whole number of days, at least 1",
     );
   }
-  const fileBytes = settings.fileBytes;
-  if (
-    fileBytes !== undefined &&
-    !(Number.isSafeInteger(fileBytes) && fileBytes >= 0)
-  ) {
-    throw new Error("fileBytes is a whole number of bytes");
-  }
   return {
     NCDB_RELAY_ID: settings.relayId,
     NCDB_ALLOWED_ACCOUNTS: settings.allowedAccounts.join(","),
@@ -95,6 +84,5 @@ export function relayEnvironment(
       ? { NCDB_ADMISSION_KEYS: admissionKeys.join(",") }
       : {}),
     ...(keep !== undefined ? { NCDB_KEEP_CONNECTIONS_DAYS: String(keep) } : {}),
-    ...(fileBytes !== undefined ? { NCDB_FILE_BYTES: String(fileBytes) } : {}),
   };
 }
