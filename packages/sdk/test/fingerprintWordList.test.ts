@@ -7,8 +7,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, expectTypeOf, test } from "vitest";
-import { PGP_WORD_LIST } from "../src/words.ts";
 import { nc } from "../src/index.ts";
+import { PGP_WORD_LIST } from "../src/words.ts";
 
 const VECTORS = new URL("../../../docs/rfc/vectors/0019/", import.meta.url);
 const committed = readFileSync(new URL("pgp-word-list.txt", VECTORS), "utf8");

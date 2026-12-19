@@ -610,8 +610,8 @@ export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 /** The one error class the SDK throws (RFC 0009, "Errors"). */
 export { NcError as Error } from "./error.ts";
-/** The 256 words that may stand at a position of a fingerprint, for an app that completes what the person types (RFC 0019, "In the SDK"). */
-export { fingerprintWordList } from "./words.ts";
 export { invitation } from "./members.ts";
 /** Whether bytes carry an account signature of an account, without a database (RFC 0009, "Accounts and devices"; NOC-862). */
 export { verifyAccountSignature } from "./signature.ts";
+/** The 256 words that may stand at a position of a fingerprint, for an app that completes what the person types (RFC 0019, "In the SDK"). */
+export { fingerprintWordList } from "./words.ts";
