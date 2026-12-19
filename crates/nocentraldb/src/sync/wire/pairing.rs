@@ -78,7 +78,6 @@ pub(crate) fn answer_pairing(req: u64, id: &[u8; 16], sealed: Option<&[u8]>) -> 
 /// `challenge-pairing {req, request id, positions}`: the two positions a
 /// device of the account drew, as an array of two unsigned integers (pm,
 /// 2026-12-17, NOC-934).
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn challenge_pairing(req: u64, id: &[u8; 16], positions: [u8; 2]) -> Vec<u8> {
     message(
         "challenge-pairing",

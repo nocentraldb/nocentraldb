@@ -306,6 +306,9 @@ impl IncomingPairing {
             }
         }
         self.still_open()?;
+        let mut positions = answers.map(|(position, _)| position as u8);
+        positions.sort_unstable();
+        self.challenge_relay(positions).await?;
         let db = Db {
             inner: self.db.clone(),
         };
@@ -356,6 +359,18 @@ impl IncomingPairing {
                 ErrorCode::PairingExpired,
                 crate::texts::error::PAIRING_EXPIRED,
             )),
+        }
+    }
+
+    /// Sends the two positions to the relay, which takes a request's answer
+    /// only once a device of the account challenged it (RFC 0019, "The
+    /// challenge"). Until `challenge()` sends them itself (NOC-935), the
+    /// SDK sends them once the typed words matched, right before it pairs.
+    async fn challenge_relay(&self, positions: [u8; 2]) -> Result<(), Error> {
+        let id = self.received.id;
+        match ask(&self.db, Message::Challenge { id, positions }).await? {
+            Answer::Error { code, .. } => Err(refused(&code)),
+            _ => Ok(()),
         }
     }
 
