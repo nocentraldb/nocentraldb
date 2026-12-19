@@ -53,12 +53,13 @@ export const pairingAnswer = (text: string): PairingAnswer => {
   return new PairingAnswerText(trimmed);
 };
 
-/** A pairing request this database posted through the relay, from `db.account.requestPairing` (RFC 0019, "In the SDK"). The app shows its fingerprint, as digits and as words, for the person to type two of the words into a device of the account and compare the rest. */
+/** A pairing request this database posted through the relay, from `db.account.requestPairing` (RFC 0019, "In the SDK"). Once a device of the account challenged it, the app shows the two words of `challenged`, and nothing else of the fingerprint, for the person to type them into that device. */
 export interface PairingRequest {
-  /** The fingerprint of this database's invitation, twelve blocks of five digits: its member's own while it waits to be paired, its old account's when the pairing links an account. */
-  readonly fingerprint: string;
-  /** The same fingerprint as its 32 words, which the app shows in eight blocks of four. */
-  readonly fingerprintWords: readonly string[];
+  /** Resolves once a device of the account challenged the request: the two positions it drew, counted from 1 and in increasing order, and this database's fingerprint words at them, the only words the app shows. It resolves the same way after a reconnect, and rejects as `completed` does when the request closes unchallenged. */
+  readonly challenged: Promise<{
+    readonly positions: readonly [number, number];
+    readonly words: readonly [string, string];
+  }>;
   /** When the request lapses, by the relay's clock: 10 minutes after the relay accepted it. */
   readonly until: Date;
   /** Resolves once a device of the account answered and the pairing completed, with the notices `completePairing` gives. Rejects with `pairingDeclined` when a device of the account declined, `pairingExpired` when the request lapsed or was withdrawn, and `invalidCertificate` for an answer of another account than the one asked. */
@@ -87,17 +88,13 @@ export interface IncomingPairing {
   readonly kind: "device" | "agent";
   /** The id of the member that asks, 64 lowercase hex digits: the member the relay named as the request's sender. The device listed the request only after checking that its invitation derives the same id. It is the id `members.list()` shows once the member is added, which `members.remove` takes, and what `db.member` gives on the new member's own database (NOC-983). */
   readonly memberId: string;
-  /** The fingerprint the new device's invitation gives, twelve blocks of five digits, for the person to compare with the new device's screen. */
-  readonly fingerprint: string;
-  /** The same fingerprint as its 32 words. */
-  readonly fingerprintWords: readonly string[];
   /** When the relay accepted the request, by its clock. */
   readonly postedAt: Date;
   /** When the request lapses, by the relay's clock. */
   readonly until: Date;
-  /** The two positions of the fingerprint words, counted from 1 and in order, whose words the person types from the new device's screen into `accept`. The SDK picked them at random when it handed out this object: they stay the same for it, and the next `current()` picks new ones. */
-  challenge(): readonly [number, number];
-  /** Pairs the new device with the words the person typed from its screen at the positions of `challenge()`, in that order; letter case and spacing do not matter. When both match, the SDK pairs it as `pair` does, sends it the answer through the relay, and gives the spaces it added it to and those whose admins the app asks. A word that does not match fails with `invalidValue`, naming its position, never a word, and the request stays open; a request no longer open fails with `pairingExpired`. */
+  /** Draws two different positions of the new device's fingerprint words, from 1 to 32, sends them to the relay for this request, and resolves with them, in increasing order, once the relay took them. The device keeps the invitation it holds for this request and the positions until the request closes, also across a restart. The app need not show the positions: the new device shows the words in their order. Rejects with `notAllowed` when the request has positions already, another device's or this one's, and with `pairingExpired` when it is no longer open. */
+  challenge(): Promise<readonly [number, number]>;
+  /** Pairs the new device with the two words the person typed from its screen, in the order it shows them; letter case and spacing do not matter. When both match its fingerprint words at the positions this device drew, the SDK pairs it as `pair` does, sends it the answer through the relay, and gives the spaces it added it to and those whose admins the app asks. Rejects with `notAllowed` before `challenge()` resolved. A word that does not match rejects with `invalidValue`, naming the first or the second word, never a word, and the request stays open, up to three pairs of words: the third pair that does not match declines the request and rejects with `pairingDeclined`. A request no longer open rejects with `pairingExpired`. */
   accept(answers: readonly [string, string]): Promise<{
     readonly added: readonly {
       readonly space: string;
@@ -105,6 +102,6 @@ export interface IncomingPairing {
     }[];
     readonly askAdmins: readonly string[];
   }>;
-  /** Declines the request: the new device's `completed` rejects with `pairingDeclined`, and the account's other devices stop showing it. A request no longer open fails with `pairingExpired`. */
+  /** Declines the request: the new device's `completed` rejects with `pairingDeclined`, and the account's other devices stop showing it. A follower may decline a request nobody challenged; once one is challenged, only the device that challenged it declines it. A request no longer open fails with `pairingExpired`. */
   decline(): Promise<void>;
 }

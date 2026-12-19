@@ -220,13 +220,6 @@ impl IncomingPairing {
         })
     }
 
-    /// The new device's invitation, which the bridge still shows the
-    /// fingerprint of until the TypeScript SDK drops it (NOC-935).
-    #[cfg(any(test, feature = "bridge"))]
-    pub(crate) fn invitation(&self) -> &Invitation {
-        &self.received.invitation
-    }
-
     /// The request id the relay gave the request.
     #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn id(&self) -> [u8; 16] {
@@ -272,11 +265,7 @@ impl IncomingPairing {
     /// A request that has positions already, another device's or this
     /// one's, is `NotAllowed`; one no longer open is `PairingExpired`.
     pub async fn challenge(&self) -> Result<[usize; 2], Error> {
-        self.challenge_at(pick()).await
-    }
-
-    /// [`IncomingPairing::challenge`] at the positions given.
-    pub(crate) async fn challenge_at(&self, positions: [usize; 2]) -> Result<[usize; 2], Error> {
+        let positions = pick();
         let id = self.received.id;
         {
             let mut inner = lock(&self.db);
@@ -417,36 +406,6 @@ impl IncomingPairing {
             added: paired.added,
             ask_admins: paired.ask_admins,
         })
-    }
-
-    /// [`IncomingPairing::accept`] with the positions given beside the
-    /// words, as the bridge receives them, each counting from 1. Until the
-    /// TypeScript SDK calls `challenge()` itself (NOC-935), a request not
-    /// challenged yet is challenged at these positions first.
-    #[cfg(any(test, feature = "bridge"))]
-    pub(crate) async fn accept_at(
-        &self,
-        answers: [(usize, &str); 2],
-    ) -> Result<PairedThroughRelay, Error> {
-        let kept = lock(&self.db)
-            .view
-            .pairing_challenge(self.received.id)
-            .map_err(storage)?;
-        let positions = match kept {
-            Some(kept) => kept.positions.map(usize::from),
-            None => {
-                let mut positions = answers.map(|(position, _)| position);
-                positions.sort_unstable();
-                self.challenge_at(positions).await?
-            }
-        };
-        let word = |position: usize| {
-            answers
-                .iter()
-                .find(|(p, _)| *p == position)
-                .map_or("", |(_, word)| *word)
-        };
-        self.accept(positions.map(word)).await
     }
 
     /// Declines the request: the relay tells the new device, and the
