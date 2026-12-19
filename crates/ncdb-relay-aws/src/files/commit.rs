@@ -1,16 +1,19 @@
 //! Committing and copying a stored file: one transaction records it and
-//! raises the counts within the limit.
+//! raises the counts within the limit, then S3 completes the multipart
+//! upload or copies the object. A transaction takes the record back when S3
+//! refuses, so a failed commit or copy changes nothing.
 
 use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
 use aws_sdk_dynamodb::types::{Delete, Put, TransactWriteItem, Update};
+use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use ncdb_core::ids::SpaceId;
 use ncdb_relay::store::file::{Charge, Recorded, StoredFile};
 use ncdb_relay::store::{FileId, StoreError};
 
 use super::{Begun, file_item, s, stored_file, upload_item};
-use crate::item::{self, ATTEMPTS, b, failed, n};
+use crate::item::{self, ATTEMPTS, Item, b, failed, n};
 use crate::schema::attr;
-use crate::{Aws, file_upload_key, usage_key};
+use crate::{Aws, file_key, file_upload_key, usage_key};
 
 /// The transaction item that puts the `files` item of `id` in `space`,
 /// unless one is there.
@@ -117,6 +120,44 @@ fn failed_on(codes: &[String], index: usize) -> bool {
         .is_some_and(|code| code == "ConditionalCheckFailed")
 }
 
+/// The parts of the multipart upload `upload_id`, as `CompleteMultipartUpload`
+/// takes them: each one's number, ETag and checksum, as S3 lists them.
+async fn completed_parts(
+    aws: &Aws,
+    space: SpaceId,
+    id: FileId,
+    upload_id: &str,
+) -> Result<Vec<CompletedPart>, StoreError> {
+    let mut parts = Vec::new();
+    let mut marker = None;
+    loop {
+        let listed = aws
+            .s3
+            .list_parts()
+            .bucket(&aws.names.bucket)
+            .key(file_key(space, id))
+            .upload_id(upload_id)
+            .set_part_number_marker(marker)
+            .send()
+            .await
+            .map_err(failed("list a file's parts to complete it"))?;
+        for part in listed.parts() {
+            parts.push(
+                CompletedPart::builder()
+                    .set_part_number(part.part_number())
+                    .set_e_tag(part.e_tag().map(str::to_owned))
+                    .set_checksum_sha256(part.checksum_sha256().map(str::to_owned))
+                    .build(),
+            );
+        }
+        if listed.is_truncated() == Some(true) {
+            marker = listed.next_part_number_marker;
+        } else {
+            return Ok(parts);
+        }
+    }
+}
+
 /// Records the upload of `id` as `file` of `space`, ends the upload and
 /// counts it, then completes its multipart upload.
 pub(crate) async fn commit(
@@ -136,6 +177,7 @@ pub(crate) async fn commit(
     let Ok(room) = room(&charge, file.size) else {
         return Ok(Recorded::OverLimit);
     };
+    let parts = completed_parts(aws, space, id, &upload_id).await?;
     let size = i128::from(file.size);
     let end_upload = Delete::builder()
         .table_name(&aws.names.uploads)
@@ -161,6 +203,24 @@ pub(crate) async fn commit(
             ));
         }
     }
+    let completed = aws
+        .s3
+        .complete_multipart_upload()
+        .bucket(&aws.names.bucket)
+        .key(file_key(space, id))
+        .upload_id(&upload_id)
+        .multipart_upload(
+            CompletedMultipartUpload::builder()
+                .set_parts(Some(parts))
+                .build(),
+        )
+        .send()
+        .await;
+    if let Err(error) = completed {
+        let error = failed("complete a stored file's multipart upload")(error);
+        take_back(aws, space, id, charge, file.size, Some(item)).await?;
+        return Err(error);
+    }
     Ok(Recorded::Recorded)
 }
 
@@ -168,7 +228,7 @@ pub(crate) async fn commit(
 /// for `to`.
 pub(crate) async fn copy(
     aws: &Aws,
-    _from: SpaceId,
+    from: SpaceId,
     to: SpaceId,
     id: FileId,
     file: StoredFile,
@@ -191,5 +251,55 @@ pub(crate) async fn copy(
         Ended::Cancelled(codes) if failed_on(&codes, 0) => return Ok(Recorded::Held),
         Ended::Cancelled(_) => return Ok(Recorded::OverLimit),
     }
+    let copied = aws
+        .s3
+        .copy_object()
+        .bucket(&aws.names.bucket)
+        .key(file_key(to, id))
+        .copy_source(format!("{}/{}", aws.names.bucket, file_key(from, id)))
+        .send()
+        .await;
+    if let Err(error) = copied {
+        let error = failed("copy a stored file's object")(error);
+        take_back(aws, to, id, charge, file.size, None).await?;
+        return Err(error);
+    }
     Ok(Recorded::Recorded)
+}
+
+/// Takes back a record S3 did not follow: deletes the `files` item of `id`
+/// in `space`, lowers both counts by `size` and puts `upload` back, if the
+/// record ended one.
+async fn take_back(
+    aws: &Aws,
+    space: SpaceId,
+    id: FileId,
+    charge: Charge,
+    size: u64,
+    upload: Option<Item>,
+) -> Result<(), StoreError> {
+    let size = -i128::from(size);
+    let unrecord = Delete::builder()
+        .table_name(&aws.names.files)
+        .key(attr::SPACE, b(&space.0))
+        .key(attr::ID, b(&id.0))
+        .build()
+        .expect("a delete names its table and key");
+    let mut items = vec![
+        TransactWriteItem::builder().delete(unrecord).build(),
+        add(aws, space.0.to_vec(), size, None),
+        add(aws, usage_key(charge.identity), size, None),
+    ];
+    if let Some(upload) = upload {
+        let restore = Put::builder()
+            .table_name(&aws.names.uploads)
+            .set_item(Some(upload))
+            .build()
+            .expect("a put names its table and item");
+        items.push(TransactWriteItem::builder().put(restore).build());
+    }
+    match transact(aws, items, "take back a stored file").await? {
+        Ended::Done => Ok(()),
+        Ended::Cancelled(_) => Err(StoreError("take back a stored file: refused".into())),
+    }
 }

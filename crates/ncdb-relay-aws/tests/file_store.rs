@@ -72,7 +72,7 @@ fn a_committed_file_is_the_object_under_its_key() {
     let aws = fresh();
     let store = aws.connect();
     let bytes = vec![0x42; 300];
-    uploaded(&aws, &store, &[bytes.clone()]);
+    uploaded(&aws, &store, std::slice::from_ref(&bytes));
     let recorded = block_on(store.commit_file(SPACE, FILE, stored(300), charge()));
     assert_eq!(recorded.unwrap(), Recorded::Recorded);
     assert_eq!(object(&aws, file_key(SPACE, FILE)), Some(bytes));
@@ -84,7 +84,7 @@ fn a_copy_is_the_object_under_the_other_spaces_key() {
     let aws = fresh();
     let store = aws.connect();
     let bytes = vec![0x43; 300];
-    uploaded(&aws, &store, &[bytes.clone()]);
+    uploaded(&aws, &store, std::slice::from_ref(&bytes));
     block_on(store.commit_file(SPACE, FILE, stored(300), charge())).unwrap();
     let copied = block_on(store.copy_file(SPACE, OTHER, FILE, stored(300), charge()));
     assert_eq!(copied.unwrap(), Recorded::Recorded);
