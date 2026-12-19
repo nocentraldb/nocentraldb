@@ -4,7 +4,7 @@ tickets: [NOC-935]
 components: [sdk-ts]
 ---
 ## Problem
-Pairing without a scan showed all 32 fingerprint words on the new device and the account's device, and the account's device asked for two of them at positions the SDK picked when it listed the request. A person could copy the words from the account's own screen without looking at the new device.
+Without a scan, the new device showed all 32 of its fingerprint words, and the account's device showed them too and asked for two of them at positions the SDK picked when it listed the request. The new device now shows only the two words the account's device asks for, and the account's device shows none.
 
 ## Use
 The account's device challenges the request the person chose, and the new device shows only its two words at the positions that device drew:
@@ -22,3 +22,5 @@ A wrong word rejects with `invalidValue`, naming the first or the second word; t
 
 ## Migration
 `fingerprint` and `fingerprintWords` are removed from `PairingRequest` and from the requests of `db.account.pairingRequests()`: show the words of `request.challenged` on the new device, and none on the account's device. `challenge()` now returns a promise and draws the positions itself; await it before `accept`, which rejects with `notAllowed` until it resolved, and pass the two words in the order the new device shows them instead of looking them up by position.
+
+The relay and the apps' SDK change together: an SDK from this release on cannot pair without a scan through an older relay, and an older SDK cannot through a relay of this release. Pairing with one scan and with the two codes is unaffected.
