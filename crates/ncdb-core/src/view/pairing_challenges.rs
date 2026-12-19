@@ -74,13 +74,19 @@ fn record(
 ) -> Result<PairingChallengeRecord, Error> {
     let small = |n: i64| u8::try_from(n).map_err(|_| corrupt());
     let time = |n: i64| u64::try_from(n).map_err(|_| corrupt());
+    // Two different positions from 1 to 32, increasing, or the record
+    // cannot be restored.
+    let positions = [small(first)?, small(second)?];
+    if positions[0] < 1 || positions[1] > 32 || positions[0] >= positions[1] {
+        return Err(corrupt());
+    }
     Ok(PairingChallengeRecord {
         request: request.try_into().map_err(|_| corrupt())?,
         sealed,
         invitation,
         posted_at: time(posted_at)?,
         until: time(until)?,
-        positions: [small(first)?, small(second)?],
+        positions,
         wrong_answers: small(wrong)?,
     })
 }
