@@ -56,6 +56,16 @@ pub enum ErrorCode {
     /// may answer or ask about, or the member id no open wait for the
     /// account (RFC 0019, "In the protocol").
     UnknownRequest,
+    /// The space's store holds no committed file under that id (RFC 0007,
+    /// "Stored files").
+    FileMissing,
+    /// The file's size is above the largest sealed file the relay accepts.
+    FileTooLarge,
+    /// The parts do not match the file's id or size.
+    FileMismatch,
+    /// A commit or a copy would take the identity's stored file bytes
+    /// above its limit (RFC 0015, "Stored file bytes").
+    FileQuota,
     /// The backend failed or timed out. Nothing was appended.
     Unavailable,
 }
@@ -85,6 +95,10 @@ impl ErrorCode {
             ErrorCode::RateLimited => "rate_limited",
             ErrorCode::UnknownMailbox => "unknown_mailbox",
             ErrorCode::UnknownRequest => "unknown_request",
+            ErrorCode::FileMissing => "file_missing",
+            ErrorCode::FileTooLarge => "file_too_large",
+            ErrorCode::FileMismatch => "file_mismatch",
+            ErrorCode::FileQuota => "file_quota",
             ErrorCode::Unavailable => "unavailable",
         }
     }
