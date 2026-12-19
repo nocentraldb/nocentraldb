@@ -2,17 +2,19 @@
 //! serve on AWS (RFC 0007, "How large changes go to S3"): `PUT
 //! /uploads/<token>` takes an upload's frame once, of its declared size;
 //! `GET /frames/<token>` serves an entry's frame while its token is valid.
-//! Any origin may read the answer, as the bucket's CORS rule allows. One
-//! request per connection.
+//! `PUT /parts/<token>` takes a stored file's part, of its size and SHA-256
+//! hash, as a presigned `UploadPart` URL does (RFC 0007, "How stored files
+//! go to S3"). Any origin may read the answer, as the bucket's CORS rule
+//! allows. One request per connection.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ncdb_relay::Filled;
-use ncdb_relay::store::file::FileStore;
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Token, TokenUrls};
+use ncdb_relay::{FilePut, Filled};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -23,6 +25,9 @@ pub(super) const UPLOADS: &str = "/uploads/";
 
 /// The path of a download URL, before its token.
 pub(super) const FRAMES: &str = "/frames/";
+
+/// The path of a stored file's part URL, before its token.
+pub(super) const PARTS: &str = "/parts/";
 
 /// The largest request head.
 const MAX_HEAD: usize = 16 * 1024;
@@ -55,7 +60,7 @@ fn token(hex: &str) -> Option<Token> {
 }
 
 /// Serves requests until the listener fails.
-pub(super) async fn serve<S: TokenUrls + PairingStore + FileStore + 'static>(
+pub(super) async fn serve<S: TokenUrls + PairingStore + FileTokenUrls + 'static>(
     listener: TcpListener,
     handler: Arc<Local<S>>,
 ) {
@@ -75,7 +80,7 @@ async fn blocking<T: Send + 'static>(future: impl Future<Output = T> + Send + 's
         .expect("a relay call does not panic")
 }
 
-async fn one<S: TokenUrls + PairingStore + FileStore + 'static>(
+async fn one<S: TokenUrls + PairingStore + FileTokenUrls + 'static>(
     mut stream: TcpStream,
     handler: Arc<Local<S>>,
 ) {
@@ -120,6 +125,13 @@ async fn one<S: TokenUrls + PairingStore + FileStore + 'static>(
             }
             None => (404, Vec::new()),
         },
+        ("PUT", path) if path.starts_with(PARTS) => match token(&path[PARTS.len()..]) {
+            Some(token) => {
+                let body = buf.split_off(start);
+                put_part(&mut stream, &handler, token, length, body, &mut chunk).await
+            }
+            None => (404, Vec::new()),
+        },
         ("GET", path) if path.starts_with(FRAMES) => match token(&path[FRAMES.len()..]) {
             Some(token) => {
                 let handler = handler.clone();
@@ -138,7 +150,7 @@ async fn one<S: TokenUrls + PairingStore + FileStore + 'static>(
 
 /// `PUT /uploads/<token>`: the declared size, the body of exactly that
 /// length, then the core fills the upload.
-async fn put<S: TokenUrls + PairingStore + FileStore + 'static>(
+async fn put<S: TokenUrls + PairingStore + FileTokenUrls + 'static>(
     stream: &mut TcpStream,
     handler: &Arc<Local<S>>,
     token: Token,
@@ -175,6 +187,49 @@ async fn put<S: TokenUrls + PairingStore + FileStore + 'static>(
         Ok(Filled::Stored) => (200, Vec::new()),
         Ok(Filled::NotFound) => (404, Vec::new()),
         Ok(Filled::WrongSize) => (400, Vec::new()),
+        Err(_) => (503, Vec::new()),
+    }
+}
+
+/// `PUT /parts/<token>`: the part's size, the body of exactly that length,
+/// then the core checks its hash and stores it.
+async fn put_part<S: TokenUrls + PairingStore + FileTokenUrls + 'static>(
+    stream: &mut TcpStream,
+    handler: &Arc<Local<S>>,
+    token: Token,
+    length: Option<u64>,
+    mut body: Vec<u8>,
+    chunk: &mut [u8],
+) -> (u16, Vec<u8>) {
+    let Some(length) = length else {
+        return (411, Vec::new());
+    };
+    let takes = {
+        let handler = handler.clone();
+        blocking(async move { handler.relay().part_takes(token).await }).await
+    };
+    match takes {
+        Ok(Some((size, _))) if size == length => {}
+        Ok(Some(_)) => return (400, Vec::new()),
+        Ok(None) => return (404, Vec::new()),
+        Err(_) => return (503, Vec::new()),
+    }
+    let length = usize::try_from(length).unwrap_or(usize::MAX);
+    if body.len() > length {
+        return (400, Vec::new());
+    }
+    while body.len() < length {
+        let want = (length - body.len()).min(chunk.len());
+        match stream.read(&mut chunk[..want]).await {
+            Ok(n) if n > 0 => body.extend_from_slice(&chunk[..n]),
+            _ => return (400, Vec::new()),
+        }
+    }
+    let handler = handler.clone();
+    match blocking(async move { handler.relay().put_part(token, body).await }).await {
+        Ok(FilePut::Stored) => (200, Vec::new()),
+        Ok(FilePut::NotFound) => (404, Vec::new()),
+        Ok(FilePut::WrongSize | FilePut::WrongHash) => (400, Vec::new()),
         Err(_) => (503, Vec::new()),
     }
 }

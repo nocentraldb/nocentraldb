@@ -30,7 +30,7 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::{SinkExt, StreamExt};
 use ncdb_core::ids::SpaceId;
 use ncdb_relay::page::{Downloads, TokenDownloads};
-use ncdb_relay::store::file::FileStore;
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Entry, StoreError, Token, TokenUrls, UploadId};
 use ncdb_relay::{ErrorCode, Relay};
@@ -144,19 +144,22 @@ impl<S: TokenUrls> Urls<S> for LocalUrls {
     }
 }
 
-/// Ends the maximum age of every connection open now, at once (NOC-309):
-/// a test that needs a connection to reach its age at a point of its own,
-/// The harness serves no stored files: their requests pass every check in
-/// the relay core, and the URL they would need answers `unavailable`.
+/// The part URLs of stored files on the harness's second listener, which
+/// takes each part through the relay core's token, as the server does. The
+/// harness serves no downloads of stored files: a file's URL answers
+/// `unavailable`.
 impl<S: Sync> FileUrls<S> for LocalUrls {
-    async fn part(
+    async fn parts(
         &self,
         _: &Relay<S>,
         _: SpaceId,
         _: ncdb_relay::store::FileId,
-        _: &ncdb_relay::GrantedPart,
-    ) -> Result<String, ErrorCode> {
-        Err(ErrorCode::Unavailable)
+        parts: &[ncdb_relay::GrantedPart],
+    ) -> Result<Vec<String>, ErrorCode> {
+        Ok(parts
+            .iter()
+            .map(|part| format!("{}{}{}", self.base, http::PARTS, http::hex(&part.token)))
+            .collect())
     }
 
     async fn file(
@@ -170,6 +173,8 @@ impl<S: Sync> FileUrls<S> for LocalUrls {
     }
 }
 
+/// Ends the maximum age of every connection open now, at once (NOC-309):
+/// a test that needs a connection to reach its age at a point of its own,
 /// after its answers, says so instead of racing a timer.
 #[derive(Clone)]
 pub struct Expiry(Arc<watch::Sender<()>>);
@@ -192,7 +197,7 @@ pub struct Gateway<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + PairingStore + FileStore + 'static> Gateway<S> {
+impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Gateway<S> {
     /// A gateway on `addr`, and its URLs on another port of the same
     /// host, in front of the handler over `relay`, whose deployment has
     /// the stable id `relay_id`.
@@ -280,7 +285,7 @@ struct Link<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + PairingStore + FileStore + 'static> Link<S> {
+impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Link<S> {
     async fn serve(mut self, stream: TcpStream) {
         let config = WebSocketConfig::default()
             .max_message_size(Some(API_MESSAGE))

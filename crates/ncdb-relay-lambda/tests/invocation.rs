@@ -154,14 +154,14 @@ impl<S: RelayStore> Urls<S> for NoUrls {
 }
 
 impl<S: Sync> ncdb_relay_lambda::FileUrls<S> for NoUrls {
-    async fn part(
+    async fn parts(
         &self,
         _: &Relay<S>,
         _: ncdb_core::ids::SpaceId,
         _: ncdb_relay::store::FileId,
-        _: &ncdb_relay::GrantedPart,
-    ) -> Result<String, ErrorCode> {
-        Ok(String::from("http://parts.invalid/"))
+        parts: &[ncdb_relay::GrantedPart],
+    ) -> Result<Vec<String>, ErrorCode> {
+        Ok(vec![String::from("http://parts.invalid/"); parts.len()])
     }
     async fn file(
         &self,

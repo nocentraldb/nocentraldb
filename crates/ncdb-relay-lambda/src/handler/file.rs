@@ -38,11 +38,12 @@ where
             } => match relay.file_upload(member, space, id, size, hashes).await? {
                 Granted::Stored => Ok(wire::file_upload_stored(req)),
                 Granted::Parts(granted) => {
-                    let mut parts = Vec::with_capacity(granted.len());
-                    for part in &granted {
-                        let url = self.urls.part(relay, space, id, part).await?;
-                        parts.push(Part { n: part.n, url });
-                    }
+                    let urls = self.urls.parts(relay, space, id, &granted).await?;
+                    let parts: Vec<Part> = granted
+                        .iter()
+                        .zip(urls)
+                        .map(|(part, url)| Part { n: part.n, url })
+                        .collect();
                     Ok(wire::file_upload_parts(req, &parts).0)
                 }
             },

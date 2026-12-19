@@ -30,6 +30,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use ncdb_relay::Config;
 use ncdb_relay_aws::Names;
 
 /// The function's settings.
@@ -147,6 +148,19 @@ impl Settings {
             keep_connections_days,
             file_bytes,
         })
+    }
+}
+
+impl Settings {
+    /// The relay core's configuration that these settings give: the
+    /// allowed accounts, the admission keys, the largest frame and the
+    /// operator's file limit.
+    pub fn config(&self) -> Config {
+        let mut config = Config::new(self.allowed_accounts.clone());
+        config.admission_keys = self.admission_keys.clone();
+        config.max_frame = ncdb_relay::MAX_FRAME;
+        config.file_bytes = self.file_bytes;
+        config
     }
 }
 

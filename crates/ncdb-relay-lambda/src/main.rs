@@ -26,9 +26,9 @@ use std::time::{Duration, Instant};
 use aws_config::BehaviorVersion;
 use aws_lambda_events::apigw::ApiGatewayProxyResponse;
 use lambda_runtime::{Error, LambdaEvent, service_fn};
+use ncdb_relay::Relay;
 use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
-use ncdb_relay::{Config, Relay};
 use ncdb_relay_aws::AwsStore;
 use ncdb_relay_lambda::apigw::ApiGatewayApi;
 use ncdb_relay_lambda::dynamo::DynamoConnections;
@@ -98,10 +98,7 @@ async fn main() -> ExitCode {
         settings.names.clone(),
         runtime.clone(),
     );
-    let mut config = Config::new(settings.allowed_accounts);
-    config.admission_keys = settings.admission_keys;
-    config.max_frame = ncdb_relay::MAX_FRAME;
-    config.file_bytes = settings.file_bytes;
+    let config = settings.config();
     let mut connections = DynamoConnections::new(db, settings.connections, runtime.clone());
     if let Some(days) = settings.keep_connections_days {
         connections = connections.keeping(days);

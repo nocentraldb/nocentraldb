@@ -65,16 +65,17 @@ pub trait Urls<S: RelayStore>: Send + Sync {
 /// files"): presigned S3 URLs into the upload's multipart upload and of the
 /// committed file on AWS (`s3::S3Urls`). Its futures are `Send`.
 pub trait FileUrls<S>: Send + Sync {
-    /// The URL that takes `part` of the upload of `id` into `space`'s
-    /// store, its size and SHA-256 hash fixed; the relay core gave it a
-    /// token, which a deployment that serves parts itself puts in the URL.
-    fn part(
+    /// The URLs that take `parts` of the upload of `id` into `space`'s
+    /// store, in order, each part's size and SHA-256 hash fixed; the relay
+    /// core gave each part a token, which a deployment that serves parts
+    /// itself puts in the URL.
+    fn parts(
         &self,
         relay: &Relay<S>,
         space: SpaceId,
         id: FileId,
-        part: &GrantedPart,
-    ) -> impl Future<Output = Result<String, ErrorCode>> + Send;
+        parts: &[GrantedPart],
+    ) -> impl Future<Output = Result<Vec<String>, ErrorCode>> + Send;
 
     /// The URL that serves the committed file `id` of `space`, with the
     /// token the relay core gave for it.

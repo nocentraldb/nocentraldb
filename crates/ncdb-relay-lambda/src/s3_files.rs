@@ -12,19 +12,23 @@ use crate::handler::FileUrls;
 use crate::s3::S3Urls;
 
 impl FileUrls<AwsStore> for S3Urls {
-    async fn part(
+    async fn parts(
         &self,
         relay: &Relay<AwsStore>,
         space: SpaceId,
         id: FileId,
-        part: &GrantedPart,
-    ) -> Result<String, ErrorCode> {
+        parts: &[GrantedPart],
+    ) -> Result<Vec<String>, ErrorCode> {
         let upload_id = relay
             .store()
             .file_upload_id(space, id)
             .await?
             .ok_or(ErrorCode::Unavailable)?;
-        self.part_url(space, id, &upload_id, part).await
+        let mut urls = Vec::with_capacity(parts.len());
+        for part in parts {
+            urls.push(self.part_url(space, id, &upload_id, part).await?);
+        }
+        Ok(urls)
     }
 
     async fn file(

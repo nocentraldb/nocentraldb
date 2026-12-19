@@ -133,8 +133,9 @@ fn part_url(d: &Deployment, bytes: &[u8]) -> (String, GrantedPart) {
     };
     let url = d
         .runtime
-        .block_on(d.urls.part(&d.relay, SPACE, FILE, &part))
-        .unwrap();
+        .block_on(d.urls.parts(&d.relay, SPACE, FILE, &[part]))
+        .unwrap()
+        .remove(0);
     (url, part)
 }
 
