@@ -68,6 +68,7 @@
 /crates/ncdb-plugin/src/cbor.rs @cabcookie
 /crates/ncdb-plugin/src/data.rs @cabcookie
 /crates/ncdb-relay/src/wire.rs @cabcookie
+/crates/ncdb-relay/src/wire/file.rs @cabcookie
 /crates/ncdb-relay/src/wire/pairing.rs @cabcookie
 /crates/ncdb-relay/src/record.rs @cabcookie
 /crates/ncdb-relay-aws/src/item.rs @cabcookie

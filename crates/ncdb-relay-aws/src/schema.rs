@@ -49,6 +49,9 @@ pub(crate) mod attr {
     /// read knows how many the log holds (NOC-833 Q1).
     pub(crate) const CONTROLS: &str = "controls";
     pub(crate) const CREATED: &str = "created";
+    /// An admission's limit of stored file bytes, from version 2 (RFC 0015,
+    /// "Stored file bytes"); absent when it sets none.
+    pub(crate) const FILE_BYTES: &str = "file_bytes";
     pub(crate) const CURRENT: &str = "current";
     pub(crate) const DONE: &str = "done";
     pub(crate) const EPOCH: &str = "epoch";
