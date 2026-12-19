@@ -13,6 +13,7 @@ Above every other goal for now: the repository watch-bundestag becomes the test 
 - **Set:** 2026-12-14, by the owner.
 - **Decision:** [`2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md`](decisions/2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md)
 - **Reached when:** the owner has checked the chain: the workspace runs on the new nexus-flow version, syncs through manufakt.io's staging relay, and a cloud environment syncs against it while the nexus-flow factory builds watch-bundestag.
+- **Reached:** 2026-12-19. The owner, in a comment on pm's daily note of 2026-12-19: "Das Ziel darfst du als erledigt festhalten."
 
 ## The order (2026-11-29)
 
