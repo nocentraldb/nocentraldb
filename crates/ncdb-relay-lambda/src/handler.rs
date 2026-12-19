@@ -411,6 +411,12 @@ where
                 self.sweep_followed(call).await;
             }
             Request::Pairing(pairing) => self.pairing(call, member, pairing).await,
+            // The relay keeps no file store yet (NOC-852): a request of
+            // stored files reads as a message it does not know.
+            Request::File(file) => {
+                self.fail(call, Some(file.req()), ErrorCode::Malformed)
+                    .await
+            }
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(call, None, ErrorCode::Malformed).await
             }
@@ -591,5 +597,6 @@ pub fn kind(request: &Request) -> &'static str {
         Request::Admit { .. } => "admit",
         Request::Ping { .. } => "ping",
         Request::Pairing(pairing) => pairing.kind(),
+        Request::File(file) => file.kind(),
     }
 }

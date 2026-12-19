@@ -68,6 +68,7 @@
 /crates/ncdb-plugin/src/cbor.rs @cabcookie
 /crates/ncdb-plugin/src/data.rs @cabcookie
 /crates/ncdb-relay/src/wire.rs @cabcookie
+/crates/ncdb-relay/src/wire/file.rs @cabcookie
 /crates/ncdb-relay/src/wire/pairing.rs @cabcookie
 /crates/ncdb-relay/src/record.rs @cabcookie
 /crates/ncdb-relay-aws/src/item.rs @cabcookie
@@ -114,6 +115,9 @@
 /crates/ncdb-core/src/personal.rs @cabcookie
 /crates/ncdb-core/src/sealed_file.rs @cabcookie
 /crates/ncdb-core/src/file_reference.rs @cabcookie
+/crates/ncdb-core/src/file_sealer.rs @cabcookie
+/crates/ncdb-core/src/file_download.rs @cabcookie
+/crates/ncdb-core/src/file_store/mod.rs @cabcookie
 /crates/ncdb-core/src/recovery.rs @cabcookie
 /crates/ncdb-relay-aws/src/lib.rs @cabcookie
 /crates/ncdb-relay-aws/src/keys.rs @cabcookie

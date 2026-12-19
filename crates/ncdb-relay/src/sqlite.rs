@@ -40,6 +40,7 @@ use crate::store::{
 
 mod admission;
 mod controls;
+mod files;
 mod pairing;
 mod schema;
 mod tokens;
@@ -85,6 +86,7 @@ impl SqliteStore {
     fn with_schema(mut connection: Connection) -> Result<SqliteStore, StoreError> {
         let tx = immediate(&mut connection)?;
         tx.execute_batch(SCHEMA).map_err(failed("schema"))?;
+        schema::migrate(&tx).map_err(failed("migrate"))?;
         tx.execute(
             "INSERT OR IGNORE INTO relay (id, epoch) VALUES (1, ?1)",
             [random_epoch()?.0],
