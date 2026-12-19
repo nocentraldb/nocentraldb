@@ -272,12 +272,9 @@ pub(crate) fn follow(inner: &Inner) -> Option<(Vec<u8>, Vec<u8>)> {
 /// follows anew, and the relay sends every open one again. The challenges
 /// it keeps of requests that lapsed by this device's clock go too.
 pub(crate) fn forget_incoming(inner: &mut Inner) {
-    let now = crate::clock::now_millis();
-    if let Ok(kept) = inner.view.pairing_challenges() {
-        for lapsed in kept.iter().filter(|record| record.until <= now) {
-            let _ = inner.view.forget_pairing_challenge(lapsed.request);
-        }
-    }
+    let _ = inner
+        .view
+        .forget_lapsed_pairing_challenges(crate::clock::now_millis());
     if let Some(sync) = inner.sync.as_mut()
         && !sync.mailbox.incoming.is_empty()
     {
