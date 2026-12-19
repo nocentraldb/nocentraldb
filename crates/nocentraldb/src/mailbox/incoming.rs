@@ -220,6 +220,19 @@ impl IncomingPairing {
         })
     }
 
+    /// The sealed request, as the relay sent it: the tests keep a record of
+    /// it.
+    #[cfg(test)]
+    pub(crate) fn sealed(&self) -> &[u8] {
+        &self.received.sealed
+    }
+
+    /// What the device received of the request: the tests list it again.
+    #[cfg(test)]
+    pub(crate) fn received(&self) -> &Received {
+        &self.received
+    }
+
     /// The request id the relay gave the request.
     #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn id(&self) -> [u8; 16] {
@@ -393,10 +406,14 @@ impl IncomingPairing {
                 crate::texts::error::pairing_word_wrong(which),
             ));
         }
+        // The answer goes out first, and the new device is added only once
+        // the relay took it, as the one-scan way does (Carsten, 2026-12-19,
+        // NOC-1005 D; NOC-927).
         let db = Db {
             inner: self.db.clone(),
         };
-        let paired = db.account().pair(self.received.kind, &invitation).await?;
+        let account = db.account();
+        let prepared = account.prepare(self.received.kind, &invitation)?;
         let identity = {
             let inner = lock(&self.db);
             match &inner.account {
@@ -409,19 +426,31 @@ impl IncomingPairing {
                 }
             }
         };
-        let sealed = core::seal_answer(&invitation.key, &identity, &paired.answer.0.to_bytes())
+        let sealed = core::seal_answer(&invitation.key, &identity, &prepared.answer.0.to_bytes())
             .map_err(|_| {
-                Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
-                )
-            })?;
-        self.answer(Some(sealed.to_vec())).await?;
+            Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::ACCOUNT_KEY_NOT_SEALABLE,
+            )
+        })?;
+        let refusal = self.send_answer(Some(sealed.to_vec())).await?;
         forget_challenge(&mut lock(&self.db), id);
-        Ok(PairedThroughRelay {
-            added: paired.added,
-            ask_admins: paired.ask_admins,
-        })
+        match refusal.as_deref() {
+            None => {}
+            // Not this device's challenge, or none: it declines and adds
+            // nothing. The relay takes the decline only when no other
+            // device challenged the request.
+            Some("not_allowed") => {
+                let _ = self.send_answer(None).await;
+                return Err(Error::new(
+                    ErrorCode::PairingDeclined,
+                    crate::texts::error::PAIRING_ANSWER_REFUSED,
+                ));
+            }
+            Some(code) => return Err(refused(code)),
+        }
+        let (added, ask_admins) = account.commit(prepared).await?;
+        Ok(PairedThroughRelay { added, ask_admins })
     }
 
     /// Declines the request: the relay tells the new device, and the
@@ -449,6 +478,15 @@ impl IncomingPairing {
 
     /// Sends the sealed answer, or the decline, and closes the request here.
     async fn answer(&self, sealed: Option<Vec<u8>>) -> Result<(), Error> {
+        match self.send_answer(sealed).await? {
+            Some(code) => Err(refused(&code)),
+            None => Ok(()),
+        }
+    }
+
+    /// Sends the sealed answer, or the decline, and closes the request here;
+    /// the relay's refusal code, if it refused.
+    async fn send_answer(&self, sealed: Option<Vec<u8>>) -> Result<Option<String>, Error> {
         let id = self.received.id;
         let answer = ask(&self.db, Message::Answer { id, sealed }).await?;
         let mut inner = lock(&self.db);
@@ -457,10 +495,10 @@ impl IncomingPairing {
         {
             inner.status.notify();
         }
-        match answer {
-            Answer::Error { code, .. } => Err(refused(&code)),
-            _ => Ok(()),
-        }
+        Ok(match answer {
+            Answer::Error { code, .. } => Some(code),
+            _ => None,
+        })
     }
 }
 

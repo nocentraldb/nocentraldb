@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingAnswerRefused",
+  "kind": "error",
+  "code": "pairingDeclined",
+  "text": "the relay did not take this device's answer, so this device declined the request and added nothing",
+  "when": "IncomingPairing::accept (request.accept) when the relay refuses the answer with not_allowed, as for a request this device's challenge did not reach; the new device's completed rejects with pairingDeclined."
+}

@@ -144,6 +144,13 @@ pub(crate) const MEMBER_REMOVES_ITSELF: &str =
 pub(crate) const PAIRING_DECLINED: &str =
     "a device of the account declined the pairing request";
 
+/// `pairingAnswerRefused` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) when the relay refuses the answer with not_allowed, as for
+/// a request this device's challenge did not reach; the new device's completed
+/// rejects with pairingDeclined.
+pub(crate) const PAIRING_ANSWER_REFUSED: &str =
+    "the relay did not take this device's answer, so this device declined the request and added nothing";
+
 /// `subAgentNotPaired` (notAllowed): Account::pair (db.account.pair) with a
 /// sub-agent's invitation, version 3 (NOC-320 Q1).
 pub(crate) const SUB_AGENT_NOT_PAIRED: &str =
