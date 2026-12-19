@@ -29,6 +29,13 @@
 //! [`Relay::begin_upload`], [`Relay::fill_upload`], [`Relay::push_frames`],
 //! [`Relay::begin_download`] and [`Relay::download`].
 //!
+//! A space's file store (RFC 0007, "Stored files") is [`Relay::file_upload`],
+//! [`Relay::file_commit`], [`Relay::file_fetch`] and [`Relay::file_copy`],
+//! with the file limit of RFC 0015; its backend interface is
+//! [`store::file::FileStore`], apart from [`store::RelayStore`], and
+//! [`store::file::FileTokenUrls`] where a deployment serves the URLs
+//! itself.
+//!
 //! An account's pairing mailbox (RFC 0019, "R1. A pairing mailbox per
 //! account") is [`pairing`]: who follows it, who posts to it and who
 //! answers, its limits and its lifetime. Its backend interface is
@@ -41,6 +48,7 @@ mod admission;
 pub mod auth;
 pub mod conformance;
 mod error;
+mod file;
 mod keys;
 mod keys_page;
 mod known;
@@ -56,6 +64,10 @@ pub mod store;
 pub mod wire;
 
 pub use error::ErrorCode;
+pub use file::{
+    FILE_UPLOAD_KEPT_FOR, FILE_UPLOAD_PAUSE, FILE_URL_VALID_FOR, FilePut, Granted, GrantedPart,
+    PART_URL_VALID_FOR,
+};
 pub use keys_page::Keys;
 pub use large::{DOWNLOAD_URL_VALID_FOR, Filled, PushFrame, UPLOAD_URL_VALID_FOR};
 pub use relay::{Config, FINALIZE_AFTER, MAX_FRAME, PAGE_BYTES, Pulled, Push, Pushed, Relay};

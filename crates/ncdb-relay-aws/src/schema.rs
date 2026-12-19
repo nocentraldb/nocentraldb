@@ -52,6 +52,9 @@ pub(crate) mod attr {
     /// read knows how many the log holds (NOC-833 Q1).
     pub(crate) const CONTROLS: &str = "controls";
     pub(crate) const CREATED: &str = "created";
+    /// An admission's limit of stored file bytes, from version 2 (RFC 0015,
+    /// "Stored file bytes"); absent when it sets none.
+    pub(crate) const FILE_BYTES: &str = "file_bytes";
     pub(crate) const CURRENT: &str = "current";
     pub(crate) const DONE: &str = "done";
     pub(crate) const EPOCH: &str = "epoch";
@@ -138,6 +141,10 @@ fn tables(names: &Names) -> Vec<(&str, Vec<Key>)> {
         (
             &names.pairing,
             vec![binary(attr::IDENTITY, Hash), binary(attr::ITEM, Range)],
+        ),
+        (
+            &names.files,
+            vec![binary(attr::SPACE, Hash), binary(attr::ID, Range)],
         ),
     ]
 }
@@ -371,10 +378,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_backend_creates_seven_tables_and_no_tokens_table() {
+    fn the_backend_creates_eight_tables_and_no_tokens_table() {
         // NOC-295 A: behind API Gateway the URLs of large changes are
         // presigned S3 URLs, so the backend keeps no tokens (NOC-303).
-        // NOC-731: the pairing mailbox has a table of its own.
+        // NOC-731: the pairing mailbox has a table of its own. NOC-852:
+        // the committed stored files have one too.
         let names = Names::with_prefix("p-");
         let created: Vec<&str> = tables(&names).into_iter().map(|(t, _)| t).collect();
         assert_eq!(
@@ -386,7 +394,8 @@ mod tests {
                 "p-members",
                 "p-person-keys",
                 "p-uploads",
-                "p-pairing"
+                "p-pairing",
+                "p-files"
             ]
         );
     }

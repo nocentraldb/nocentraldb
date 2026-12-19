@@ -1,0 +1,286 @@
+//! The suite's rules for the spaces' file stores (RFC 0007, "Stored
+//! files"; NOC-852), against [`FileStore`]: an upload is recorded once per
+//! file and space; a commit records the file, ends its upload and counts
+//! it for the space and the identity in one step, and only within the
+//! identity's limit, even when two commits race; a file is recorded once;
+//! a copy records the file in the other space and counts it there; uploads
+//! begun long ago are dropped; an upload is taken over only from the
+//! upload recorded, and starts without parts. The spaces exist, as the relay checks
+//! before it reaches the store. A backend that keeps a file store calls
+//! [`file_conformance_suite!`](crate::file_conformance_suite).
+
+use std::thread;
+
+use ncdb_core::ids::MemberId;
+
+use super::{Backend, append, block_on, entry, space};
+use crate::store::FileId;
+use crate::store::file::{Charge, FileStore, FileUpload, Recorded, StoredFile};
+
+/// Writes one `#[test]` per rule of the file store, as
+/// [`conformance_suite!`](crate::conformance_suite) does for the log.
+#[macro_export]
+macro_rules! file_conformance_suite {
+    ($fresh:path) => {
+        $crate::file_conformance_suite!(@list $fresh; #[test]);
+    };
+    ($fresh:path, ignore = $reason:literal) => {
+        $crate::file_conformance_suite!(@list $fresh; #[test] #[ignore = $reason]);
+    };
+    (@list $fresh:path; $($attr:tt)*) => {
+        $crate::conformance_suite!(@tests $fresh; [$($attr)*];
+            an_upload_is_recorded_once_per_file_and_space,
+            a_commit_records_the_file_ends_its_upload_and_counts_it,
+            a_commit_above_the_limit_changes_nothing,
+            a_file_is_recorded_once,
+            a_copy_records_the_file_in_the_other_space_and_counts_it_there,
+            concurrent_commits_do_not_exceed_the_limit,
+            uploads_begun_long_ago_are_dropped,
+            an_upload_is_taken_over_only_from_the_upload_recorded,
+        );
+    };
+}
+
+const IDENTITY: [u8; 32] = [0x49; 32];
+
+fn file(n: u8) -> FileId {
+    FileId([n; 32])
+}
+
+fn upload(member: u8, size: u64, began_at: u64) -> FileUpload {
+    FileUpload {
+        member: MemberId([member; 32]),
+        size,
+        hashes: vec![[member; 32]; size.div_ceil(8 << 20) as usize],
+        began_at,
+    }
+}
+
+fn stored(size: u64) -> StoredFile {
+    StoredFile {
+        size,
+        uploader: MemberId([1; 32]),
+        committed_at: 1_000,
+    }
+}
+
+/// A handle on a backend that holds spaces 1 and 2.
+fn with_spaces<B: Backend>(backend: &B) -> B::Store {
+    let store = backend.connect();
+    append(&store, space(1), 0, vec![entry(1)]);
+    append(&store, space(2), 0, vec![entry(2)]);
+    store
+}
+
+fn charge(limit: Option<u64>) -> Charge {
+    Charge {
+        identity: IDENTITY,
+        limit,
+    }
+}
+
+pub fn an_upload_is_recorded_once_per_file_and_space<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    let first = upload(1, 100, 10);
+    let begun = block_on(store.begin_file_upload(space(1), file(1), first.clone(), 0));
+    assert_eq!(begun.unwrap(), first);
+    let again = block_on(store.begin_file_upload(space(1), file(1), upload(2, 100, 20), 0));
+    assert_eq!(again.unwrap(), first, "the first upload stays");
+    let other = block_on(store.begin_file_upload(space(2), file(1), upload(2, 100, 20), 0));
+    assert_eq!(
+        other.unwrap(),
+        upload(2, 100, 20),
+        "another space has its own"
+    );
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(1))).unwrap(),
+        Some(first)
+    );
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(2))).unwrap(),
+        None
+    );
+}
+
+pub fn a_commit_records_the_file_ends_its_upload_and_counts_it<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    let recorded = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
+    assert_eq!(recorded.unwrap(), Recorded::Recorded);
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.stored_file(space(1), file(1))).unwrap(),
+        Some(stored(100))
+    );
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(1))).unwrap(),
+        None
+    );
+    assert_eq!(block_on(fresh.space_file_bytes(space(1))).unwrap(), 100);
+    assert_eq!(block_on(fresh.file_usage(IDENTITY)).unwrap(), 100);
+    assert_eq!(block_on(fresh.file_usage([0x50; 32])).unwrap(), 0);
+    assert_eq!(
+        block_on(fresh.stored_file(space(2), file(1))).unwrap(),
+        None
+    );
+}
+
+pub fn a_commit_above_the_limit_changes_nothing<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    let commit = |n: u8, size: u64| {
+        block_on(store.begin_file_upload(space(1), file(n), upload(1, size, 10), 0)).unwrap();
+        block_on(store.commit_file(space(1), file(n), stored(size), charge(Some(150)))).unwrap()
+    };
+    assert_eq!(commit(1, 100), Recorded::Recorded);
+    assert_eq!(commit(2, 51), Recorded::OverLimit);
+    assert_eq!(commit(3, 50), Recorded::Recorded, "up to the limit holds");
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.stored_file(space(1), file(2))).unwrap(),
+        None
+    );
+    assert!(
+        block_on(fresh.file_upload(space(1), file(2)))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(block_on(fresh.file_usage(IDENTITY)).unwrap(), 150);
+    assert_eq!(block_on(fresh.space_file_bytes(space(1))).unwrap(), 150);
+}
+
+pub fn a_file_is_recorded_once<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    let first = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
+    assert_eq!(first.unwrap(), Recorded::Recorded);
+    let again = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
+    assert_eq!(again.unwrap(), Recorded::Held);
+    assert_eq!(block_on(store.file_usage(IDENTITY)).unwrap(), 100);
+}
+
+pub fn a_copy_records_the_file_in_the_other_space_and_counts_it_there<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    block_on(store.commit_file(space(1), file(1), stored(100), charge(None))).unwrap();
+    let other = Charge {
+        identity: [0x50; 32],
+        limit: Some(150),
+    };
+    let copied = block_on(store.copy_file(space(1), space(2), file(1), stored(100), other));
+    assert_eq!(copied.unwrap(), Recorded::Recorded);
+    let again = block_on(store.copy_file(space(1), space(2), file(1), stored(100), other));
+    assert_eq!(again.unwrap(), Recorded::Held);
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.stored_file(space(2), file(1))).unwrap(),
+        Some(stored(100))
+    );
+    assert_eq!(block_on(fresh.file_usage([0x50; 32])).unwrap(), 100);
+    assert_eq!(block_on(fresh.file_usage(IDENTITY)).unwrap(), 100);
+    // Above the target identity's limit, the copy changes nothing.
+    block_on(store.begin_file_upload(space(1), file(2), upload(1, 60, 10), 0)).unwrap();
+    block_on(store.commit_file(space(1), file(2), stored(60), charge(None))).unwrap();
+    let over = block_on(store.copy_file(space(1), space(2), file(2), stored(60), other));
+    assert_eq!(over.unwrap(), Recorded::OverLimit);
+    assert_eq!(
+        block_on(fresh.stored_file(space(2), file(2))).unwrap(),
+        None
+    );
+}
+
+pub fn concurrent_commits_do_not_exceed_the_limit<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    for n in 1..=4 {
+        block_on(store.begin_file_upload(space(1), file(n), upload(1, 100, 10), 0)).unwrap();
+    }
+    let outcomes: Vec<Recorded> = thread::scope(|scope| {
+        let racers: Vec<_> = (1..=4u8)
+            .map(|n| {
+                let store = backend.connect();
+                scope.spawn(move || {
+                    let commit =
+                        store.commit_file(space(1), file(n), stored(100), charge(Some(250)));
+                    block_on(commit).unwrap()
+                })
+            })
+            .collect();
+        racers.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    let held = outcomes
+        .iter()
+        .filter(|o| **o == Recorded::Recorded)
+        .count();
+    assert_eq!(held, 2, "{outcomes:?}");
+    assert_eq!(block_on(store.file_usage(IDENTITY)).unwrap(), 200);
+}
+
+pub fn uploads_begun_long_ago_are_dropped<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    block_on(store.begin_file_upload(space(1), file(2), upload(1, 100, 30), 0)).unwrap();
+    // Another upload begins once the first is stale.
+    block_on(store.begin_file_upload(space(1), file(3), upload(1, 100, 40), 10)).unwrap();
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(1))).unwrap(),
+        None
+    );
+    assert!(
+        block_on(fresh.file_upload(space(1), file(2)))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        block_on(fresh.file_upload(space(1), file(3)))
+            .unwrap()
+            .is_some()
+    );
+}
+
+pub fn an_upload_is_taken_over_only_from_the_upload_recorded<B: Backend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    let first = upload(1, 100, 10);
+    block_on(store.begin_file_upload(space(1), file(1), first.clone(), 0)).unwrap();
+    let second = upload(2, 100, 20);
+    let taken = block_on(store.take_over_file_upload(space(1), file(1), &first, second.clone()));
+    assert_eq!(taken.unwrap(), second);
+    // A takeover from an upload no longer recorded changes nothing.
+    let third = upload(3, 100, 30);
+    let stale = block_on(store.take_over_file_upload(space(1), file(1), &first, third));
+    assert_eq!(stale.unwrap(), second);
+    let fresh = backend.connect();
+    assert_eq!(
+        block_on(fresh.file_upload(space(1), file(1))).unwrap(),
+        Some(second)
+    );
+    assert!(
+        block_on(fresh.held_parts(space(1), file(1)))
+            .unwrap()
+            .is_empty()
+    );
+}

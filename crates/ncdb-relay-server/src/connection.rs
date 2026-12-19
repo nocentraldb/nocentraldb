@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{TokenUrls, UploadId};
 use ncdb_relay::{ErrorCode, PushFrame, Pushed, Relay, auth};
@@ -25,6 +26,7 @@ use crate::wire::{self, Cursor, Frame, Malformed, Request};
 use crate::{MAX_FRAME, MAX_MESSAGE, MAX_PUSH, QUEUE, VERSIONS};
 use crate::{http, page, subscription};
 
+mod file;
 mod pairing;
 
 /// The most entries the server reads for one page of a pull; a page holds
@@ -75,7 +77,7 @@ enum State {
 ///
 /// `handshake` is the connection's place among the server's handshakes; it
 /// is given back when the member is sent `welcome`.
-pub(crate) async fn serve<S: TokenUrls + PairingStore + 'static>(
+pub(crate) async fn serve<S: TokenUrls + PairingStore + FileTokenUrls + 'static>(
     stream: TcpStream,
     shared: Arc<Shared<S>>,
     handshake: OwnedSemaphorePermit,
@@ -206,7 +208,7 @@ impl<S> Drop for Connection<S> {
     }
 }
 
-impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
+impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
     /// The step of the opening this connection stands at.
     fn step(&self) -> Step {
         match self.state {
@@ -421,6 +423,7 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
                 self.pairing(member, id, request).await;
                 true
             }
+            Request::File(request) => self.file(member, request).await,
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(None, ErrorCode::Malformed).await
             }

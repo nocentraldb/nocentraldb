@@ -10,22 +10,32 @@
 //!   body is read.
 //! - `GET /frames/<token>` serves an entry's frame while its token is
 //!   valid.
+//! - `PUT /parts/<token>` takes a part of a stored file (RFC 0007, "Stored
+//!   files") while its URL is valid: exactly the part's size as
+//!   `Content-Length`, bytes whose SHA-256 hash is the part's, and, when it
+//!   carries `x-amz-checksum-sha256`, that hash in standard base64, the
+//!   header a member sends to every relay because S3 requires it.
+//! - `GET /files/<token>` serves a committed file while its token is
+//!   valid: whole, or from a `Range: bytes=<first>-[<last>]` as `206` with
+//!   `Content-Range`; a range that starts at or past the end is `416`.
 //!
 //! A token is 32 random bytes in hex. Each connection serves one request
 //! and closes. Every check goes through the relay core.
 //!
-//! Both URLs answer CORS for any origin (RFC 0007, "Large changes";
-//! Carsten, 2026-11-12, NOC-245), so an app in a browser reaches them
-//! with `fetch()`: every answer allows any origin to read it, and
-//! `OPTIONS` on either path answers the browser's preflight. A URL is a
+//! Every URL answers CORS for any origin (RFC 0007, "Large changes" and
+//! "Stored files"; Carsten, 2026-11-12, NOC-245), so an app in a browser
+//! reaches them with `fetch()`: every answer allows any origin to read it,
+//! with `Content-Range`, and `OPTIONS` on each path answers the browser's
+//! preflight, a part's with its checksum header and a file's with `Range`. A URL is a
 //! one-time capability and carries no cookie, so no origin gains anything
 //! by it.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::{Token, TokenUrls};
-use ncdb_relay::{Filled, Relay};
+use ncdb_relay::{FilePut, Filled, Relay};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
@@ -45,6 +55,15 @@ pub(crate) const UPLOADS: &str = "/uploads/";
 
 /// The path of a download URL, before its token.
 pub(crate) const FRAMES: &str = "/frames/";
+
+/// The path of a stored file's part URL, before its token.
+pub(crate) const PARTS: &str = "/parts/";
+
+/// The path of a stored file's URL, before its token.
+pub(crate) const FILES: &str = "/files/";
+
+/// The header that carries a part's SHA-256 hash in standard base64.
+const CHECKSUM: &str = "x-amz-checksum-sha256";
 
 /// How long a browser may keep the answer to a preflight: ten minutes.
 const PREFLIGHT_MAX_AGE: u32 = 600;
@@ -80,9 +99,15 @@ enum Head {
     Put(Option<Token>, Option<u64>),
     /// `GET /frames/<token>`.
     Get(Option<Token>),
-    /// `OPTIONS` on an upload or download URL: the browser's CORS
-    /// preflight, with the method the URL takes; `None` for another path.
-    Preflight(Option<&'static str>),
+    /// `PUT /parts/<token>`, with its `Content-Length` and checksum header,
+    /// if it has them.
+    PutPart(Option<Token>, Option<u64>, Option<String>),
+    /// `GET /files/<token>`, with its `Range` header, if it has one.
+    GetFile(Option<Token>, Option<String>),
+    /// `OPTIONS` on a URL the server serves: the browser's CORS preflight,
+    /// with the method and the headers the URL takes; `None` for another
+    /// path.
+    Preflight(Option<(&'static str, &'static str)>),
     /// Anything else.
     Other,
 }
@@ -90,7 +115,7 @@ enum Head {
 /// Reads the head of the first request on `stream`. A WebSocket upgrade
 /// comes back with every byte read so far in front of the stream; any
 /// other request is served here, and the connection closes.
-pub(crate) async fn route<S: TokenUrls + 'static>(
+pub(crate) async fn route<S: TokenUrls + FileTokenUrls + 'static>(
     mut stream: TcpStream,
     shared: &Arc<Shared<S>>,
 ) -> Option<Prefixed> {
@@ -112,8 +137,8 @@ pub(crate) async fn route<S: TokenUrls + 'static>(
     };
     let (status, body) = match head {
         Head::Upgrade => return Some(Prefixed::new(buf, stream)),
-        Head::Preflight(Some(method)) => {
-            preflight(stream, shared, method).await;
+        Head::Preflight(Some((method, headers))) => {
+            preflight(stream, shared, method, headers).await;
             return None;
         }
         Head::Put(Some(token), length) => {
@@ -121,9 +146,23 @@ pub(crate) async fn route<S: TokenUrls + 'static>(
             put(&mut stream, shared, token, length, rest).await
         }
         Head::Get(Some(token)) => get(shared.relay.clone(), token).await,
-        Head::Put(None, _) | Head::Get(None) | Head::Preflight(None) | Head::Other => {
-            (404, Vec::new())
+        Head::PutPart(Some(token), length, checksum) => {
+            let rest = buf.split_off(len);
+            let head = (token, length, checksum);
+            (put_part(&mut stream, shared, head, rest).await, Vec::new())
         }
+        Head::GetFile(Some(token), range) => {
+            let (status, body, range) = get_file(shared.relay.clone(), token, range).await;
+            let extra = range.map(|range| format!("Content-Range: {range}\r\n"));
+            respond_with(stream, shared, status, body, extra.as_deref().unwrap_or("")).await;
+            return None;
+        }
+        Head::Put(None, _)
+        | Head::Get(None)
+        | Head::PutPart(None, ..)
+        | Head::GetFile(None, _)
+        | Head::Preflight(None)
+        | Head::Other => (404, Vec::new()),
     };
     respond(stream, shared, status, body).await;
     None
@@ -157,31 +196,43 @@ fn parse(buf: &[u8]) -> Option<Option<(Head, usize)>> {
             Head::Put(token(&path[UPLOADS.len()..]), length)
         }
         Some("GET") if path.starts_with(FRAMES) => Head::Get(token(&path[FRAMES.len()..])),
+        Some("PUT") if path.starts_with(PARTS) => {
+            let length = if chunked { None } else { length };
+            let checksum = header(CHECKSUM).map(str::to_owned);
+            Head::PutPart(token(&path[PARTS.len()..]), length, checksum)
+        }
+        Some("GET") if path.starts_with(FILES) => {
+            let range = header("range").map(str::to_owned);
+            Head::GetFile(token(&path[FILES.len()..]), range)
+        }
         Some("OPTIONS") => Head::Preflight(preflighted(path)),
         _ => Head::Other,
     };
     Some(Some((head, len)))
 }
 
-/// The method an upload or download URL at `path` takes, for its
+/// The method and the request headers a URL at `path` takes, for its
 /// preflight; `None` for any other path.
-fn preflighted(path: &str) -> Option<&'static str> {
-    if let Some(hex) = path.strip_prefix(UPLOADS) {
-        token(hex).map(|_| "PUT")
-    } else if let Some(hex) = path.strip_prefix(FRAMES) {
-        token(hex).map(|_| "GET")
-    } else {
-        None
-    }
+fn preflighted(path: &str) -> Option<(&'static str, &'static str)> {
+    let paths = [
+        (UPLOADS, "PUT", "content-type"),
+        (FRAMES, "GET", "content-type"),
+        (PARTS, "PUT", "content-type, x-amz-checksum-sha256"),
+        (FILES, "GET", "content-type, range"),
+    ];
+    paths.into_iter().find_map(|(prefix, method, headers)| {
+        let hex = path.strip_prefix(prefix)?;
+        token(hex).map(|_| (method, headers))
+    })
 }
 
 /// Answers the browser's preflight of a URL that takes `method`: any
-/// origin may send it, with a `Content-Type`.
-async fn preflight<S>(stream: TcpStream, shared: &Arc<Shared<S>>, method: &str) {
+/// origin may send it, with `headers`.
+async fn preflight<S>(stream: TcpStream, shared: &Arc<Shared<S>>, method: &str, headers: &str) {
     let head = format!(
         "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\n\
          Access-Control-Allow-Methods: {method}\r\n\
-         Access-Control-Allow-Headers: content-type\r\n\
+         Access-Control-Allow-Headers: {headers}\r\n\
          Access-Control-Max-Age: {PREFLIGHT_MAX_AGE}\r\nConnection: close\r\n\r\n"
     );
     write_and_close(stream, shared, head.into_bytes(), Vec::new()).await;
@@ -194,7 +245,7 @@ async fn put<S: TokenUrls + 'static>(
     shared: &Arc<Shared<S>>,
     token: Token,
     length: Option<u64>,
-    mut body: Vec<u8>,
+    body: Vec<u8>,
 ) -> (u16, Vec<u8>) {
     let Some(length) = length else {
         return (411, Vec::new());
@@ -209,9 +260,105 @@ async fn put<S: TokenUrls + 'static>(
         Ok(None) => return (404, Vec::new()),
         Err(_) => return (503, Vec::new()),
     }
-    let length = length as usize;
-    if body.len() > length {
+    let Some(body) = read_body(stream, shared, length as usize, body).await else {
         return (400, Vec::new());
+    };
+    let relay = shared.relay.clone();
+    match blocking(async move { relay.fill_upload(token, body).await }).await {
+        Ok(Filled::Stored) => (200, Vec::new()),
+        Ok(Filled::NotFound) => (404, Vec::new()),
+        Ok(Filled::WrongSize) => (400, Vec::new()),
+        Err(_) => (503, Vec::new()),
+    }
+}
+
+/// `PUT /parts/<token>`: the part's size, its checksum header if it has
+/// one, the body of exactly that length, then the core checks its hash and
+/// stores it.
+async fn put_part<S: FileTokenUrls + 'static>(
+    stream: &mut TcpStream,
+    shared: &Arc<Shared<S>>,
+    (token, length, checksum): (Token, Option<u64>, Option<String>),
+    body: Vec<u8>,
+) -> u16 {
+    let Some(length) = length else {
+        return 411;
+    };
+    let relay = shared.relay.clone();
+    let (size, hash) = match blocking(async move { relay.part_takes(token).await }).await {
+        Ok(Some(wanted)) => wanted,
+        Ok(None) => return 404,
+        Err(_) => return 503,
+    };
+    if length != size {
+        return 400;
+    }
+    if let Some(checksum) = checksum
+        && ncdb_relay::wire::from_text(checksum.trim()).as_deref() != Some(&hash[..])
+    {
+        return 400;
+    }
+    let Some(body) = read_body(stream, shared, length as usize, body).await else {
+        return 400;
+    };
+    let relay = shared.relay.clone();
+    match blocking(async move { relay.put_part(token, body).await }).await {
+        Ok(FilePut::Stored) => 200,
+        Ok(FilePut::NotFound) => 404,
+        Ok(FilePut::WrongSize | FilePut::WrongHash) => 400,
+        Err(_) => 503,
+    }
+}
+
+/// `GET /files/<token>`: the file whole, or the bytes its range names, with
+/// the `Content-Range` of a partial answer.
+async fn get_file<S: FileTokenUrls + 'static>(
+    relay: Arc<Relay<S>>,
+    token: Token,
+    range: Option<String>,
+) -> (u16, Vec<u8>, Option<String>) {
+    let bounds = match range.as_deref().map(parse_range) {
+        None => None,
+        Some(Some(bounds)) => Some(bounds),
+        Some(None) => return (416, Vec::new(), None),
+    };
+    let (from, to) = bounds.unwrap_or((0, None));
+    match blocking(async move { relay.read_file(token, from, to).await }).await {
+        Ok(Some((bytes, size))) => match bounds {
+            None => (200, bytes, None),
+            Some(_) if from >= size => (416, Vec::new(), Some(format!("bytes */{size}"))),
+            Some(_) => {
+                let last = from + bytes.len() as u64 - 1;
+                (206, bytes, Some(format!("bytes {from}-{last}/{size}")))
+            }
+        },
+        Ok(None) => (404, Vec::new(), None),
+        Err(_) => (503, Vec::new(), None),
+    }
+}
+
+/// The first and, if given, the last byte of `bytes=<first>-[<last>]`;
+/// none for any other form, a suffix range or several ranges included.
+fn parse_range(range: &str) -> Option<(u64, Option<u64>)> {
+    let (first, last) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let first = first.trim().parse().ok()?;
+    let last = match last.trim() {
+        "" => None,
+        last => Some(last.parse::<u64>().ok().filter(|last| *last >= first)?),
+    };
+    Some((first, last))
+}
+
+/// The rest of a body of `length` bytes, after the `body` read with the
+/// head; none when the peer sends more or stops.
+async fn read_body<S>(
+    stream: &mut TcpStream,
+    shared: &Arc<Shared<S>>,
+    length: usize,
+    mut body: Vec<u8>,
+) -> Option<Vec<u8>> {
+    if body.len() > length {
+        return None;
     }
     body.reserve_exact(length - body.len());
     // Each read must make progress within the handshake timeout, so a
@@ -222,16 +369,10 @@ async fn put<S: TokenUrls + 'static>(
         let read = tokio::time::timeout(shared.handshake_timeout, stream.read(&mut chunk[..want]));
         match read.await {
             Ok(Ok(n)) if n > 0 => body.extend_from_slice(&chunk[..n]),
-            _ => return (400, Vec::new()),
+            _ => return None,
         }
     }
-    let relay = shared.relay.clone();
-    match blocking(async move { relay.fill_upload(token, body).await }).await {
-        Ok(Filled::Stored) => (200, Vec::new()),
-        Ok(Filled::NotFound) => (404, Vec::new()),
-        Ok(Filled::WrongSize) => (400, Vec::new()),
-        Err(_) => (503, Vec::new()),
-    }
+    Some(body)
 }
 
 /// `GET /frames/<token>`: the entry's frame.
@@ -246,12 +387,26 @@ async fn get<S: TokenUrls + 'static>(relay: Arc<Relay<S>>, token: Token) -> (u16
 /// Writes the response, which any origin may read, and closes the
 /// connection.
 async fn respond<S>(stream: TcpStream, shared: &Arc<Shared<S>>, status: u16, body: Vec<u8>) {
+    respond_with(stream, shared, status, body, "").await;
+}
+
+/// Writes the response with the `extra` header lines, which any origin may
+/// read, `Content-Range` included, and closes the connection.
+async fn respond_with<S>(
+    stream: TcpStream,
+    shared: &Arc<Shared<S>>,
+    status: u16,
+    body: Vec<u8>,
+    extra: &str,
+) {
     let reason = match status {
         200 => "OK",
+        206 => "Partial Content",
         400 => "Bad Request",
         404 => "Not Found",
         411 => "Length Required",
         413 => "Content Too Large",
+        416 => "Range Not Satisfiable",
         _ => "Service Unavailable",
     };
     let content_type = if body.is_empty() {
@@ -260,8 +415,9 @@ async fn respond<S>(stream: TcpStream, shared: &Arc<Shared<S>>, status: u16, bod
         "Content-Type: application/octet-stream\r\n"
     };
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n{content_type}\
-         Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n{content_type}{extra}\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Expose-Headers: Content-Range\r\nConnection: close\r\n\r\n",
         body.len()
     );
     write_and_close(stream, shared, head.into_bytes(), body).await;
