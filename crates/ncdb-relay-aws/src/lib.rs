@@ -83,6 +83,7 @@ pub use sweep::{PASS_EVERY, SweepBudget, SweepOutcome, SweepRun};
 mod admission;
 mod append;
 mod controls;
+mod files;
 mod item;
 mod keys;
 mod pairing;
