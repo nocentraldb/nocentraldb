@@ -31,11 +31,13 @@ use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 
 mod admission;
+mod challenge;
 mod guest;
 mod large;
 pub mod pairing;
 mod statement;
 pub use admission::*;
+pub use challenge::*;
 pub use guest::*;
 pub use large::*;
 pub use pairing::*;
