@@ -75,6 +75,37 @@ pub(crate) fn answer_pairing(req: u64, id: &[u8; 16], sealed: Option<&[u8]>) -> 
     message("answer-pairing", Some(req), fields)
 }
 
+/// `challenge-pairing {req, request id, positions}`: the two positions a
+/// device of the account drew, as an array of two unsigned integers (pm,
+/// 2026-12-17, NOC-934).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn challenge_pairing(req: u64, id: &[u8; 16], positions: [u8; 2]) -> Vec<u8> {
+    message(
+        "challenge-pairing",
+        Some(req),
+        vec![
+            Value::Bytes(id.to_vec()),
+            Value::Array(positions.map(|p| Value::Unsigned(p.into())).to_vec()),
+        ],
+    )
+}
+
+/// The positions of a challenge: two unsigned integers, different, from 1
+/// to 32, in increasing order; anything else is unreadable.
+fn positions(value: &Value) -> Result<[u8; 2], Unreadable> {
+    let Value::Array(items) = value else {
+        return Err(Unreadable);
+    };
+    let [first, second] = items.as_slice() else {
+        return Err(Unreadable);
+    };
+    let (first, second) = (uint(first)?, uint(second)?);
+    if first < 1 || second > 32 || first >= second {
+        return Err(Unreadable);
+    }
+    Ok([first as u8, second as u8])
+}
+
 /// `pairing-status {req, request id}`.
 pub(crate) fn pairing_status(req: u64, id: &[u8; 16]) -> Vec<u8> {
     message("pairing-status", Some(req), vec![Value::Bytes(id.to_vec())])
@@ -106,6 +137,14 @@ pub(super) fn decode(
                 req: req.ok_or(Unreadable)?,
                 id: fixed(field(m, 3)?)?,
                 until: uint(field(m, 4)?)?,
+                positions: match m.get(&Key::Unsigned(5)) {
+                    Some(value) => Some(positions(value)?),
+                    None => None,
+                },
+            },
+            "pairing-challenge" => Answer::PairingChallenge {
+                id: fixed(field(m, 3)?)?,
+                positions: positions(field(m, 4)?)?,
             },
             "pairing-request" => Answer::PairingRequest {
                 id: fixed(field(m, 3)?)?,
@@ -129,9 +168,8 @@ pub(super) fn decode(
         })
     };
     match kind {
-        "mailbox" | "pairing-posted" | "pairing-request" | "pairing-answer" | "pairing-closed" => {
-            Some(read())
-        }
+        "mailbox" | "pairing-posted" | "pairing-challenge" | "pairing-request"
+        | "pairing-answer" | "pairing-closed" => Some(read()),
         _ => None,
     }
 }
