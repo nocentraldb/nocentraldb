@@ -19,7 +19,7 @@ show(challenge.words()); // two words, in order
 let paired = chosen.accept([typed_first, typed_second]).await?;
 ```
 
-A wrong word fails with `InvalidValue`, naming the first or the second word; the third pair of words that does not match declines the request with `PairingDeclined`. The account's device keeps the challenged request, and the count of wrong pairs of words, across a restart until it closes. `nocentraldb::fingerprint_word_list(position)` gives the 256 words that may stand at a position, for autocompletion.
+A wrong word fails with `InvalidValue`, naming the first or the second word; the third pair of words that does not match declines the request with `PairingDeclined`. `accept` adds the new device to the spaces only once the relay took its answer, as pairing with one scan does; when the relay does not take it, `accept` declines the request, adds nothing and fails with `PairingDeclined`. The account's device keeps the challenged request, and the count of wrong pairs of words, across a restart until it closes. `nocentraldb::fingerprint_word_list(position)` gives the 256 words that may stand at a position, for autocompletion.
 
 ## Migration
 `IncomingPairing::fingerprint`, `IncomingPairing::fingerprint_words`, `PairingRequest::fingerprint` and `PairingRequest::fingerprint_words` are removed: show the words of `PairingRequest::challenged()` on the new device, and none on the account's device. `IncomingPairing::challenge` is now `async` and returns `Result<[usize; 2], Error>`; call it before `accept`, which is `NotAllowed` until it resolved, and take the words in the order the new device shows them instead of looking them up by position.
