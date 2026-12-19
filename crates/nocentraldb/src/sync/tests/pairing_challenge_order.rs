@@ -4,6 +4,9 @@
 //! device only once the relay took the answer, as the one-scan way does
 //! since NOC-927, trying a failed add again inside the call. When the relay
 //! refuses the answer, the device declines the request and adds nothing.
+//! It keeps the add it owes from before it sends the answer until the add
+//! succeeds, and tries it again on its next open and connection (pm,
+//! 2026-12-19, NOC-935).
 
 use std::time::Duration;
 
@@ -14,7 +17,6 @@ use super::support::*;
 use crate::db::Db;
 use crate::error::ErrorCode;
 use crate::members::NoticeCode;
-use crate::pairing::PairKind;
 
 /// Whether `member` is a member of the first app space of `db`.
 async fn is_member(db: &Db, member: crate::MemberId) -> bool {
@@ -49,6 +51,7 @@ async fn a_restart_between_the_kept_record_and_the_challenge_declines_and_adds_n
         until: u64::MAX / 2,
         positions: [3, 17],
         wrong_answers: 0,
+        answered_at: None,
     };
     assert!(laptop.lock().view.keep_pairing_challenge(&record).unwrap());
     drop((chosen, followed));
@@ -88,6 +91,7 @@ async fn when_another_device_challenged_the_relay_refuses_the_answer_and_nothing
         until: u64::MAX / 2,
         positions: [3, 17],
         wrong_answers: 0,
+        answered_at: None,
     };
     {
         let mut inner = laptop.lock();
@@ -102,6 +106,8 @@ async fn when_another_device_challenged_the_relay_refuses_the_answer_and_nothing
     let refused = chosen.accept([words[2], words[16]]).await.unwrap_err();
     assert_eq!(refused.code(), ErrorCode::PairingDeclined);
     assert!(!is_member(&laptop, phone.member()).await, "nothing added");
+    // Nor does it keep an add to try again.
+    assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
     // The desk still pairs it with the words the phone shows.
     let shown = shown(&request).await;
     at_desk.accept(shown).await.unwrap();
@@ -125,7 +131,7 @@ async fn an_add_that_fails_once_after_the_relay_took_the_answer_succeeds_in_the_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_after_the_relay_took_the_answer_and_before_the_add_leaves_pair_to_add_it() {
+async fn a_restart_after_the_relay_took_the_answer_and_before_the_add_adds_it_on_the_next_open() {
     let relay = LocalRelay::server(None).await;
     let dir = TempDir::new();
     let laptop = laptop_on_disk(&dir, &relay.url(), true).await;
@@ -134,7 +140,6 @@ async fn a_restart_after_the_relay_took_the_answer_and_before_the_add_leaves_pai
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
     let chosen = requests(&mut followed, 1).await.remove(0);
-    let invitation = now(phone.invitation());
     chosen.challenge().await.unwrap();
     let words = shown(&request).await;
     // Every add fails, as when the device stops after the relay took the
@@ -142,25 +147,89 @@ async fn a_restart_after_the_relay_took_the_answer_and_before_the_add_leaves_pai
     crate::pairing::fail_next_adds(phone.member(), u32::MAX, failed_add());
     let failed = chosen.accept(words).await.unwrap_err();
     assert_eq!(failed.code(), ErrorCode::StorageFailed);
-    // The new device holds its answer.
+    // The new device holds its answer, and the laptop keeps the add it
+    // owes it.
     let notices = tokio::time::timeout(Duration::from_secs(10), request.completed())
         .await
         .expect("completed in time")
         .unwrap();
     assert_eq!(notices[0].code, NoticeCode::DevicePaired);
+    assert_eq!(laptop.lock().view.answered_pairings().unwrap().len(), 1);
     drop((chosen, followed));
     drop(laptop);
 
-    let laptop = laptop_on_disk(&dir, &relay.url(), false).await;
-    assert!(!is_member(&laptop, phone.member()).await);
-    let account = laptop.account();
-    let open_requests = account.pairing_requests().unwrap().current();
-    assert!(open_requests.is_empty(), "the request closed");
-    assert!(laptop.lock().view.pairing_challenges().unwrap().is_empty());
-    // As after the one-scan way, `pair` with the new device's invitation
-    // adds it (NOC-927).
+    // The app holds no invitation: the SDK adds the new device by itself
+    // when the database opens again (pm, 2026-12-19, NOC-935).
     crate::pairing::fail_next_adds(phone.member(), 0, failed_add());
-    let paired = now(laptop.account().pair(PairKind::Device, &invitation)).unwrap();
-    assert_eq!(paired.added.len(), 1);
+    let laptop = laptop_on_disk(&dir, &relay.url(), false).await;
+    assert!(
+        is_member(&laptop, phone.member()).await,
+        "added without pair"
+    );
+    assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
+    let open_requests = laptop.account().pairing_requests().unwrap().current();
+    assert!(open_requests.is_empty(), "the request closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_that_still_fails_after_the_answer_is_tried_again_on_the_next_connection() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, phone, request, chosen, _followed) = asked(&relay).await;
+    chosen.challenge().await.unwrap();
+    let words = shown(&request).await;
+    crate::pairing::fail_next_adds(phone.member(), u32::MAX, failed_add());
+    let failed = chosen.accept(words).await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::StorageFailed);
+    assert!(!is_member(&laptop, phone.member()).await);
+
+    // The next connection to the relay tries the add again.
+    crate::pairing::fail_next_adds(phone.member(), 0, failed_add());
+    laptop.sync().pause().await;
+    laptop.sync().resume().await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !is_member(&laptop, phone.member()).await {
+        assert!(tokio::time::Instant::now() < deadline, "added in time");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owed_add_stays_while_it_fails_and_one_that_can_never_succeed_is_forgotten() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, phone, _request, chosen, _followed) = asked(&relay).await;
+    let invitation = now(phone.invitation());
+    let answered = |request: [u8; 16], invitation: Vec<u8>| PairingChallengeRecord {
+        request,
+        sealed: vec![0; 317],
+        invitation,
+        posted_at: 1,
+        until: 2,
+        positions: [3, 17],
+        wrong_answers: 0,
+        answered_at: Some(3),
+    };
+    {
+        let mut inner = laptop.lock();
+        let view = &mut inner.view;
+        assert!(
+            view.keep_pairing_challenge(&answered(chosen.id(), invitation.bytes()))
+                .unwrap()
+        );
+        // An invitation that does not read can never be added.
+        assert!(
+            view.keep_pairing_challenge(&answered([9; 16], vec![1, 2, 3]))
+                .unwrap()
+        );
+    }
+    crate::pairing::fail_next_adds(phone.member(), u32::MAX, failed_add());
+    crate::pairing::add_owed(&mut laptop.lock());
+    let owed = laptop.lock().view.answered_pairings().unwrap();
+    assert_eq!(owed, vec![(chosen.id(), invitation.bytes())]);
+    assert!(!is_member(&laptop, phone.member()).await);
+
+    crate::pairing::fail_next_adds(phone.member(), 0, failed_add());
+    crate::pairing::add_owed(&mut laptop.lock());
+    assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
     assert!(is_member(&laptop, phone.member()).await);
 }

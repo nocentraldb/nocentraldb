@@ -30,6 +30,7 @@ async fn accept_needs_the_relay_to_have_taken_this_devices_challenge() {
         until: u64::MAX / 2,
         positions: [3, 17],
         wrong_answers: 0,
+        answered_at: None,
     };
     assert!(laptop.lock().view.keep_pairing_challenge(&record).unwrap());
 

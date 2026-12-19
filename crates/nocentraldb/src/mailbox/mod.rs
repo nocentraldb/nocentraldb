@@ -354,7 +354,7 @@ pub(crate) fn live(inner: &mut Inner, answer: Answer) {
             sealed,
         } => received(inner, id, member, posted_at, until, &sealed),
         Answer::PairingClosed { id, .. } => {
-            forget_challenge(inner, id);
+            forget_closed(inner, id);
             if let Some(sync) = inner.sync.as_mut()
                 && sync.mailbox.incoming.remove(&id).is_some()
             {
@@ -451,6 +451,23 @@ fn received(
 /// once the request closed or its record cannot be used.
 pub(super) fn forget_challenge(inner: &mut Inner, id: [u8; 16]) {
     let _ = inner.view.forget_pairing_challenge(id);
+    if let Some(sync) = inner.sync.as_mut() {
+        sync.mailbox.challenging.remove(&id);
+        sync.mailbox.taken.remove(&id);
+    }
+}
+
+/// Forgets what this device kept of its challenge of the closed request
+/// `id`, unless it answered it: the add it owes the new member then stays
+/// until it succeeds (pm, 2026-12-19, NOC-935).
+fn forget_closed(inner: &mut Inner, id: [u8; 16]) {
+    let owed = inner
+        .view
+        .answered_pairings()
+        .is_ok_and(|owed| owed.iter().any(|(answered, _)| *answered == id));
+    if !owed {
+        let _ = inner.view.forget_pairing_challenge(id);
+    }
     if let Some(sync) = inner.sync.as_mut() {
         sync.mailbox.challenging.remove(&id);
         sync.mailbox.taken.remove(&id);
