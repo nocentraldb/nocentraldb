@@ -45,6 +45,7 @@ Agents can work on its data, also in a context of their own, on another machine 
 
 - **Set:** 2026-12-01.
 - **Reached when:** an agent on another machine or in the cloud reads and writes nexflow.it's data through NoCentralDB. It sees only the spaces it was given.
+- **Due:** 2027-01-08. The owner, in a comment on pm's daily note of 2026-12-19: "Bitte auf den 8.1.27 legen".
 
 ### G4. nexus-flow migrates fully to NoCentralDB
 
