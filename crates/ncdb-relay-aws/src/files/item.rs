@@ -10,8 +10,10 @@
 //!   size, its uploader and when it was committed. While S3 has not yet
 //!   completed the file's multipart upload, the item also names that
 //!   upload (`upload_id`); while S3 has not yet copied the file from
-//!   another space, the item names that space (`copy_from`). A store that
-//!   finds such an item finishes the step before it serves the file.
+//!   another space, the item names that space (`copy_from`); and while it
+//!   waits for either, it names the identity whose count the file raised
+//!   (`identity`), which taking the file back lowers. A store that finds
+//!   such an item finishes the step before it serves the file.
 
 use aws_sdk_dynamodb::types::AttributeValue;
 use ncdb_core::ids::{MemberId, SpaceId};
@@ -36,10 +38,15 @@ pub(crate) struct Begun {
 /// The step a committed file's item waits for, while S3 has not done it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pending {
-    /// S3 is to complete this multipart upload into the file's object.
-    Complete(String),
-    /// S3 is to copy the file's object from this space's.
-    Copy(SpaceId),
+    /// S3 is to complete the multipart upload `upload_id` into the file's
+    /// object; the file counts for `identity`.
+    Complete {
+        upload_id: String,
+        identity: [u8; 32],
+    },
+    /// S3 is to copy the file's object from the space `from`; the file
+    /// counts for `identity`.
+    Copy { from: SpaceId, identity: [u8; 32] },
 }
 
 fn s(text: &str) -> AttributeValue {
@@ -106,11 +113,16 @@ pub(crate) fn file_item(
         (attr::COMMITTED_AT.to_owned(), n(file.committed_at)),
     ]);
     match pending {
-        Some(Pending::Complete(upload_id)) => {
+        Some(Pending::Complete {
+            upload_id,
+            identity,
+        }) => {
             item.insert(attr::UPLOAD_ID.to_owned(), s(upload_id));
+            item.insert(attr::IDENTITY.to_owned(), b(identity));
         }
-        Some(Pending::Copy(from)) => {
+        Some(Pending::Copy { from, identity }) => {
             item.insert(attr::COPY_FROM.to_owned(), b(&from.0));
+            item.insert(attr::IDENTITY.to_owned(), b(identity));
         }
         None => {}
     }
@@ -125,13 +137,15 @@ pub(crate) fn file_of(item: &Item) -> Result<(StoredFile, Option<Pending>), Stor
         committed_at: get_n(item, FILES, attr::COMMITTED_AT)?,
     };
     let pending = if let Some(upload_id) = get_s(item, attr::UPLOAD_ID) {
-        Some(Pending::Complete(upload_id.to_owned()))
+        Some(Pending::Complete {
+            upload_id: upload_id.to_owned(),
+            identity: get_id(item, FILES, attr::IDENTITY)?,
+        })
     } else if item.contains_key(attr::COPY_FROM) {
-        Some(Pending::Copy(SpaceId(get_id(
-            item,
-            FILES,
-            attr::COPY_FROM,
-        )?)))
+        Some(Pending::Copy {
+            from: SpaceId(get_id(item, FILES, attr::COPY_FROM)?),
+            identity: get_id(item, FILES, attr::IDENTITY)?,
+        })
     } else {
         None
     };
@@ -195,14 +209,23 @@ mod tests {
             uploader: MemberId([4; 32]),
             committed_at: 1_700_000_000_123,
         };
+        let identity = [7; 32];
         for pending in [
             None,
-            Some(Pending::Complete("an-upload".into())),
-            Some(Pending::Copy(SpaceId([0x5b; 16]))),
+            Some(Pending::Complete {
+                upload_id: "an-upload".into(),
+                identity,
+            }),
+            Some(Pending::Copy {
+                from: SpaceId([0x5b; 16]),
+                identity,
+            }),
         ] {
             let item = file_item(SPACE, FILE, &file, pending.as_ref());
             assert_eq!(item.get(attr::SPACE), Some(&b(&SPACE.0)));
             assert_eq!(item.get(attr::ID), Some(&b(&FILE.0)));
+            let charged = pending.is_some().then(|| b(&identity));
+            assert_eq!(item.get(attr::IDENTITY), charged.as_ref());
             assert_eq!(file_of(&item).unwrap(), (file, pending));
         }
     }
