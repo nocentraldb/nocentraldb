@@ -81,30 +81,21 @@ async fn a_phone_pairs_without_a_scan_once_the_person_types_two_of_its_words() {
 
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
-    let invitation = now(phone.invitation());
-    assert_eq!(request.fingerprint(), invitation.fingerprint());
-    assert_eq!(
-        request.fingerprint_words(),
-        invitation.fingerprint().words()
-    );
 
     let shown = requests(&mut followed, 1).await;
     let chosen = &shown[0];
     assert_eq!(chosen.kind(), PairKind::Device);
-    assert_eq!(chosen.fingerprint(), request.fingerprint());
-    assert_eq!(chosen.fingerprint_words(), request.fingerprint_words());
+    assert_eq!(chosen.member_id(), phone.member());
     assert_eq!(chosen.until(), request.until());
     assert!(chosen.posted_at() < chosen.until());
 
-    let [first, second] = chosen.challenge();
-    assert!((1..=32).contains(&first) && first < second && second <= 32);
-    assert_eq!(chosen.challenge(), [first, second], "the same positions");
-    let words = request.fingerprint_words();
-    let typed_first = words[first - 1].to_uppercase();
-    let typed_second = format!("  {} ", words[second - 1]);
+    chosen.challenge().await.unwrap();
+    let [word_first, word_second] = request.challenged().await.unwrap().words();
+    let typed_first = word_first.to_uppercase();
+    let typed_second = format!("  {word_second} ");
     let wrong = chosen.accept(["wrong", &typed_second]).await.unwrap_err();
     assert_eq!(wrong.code(), ErrorCode::InvalidValue);
-    assert!(wrong.to_string().contains(&first.to_string()));
+    assert!(wrong.to_string().contains("first"));
     assert!(!wrong.to_string().contains("wrong"), "never a word");
 
     let accepted = chosen.accept([&typed_first, &typed_second]).await.unwrap();
@@ -143,12 +134,9 @@ async fn an_agent_pairs_through_the_mailbox_as_an_agent() {
     let shown = requests(&mut followed, 1).await;
     assert_eq!(shown[0].kind(), PairKind::Agent);
     assert_eq!(shown[0].member_id(), agent.member(), "the agent's own id");
-    let [first, second] = shown[0].challenge();
-    let words = request.fingerprint_words();
-    shown[0]
-        .accept([words[first - 1], words[second - 1]])
-        .await
-        .unwrap();
+    shown[0].challenge().await.unwrap();
+    let words = request.challenged().await.unwrap().words();
+    shown[0].accept(words).await.unwrap();
     let notices = request.completed().await.unwrap();
     assert_eq!(notices[0].code, NoticeCode::AgentPaired);
 }
@@ -192,13 +180,10 @@ async fn a_request_already_answered_is_accepted_no_more() {
     let request = posted(&phone, &identity).await;
     let shown = requests(&mut followed, 1).await;
     shown[0].decline().await.unwrap();
-    let [first, second] = shown[0].challenge();
-    let words = request.fingerprint_words();
-    let late = shown[0]
-        .accept([words[first - 1], words[second - 1]])
-        .await
-        .unwrap_err();
+    let late = shown[0].challenge().await.unwrap_err();
     assert_eq!(late.code(), ErrorCode::PairingExpired);
+    let failed = request.completed().await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::PairingDeclined);
 }
 
 #[tokio::test(flavor = "multi_thread")]

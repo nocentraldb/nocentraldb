@@ -398,12 +398,10 @@ pub(crate) enum Answer {
         req: u64,
         id: [u8; 16],
         until: u64,
-        #[cfg_attr(not(test), allow(dead_code))]
         positions: Option<[u8; 2]>,
     },
     /// The two positions a device of the account drew for this database's
     /// request, live.
-    #[cfg_attr(not(test), allow(dead_code))]
     PairingChallenge {
         id: [u8; 16],
         positions: [u8; 2],

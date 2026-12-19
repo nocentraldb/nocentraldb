@@ -77,6 +77,12 @@ pub(crate) fn no_such_space(space: impl std::fmt::Display) -> String {
     format!("the copy holds no space {space}")
 }
 
+/// `pairingChallengedAlready` (notAllowed): IncomingPairing::challenge
+/// (request.challenge) for a request this device or another device of the
+/// account challenged before.
+pub(crate) const PAIRING_CHALLENGED_ALREADY: &str =
+    "the request has its two positions already, and they stay as they are";
+
 /// `operationTooLarge` (tooLarge): Space::write (space.write) when one
 /// operation alone does not fit into one change under the relay's change limit.
 pub(crate) fn operation_too_large(name: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display, size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {

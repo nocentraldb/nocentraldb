@@ -124,14 +124,11 @@ async fn a_request_still_open_by_the_relays_clock_keeps_waiting() {
 async fn an_answer_sent_while_the_new_device_is_offline_reaches_it_once_it_reconnects() {
     let relay = LocalRelay::server(None).await;
     let (laptop, phone, request, _kept) = asked(&relay, Duration::from_secs(600)).await;
-    phone.sync().pause().await;
     let shown = laptop.account().pairing_requests().unwrap().current();
-    let [first, second] = shown[0].challenge();
-    let words = request.fingerprint_words();
-    shown[0]
-        .accept([words[first - 1], words[second - 1]])
-        .await
-        .unwrap();
+    shown[0].challenge().await.unwrap();
+    let words = request.challenged().await.unwrap().words();
+    phone.sync().pause().await;
+    shown[0].accept(words).await.unwrap();
     phone.sync().resume().await;
     let notices = tokio::time::timeout(Duration::from_secs(10), request.completed())
         .await

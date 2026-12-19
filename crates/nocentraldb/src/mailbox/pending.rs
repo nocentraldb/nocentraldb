@@ -30,6 +30,7 @@ pub(super) struct Pending {
     identity: [u8; 32],
     id: [u8; 16],
     outcome: watch::Receiver<Option<Outcome>>,
+    challenge: watch::Receiver<Option<[u8; 2]>>,
 }
 
 /// The 32 bytes of an identity given as 64 hexadecimal digits, in either
@@ -120,18 +121,21 @@ impl Pending {
             _ => return Err(refused(super::MALFORMED)),
         };
         let (outcome, receiver) = watch::channel(None);
+        let (challenge, challenged) = watch::channel(None);
         let mut inner = lock(db);
         let state = state(&mut inner)?;
         state.outgoing = Some(Outgoing {
             id,
             deadline: Instant::now() + state.lifetime,
             outcome,
+            challenge,
         });
         let pending = Pending {
             db: db.clone(),
             identity,
             id,
             outcome: receiver,
+            challenge: challenged,
         };
         Ok((pending, timestamp(until)))
     }
@@ -163,6 +167,45 @@ impl Pending {
                 ErrorCode::PairingExpired,
                 crate::texts::error::PAIRING_EXPIRED,
             )),
+        }
+    }
+
+    /// Waits until a device of the account challenged the request, and
+    /// gives the two positions it drew. A request that closes unchallenged
+    /// fails as [`Pending::completed`] does: `PairingDeclined` when
+    /// declined, `PairingExpired` when it lapsed or was withdrawn, and
+    /// `PairingExpired` too when it was answered before this device learned
+    /// the positions.
+    pub(super) async fn challenged(&self) -> Result<[u8; 2], Error> {
+        let mut challenge = self.challenge.clone();
+        let mut outcome = self.outcome.clone();
+        loop {
+            if let Some(positions) = *challenge.borrow_and_update() {
+                return Ok(positions);
+            }
+            if let Some(outcome) = outcome.borrow_and_update().clone() {
+                return Err(match outcome {
+                    Outcome::Declined => Error::new(
+                        ErrorCode::PairingDeclined,
+                        crate::texts::error::PAIRING_DECLINED,
+                    ),
+                    Outcome::Answered(_) | Outcome::Expired => Error::new(
+                        ErrorCode::PairingExpired,
+                        crate::texts::error::PAIRING_EXPIRED,
+                    ),
+                });
+            }
+            let deadline = self.deadline();
+            tokio::select! {
+                changed = challenge.changed() => if changed.is_err() {
+                    return Err(Error::new(
+                        ErrorCode::PairingExpired,
+                        crate::texts::error::PAIRING_EXPIRED,
+                    ));
+                },
+                _ = outcome.changed() => {}
+                () = time::sleep_until(deadline) => self.ask_after().await?,
+            }
         }
     }
 

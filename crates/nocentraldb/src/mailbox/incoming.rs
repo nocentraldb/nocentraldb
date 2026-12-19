@@ -1,25 +1,29 @@
 //! The account device's side of a request without a scan (RFC 0019, "A
-//! request without a scan", steps 4 to 6; "In the SDK"): it follows the
-//! mailbox while the app follows the requests, shows each one with its
-//! kind, fingerprint and the requesting member's id, asks the person for
-//! two of the new device's fingerprint words, and pairs the new device only
-//! when both match.
+//! request without a scan", steps 4 to 7; "The challenge"; "In the SDK"):
+//! it follows the mailbox while the app follows the requests, shows each
+//! one with its kind and the requesting member's id and no fingerprint,
+//! draws two positions and sends them through the relay, and pairs the new
+//! device only when the two words the person typed from its screen match,
+//! with at most three pairs of words. It keeps the invitation it held at
+//! the challenge, and the positions, in the member's SQLite file until the
+//! request closes.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
 use ncdb_core::mailbox as core;
+use ncdb_core::view::PairingChallengeRecord;
 use zeroize::Zeroizing;
 
-use super::{Message, Received, ask, refused, state};
+use super::{Message, Received, ask, decline_unseen, refused, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
-use crate::error::{Error, ErrorCode};
+use crate::error::{Error, ErrorCode, storage};
 use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys;
-use crate::members::{Fingerprint, Notice};
+use crate::members::{Invitation, Notice};
 use crate::pairing::{Account, PairKind};
 use crate::sync::wire::Answer;
 
@@ -42,14 +46,17 @@ pub struct PairedThroughRelay {
     pub ask_admins: Vec<SpaceId>,
 }
 
-/// One open pairing request, as a device of the account shows it: the kind,
-/// the fingerprint and the member id the new device's invitation gives. The
-/// SDK picked the two positions of [`IncomingPairing::challenge`] when it
-/// handed out this object.
+/// How many pairs of typed words that do not match a request takes before
+/// the device declines it (RFC 0019, "The challenge": three attempts).
+const ATTEMPTS: u8 = 3;
+
+/// One open pairing request, as a device of the account shows it: the kind
+/// and the member id the new device's invitation gives, and neither its
+/// fingerprint nor its words, so that the person can only type what the
+/// new device shows.
 pub struct IncomingPairing {
     db: Shared,
     received: Received,
-    challenge: [usize; 2],
 }
 
 impl std::fmt::Debug for IncomingPairing {
@@ -57,7 +64,6 @@ impl std::fmt::Debug for IncomingPairing {
         f.debug_struct("IncomingPairing")
             .field("kind", &self.received.kind)
             .field("member_id", &self.member_id())
-            .field("fingerprint", &self.fingerprint())
             .finish_non_exhaustive()
     }
 }
@@ -83,14 +89,13 @@ impl Account<'_> {
     }
 }
 
-/// The requests the database holds now, each with new positions to ask.
+/// The requests the database holds now.
 pub(crate) fn listed(inner: &Shared, received: Vec<Received>) -> Vec<IncomingPairing> {
     received
         .into_iter()
         .map(|received| IncomingPairing {
             db: inner.clone(),
             received,
-            challenge: pick(),
         })
         .collect()
 }
@@ -107,9 +112,10 @@ pub(crate) fn open(inner: &Inner) -> Vec<Received> {
 }
 
 impl PairingRequests<'_> {
-    /// The open requests as the device last received them, each with two
-    /// positions picked anew. Without a follower, the device does not
-    /// follow the mailbox, and the list is empty.
+    /// The open requests as the device last received them. A request
+    /// another device of the account challenged leaves the list. Without a
+    /// follower, the device does not follow the mailbox, and the list is
+    /// empty.
     pub fn current(&self) -> Vec<IncomingPairing> {
         let received = open(&self.db.lock());
         listed(&self.db.inner, received)
@@ -203,20 +209,22 @@ fn pick() -> [usize; 2] {
 }
 
 impl IncomingPairing {
-    /// The open request `id` the device received, asked at the positions
-    /// `challenge`, as the bridge holds them; `None` once it closed.
+    /// The open request `id` the device received, as the bridge names it;
+    /// `None` once it closed.
     #[cfg(any(test, feature = "bridge"))]
-    pub(crate) fn find(
-        inner: &Shared,
-        id: [u8; 16],
-        challenge: [usize; 2],
-    ) -> Option<IncomingPairing> {
+    pub(crate) fn find(inner: &Shared, id: [u8; 16]) -> Option<IncomingPairing> {
         let received = open(&lock(inner)).into_iter().find(|r| r.id == id)?;
         Some(IncomingPairing {
             db: inner.clone(),
             received,
-            challenge,
         })
+    }
+
+    /// The new device's invitation, which the bridge still shows the
+    /// fingerprint of until the TypeScript SDK drops it (NOC-935).
+    #[cfg(any(test, feature = "bridge"))]
+    pub(crate) fn invitation(&self) -> &Invitation {
+        &self.received.invitation
     }
 
     /// The request id the relay gave the request.
@@ -241,18 +249,6 @@ impl IncomingPairing {
         self.received.invitation.member()
     }
 
-    /// The fingerprint the new device's invitation gives, as 60 digits: the
-    /// new member's own, or for a device that links its own account, its
-    /// old account's. The person compares it with the new device's screen.
-    pub fn fingerprint(&self) -> Fingerprint {
-        self.received.invitation.fingerprint()
-    }
-
-    /// The same fingerprint as its 32 words.
-    pub fn fingerprint_words(&self) -> [&'static str; 32] {
-        self.fingerprint().words()
-    }
-
     /// When the relay accepted the request, by its clock.
     pub fn posted_at(&self) -> Timestamp {
         super::pending::timestamp(self.received.posted_at)
@@ -263,57 +259,139 @@ impl IncomingPairing {
         super::pending::timestamp(self.received.until)
     }
 
-    /// The two positions of the fingerprint words, counted from 1 and in
-    /// order, whose words the person types from the new device's screen
-    /// into [`IncomingPairing::accept`]. They stay the same for this
-    /// object; the next list picks new ones.
-    pub fn challenge(&self) -> [usize; 2] {
-        self.challenge
+    /// Draws two different positions of the new device's 32 fingerprint
+    /// words, from 1 to 32, sends them to the relay for this request, and
+    /// gives them, in increasing order, once the relay took them (RFC 0019,
+    /// "The challenge"). It keeps the invitation the device holds for this
+    /// request, and the positions, in the member's SQLite file until the
+    /// request closes: a later request with the same id and other sealed
+    /// bytes is ignored, and [`IncomingPairing::accept`] checks against the
+    /// invitation kept. The app need not show the positions: the new device
+    /// shows the words in their order.
+    ///
+    /// A request that has positions already, another device's or this
+    /// one's, is `NotAllowed`; one no longer open is `PairingExpired`.
+    pub async fn challenge(&self) -> Result<[usize; 2], Error> {
+        self.challenge_at(pick()).await
     }
 
-    /// Pairs the new device, with the words the person typed from its
-    /// screen at the positions of [`IncomingPairing::challenge`], in that
-    /// order. Letter case and the spacing around a word do not matter. When
-    /// both match, the SDK pairs the new device as [`Account::pair`] does,
-    /// sends it the answer through the relay, sealed to its agreement key,
-    /// and returns the spaces it added it to. A word that does not match
-    /// fails with `InvalidValue`, naming its position, never a word, and the
-    /// request stays open. A request no longer open is `PairingExpired`.
-    pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
-        let [first, second] = self.challenge;
-        self.accept_at([(first, answers[0]), (second, answers[1])])
-            .await
-    }
-
-    /// [`IncomingPairing::accept`] with the positions given beside the
-    /// words, as the bridge receives them; each position counts from 1.
-    pub(crate) async fn accept_at(
-        &self,
-        answers: [(usize, &str); 2],
-    ) -> Result<PairedThroughRelay, Error> {
-        let words = self.fingerprint_words();
-        for (position, answer) in answers {
-            let typed = Zeroizing::new(answer.trim().to_lowercase());
-            let expected = position
-                .checked_sub(1)
-                .and_then(|i| words.get(i))
-                .map(|word| word.to_lowercase());
-            if expected.as_deref() != Some(typed.as_str()) {
-                return Err(Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::fingerprint_word_wrong(position),
-                ));
+    /// [`IncomingPairing::challenge`] at the positions given.
+    pub(crate) async fn challenge_at(&self, positions: [usize; 2]) -> Result<[usize; 2], Error> {
+        let id = self.received.id;
+        {
+            let mut inner = lock(&self.db);
+            let kept = inner.view.pairing_challenge(id).map_err(storage)?;
+            if kept.is_some() {
+                return Err(challenged_already());
+            }
+            if !state(&mut inner)?.incoming.contains_key(&id) {
+                return Err(expired());
+            }
+            let record = PairingChallengeRecord {
+                request: id,
+                sealed: self.received.sealed.clone(),
+                invitation: self.received.invitation.bytes(),
+                posted_at: self.received.posted_at,
+                until: self.received.until,
+                positions: positions.map(|p| p as u8),
+                wrong_answers: 0,
+            };
+            if !inner
+                .view
+                .keep_pairing_challenge(&record)
+                .map_err(storage)?
+            {
+                return Err(challenged_already());
             }
         }
+        let message = Message::Challenge {
+            id,
+            positions: positions.map(|p| p as u8),
+        };
+        let answer = ask(&self.db, message).await;
+        let code = match answer {
+            Ok(Answer::Error { code, .. }) => code,
+            Ok(_) => return Ok(positions),
+            Err(error) => {
+                let _ = lock(&self.db).view.forget_pairing_challenge(id);
+                return Err(error);
+            }
+        };
+        let mut inner = lock(&self.db);
+        let _ = inner.view.forget_pairing_challenge(id);
+        if code == "not_allowed" {
+            // The relay holds positions for the request that this device
+            // has no record of: its own from before a record it lost, which
+            // it declines; another device's challenge closes the request
+            // here too, and the relay refuses this decline.
+            decline_unseen(&mut inner, id);
+            return Err(challenged_already());
+        }
+        Err(refused(&code))
+    }
+
+    /// Pairs the new device, with the two words the person typed from its
+    /// screen, in the order it shows them. Letter case and the spacing
+    /// around a word do not matter. When both match the new device's
+    /// fingerprint words at the positions this device drew, the SDK pairs
+    /// it as [`Account::pair`] does, sends it the answer through the relay,
+    /// sealed to its agreement key, and returns the spaces it added it to.
+    ///
+    /// Before [`IncomingPairing::challenge`] resolved, it is `NotAllowed`.
+    /// A word that does not match fails with `InvalidValue`, naming which of
+    /// the two it is, first or second, never a word, and the request stays
+    /// open for a corrected answer, up to three pairs of words: the third
+    /// pair that does not match declines the request and fails with
+    /// `PairingDeclined`. A request no longer open is `PairingExpired`.
+    pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
+        let id = self.received.id;
+        let (kept, invitation) = {
+            let inner = lock(&self.db);
+            match inner.view.pairing_challenge(id).map_err(storage)? {
+                None => return Err(not_challenged()),
+                Some(kept) => {
+                    let invitation = Invitation::read(&kept.invitation);
+                    (kept, invitation)
+                }
+            }
+        };
+        let Ok(invitation) = invitation else {
+            // A kept invitation it cannot read: it declines.
+            let _ = lock(&self.db).view.forget_pairing_challenge(id);
+            self.answer(None).await?;
+            return Err(declined_after_tries());
+        };
         self.still_open()?;
-        let mut positions = answers.map(|(position, _)| position as u8);
-        positions.sort_unstable();
-        self.challenge_relay(positions).await?;
+        let words = invitation.fingerprint().words();
+        let wrong = kept
+            .positions
+            .iter()
+            .zip(answers)
+            .position(|(position, answer)| {
+                let typed = Zeroizing::new(answer.trim().to_lowercase());
+                words[usize::from(*position) - 1].to_lowercase() != *typed
+            });
+        if let Some(which) = wrong {
+            let count = lock(&self.db)
+                .view
+                .count_wrong_pairing_answer(id)
+                .map_err(storage)?
+                .unwrap_or(ATTEMPTS);
+            if count >= ATTEMPTS {
+                let _ = lock(&self.db).view.forget_pairing_challenge(id);
+                self.answer(None).await?;
+                return Err(declined_after_tries());
+            }
+            let which = if which == 0 { "first" } else { "second" };
+            return Err(Error::new(
+                ErrorCode::InvalidValue,
+                crate::texts::error::pairing_word_wrong(which),
+            ));
+        }
         let db = Db {
             inner: self.db.clone(),
         };
-        let invitation = &self.received.invitation;
-        let paired = db.account().pair(self.received.kind, invitation).await?;
+        let paired = db.account().pair(self.received.kind, &invitation).await?;
         let identity = {
             let inner = lock(&self.db);
             match &inner.account {
@@ -334,18 +412,55 @@ impl IncomingPairing {
                 )
             })?;
         self.answer(Some(sealed.to_vec())).await?;
+        let _ = lock(&self.db).view.forget_pairing_challenge(id);
         Ok(PairedThroughRelay {
             added: paired.added,
             ask_admins: paired.ask_admins,
         })
     }
 
+    /// [`IncomingPairing::accept`] with the positions given beside the
+    /// words, as the bridge receives them, each counting from 1. Until the
+    /// TypeScript SDK calls `challenge()` itself (NOC-935), a request not
+    /// challenged yet is challenged at these positions first.
+    #[cfg(any(test, feature = "bridge"))]
+    pub(crate) async fn accept_at(
+        &self,
+        answers: [(usize, &str); 2],
+    ) -> Result<PairedThroughRelay, Error> {
+        let kept = lock(&self.db)
+            .view
+            .pairing_challenge(self.received.id)
+            .map_err(storage)?;
+        let positions = match kept {
+            Some(kept) => kept.positions.map(usize::from),
+            None => {
+                let mut positions = answers.map(|(position, _)| position);
+                positions.sort_unstable();
+                self.challenge_at(positions).await?
+            }
+        };
+        let word = |position: usize| {
+            answers
+                .iter()
+                .find(|(p, _)| *p == position)
+                .map_or("", |(_, word)| *word)
+        };
+        self.accept(positions.map(word)).await
+    }
+
     /// Declines the request: the relay tells the new device, and the
-    /// account's other devices stop showing it. A request no longer open is
+    /// account's other devices stop showing it. A follower may decline a
+    /// request nobody challenged; once one is challenged, only the device
+    /// that challenged it declines it. A request no longer open is
     /// `PairingExpired`.
     pub async fn decline(&self) -> Result<(), Error> {
         self.still_open()?;
-        self.answer(None).await
+        self.answer(None).await?;
+        let _ = lock(&self.db)
+            .view
+            .forget_pairing_challenge(self.received.id);
+        Ok(())
     }
 
     /// `PairingExpired` once the request is no longer in the list: it
@@ -355,22 +470,7 @@ impl IncomingPairing {
         let open = state(&mut inner)?.incoming.contains_key(&self.received.id);
         match open {
             true => Ok(()),
-            false => Err(Error::new(
-                ErrorCode::PairingExpired,
-                crate::texts::error::PAIRING_EXPIRED,
-            )),
-        }
-    }
-
-    /// Sends the two positions to the relay, which takes a request's answer
-    /// only once a device of the account challenged it (RFC 0019, "The
-    /// challenge"). Until `challenge()` sends them itself (NOC-935), the
-    /// SDK sends them once the typed words matched, right before it pairs.
-    async fn challenge_relay(&self, positions: [u8; 2]) -> Result<(), Error> {
-        let id = self.received.id;
-        match ask(&self.db, Message::Challenge { id, positions }).await? {
-            Answer::Error { code, .. } => Err(refused(&code)),
-            _ => Ok(()),
+            false => Err(expired()),
         }
     }
 
@@ -389,4 +489,32 @@ impl IncomingPairing {
             _ => Ok(()),
         }
     }
+}
+
+fn expired() -> Error {
+    Error::new(
+        ErrorCode::PairingExpired,
+        crate::texts::error::PAIRING_EXPIRED,
+    )
+}
+
+fn challenged_already() -> Error {
+    Error::new(
+        ErrorCode::NotAllowed,
+        crate::texts::error::PAIRING_CHALLENGED_ALREADY,
+    )
+}
+
+fn not_challenged() -> Error {
+    Error::new(
+        ErrorCode::NotAllowed,
+        crate::texts::error::PAIRING_NOT_CHALLENGED,
+    )
+}
+
+fn declined_after_tries() -> Error {
+    Error::new(
+        ErrorCode::PairingDeclined,
+        crate::texts::error::PAIRING_DECLINED_AFTER_THREE_TRIES,
+    )
 }

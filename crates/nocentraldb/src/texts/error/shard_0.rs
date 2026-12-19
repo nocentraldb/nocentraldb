@@ -41,6 +41,11 @@ pub(crate) const REMOVE_MEMBER_NEEDS_ACCOUNT_KEY: &str =
 pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
     "the database was folded by another model than the lock's, and holds no lock to check this one against";
 
+/// `pairingNotChallenged` (notAllowed): IncomingPairing::accept
+/// (request.accept) before challenge() resolved for the request on this device.
+pub(crate) const PAIRING_NOT_CHALLENGED: &str =
+    "challenge() has not resolved for this request yet, so there are no positions to check the words at";
+
 /// `keystoreUnreachable` (keyStoreUnavailable): Opening a database at a path
 /// when no platform keystore is reachable, as on a headless Linux without the
 /// Secret Service; a key file (OpenOptions::key_file) is the way out.
@@ -187,6 +192,12 @@ pub(crate) const CERTIFICATE_UNDER_REPLACED_KEY: &str =
 pub(crate) const CURSOR_OF_ANOTHER_QUERY: &str =
     "the cursor belongs to another model, index or equality prefix; start from the first page";
 
+/// `pairingDeclinedAfterThreeTries` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) on the third pair of typed words that does not match; the
+/// new device's completed rejects with pairingDeclined.
+pub(crate) const PAIRING_DECLINED_AFTER_THREE_TRIES: &str =
+    "the third pair of words did not match the new device's screen, so this device declined the request";
+
 /// `erasureRequestOfAnotherMember` (invalidValue): Db::erase with a request
 /// another member made: only its performer erases with it (NOC-325).
 pub(crate) const ERASURE_REQUEST_OF_ANOTHER_MEMBER: &str =
@@ -196,6 +207,14 @@ pub(crate) const ERASURE_REQUEST_OF_ANOTHER_MEMBER: &str =
 /// both a key file and in_memory().
 pub(crate) const OPTIONS_KEY_FILE_AND_MEMORY: &str =
     "the options name both a key file and in_memory(); keys in memory need no file";
+
+/// `pairingWordWrong` (invalidValue): IncomingPairing::accept (request.accept)
+/// when a typed word is not the new device's word at the position this device
+/// drew; `which` is "first" or "second", never a word or its position in the
+/// fingerprint.
+pub(crate) fn pairing_word_wrong(which: impl std::fmt::Display) -> String {
+    format!("the {which} word does not match the new device's screen, and the request stays open for a corrected answer")
+}
 
 /// `openOutsideWorker` (invalidValue): nc.open in a browser, when a database at
 /// a name is opened outside a dedicated Web Worker, where OPFS cannot be used.

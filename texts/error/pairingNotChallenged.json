@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingNotChallenged",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "challenge() has not resolved for this request yet, so there are no positions to check the words at",
+  "when": "IncomingPairing::accept (request.accept) before challenge() resolved for the request on this device."
+}

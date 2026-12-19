@@ -245,8 +245,8 @@ pub use error::{Error, ErrorCode};
 pub use id::{ChangeId, ObjectId, SpaceId};
 pub use list::{SpaceInfo, SpaceModel};
 pub use mailbox::{
-    IncomingPairing, PairedThroughRelay, PairingRequest, PairingRequests, PairingWait,
-    fingerprint_word_list,
+    IncomingPairing, PairedThroughRelay, PairingChallenge, PairingRequest, PairingRequests,
+    PairingWait, fingerprint_word_list,
 };
 pub use members::{
     AddMember, Fingerprint, Invitation, MemberId, MemberInfo, MemberKind, Members, Notice,

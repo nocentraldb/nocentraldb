@@ -158,6 +158,7 @@ impl<T: Transport> Session<'_, T> {
         }
         match answer {
             Answer::PairingRequest { .. }
+            | Answer::PairingChallenge { .. }
             | Answer::PairingClosed { .. }
             | Answer::PairingReply { .. } => {
                 with(self.db, |inner| mailbox::live(inner, answer))?;

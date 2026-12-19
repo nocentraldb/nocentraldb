@@ -16,6 +16,7 @@ use ncdb_core::mailbox::{self as core, MailboxRecord};
 use super::support::*;
 use crate::db::{Db, OpenOptions};
 use crate::error::ErrorCode;
+use crate::keys::{Keys, Secrets};
 use crate::mailbox::IncomingPairing;
 use crate::members::NoticeCode;
 use crate::sync::wire::Answer;
@@ -88,21 +89,30 @@ async fn shown(request: &crate::PairingRequest) -> [&'static str; 2] {
 }
 
 /// A laptop of the account that follows its mailbox, a phone waiting to
-/// be paired, the phone's request, and the laptop's view of it.
-async fn asked(relay: &LocalRelay) -> (Db, Db, crate::PairingRequest, IncomingPairing) {
+/// be paired, the phone's request, and the laptop's view of it. The laptop
+/// follows while the test holds the last of them, the stream.
+async fn asked(
+    relay: &LocalRelay,
+) -> (
+    Db,
+    Db,
+    crate::PairingRequest,
+    IncomingPairing,
+    impl futures_core::Stream<Item = Vec<IncomingPairing>>,
+) {
     let laptop = laptop_at(OpenOptions::new(LOCK).in_memory().relay(&relay.url()), true).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
     let request = posted(&phone, &identity).await;
     let chosen = requests(&mut followed, 1).await.remove(0);
-    (laptop, phone, request, chosen)
+    (laptop, phone, request, chosen, followed)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_new_device_shows_only_the_two_words_at_the_positions_the_laptop_drew() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, phone, request, chosen) = asked(&relay).await;
+    let (_laptop, phone, request, chosen, _followed) = asked(&relay).await;
     let positions = chosen.challenge().await.unwrap();
     let [first, second] = positions;
     assert!((1..=32).contains(&first) && first < second && second <= 32);
@@ -132,7 +142,7 @@ async fn the_new_device_shows_only_the_two_words_at_the_positions_the_laptop_dre
 #[tokio::test(flavor = "multi_thread")]
 async fn accept_needs_a_challenge_and_a_request_is_challenged_once() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, _phone, request, chosen) = asked(&relay).await;
+    let (_laptop, _phone, request, chosen, _followed) = asked(&relay).await;
     let early = chosen.accept(["one", "two"]).await.unwrap_err();
     assert_eq!(early.code(), ErrorCode::NotAllowed);
     chosen.challenge().await.unwrap();
@@ -146,7 +156,7 @@ async fn accept_needs_a_challenge_and_a_request_is_challenged_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_word_names_first_or_second_and_the_third_wrong_pair_declines() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, _phone, request, chosen) = asked(&relay).await;
+    let (_laptop, _phone, request, chosen, _followed) = asked(&relay).await;
     chosen.challenge().await.unwrap();
     let [a, b] = shown(&request).await;
 
@@ -176,7 +186,7 @@ async fn a_wrong_word_names_first_or_second_and_the_third_wrong_pair_declines() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_declines_before_a_challenge_and_challenged_rejects_as_completed() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, _phone, request, chosen) = asked(&relay).await;
+    let (_laptop, _phone, request, chosen, _followed) = asked(&relay).await;
     chosen.decline().await.unwrap();
     let challenged = tokio::time::timeout(Duration::from_secs(10), request.challenged())
         .await
@@ -190,7 +200,7 @@ async fn a_follower_declines_before_a_challenge_and_challenged_rejects_as_comple
 #[tokio::test(flavor = "multi_thread")]
 async fn the_new_device_reads_the_positions_after_a_reconnect() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, phone, request, chosen) = asked(&relay).await;
+    let (_laptop, phone, request, chosen, _followed) = asked(&relay).await;
     phone.sync().pause().await;
     let positions = chosen.challenge().await.unwrap();
     phone.sync().resume().await;
@@ -204,7 +214,7 @@ async fn the_new_device_reads_the_positions_after_a_reconnect() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replay_with_other_bytes_after_the_challenge_is_ignored() {
     let relay = LocalRelay::server(None).await;
-    let (laptop, _phone, request, chosen) = asked(&relay).await;
+    let (laptop, _phone, request, chosen, _followed) = asked(&relay).await;
     chosen.challenge().await.unwrap();
     let phone_member = chosen.member_id();
 
@@ -240,16 +250,31 @@ async fn a_replay_with_other_bytes_after_the_challenge_is_ignored() {
     assert_eq!(notices[0].code, NoticeCode::DevicePaired);
 }
 
-/// The laptop's options at `dir`, on disk, so that it can restart.
-fn on_disk(dir: &TempDir, url: &str) -> OpenOptions {
-    OpenOptions::new(LOCK).path(dir.0.join("laptop")).relay(url)
+/// The laptop at `dir`, on disk with its keys in a key file there, so that
+/// it can restart; on its first open it creates an app space.
+async fn laptop_on_disk(dir: &TempDir, url: &str, first: bool) -> Db {
+    let key_file = dir.0.join("laptop.keys");
+    if !key_file.exists() {
+        let keys = Keys::of_account(Secrets::new([LAPTOP; 32], [LAPTOP ^ 0x80; 32]), account());
+        std::fs::write(&key_file, keys.encode()).unwrap();
+    }
+    let options = OpenOptions::new(LOCK)
+        .path(dir.0.join("laptop"))
+        .key_file(key_file)
+        .relay(url);
+    let laptop = Db::open(options).await.expect("the test lock opens");
+    if first {
+        now(laptop.spaces().create()).unwrap();
+    }
+    synced(&laptop).await;
+    laptop
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn after_a_restart_the_laptop_still_checks_against_the_kept_invitation() {
     let relay = LocalRelay::server(None).await;
     let dir = TempDir::new();
-    let laptop = laptop_at(on_disk(&dir, &relay.url()), true).await;
+    let laptop = laptop_on_disk(&dir, &relay.url(), true).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
@@ -260,7 +285,7 @@ async fn after_a_restart_the_laptop_still_checks_against_the_kept_invitation() {
     drop((chosen, followed));
     drop(laptop);
 
-    let laptop = laptop_at(on_disk(&dir, &relay.url()), false).await;
+    let laptop = laptop_on_disk(&dir, &relay.url(), false).await;
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let restored = requests(&mut followed, 1).await.remove(0);
     // It keeps the positions: the request is challenged already.
@@ -279,7 +304,7 @@ async fn after_a_restart_the_laptop_still_checks_against_the_kept_invitation() {
 async fn after_a_restart_the_laptop_declines_a_request_it_cannot_restore() {
     let relay = LocalRelay::server(None).await;
     let dir = TempDir::new();
-    let laptop = laptop_at(on_disk(&dir, &relay.url()), true).await;
+    let laptop = laptop_on_disk(&dir, &relay.url(), true).await;
     let identity = laptop.account().identity().unwrap();
     let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
     let phone = waiting(&relay.url()).await;
@@ -289,11 +314,11 @@ async fn after_a_restart_the_laptop_declines_a_request_it_cannot_restore() {
     drop((chosen, followed));
     drop(laptop);
 
-    rusqlite::Connection::open(dir.0.join("laptop"))
+    rusqlite::Connection::open(dir.0.join("laptop").join(crate::db::DATABASE_FILE))
         .unwrap()
         .execute_batch("UPDATE pairing_challenges SET first = 300")
         .unwrap();
-    let laptop = laptop_at(on_disk(&dir, &relay.url()), false).await;
+    let laptop = laptop_on_disk(&dir, &relay.url(), false).await;
     let _followed = laptop.account().pairing_requests().unwrap().subscribe();
     let declined = tokio::time::timeout(Duration::from_secs(10), request.completed())
         .await
