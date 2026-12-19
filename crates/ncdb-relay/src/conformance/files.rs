@@ -6,16 +6,60 @@
 //! a copy records the file in the other space and counts it there; uploads
 //! begun long ago are dropped; an upload is taken over only from the
 //! upload recorded, and starts without parts. The spaces exist, as the relay checks
-//! before it reaches the store. A backend that keeps a file store calls
+//! before it reaches the store, and the store holds every part of an upload
+//! before the suite commits it, as the relay checks too: a member puts each
+//! part through its URL, which the suite does through
+//! [`FileBackend::put_part`]. A backend that keeps a file store implements
+//! [`FileBackend`] and calls
 //! [`file_conformance_suite!`](crate::file_conformance_suite).
 
 use std::thread;
 
-use ncdb_core::ids::MemberId;
+use ncdb_core::ids::{MemberId, SpaceId};
+use sha2::{Digest, Sha256};
 
 use super::{Backend, append, block_on, entry, space};
-use crate::store::FileId;
-use crate::store::file::{Charge, FileStore, FileUpload, Recorded, StoredFile};
+use crate::store::file::{
+    Charge, FileStore, FileTokenUrls, FileUpload, PartUrl, Recorded, StoredFile,
+};
+use crate::store::{FileId, Token};
+
+/// A backend under the file suite: it takes a part's bytes as a member's
+/// part URL would.
+pub trait FileBackend: Backend
+where
+    Self::Store: FileStore,
+{
+    /// Puts `bytes` as part `n` of the recorded upload of `id` into
+    /// `space`'s store, as the part's URL takes them.
+    fn put_part(&self, store: &Self::Store, space: SpaceId, id: FileId, n: u64, bytes: Vec<u8>);
+}
+
+/// [`FileBackend::put_part`] for a backend that serves its part URLs
+/// itself: it grants the part a token and puts the bytes through it.
+pub fn put_through_token<S: FileTokenUrls>(
+    store: &S,
+    space: SpaceId,
+    id: FileId,
+    n: u64,
+    bytes: Vec<u8>,
+) {
+    let mut token = Sha256::new();
+    token.update(space.0);
+    token.update(id.0);
+    token.update(n.to_be_bytes());
+    let token = Token(token.finalize().into());
+    let expires_at = u64::MAX / 2;
+    block_on(store.grant_parts(space, id, vec![(token, n)], expires_at)).unwrap();
+    let url = PartUrl {
+        space,
+        id,
+        n,
+        expires_at,
+    };
+    let hash = Sha256::digest(&bytes).into();
+    assert!(block_on(store.put_part(token, url, hash, 1_000, bytes)).unwrap());
+}
 
 /// Writes one `#[test]` per rule of the file store, as
 /// [`conformance_suite!`](crate::conformance_suite) does for the log.
@@ -47,13 +91,28 @@ fn file(n: u8) -> FileId {
     FileId([n; 32])
 }
 
+/// The bytes of the one part of an upload of `member`: `size` bytes of
+/// `member`. The suite's files are smaller than a part.
+fn bytes(member: u8, size: u64) -> Vec<u8> {
+    vec![member; size as usize]
+}
+
 fn upload(member: u8, size: u64, began_at: u64) -> FileUpload {
     FileUpload {
         member: MemberId([member; 32]),
         size,
-        hashes: vec![[member; 32]; size.div_ceil(8 << 20) as usize],
+        hashes: vec![Sha256::digest(bytes(member, size)).into()],
         began_at,
     }
+}
+
+/// Begins the upload of `id` into `space` by member 1 and puts its part.
+fn uploaded<B: FileBackend>(backend: &B, store: &B::Store, space: SpaceId, id: FileId, size: u64)
+where
+    B::Store: FileStore,
+{
+    block_on(store.begin_file_upload(space, id, upload(1, size, 10), 0)).unwrap();
+    backend.put_part(store, space, id, 0, bytes(1, size));
 }
 
 fn stored(size: u64) -> StoredFile {
@@ -79,7 +138,7 @@ fn charge(limit: Option<u64>) -> Charge {
     }
 }
 
-pub fn an_upload_is_recorded_once_per_file_and_space<B: Backend>(backend: &B)
+pub fn an_upload_is_recorded_once_per_file_and_space<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
@@ -106,12 +165,12 @@ where
     );
 }
 
-pub fn a_commit_records_the_file_ends_its_upload_and_counts_it<B: Backend>(backend: &B)
+pub fn a_commit_records_the_file_ends_its_upload_and_counts_it<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
-    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    uploaded(backend, &store, space(1), file(1), 100);
     let recorded = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
     assert_eq!(recorded.unwrap(), Recorded::Recorded);
     let fresh = backend.connect();
@@ -132,13 +191,13 @@ where
     );
 }
 
-pub fn a_commit_above_the_limit_changes_nothing<B: Backend>(backend: &B)
+pub fn a_commit_above_the_limit_changes_nothing<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
     let commit = |n: u8, size: u64| {
-        block_on(store.begin_file_upload(space(1), file(n), upload(1, size, 10), 0)).unwrap();
+        uploaded(backend, &store, space(1), file(n), size);
         block_on(store.commit_file(space(1), file(n), stored(size), charge(Some(150)))).unwrap()
     };
     assert_eq!(commit(1, 100), Recorded::Recorded);
@@ -158,12 +217,12 @@ where
     assert_eq!(block_on(fresh.space_file_bytes(space(1))).unwrap(), 150);
 }
 
-pub fn a_file_is_recorded_once<B: Backend>(backend: &B)
+pub fn a_file_is_recorded_once<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
-    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    uploaded(backend, &store, space(1), file(1), 100);
     let first = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
     assert_eq!(first.unwrap(), Recorded::Recorded);
     let again = block_on(store.commit_file(space(1), file(1), stored(100), charge(None)));
@@ -171,12 +230,12 @@ where
     assert_eq!(block_on(store.file_usage(IDENTITY)).unwrap(), 100);
 }
 
-pub fn a_copy_records_the_file_in_the_other_space_and_counts_it_there<B: Backend>(backend: &B)
+pub fn a_copy_records_the_file_in_the_other_space_and_counts_it_there<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
-    block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    uploaded(backend, &store, space(1), file(1), 100);
     block_on(store.commit_file(space(1), file(1), stored(100), charge(None))).unwrap();
     let other = Charge {
         identity: [0x50; 32],
@@ -194,7 +253,7 @@ where
     assert_eq!(block_on(fresh.file_usage([0x50; 32])).unwrap(), 100);
     assert_eq!(block_on(fresh.file_usage(IDENTITY)).unwrap(), 100);
     // Above the target identity's limit, the copy changes nothing.
-    block_on(store.begin_file_upload(space(1), file(2), upload(1, 60, 10), 0)).unwrap();
+    uploaded(backend, &store, space(1), file(2), 60);
     block_on(store.commit_file(space(1), file(2), stored(60), charge(None))).unwrap();
     let over = block_on(store.copy_file(space(1), space(2), file(2), stored(60), other));
     assert_eq!(over.unwrap(), Recorded::OverLimit);
@@ -204,13 +263,13 @@ where
     );
 }
 
-pub fn concurrent_commits_do_not_exceed_the_limit<B: Backend>(backend: &B)
+pub fn concurrent_commits_do_not_exceed_the_limit<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
     for n in 1..=4 {
-        block_on(store.begin_file_upload(space(1), file(n), upload(1, 100, 10), 0)).unwrap();
+        uploaded(backend, &store, space(1), file(n), 100);
     }
     let outcomes: Vec<Recorded> = thread::scope(|scope| {
         let racers: Vec<_> = (1..=4u8)
@@ -233,7 +292,7 @@ where
     assert_eq!(block_on(store.file_usage(IDENTITY)).unwrap(), 200);
 }
 
-pub fn uploads_begun_long_ago_are_dropped<B: Backend>(backend: &B)
+pub fn uploads_begun_long_ago_are_dropped<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
@@ -259,13 +318,18 @@ where
     );
 }
 
-pub fn an_upload_is_taken_over_only_from_the_upload_recorded<B: Backend>(backend: &B)
+pub fn an_upload_is_taken_over_only_from_the_upload_recorded<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
     let first = upload(1, 100, 10);
     block_on(store.begin_file_upload(space(1), file(1), first.clone(), 0)).unwrap();
+    backend.put_part(&store, space(1), file(1), 0, bytes(1, 100));
+    assert_eq!(
+        block_on(store.held_parts(space(1), file(1))).unwrap().len(),
+        1
+    );
     let second = upload(2, 100, 20);
     let taken = block_on(store.take_over_file_upload(space(1), file(1), &first, second.clone()));
     assert_eq!(taken.unwrap(), second);

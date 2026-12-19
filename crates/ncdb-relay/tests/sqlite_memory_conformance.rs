@@ -2,8 +2,10 @@
 //! RFC 0007, as on a file: a clone of the store is another handle on the
 //! same database, as another relay process would open a file.
 
-use ncdb_relay::conformance::Backend;
+use ncdb_core::ids::SpaceId;
+use ncdb_relay::conformance::{Backend, FileBackend, put_through_token};
 use ncdb_relay::sqlite::SqliteStore;
+use ncdb_relay::store::FileId;
 
 /// A relay database in memory, gone with its last handle.
 struct Memory(SqliteStore);
@@ -13,6 +15,12 @@ impl Backend for Memory {
 
     fn connect(&self) -> SqliteStore {
         self.0.clone()
+    }
+}
+
+impl FileBackend for Memory {
+    fn put_part(&self, store: &SqliteStore, space: SpaceId, id: FileId, n: u64, bytes: Vec<u8>) {
+        put_through_token(store, space, id, n, bytes);
     }
 }
 
