@@ -1,0 +1,204 @@
+//! The stored files this device holds (RFC 0022, "On a member"; pm,
+//! 2026-12-17, NOC-953).
+//!
+//! The table `stored_files` holds one row per space and file whose sealed
+//! bytes the member's file store holds whole: `space_id`, `file_id`,
+//! `sealed_size`, `committed`, 1 once the relay committed the file or
+//! answered that it holds it, and `last_opened`, when this device last
+//! opened it, in milliseconds since the Unix epoch, `NULL` until then.
+//! `space.files.info` reads the last opening, `db.files.localSize` the
+//! sizes, and the SDK uploads the files the relay has not committed. When
+//! a file was last opened never leaves the device.
+//!
+//! Like `shreds_held`, it lives in the member's SQLite file beside the view
+//! but is no part of it: no fold computes it, so neither folding the log
+//! again nor a rebuild touches it. A database from before the table gains
+//! it, empty, the next time it opens (`CREATE TABLE IF NOT EXISTS`), and a
+//! core that does not know it ignores it, so the view format version stays
+//! as it is.
+
+use rusqlite::{OptionalExtension, params};
+
+use super::{Error, View};
+use crate::ids::SpaceId;
+use crate::sealed_file::FileId;
+use crate::texts;
+
+/// What this device records of one stored file it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredFileRecord {
+    /// The length of its sealed bytes.
+    pub sealed_size: u64,
+    /// Whether the relay committed it, or answered that it holds it.
+    pub committed: bool,
+    /// When this device last opened it, in milliseconds since the Unix
+    /// epoch; `None` until it does.
+    pub last_opened: Option<u64>,
+}
+
+/// `n` as SQLite's integer, or the database is corrupt.
+fn integer(n: u64) -> Result<i64, Error> {
+    i64::try_from(n).map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))
+}
+
+/// SQLite's integer as `u64`, or the database is corrupt.
+fn unsigned(n: i64) -> Result<u64, Error> {
+    u64::try_from(n).map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))
+}
+
+impl View {
+    /// Notes that the member's file store holds the stored file `id` of
+    /// `space` whole, `sealed_size` sealed bytes, not yet committed. A file
+    /// noted before keeps its record. Says whether it wrote a new row.
+    pub fn note_stored_file(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        sealed_size: u64,
+    ) -> Result<bool, Error> {
+        self.note_stored_file_as(space, id, sealed_size, false)
+    }
+
+    /// [`View::note_stored_file`] with whether the relay committed the file,
+    /// written in the same statement as the row. Says whether it wrote a new
+    /// row; a file noted before keeps its record.
+    pub fn note_stored_file_as(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        sealed_size: u64,
+        committed: bool,
+    ) -> Result<bool, Error> {
+        let written = self.conn.execute(
+            "INSERT INTO stored_files (space_id, file_id, sealed_size, committed)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (space_id, file_id) DO NOTHING",
+            params![space.0, id.0, integer(sealed_size)?, committed],
+        )?;
+        Ok(written == 1)
+    }
+
+    /// Notes that the relay committed the stored file, or answered that it
+    /// holds it.
+    pub fn note_stored_file_committed(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE stored_files SET committed = 1 WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+        )?;
+        Ok(())
+    }
+
+    /// Notes that this device opened the stored file at `at`, in
+    /// milliseconds since the Unix epoch.
+    pub fn note_stored_file_opened(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        at: u64,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE stored_files SET last_opened = ?3 WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0, integer(at)?],
+        )?;
+        Ok(())
+    }
+
+    /// The record of the stored file, or `None` when the member's file
+    /// store does not hold it.
+    pub fn stored_file(
+        &self,
+        space: SpaceId,
+        id: FileId,
+    ) -> Result<Option<StoredFileRecord>, Error> {
+        let row: Option<(i64, bool, Option<i64>)> = self
+            .conn
+            .query_row(
+                "SELECT sealed_size, committed, last_opened FROM stored_files
+                 WHERE space_id = ?1 AND file_id = ?2",
+                params![space.0, id.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        row.map(|(size, committed, opened)| {
+            Ok(StoredFileRecord {
+                sealed_size: unsigned(size)?,
+                committed,
+                last_opened: opened.map(unsigned).transpose()?,
+            })
+        })
+        .transpose()
+    }
+
+    /// The stored files the relay has not committed, by space and file id.
+    pub fn uncommitted_stored_files(&self) -> Result<Vec<(SpaceId, FileId)>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT space_id, file_id FROM stored_files WHERE committed = 0
+             ORDER BY space_id, file_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        let mut files = Vec::new();
+        for row in rows {
+            let (space, id) = row?;
+            let space = space
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            let id = id
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            files.push((SpaceId(space), FileId(id)));
+        }
+        Ok(files)
+    }
+
+    /// The sealed bytes of every stored file the member's file store holds
+    /// whole.
+    pub fn stored_files_size(&self) -> Result<u64, Error> {
+        let size: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(sealed_size), 0) FROM stored_files",
+            [],
+            |row| row.get(0),
+        )?;
+        unsigned(size)
+    }
+
+    /// Every stored file this device records, by space and file id, with
+    /// its sealed size: what the member's file store checks against what it
+    /// holds when it opens.
+    pub fn stored_file_records(&self) -> Result<Vec<(SpaceId, FileId, u64)>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT space_id, file_id, sealed_size FROM stored_files ORDER BY space_id, file_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut records = Vec::new();
+        for row in rows {
+            let (space, id, size) = row?;
+            let space = space
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            let id = id
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            records.push((SpaceId(space), FileId(id), unsigned(size)?));
+        }
+        Ok(records)
+    }
+
+    /// Drops the record of a stored file the member's file store does not
+    /// hold whole: its row was written before the file took its name, and
+    /// the app stopped in between.
+    pub fn forget_stored_file(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM stored_files WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+        )?;
+        Ok(())
+    }
+}

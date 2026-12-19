@@ -1,12 +1,16 @@
 # tasks-rust-browser: the Rust SDK from an app's own crate, in a browser
 
-This example checks whether an app's own Rust crate can run NoCentralDB's Rust SDK, `nocentraldb`, in a browser (NOC-879). It is a test bed, not a supported way to build a web app: the SDK for web apps is the TypeScript SDK, `@nocentraldb/sdk`. Whether the Rust SDK becomes a supported browser target is open.
+This example shows an app's own Rust crate running NoCentralDB's Rust SDK, `nocentraldb`, in a browser (NOC-879, NOC-891). An app crate opens its database on OPFS with `OpenOptions::browser`, one tab at a time. For a web app written in TypeScript, or one that runs in several tabs, the SDK is the TypeScript SDK, `@nocentraldb/sdk`.
 
 The crate depends on `nocentraldb` as an app outside this repository would, with no feature, and builds for `wasm32-unknown-unknown` with wasm-bindgen. It runs the task list of [`apps/tasks-rust`](../tasks-rust/README.md), with that app's schema and `model.lock.json`, in a dedicated worker. One browser context opens a database, writes tasks, reads them back through the declared index `byStatus` and syncs with a local relay. A second context pairs with the first through the relay's pairing mailbox and sees the first context's changes.
 
+## Where the database lives
+
+The worker opens the database on OPFS with `OpenOptions::browser("tasks")`, its keys in IndexedDB, so a reload opens the same database and the same device (RFC 0009, "The Rust SDK"; NOC-891). Natively, for the crate's tests, it opens in memory.
+
 ## What it cannot do
 
-The database lives in memory, in the worker. The Rust SDK opens no browser database on OPFS for an app: `OpenOptions` has no option that names one. So a reload starts with an empty database and a new member key, a new device that has to be paired again, and changes the relay had not confirmed are lost with the page.
+It runs in one tab at a time. The Rust SDK has no tab handover: the worker that opens a database holds the SDK's storage on OPFS, which every browser database of the origin shares, and gives it back when its last database is dropped, as the worker's `close` does. Meanwhile a second tab's open fails with `StorageFailed`. A worker cannot ask the browser for persistent storage, and the page does not ask, so the browser may evict the database under storage pressure.
 
 ## What you need
 

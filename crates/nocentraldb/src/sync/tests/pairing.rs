@@ -260,8 +260,9 @@ async fn a_guest_that_pairs_a_device_creates_the_account_space_the_relay_admits(
 async fn a_space_where_another_device_of_the_account_is_an_admin_is_in_neither_list() {
     // The account space's `memberships` records carry each device's role
     // (RFC 0010, "The account space"), so the laptop knows the phone is an
-    // admin of the phone's space although the laptop does not hold it: the
-    // phone adds the new device there, the app asks no one.
+    // admin of the phone's space although the laptop is no member of it:
+    // the phone adds the new device there, the app asks no one. The phone
+    // adds the laptop to its space (NOC-979), so the laptop leaves it.
     let relay = LocalRelay::start().await;
     let laptop = open(LAPTOP, &relay.url()).await;
     now(laptop.spaces().create()).unwrap();
@@ -285,7 +286,11 @@ async fn a_space_where_another_device_of_the_account_is_an_admin_is_in_neither_l
             .any(|record| ncdb_core::ids::SpaceId(record.space) == phones.id().0)
     })
     .await;
-    assert!(now(laptop.spaces().get(phones.id())).is_err());
+    eventually("the laptop reads the phone's space", || {
+        now(laptop.spaces().get(phones.id())).is_ok()
+    })
+    .await;
+    now(now(laptop.spaces().get(phones.id())).unwrap().leave()).unwrap();
 
     let tablet = waiting(&relay.url()).await;
     let paired = now(laptop

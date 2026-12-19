@@ -1,0 +1,6 @@
+{
+  "id": "core.fileDamagedChunk",
+  "kind": "core",
+  "text": "chunk {index} of the sealed file does not open",
+  "when": "The core's reason when a stored file's sealed bytes do not open (sealed_file::open). Not shown to a developer today: the SDK reports the file as damaged. A chunk does not open at its index: a changed byte, another key, a chunk moved or a file cut off."
+}

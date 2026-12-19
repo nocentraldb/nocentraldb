@@ -105,8 +105,14 @@ impl Running {
                 .apply(node, provisional, &past_members, &BTreeSet::new());
             Verdict::Accepted
         };
-        // The rules for the whole set: no accepted shred of its id saw it.
-        if let Some(shred) = walk.shreds.get(&entry.person_key)
+        // The rules for the whole set: no accepted shred of its id saw it,
+        // and it saw every accepted take-back of the set, so a shred that
+        // one takes back does not reject it (NOC-962).
+        let unrestored = walk
+            .shreds
+            .get(&entry.person_key)
+            .and_then(|shreds| shreds.iter().find(|shred| !walk.taken_back.contains(shred)));
+        if let Some(shred) = unrestored
             && verdict == Verdict::Accepted
         {
             verdict = Verdict::Rejected(Rejection::Shredded(*shred));

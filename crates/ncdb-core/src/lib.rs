@@ -52,6 +52,10 @@ pub mod clock;
 pub mod envelope;
 pub mod field;
 pub mod field_op;
+pub mod file_download;
+pub mod file_reference;
+pub mod file_sealer;
+pub mod file_store;
 pub mod fingerprint_words;
 pub mod ids;
 pub mod keys;
@@ -75,6 +79,7 @@ pub mod reference;
 #[cfg(ncdb_rich_text)]
 pub mod rich_text;
 pub mod seal;
+pub mod sealed_file;
 pub mod set;
 /// Every text the core words itself, generated from texts/ (NOC-329).
 // The gate repo:texts compares it byte for byte, so rustfmt leaves it as written.

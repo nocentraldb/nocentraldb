@@ -1,0 +1,6 @@
+# 2026-12-17 · NOC-928 · The invitation drop messages take the directions, keys and fields of RFC 0023's protocol table
+
+- Decided by: pm, 2026-12-17, NOC-928 (Q16 A), under the owner's condition (2026-12-13-NOC-928-an-invitation-never-gives-the-apps-backend-or-the-relay-access-to-a-spaces-content.md)
+- Why: the owner left RFC 0023's details to pm under one condition, that no principle breaks and an invitation never gives the app's backend or a compromised relay access to a space's content; under it pm answered A for Q12 to Q18. None of them lets the relay or the backend see an invitation or a space's content: the delivery stays sealed to the inviting account's mailbox key (Q13), and the relay only stores and forwards ciphertext (Q12, Q14, Q16). The table: `open-drop` 2 req, 3 certificate, 4 mailbox record, 5 drop id, 6 until; `close-drop` 2 req, 3 drop id; `deliver-invitation` 2 req, 3 identity, 4 drop id, 5 sealed; `follow-deliveries` 2 req, 3 certificate, 4 mailbox record; `unfollow-deliveries` 2 req; `invitation-delivered` (relay → member) 3 drop id, 4 member id, 5 delivered at, 6 until, 7 sealed; `drop-closed` (relay → member) 3 drop id, 4 reason.
+- Instead of: another layout (Q16 B).
+- Topics: rfc-0023, rfc-0007, relay, wire-format, invitations

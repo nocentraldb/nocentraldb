@@ -173,7 +173,7 @@ An inline file is a file of at most 256 KiB whose bytes are the value of its fie
 | 5 to 63 | reserved | "must understand" | A member that does not know the key parks the operation, as for an unknown argument ([The arguments of each operation](#the-arguments-of-each-operation)). |
 | 64 and up | reserved | "may ignore" | A member that does not know the key applies the operation as if the key were absent. |
 
-**A value that does not fit,** such as a map without blocks, blocks whose lengths do not add up to the size, a block other than the last that is shorter than 65,536 bytes, or a file above 256 KiB, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
+**A value that does not fit,** such as a map without blocks, blocks whose lengths do not add up to the size, a block other than the last that is shorter than 65,536 bytes, a file above 256 KiB, or a map with a key that is not an unsigned integer from 1 up, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
 
 A personal inline file is a personal value: argument 1 is the sealed value, whose plaintext is the map's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
 
@@ -193,7 +193,7 @@ A stored file is a file of up to 1 GiB whose bytes sit in the space's file store
 | 6 to 63 | reserved | "must understand" | A member that does not know the key parks the operation, as for an unknown argument ([The arguments of each operation](#the-arguments-of-each-operation)). |
 | 64 and up | reserved | "may ignore" | A member that does not know the key applies the operation as if the key were absent. |
 
-**A value that does not fit,** such as a map without a file id, or a file id or file key that is not 32 bytes, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
+**A value that does not fit,** such as a map without a file id, a file id or file key that is not 32 bytes, a size above 1 GiB, 1,073,741,824 bytes, or a map with a key that is not an unsigned integer from 1 up, written by a buggy or hostile member, is applied and kept as written, as every basic value is (NOC-16). It reads as a value outside the field's kind, unset, with the field named in `$raw`.
 
 A personal stored file is a personal value: argument 1 is the sealed value, whose plaintext is the reference's canonical CBOR ([RFC 0003, "Personal value"](0003-keys-and-cryptography.md#personal-value)).
 

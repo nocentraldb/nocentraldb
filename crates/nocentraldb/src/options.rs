@@ -78,10 +78,16 @@ impl OpenOptions {
     /// the admission's text, `ncdb-admit-1:...`, which the backend signed
     /// after it authenticated its user. When the relay refuses a new space
     /// with `not_allowed`, the SDK calls it, presents the answer to the
-    /// relay, and pushes the space again, once; the next refusal calls it
-    /// again. An error, or a text that is no admission, leaves the space
-    /// refused as without the function, and the SDK never logs either. The
-    /// developer handles a string, never a key.
+    /// relay, and pushes the space again, once. When that fails, the space
+    /// stays refused and its genesis's entry in
+    /// [`SpaceStatus::refused`](crate::SpaceStatus) names why:
+    /// `admission_failed` for an error of the function, `admission_invalid`
+    /// for a text that is no admission, `admission_refused` when the relay
+    /// does not take the admission. Nothing else of the space goes up then,
+    /// and on each new connection the SDK pushes the genesis again and calls
+    /// the function again, so a backend that works again or a renewed
+    /// admission admits the space then. The SDK never logs the error or the
+    /// text. The developer handles a string, never a key.
     pub fn admission<F, Fut, E>(mut self, fetch: F) -> OpenOptions
     where
         F: Fn(String) -> Fut + Send + Sync + 'static,
@@ -154,12 +160,27 @@ impl OpenOptions {
         }
     }
 
-    /// Opens the database named `name` on OPFS, in a dedicated worker
-    /// (RFC 0006, "The browser"; NOC-231): crate-internal until the
-    /// browser export names it (NOC-176).
+    /// In a browser, on wasm32: opens the database named `name` on OPFS,
+    /// with its keys in IndexedDB, so a reload opens the same database and
+    /// the same member (RFC 0009, "The Rust SDK"; RFC 0006, "The
+    /// browser"). `name` is 1 to 64 characters of `a`–`z`, `0`–`9`, `-`
+    /// and `_`; another is refused with `InvalidValue`, and so is
+    /// `browser` together with [`path`](OpenOptions::path),
+    /// [`key_file`](OpenOptions::key_file) or
+    /// [`in_memory`](OpenOptions::in_memory). The open runs in a dedicated
+    /// Web Worker; on the page's main thread it fails with `InvalidValue`.
+    /// Without OPFS, as in a private window of Firefox or Safari, it fails
+    /// with `StorageUnavailable`.
+    ///
+    /// One tab at a time: the Rust SDK has no tab handover. The worker that
+    /// opens a database holds the SDK's storage on OPFS, which every
+    /// browser database of the origin shares, and gives it back when the
+    /// last `Db` handle of its last browser database is dropped; an open
+    /// or a delete in another tab of the origin meanwhile fails with
+    /// `StorageFailed`. A worker cannot ask for persistent storage, so the
+    /// app's page asks with `navigator.storage.persist()`.
     #[cfg(target_arch = "wasm32")]
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn browser(mut self, name: &str) -> OpenOptions {
+    pub fn browser(mut self, name: &str) -> OpenOptions {
         self.browser = Some(name.to_owned());
         self
     }

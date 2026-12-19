@@ -1,0 +1,6 @@
+{
+  "id": "core.fileWorkOver",
+  "kind": "core",
+  "text": "this add or download of a stored file ended at an earlier error",
+  "when": "The core's reason when an add or a download of the member's file store is called again after it met an error (file_store::StoreAdd, file_store::StoreDownload). Not shown to a developer today: the SDK starts a new add, or a new download from resume_from."
+}

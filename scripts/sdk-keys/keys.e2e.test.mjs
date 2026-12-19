@@ -9,6 +9,12 @@
 // by build.mjs; wasm-bindgen-test-runner serves the IndexedDB tests, which
 // the gates skip in Node, which has no IndexedDB, and Chromium runs them.
 //
+// NOC-993: the pairing test (crates/nocentraldb/src/browser/pairing_tests.rs)
+// pairs a database in the worker with a native Rust device, the example
+// browser_peer (scripts/sdk-browser/peer.mjs), which this test starts on the
+// relay, allowed to create spaces, and drives one command per POST to
+// PEER_URL, from the worker's origin.
+//
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-keys` and the workflow browser-view.yml run it, the workflow in
 // Playwright's image on tests built before (SDK_KEYS_PREBUILT=1). A
@@ -18,12 +24,22 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
-import { buildTests, prebuilt, RELAY, RELAY_URL, RUNNER } from "./build.mjs";
+import { buildPeer, prebuiltPeer, startPeer } from "../sdk-browser/peer.mjs";
+import {
+  buildTests,
+  LOCK,
+  PEER_URL,
+  prebuilt,
+  RELAY,
+  RELAY_URL,
+  RUNNER,
+} from "./build.mjs";
 
 /**
  * The SDK's browser tests: the keys in IndexedDB (keys::browser::tests) and
@@ -36,6 +52,8 @@ let runner;
 let relay;
 let relayDir;
 let url;
+let peer;
+let peerServer;
 
 /**
  * The public key, in hex, of the account whose members may create spaces
@@ -51,8 +69,11 @@ const accountKey = () => {
   return spki.subarray(-32).toString("hex");
 };
 
-/** Starts the local relay server at RELAY_URL and waits until it listens. */
-const startRelay = async () => {
+/**
+ * Starts the local relay server at RELAY_URL, allowing ACCOUNT's members
+ * and those of the invitations `invitations`, and waits until it listens.
+ */
+const startRelay = async (invitations) => {
   relayDir = mkdtempSync(join(tmpdir(), "sdk-keys-relay-"));
   const listen = new URL(RELAY_URL).host;
   relay = spawn(
@@ -64,6 +85,7 @@ const startRelay = async () => {
       listen,
       "--allow-account",
       accountKey(),
+      ...invitations.flatMap((text) => ["--allow-invitation", text]),
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
@@ -90,9 +112,43 @@ const freePort = () =>
     });
   });
 
+/**
+ * Serves the native device at PEER_URL: each POST's body is one command,
+ * answered 200 with the text after `ok`, or 500 with the error.
+ */
+const servePeer = async () => {
+  peerServer = createHttpServer((request, response) => {
+    let command = "";
+    request.on("data", (chunk) => {
+      command += chunk;
+    });
+    request.on("end", async () => {
+      response.setHeader("Access-Control-Allow-Origin", "*");
+      try {
+        const answer = await peer.ask(command);
+        response.writeHead(200).end(answer);
+      } catch (error) {
+        response.writeHead(500).end(String(error));
+      }
+    });
+  });
+  const { hostname, port } = new URL(PEER_URL);
+  await new Promise((resolve) =>
+    peerServer.listen(Number(port), hostname, resolve),
+  );
+};
+
 before(async () => {
-  const wasm = prebuilt() ?? buildTests();
-  await startRelay();
+  let wasm = prebuilt();
+  if (wasm) prebuiltPeer();
+  else {
+    wasm = buildTests();
+    buildPeer();
+  }
+  peer = await startPeer(LOCK, RELAY_URL);
+  await startRelay([peer.invitation]);
+  await peer.ask("resume");
+  await servePeer();
   const port = await freePort();
   url = `http://127.0.0.1:${port}`;
   runner = spawn(RUNNER, [wasm, FILTER, "--include-ignored"], {
@@ -118,6 +174,8 @@ before(async () => {
 
 after(() => {
   runner?.kill();
+  peer?.stop();
+  peerServer?.close();
   relay?.kill();
   if (relayDir) rmSync(relayDir, { recursive: true, force: true });
 });
@@ -153,6 +211,12 @@ test("the SDK's browser tests pass in a dedicated worker in Chromium", async () 
         output,
       );
     }
+    // So does the pairing test, which needs the native device too.
+    assert.match(
+      output,
+      /browser::tests::pairing::opfs_a_database_waits_for_pairing_and_a_native_device_pairs_it_through_the_relay \.\.\. ok/,
+      output,
+    );
   } finally {
     await browser.close();
   }

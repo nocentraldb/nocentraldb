@@ -8,6 +8,8 @@
 //! `space.erasures().take_back` ([`take_back`]), and a shred only for
 //! `Db::erase` ([`shred`], NOC-325).
 
+use std::collections::BTreeSet;
+
 use ncdb_core::ids::{ChangeId, SpaceId};
 use ncdb_core::membership::{Entry, ErasureDecision, Role, ShredEntry, SignOff};
 
@@ -16,6 +18,7 @@ use crate::error::Error;
 use crate::space::{not_stopped, writable};
 
 use super::change::write;
+use super::rotate::{Wrap, rewrap};
 
 /// The provisional shreds of `state`'s space that this member may
 /// finalize, with when this device first held each: it is an admin of the
@@ -93,7 +96,9 @@ pub(crate) const TAKEN_BACK: crate::members::Notice = crate::members::Notice {
 
 /// Takes back the provisional erasure `shred` of `space` (RFC 0008, "A
 /// provisional erasure in a space with one account"; Carsten, 2026-11-15,
-/// on NOC-326, Q7 a): writes the erasure decision whose key 9 is false.
+/// on NOC-326, Q7 a): writes the erasure decision whose key 9 is false,
+/// and, when the member holds the person key and no record wraps it under
+/// the current generation, a re-wrap under it after the decision.
 /// A shred that is not a provisional one still pending is refused with
 /// `InvalidValue`; a member that is not an admin of the performer's
 /// account with `NotAllowed`. Nothing is written when a call is refused.
@@ -107,32 +112,58 @@ pub(crate) fn take_back(
     not_stopped(inner, id)?;
     let resolved = inner.spaces[&space].checks.resolved();
     let me = inner.member.key().id();
-    let pending = resolved.person_keys().map(|(_, key)| key).find(|key| {
+    let pending = resolved.person_keys().find(|(_, key)| {
         key.shred == Some(shred)
             && key.provisional
             && key.taken_back.is_none()
             && key.finalized.is_none()
     });
-    let Some(performer) = pending.map(|key| key.performer) else {
+    let Some((person_key, pending)) = pending else {
         return Err(Error::new(
             crate::error::ErrorCode::InvalidValue,
             crate::texts::error::TAKE_BACK_NOT_PENDING,
         ));
     };
+    let commitment = pending.commitment;
+    let current = resolved.current_generation();
     let may = resolved.role(me) == Some(Role::Admin)
-        && performer.is_some_and(|performer| resolved.same_account(me, performer));
+        && pending
+            .performer
+            .is_some_and(|performer| resolved.same_account(me, performer));
     if !may {
         return Err(Error::new(
             crate::error::ErrorCode::NotAllowed,
             crate::texts::error::TAKE_BACK_NOT_ALLOWED,
         ));
     }
-    write(inner, space, me, |batch, _, key, _| {
+    let wrapped_now = pending
+        .records
+        .iter()
+        .any(|(generation, _)| Some(*generation) == current);
+    write(inner, space, me, |batch, state, key, _| {
         let entry = Entry::ErasureDecision(ErasureDecision {
             shred,
             finalize: false,
         });
-        batch.write(key, entry, None);
+        let decision = batch.write(key, entry, None);
+        // The person is no longer erased, so the key is re-wrapped under
+        // the current generation, after the take-back, which a rotation in
+        // the 7 days left it out of (NOC-962).
+        let held = state.person_keys.get(&person_key);
+        let space_key = state.checks.space_key(batch.generation);
+        if let (Some(held), Some(space_key), Some(commitment)) = (held, space_key, commitment)
+            && !wrapped_now
+        {
+            let wrap = Wrap {
+                space,
+                generation: batch.generation,
+                space_key,
+                person_key,
+                commitment,
+                held,
+            };
+            rewrap(batch, key, wrap, Some(BTreeSet::from([decision])));
+        }
     })?;
     Ok(TAKEN_BACK)
 }

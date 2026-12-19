@@ -1,0 +1,6 @@
+{
+  "id": "core.fileHere",
+  "kind": "core",
+  "text": "this device holds the stored file whole already",
+  "when": "The core's reason when a download into the member's file store is asked for a file the store already holds whole (file_store::FileStore::download). Not shown to a developer today: the SDK reads the file's state first."
+}

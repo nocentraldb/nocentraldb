@@ -56,11 +56,17 @@ export const FORMAT_FILES = [
   // The change id, a hash over the frame version and the header's bytes.
   "crates/ncdb-core/src/ids.rs",
   // The key envelope, the sealed change and its padding, the person-key
-  // record's wrapped bytes, the sealed personal value, the recovery code.
+  // record's wrapped bytes, the sealed personal value, the sealed file of a
+  // stored file and its file id, the stored file's reference with its file
+  // key, the recovery code.
   "crates/ncdb-core/src/envelope.rs",
   "crates/ncdb-core/src/seal.rs",
   "crates/ncdb-core/src/membership/person_key_wrap.rs",
   "crates/ncdb-core/src/personal.rs",
+  "crates/ncdb-core/src/sealed_file.rs",
+  "crates/ncdb-core/src/file_reference.rs",
+  // Where a member keeps its stored files, beside the database.
+  "crates/ncdb-core/src/file_store/layout.rs",
   "crates/ncdb-core/src/recovery.rs",
   "crates/ncdb-core/src/recovery/bip39-english.txt",
   // A fingerprint shown as words, which two devices show and compare.
@@ -107,6 +113,7 @@ export const LINE_RULES = [
       "crates/ncdb-core/src/view/person_key_records.rs",
       "crates/ncdb-core/src/view/rich_text_lease.rs",
       "crates/ncdb-core/src/view/shreds_held.rs",
+      "crates/ncdb-core/src/view/stored_files.rs",
     ],
   },
   {
@@ -116,18 +123,40 @@ export const LINE_RULES = [
   },
 ];
 
-/** Whether any change to `path` is a format change. */
-export const matches = (path) =>
-  FORMAT_FILES.some((entry) =>
+/** Whether any change to `path` is a format change under `entries`. */
+export const matches = (path, entries = FORMAT_FILES) =>
+  entries.some((entry) =>
     entry.endsWith("/") ? path.startsWith(entry) : path === entry,
   );
+
+/** This list's own path, as a pull request's diff names it. */
+export const LIST_PATH = "scripts/lib/format-files.mjs";
+
+/** An added line of the list that holds one quoted path, as its entries do. */
+const ENTRY = /^\s*"([^"\s]+)",?\s*$/;
+
+/**
+ * The entries a pull request adds to this list (NOC-959), read from the
+ * added lines of its diff as text: the format-label workflow runs main's
+ * copy of this file and never the pull request's. Every added entry counts
+ * as one of FORMAT_FILES, even one the pull request adds to LINE_RULES:
+ * listing too much costs only a label. A removed entry is ignored, so a
+ * pull request can only add to main's list, never drop a file from it.
+ */
+export const addedEntries = (files) =>
+  files
+    .filter((f) => f.path === LIST_PATH)
+    .flatMap((f) => f.added)
+    .map((line) => ENTRY.exec(line)?.[1])
+    .filter((entry) => entry !== undefined);
 
 /** The rules that look at the changed lines of `path`. */
 const rulesFor = (path) => LINE_RULES.filter((r) => r.paths.includes(path));
 
 /**
  * The files of a unified diff (`git diff --no-renames`), each with its
- * changed lines, added and removed alike. A deleted file is named by its old
+ * changed lines, added and removed alike, and its added lines alone in
+ * `added`. A deleted file is named by its old
  * path, every other by its new one.
  */
 export function parseDiff(text) {
@@ -141,7 +170,11 @@ export function parseDiff(text) {
       // Without renames both sides name one path: `a/<path> b/<path>`.
       const both = line.slice("diff --git ".length);
       const half = both.slice(2, (both.length - 1) / 2);
-      file = { path: both === `a/${half} b/${half}` ? half : null, lines: [] };
+      file = {
+        path: both === `a/${half} b/${half}` ? half : null,
+        lines: [],
+        added: [],
+      };
       files.push(file);
       header = true;
     } else if (!file) {
@@ -156,6 +189,7 @@ export function parseDiff(text) {
       file.path !== null
     ) {
       file.lines.push(line.slice(1));
+      if (line.startsWith("+")) file.added.push(line.slice(1));
     }
   }
   return files.filter((f) => f.path !== null);
@@ -163,9 +197,15 @@ export function parseDiff(text) {
 
 /** The format changes of a unified diff, as `{ path, why }`. */
 export function formatChanges(diff) {
-  const out = [];
-  for (const { path, lines } of parseDiff(diff)) {
-    if (matches(path)) {
+  const files = parseDiff(diff);
+  const added = addedEntries(files);
+  const entries = [...FORMAT_FILES, ...added];
+  const out = added.map((entry) => ({
+    path: LIST_PATH,
+    why: `adds ${entry} to the format list`,
+  }));
+  for (const { path, lines } of files) {
+    if (matches(path, entries)) {
       out.push({ path, why: "a file that defines a format" });
       continue;
     }

@@ -1,0 +1,6 @@
+{
+  "id": "core.fileAddLength",
+  "kind": "core",
+  "text": "a stored file being added got more or fewer bytes than its size",
+  "when": "The core's reason when a file added to the member's file store (file_store::StoreAdd) gets more bytes than the size it was begun with, or ends with fewer. Not shown to a developer today: the SDK gives the size of the bytes or reader it adds."
+}

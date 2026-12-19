@@ -79,6 +79,11 @@ pub(crate) fn view_plan(index: impl std::fmt::Display) -> String {
     format!("a query of index {index} does not run through it")
 }
 
+/// `unreadableStoredFile`: In core.viewCorrupt, as `what`, when the database
+/// holds a stored file's sealed size or last opening out of range.
+pub(crate) const UNREADABLE_STORED_FILE: &str =
+    "stored file record";
+
 /// `viewSqlite`: After error.viewFailed's colon (storageFailed), from any call
 /// that reads the view: SQLite fails (storageFull when the disk or the quota is
 /// full); `error` is SQLite's reason.

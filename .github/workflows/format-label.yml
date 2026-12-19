@@ -13,6 +13,10 @@
 #
 # - checks out the base commit only, never the pull request's code, and runs
 #   only the base's scripts/check-format-files.mjs, with node and no install;
+#   it reads the format list from the base, and adds to it each entry the
+#   pull request's diff adds to scripts/lib/format-files.mjs, read as text,
+#   so a pull request that adds a format file and its entry gets the label,
+#   and one that removes an entry still counts the file (NOC-959);
 # - reads the pull request's diff as text through the API, and refuses one
 #   over 10 MiB instead of reading it (the label is then set by hand);
 # - uses no secret but the workflow's token, and may write pull requests

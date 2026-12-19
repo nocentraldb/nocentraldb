@@ -100,8 +100,8 @@ pub struct SpaceStatus {
     /// such a record.
     pub bad_person_key_records: Vec<Fingerprint>,
     /// How many person keys the space's log announces that this member
-    /// does not hold and that no shred destroyed (RFC 0009, "How a
-    /// personal field reads"; NOC-547). Every personal value sealed under
+    /// does not hold and that no shred destroyed or erases (RFC 0009, "How
+    /// a personal field reads"; NOC-547; NOC-962). Every personal value sealed under
     /// one of them reads as unset until the member holds its key: a key
     /// another member drew and whose record this member has not fetched
     /// yet, or one this device lost, as a device without a relay did
@@ -109,10 +109,11 @@ pub struct SpaceStatus {
     /// when every personal value of the space can be read.
     pub missing_person_keys: u32,
     /// The erasures of the space that are still provisional, in change id
-    /// order: in a space whose members all belong to one account, the
-    /// performer's own account signed the shred off, and no finalize or
+    /// order: in a space where every member that may write belongs to one
+    /// account, the performer's own account signed the shred off, and no finalize or
     /// take-back is accepted yet (RFC 0008, "A provisional erasure in a
-    /// space with one account"; Carsten, 2026-11-11, NOC-230). Every device
+    /// space with one account"; Carsten, 2026-11-11, NOC-230; Carsten,
+    /// 2026-12-13, NOC-958). Every device
     /// of the account sees them, and an app must show them.
     pub provisional_erasures: Vec<ProvisionalErasure>,
     /// Whether this member is the space's only member. Recovery restores
@@ -150,7 +151,12 @@ pub struct Refused {
     /// The change the relay refused.
     pub change: ChangeId,
     /// The relay's code: one RFC 0007 lists, or `unknown_error` for any
-    /// other text (NOC-188), never the relay's own text.
+    /// other text (NOC-188), never the relay's own text. A genesis the
+    /// relay refused with `not_allowed` whose admission failed shows why
+    /// instead (RFC 0015, "In the SDK"; NOC-984): `admission_failed` when
+    /// the app's admission function failed, `admission_invalid` when its
+    /// text is no admission, `admission_refused` when the relay did not
+    /// take the admission.
     pub code: String,
 }
 
@@ -240,7 +246,7 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
             log.refused_by(me)
                 .map(|(change, refusal)| Refused {
                     change: ChangeId(change),
-                    code: crate::sync::mapped_code(&refusal.0),
+                    code: crate::sync::refusal_code(&refusal.0),
                 })
                 .collect()
         })
@@ -288,7 +294,9 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
         .collect();
     let missing = resolved
         .person_keys()
-        .filter(|(id, key)| !key.destroyed() && !state.person_keys.contains_key(id))
+        .filter(|(id, key)| {
+            !key.destroyed() && !key.erased() && !state.person_keys.contains_key(id)
+        })
         .count();
     status.missing_person_keys = u32::try_from(missing).unwrap_or(u32::MAX);
     let now = crate::clock::now_millis();
