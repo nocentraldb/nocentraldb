@@ -23,8 +23,12 @@ aws-sdk-s3 = { version = "=1.159.0", default-features = false, features = ["rt-t
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "time"] }
 # A new relay epoch: 16 bytes from the platform's secure generator.
 getrandom = { version = "=0.4.3", default-features = false }
+# S3 gives a part's SHA-256 checksum in base64 (ListParts), and takes it so.
+base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# The tests put a stored file's parts under their SHA-256, as a member does.
+sha2 = { version = "=0.11.1", default-features = false }
 # The AWS SDK for Rust: its configuration reads the emulator's endpoint,
 # credentials file and region from the environment.
 aws-config = { version = "=1.13.2", default-features = false, features = ["rt-tokio", "default-https-client", "credentials-process"] }
