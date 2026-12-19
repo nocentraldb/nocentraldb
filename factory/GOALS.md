@@ -1,14 +1,39 @@
 # GOALS.md — what the factory works towards
 
-This file lists every goal the owner set for this factory. For each goal it gives what the goal is, when it was set, the decision it comes from, and when it counts as reached. It holds no status and no assessment: those go in pm's daily note, whose first section is a table over these goals (`factory/roles/pm.md`, "The daily note").
+This file lists every goal the owner set for this factory. For each goal it gives what the goal is, when it was set, the decision it comes from, and when it counts as reached. It holds no status and no assessment beyond whether a goal is reached: those go in pm's daily note, whose first section is a table over these goals (`factory/roles/pm.md`, "The daily note").
 
 Only the owner sets, changes or drops a goal. pm adds one here only from a recorded owner decision, and asks the owner in a needs-owner ticket when a goal is unclear.
 
 The consumers are NexusFlow's own products, as GENESIS names them (owner, 2026-12-02, NOC-756). nexflow.it is the first consumer: the app whose launch comes first. nexus-flow is the second, a tool through which agents coordinate work. manufakt.io is the third, an app built on nexus-flow.
 
-## The top goal now (2026-12-14)
+## Dated goals (2026-12-19)
 
-Above every other goal for now: the repository watch-bundestag becomes the test environment of the new chain, checked by the morning of 2026-12-15 at the latest. Its workspace migrates to the new nexus-flow version and syncs through manufakt.io's staging chain. A Claude Code cloud environment syncs against that relay, and the factory of nexus-flow builds the app watch-bundestag with it. Requests from the manufakt.io and nexus-flow pm sessions that serve this goal come first. Every owner card names the goal it serves, this one above all.
+The seven goals below carry no dates of their own; the consumers set the dates (owner, 2026-12-02, NOC-756). The dates the owner has set so far are these. The consumers' own milestones, which the factory serves, are in the next section.
+
+- **Originals of stored files on every device** (NoCentralDB, serving nexflow.it's milestone Z10): by 2027-01-08. Reached when the original of a stored file, not only its preview, reaches every device of the account: the core (NOC-851), the relay (NOC-852) and the SDKs. Set by the owner on 2026-12-17, in chat with pm: "Ja, und wir wollen, dass das bis 8.1.2027 geliefert ist".
+- **G3, agents can be used in nexflow.it:** by 2027-01-08. Set by the owner on 2026-12-19, in a comment on pm's daily note: "Bitte auf den 8.1.27 legen".
+
+## The consumers' milestones the factory serves (2026-12-19)
+
+The consumers set these goals in their own repositories, and each one's GOALS.md holds the binding wording. This list repeats only the name, the product and the date, as the coordinator's board showed them on 2026-12-19, so that pm can name on every owner card the goal a ticket serves. The list is ordered by date.
+
+| Date | Goal | Product |
+|---|---|---|
+| 2026-12-22 | G4, setting up sync in one guided flow (`nxs sync`) | nexus-flow, with manufakt.io's connect page |
+| 2026-12-22 | G2, manufakt.io on nexus-flow's second version | manufakt.io |
+| 2026-12-30 | Z3, meetings in the desktop app | nexflow.it |
+| 2026-12-31 | G5, more devices join the account | manufakt.io (nexus-flow G6) |
+| 2026-12-31 | G7, app-foundations removed | manufakt.io |
+| 2027-01-03 | G2, the factory runs fully on nxs | nexus-flow |
+| 2027-01-04 | G3, manufakt.io shows what nexus-flow's second version can do | manufakt.io |
+| 2027-01-14 | G5, short-lived access for coders only through their pm | nexus-flow |
+| 2027-01-18 | G1, the NoCentralDB relay for every space, in production with alarms and backup | manufakt.io |
+| 2027-01-20 | G4, the factory runs on nexus-flow instead of its tracker | manufakt.io |
+| 2027-03-31 | G6, public boards | manufakt.io (nexus-flow G7) |
+
+## Reached: the watch-bundestag chain (2026-12-14)
+
+This was the goal above every other from 2026-12-14 until it was reached. The repository watch-bundestag becomes the test environment of the new chain, checked by the morning of 2026-12-15 at the latest. Its workspace migrates to the new nexus-flow version and syncs through manufakt.io's staging chain. A Claude Code cloud environment syncs against that relay, and the factory of nexus-flow builds the app watch-bundestag with it. Requests from the manufakt.io and nexus-flow pm sessions that serve this goal come first. Every owner card names the goal it serves, this one above all.
 
 - **Set:** 2026-12-14, by the owner.
 - **Decision:** [`2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md`](decisions/2026-12-14-no-ticket-the-top-goal-is-the-watch-bundestag-chain-on-the-new-nexus-flow.md)
