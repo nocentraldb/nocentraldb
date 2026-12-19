@@ -435,6 +435,14 @@ impl RelayStore for AwsStore {
         self.run(move |aws| async move { keys::person_keys(&aws, space).await })
     }
 
+    fn person_key_spaces(
+        &self,
+        after: Option<SpaceId>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<SpaceId>, StoreError>> + Send {
+        self.run(move |aws| async move { keys::person_key_spaces(&aws, after, limit).await })
+    }
+
     fn person_keys_of(
         &self,
         space: SpaceId,

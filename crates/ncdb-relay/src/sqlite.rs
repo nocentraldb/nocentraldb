@@ -514,6 +514,32 @@ impl RelayStore for SqliteStore {
         Ok(records)
     }
 
+    async fn person_key_spaces(
+        &self,
+        after: Option<SpaceId>,
+        limit: u32,
+    ) -> Result<Vec<SpaceId>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection
+            .prepare(
+                "SELECT DISTINCT space FROM person_keys WHERE space > ?1
+                 ORDER BY space LIMIT ?2",
+            )
+            .map_err(failed("person-key spaces"))?;
+        // Every space id is 16 bytes, so an empty blob sorts before all.
+        let after = after.map_or(Vec::new(), |space| space.0.to_vec());
+        let rows = statement
+            .query_map(rusqlite::params![after, limit], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .map_err(failed("person-key spaces"))?;
+        let mut spaces = Vec::new();
+        for row in rows {
+            spaces.push(SpaceId(array(row.map_err(failed("person-key spaces"))?)?));
+        }
+        Ok(spaces)
+    }
+
     async fn person_keys_of(
         &self,
         space: SpaceId,
