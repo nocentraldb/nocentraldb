@@ -10,7 +10,7 @@ import { NcError } from "./error.ts";
 import * as texts from "./texts.ts";
 
 /** The list's 512 lines, each ending in a newline: the 256 two-syllable words for the bytes 0x00 to 0xff, then the 256 three-syllable words, written with the list's own capitals. */
-export const PGP_WORD_LIST = `aardvark
+export const PGP_WORD_LIST: string = `aardvark
 absurd
 accrue
 acme

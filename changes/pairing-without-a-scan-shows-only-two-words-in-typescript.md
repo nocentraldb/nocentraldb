@@ -18,7 +18,7 @@ const { words } = await request.challenged;
 const { added } = await chosen.accept([first, second]);
 ```
 
-A wrong word rejects with `invalidValue`, naming the first or the second word; the third pair of words that does not match declines the request with `pairingDeclined`.
+A wrong word rejects with `invalidValue`, naming the first or the second word; the third pair of words that does not match declines the request with `pairingDeclined`. `nc.fingerprintWordList(position)` gives the 256 words that may stand at a position, synchronously, for autocompletion.
 
 ## Migration
 `fingerprint` and `fingerprintWords` are removed from `PairingRequest` and from the requests of `db.account.pairingRequests()`: show the words of `request.challenged` on the new device, and none on the account's device. `challenge()` now returns a promise and draws the positions itself; await it before `accept`, which rejects with `notAllowed` until it resolved, and pass the two words in the order the new device shows them instead of looking them up by position.

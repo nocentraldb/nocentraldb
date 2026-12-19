@@ -9,8 +9,10 @@ export interface PairingAnswer {
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
 export interface PairingRequest {
-    readonly fingerprint: string;
-    readonly fingerprintWords: readonly string[];
+    readonly challenged: Promise<{
+        readonly positions: readonly [number, number];
+        readonly words: readonly [string, string];
+    }>;
     readonly until: Date;
     readonly completed: Promise<{
         readonly notices: readonly import("./members.ts").Notice[];
@@ -27,11 +29,9 @@ export interface PairingWait {
 export interface IncomingPairing {
     readonly kind: "device" | "agent";
     readonly memberId: string;
-    readonly fingerprint: string;
-    readonly fingerprintWords: readonly string[];
     readonly postedAt: Date;
     readonly until: Date;
-    challenge(): readonly [number, number];
+    challenge(): Promise<readonly [number, number]>;
     accept(answers: readonly [string, string]): Promise<{
         readonly added: readonly {
             readonly space: string;
@@ -462,6 +462,9 @@ export declare class NcError extends Error {
     readonly fingerprint?: string;
     constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string);
 }
+// file: fingerprintWordList.d.ts
+export declare const PGP_WORD_LIST: string;
+export declare const fingerprintWordList: (position: number) => readonly string[];
 // file: index.d.ts
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
@@ -732,6 +735,7 @@ export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
+export { fingerprintWordList } from "./fingerprintWordList.ts";
 export { invitation } from "./members.ts";
 export { verifyAccountSignature } from "./signature.ts";
 // file: readonly.d.ts
