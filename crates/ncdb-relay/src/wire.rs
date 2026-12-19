@@ -8,7 +8,11 @@
 
 use std::collections::BTreeMap;
 
+mod file;
 mod pairing;
+pub use file::{
+    FileRequest, Part, file_commit, file_copy, file_fetch, file_upload_parts, file_upload_stored,
+};
 pub use pairing::{
     Closed, PairingRequest, mailbox, pairing_answer, pairing_challenge, pairing_closed,
     pairing_posted, pairing_request,
@@ -147,6 +151,8 @@ pub enum Request {
     /// A request of an account's pairing mailbox (RFC 0019, "In the
     /// protocol").
     Pairing(PairingRequest),
+    /// A request of stored files (RFC 0007, "Stored files").
+    File(FileRequest),
 }
 
 impl Request {
@@ -165,6 +171,7 @@ impl Request {
             | Request::Admit { req, .. }
             | Request::Ping { req } => Some(*req),
             Request::Pairing(request) => Some(request.req()),
+            Request::File(request) => Some(request.req()),
         }
     }
 }
@@ -322,6 +329,7 @@ fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<Request> {
             admission: fields.bytes(3)?,
         }),
         "ping" => Some(Request::Ping { req: req? }),
+        _ if kind.starts_with("file-") => file::read(kind, req, fields).map(Request::File),
         _ => pairing::read(kind, req, fields).map(Request::Pairing),
     }
 }

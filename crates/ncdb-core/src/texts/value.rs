@@ -33,12 +33,33 @@ pub(crate) fn plugin_namespace_twice(namespace: impl std::fmt::Display) -> Strin
 pub(crate) const ANCHOR_LEASE_MISMATCH: &str =
     "the lease is for another object";
 
+/// `fileAddLength`: The core's reason when a file added to the member's file
+/// store (file_store::StoreAdd) gets more bytes than the size it was begun
+/// with, or ends with fewer. Not shown to a developer today: the SDK gives the
+/// size of the bytes or reader it adds.
+pub(crate) const FILE_ADD_LENGTH: &str =
+    "a stored file being added got more or fewer bytes than its size";
+
+/// `fileHere`: The core's reason when a download into the member's file store
+/// is asked for a file the store already holds whole
+/// (file_store::FileStore::download). Not shown to a developer today: the SDK
+/// reads the file's state first.
+pub(crate) const FILE_HERE: &str =
+    "this device holds the stored file whole already";
+
 /// `pluginNamespaceReserved`: The whole error of opening with plugins
 /// (OpenOptions::plugin; invalidValue), when a plugin names the built-in types'
 /// namespace. Rust only: TypeScript's nc.open takes no plugins.
 pub(crate) fn plugin_namespace_reserved(namespace: impl std::fmt::Display) -> String {
     format!("a plugin names the namespace {namespace}, which is reserved for the built-in types")
 }
+
+/// `fileWorkOver`: The core's reason when an add or a download of the member's
+/// file store is called again after it met an error (file_store::StoreAdd,
+/// file_store::StoreDownload). Not shown to a developer today: the SDK starts a
+/// new add, or a new download from resume_from.
+pub(crate) const FILE_WORK_OVER: &str =
+    "this add or download of a stored file ended at an earlier error";
 
 /// `anchorVersionUnknown`: When the cache of read versions no longer holds the
 /// version an edit names. An agent's anchored rich-text edit (RFC 0013, step
@@ -53,6 +74,13 @@ pub(crate) const ANCHOR_VERSION_UNKNOWN: &str =
 /// and suite's.
 pub(crate) const FILE_DAMAGED_HEADER: &str =
     "the sealed file's header is not format 1 of suite 1";
+
+/// `fileDownloadIncomplete`: The core's reason when a download into the
+/// member's file store is finished before every sealed byte arrived
+/// (file_store::StoreDownload::finish). Not shown to a developer today: the SDK
+/// resumes the download from the bytes it holds.
+pub(crate) const FILE_DOWNLOAD_INCOMPLETE: &str =
+    "the download of the stored file has not received every sealed byte";
 
 /// `fileDamagedSize`: The core's reason when a stored file's sealed bytes do
 /// not open (sealed_file::open). Not shown to a developer today: the SDK
@@ -69,11 +97,25 @@ pub(crate) fn file_damaged_chunk(index: impl std::fmt::Display) -> String {
     format!("chunk {index} of the sealed file does not open")
 }
 
+/// `fileSealLength`: The core's reason when a stored file sealed as it is read
+/// (file_sealer::Sealer) gets more bytes than the size it was given, or ends
+/// with fewer. Not shown to a developer today: the SDK gives the size of the
+/// bytes or Blob it reads.
+pub(crate) const FILE_SEAL_LENGTH: &str =
+    "a stored file's bytes do not match the size given to seal it";
+
 /// `valueOutsideSchema`: The core's reason when a value does not fit its
 /// field's kind. Not shown to a developer today: the SDK replaces it with
 /// error.valueDoesNotFit.
 pub(crate) const VALUE_OUTSIDE_SCHEMA: &str =
     "the value is outside the field's schema";
+
+/// `fileNotLocal`: The core's reason when it is asked to open or upload a
+/// stored file its file store does not hold whole (file_store::FileStore). Not
+/// shown to a developer today: the SDK reads the file's state first and loads
+/// it.
+pub(crate) const FILE_NOT_LOCAL: &str =
+    "this device does not hold the stored file";
 
 /// `anchorLeaseBehind`: When the version an edit names holds fewer of the
 /// lease's items than the lease wrote. An agent's anchored rich-text edit (RFC
@@ -103,6 +145,12 @@ pub(crate) const FILE_DAMAGED_ID: &str =
 pub(crate) fn anchor_invalid_value(edit: impl std::fmt::Display) -> String {
     format!("edit {edit}: an ncdb: link is not a mention")
 }
+
+/// `fileRunning`: The core's reason when a second download of a stored file is
+/// asked for while the first runs (file_store::FileStore::download). Not shown
+/// to a developer today: the SDK runs one download per file.
+pub(crate) const FILE_RUNNING: &str =
+    "a download of this stored file is already running";
 
 /// `anchorAmbiguous`: When edit {edit}'s quote occurs more than once in the
 /// version read. An agent's anchored rich-text edit (RFC 0013, step 5), behind

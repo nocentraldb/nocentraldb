@@ -1,4 +1,5 @@
-//! The SQLite backend passes the one backend test suite of RFC 0007.
+//! The SQLite backend passes the one backend test suite of RFC 0007, with
+//! the rules of large changes, the pairing mailbox and the file stores.
 
 use std::path::PathBuf;
 
@@ -36,3 +37,4 @@ fn fresh() -> Sqlite {
 ncdb_relay::conformance_suite!(fresh);
 ncdb_relay::token_urls_conformance_suite!(fresh);
 ncdb_relay::pairing_conformance_suite!(fresh);
+ncdb_relay::file_conformance_suite!(fresh);
