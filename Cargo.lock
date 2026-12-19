@@ -3173,6 +3173,7 @@ dependencies = [
  "aws-sdk-dynamodb",
  "aws-sdk-lambda",
  "aws-sdk-s3",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "ncdb-core",
  "ncdb-relay",
