@@ -150,7 +150,10 @@ fn positions_that_are_not_two_increasing_ones_from_1_to_32_read_as_a_corrupt_vie
             .unwrap();
         let view = View::open(&db.0, &lock()).unwrap();
         assert!(view.pairing_challenge(R).is_err(), "{first} {second}");
-        assert!(view.pairing_challenges().is_err(), "{first} {second}");
+        assert!(
+            view.pairing_challenges().unwrap().is_empty(),
+            "{first} {second}"
+        );
     }
 }
 
