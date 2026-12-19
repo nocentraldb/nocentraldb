@@ -53,6 +53,7 @@ mod newest_model;
 mod origin;
 mod pair_again;
 mod pairing;
+mod pairing_challenge;
 mod pairing_mailbox;
 mod pairing_mailbox_lapse;
 mod pairing_mailbox_order;
