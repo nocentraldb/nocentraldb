@@ -19,7 +19,8 @@ use crate::error::ErrorCode;
 use crate::relay::Relay;
 use crate::store::StoreError;
 use crate::store::pairing::{
-    Close, Lapsed, NewPairing, Opened, Pairing, PairingState, PairingStore, RequestId, StoredRecord,
+    Challenge, Challenged, Close, Lapsed, NewPairing, Opened, Pairing, PairingState, PairingStore,
+    RequestId, StoredRecord,
 };
 
 /// How long a request or a wait lives at the relay from when it accepted
@@ -72,6 +73,9 @@ pub enum Status {
     Open {
         /// When it lapses.
         until: u64,
+        /// The positions of its challenge, once a device of the account
+        /// challenged it.
+        positions: Option<[u8; 2]>,
     },
     /// Answered with these sealed bytes, or declined: none.
     Answered(Option<Vec<u8>>),
@@ -81,7 +85,9 @@ impl fmt::Debug for Status {
     /// Never the sealed bytes: their length.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Status::Open { until } => write!(f, "Open {{ until: {until} }}"),
+            Status::Open { until, positions } => {
+                write!(f, "Open {{ until: {until}, positions: {positions:?} }}")
+            }
             Status::Answered(Some(sealed)) => write!(f, "Answered({} bytes)", sealed.len()),
             Status::Answered(None) => f.write_str("Declined"),
         }
@@ -200,12 +206,14 @@ impl<S: PairingStore> Relay<S> {
         Ok(self.store().open_requests(identity, self.clock()).await?)
     }
 
-    /// `answer-pairing`: answers the request `id` of the mailbox the
-    /// connection follows with sealed bytes, or declines it with none. It
-    /// returns the member that posted it, to whose connections the answer
-    /// goes. The first answer or decline closes a request; a later one, a
-    /// lapsed or withdrawn request, or one of another mailbox is
-    /// `unknown_request`.
+    /// `answer-pairing`: `member` answers the request `id` of the mailbox
+    /// the connection follows with sealed bytes, or declines it with none.
+    /// It returns the member that posted it, to whose connections the
+    /// answer goes. The first answer or decline closes a request; a later
+    /// one, a lapsed or withdrawn request, or one of another mailbox is
+    /// `unknown_request`. An answer needs a challenge, and a challenged
+    /// request is answered or declined only by the member that challenged
+    /// it; otherwise `not_allowed` (RFC 0019, "What the relay checks").
     pub async fn answer_pairing(
         &self,
         following: Option<[u8; 32]>,
@@ -218,22 +226,78 @@ impl<S: PairingStore> Relay<S> {
             return Err(ErrorCode::Malformed);
         }
         let now = self.clock();
-        let pairing = self.store().pairing(id, now).await?;
-        let Some(pairing) = pairing.filter(|p| p.identity == identity && !p.wait) else {
-            return Err(ErrorCode::UnknownRequest);
+        let pairing = self.open_request(identity, id, now).await?;
+        let allowed = match (&pairing.challenge, &sealed) {
+            (Some(challenge), _) => challenge.member == member,
+            (None, answer) => answer.is_none(),
         };
+        if !allowed {
+            return Err(ErrorCode::NotAllowed);
+        }
         let close = match sealed {
             Some(sealed) => Close::Answer(sealed),
             None => Close::Decline,
         };
-        match self
+        if self
             .store()
             .close_request(id, identity, member, close, now)
             .await?
         {
-            true => Ok(pairing.member),
-            false => Err(ErrorCode::UnknownRequest),
+            return Ok(pairing.member);
         }
+        // Another connection closed it or challenged it in between.
+        match self.open_request(identity, id, now).await {
+            Ok(_) => Err(ErrorCode::NotAllowed),
+            Err(code) => Err(code),
+        }
+    }
+
+    /// `challenge-pairing`: `member` challenges the open request `id` of the
+    /// mailbox the connection follows with two positions, different, from 1
+    /// to 32 and increasing, or `malformed`. It returns the member that
+    /// posted it, to whose connections `pairing-challenge` goes. The first
+    /// challenge is taken; a request that has one refuses another with
+    /// `not_allowed`, its own member's included, and one that lapsed, was
+    /// withdrawn, answered or declined, or is another mailbox's, is
+    /// `unknown_request` (RFC 0019, "What the relay checks").
+    pub async fn challenge_pairing(
+        &self,
+        following: Option<[u8; 32]>,
+        member: MemberId,
+        id: RequestId,
+        positions: [u8; 2],
+    ) -> Result<MemberId, ErrorCode> {
+        let identity = following.ok_or(ErrorCode::NotAllowed)?;
+        let [first, second] = positions;
+        if first < 1 || second > 32 || first >= second {
+            return Err(ErrorCode::Malformed);
+        }
+        let now = self.clock();
+        let pairing = self.open_request(identity, id, now).await?;
+        let challenge = Challenge { positions, member };
+        match self
+            .store()
+            .challenge_request(id, identity, challenge, now)
+            .await?
+        {
+            Challenged::Taken => Ok(pairing.member),
+            Challenged::Already => Err(ErrorCode::NotAllowed),
+            Challenged::NotOpen => Err(ErrorCode::UnknownRequest),
+        }
+    }
+
+    /// The open request `id` of the mailbox of `identity`, which has not
+    /// lapsed; `unknown_request` otherwise.
+    async fn open_request(
+        &self,
+        identity: [u8; 32],
+        id: RequestId,
+        now: u64,
+    ) -> Result<Pairing, ErrorCode> {
+        let pairing = self.store().pairing(id, now).await?;
+        pairing
+            .filter(|p| p.identity == identity && !p.wait && p.state == PairingState::Open)
+            .ok_or(ErrorCode::UnknownRequest)
     }
 
     /// `send-pairing`: answers the open wait of `member` for the mailbox the
@@ -271,6 +335,7 @@ impl<S: PairingStore> Relay<S> {
         Ok(match pairing.state {
             PairingState::Open => Status::Open {
                 until: pairing.until,
+                positions: pairing.challenge.map(|c| c.positions),
             },
             PairingState::Answered(sealed) => Status::Answered(Some(sealed)),
             PairingState::Declined => Status::Answered(None),
