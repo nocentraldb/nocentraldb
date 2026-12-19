@@ -111,9 +111,9 @@ fn function_urls() -> S3Urls {
 
 /// S3 checks a presigned PUT against what its query parameters sign
 /// (NOC-348). The URL signs only the size and the host, as the URL names
-/// it without a port, and carries no checksum, which the emulator would
-/// not check: a checksum of any other body than the member's frame would
-/// make S3 refuse the upload.
+/// it without a port, and carries no checksum: the relay does not know the
+/// frame's hash, and S3, as the AWS Emulator from 1.0.336, refuses a body
+/// whose checksum differs from one the request names (`BadDigest`).
 #[tokio::test]
 async fn the_functions_upload_url_signs_only_size_and_host_and_no_checksum() {
     let url = Urls::<SqliteStore>::upload(
