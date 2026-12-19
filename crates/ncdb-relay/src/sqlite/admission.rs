@@ -1,9 +1,11 @@
 //! The SQLite backend's admissions (RFC 0015, "How the relay takes it";
 //! NOC-469): one row of `admissions` per identity, with the latest
-//! admission's until, spaces, key and file limit (null for version 1), and
-//! the count of spaces the identity created under its admissions. A later
-//! `admit` replaces the first four and keeps the count; an append raises
-//! the count in its own transaction.
+//! admission's until, spaces and key, the file limit of the latest
+//! admission of version 2 (null until one comes), and the count of spaces
+//! the identity created under its admissions. A later `admit` replaces the
+//! first three, replaces the file limit only when it is of version 2
+//! (NOC-1002), and keeps the count; an append raises the count in its own
+//! transaction.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -22,7 +24,7 @@ pub(super) fn admit(
              VALUES (?1, ?2, ?3, ?4, 0, ?5)
              ON CONFLICT (identity) DO UPDATE SET
                  until = excluded.until, spaces = excluded.spaces, key = excluded.key,
-                 file_bytes = excluded.file_bytes",
+                 file_bytes = coalesce(excluded.file_bytes, admissions.file_bytes)",
             params![
                 identity,
                 int(admitted.until),

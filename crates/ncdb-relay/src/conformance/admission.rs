@@ -65,7 +65,7 @@ pub fn an_admission_is_recorded_and_replaced_with_its_count_kept<B: Backend>(bac
     assert_eq!(block_on(fresh.admission(other)).unwrap(), None);
 }
 
-pub fn an_admission_records_its_file_limit_and_a_later_one_replaces_it<B: Backend>(backend: &B) {
+pub fn a_version_2_admission_sets_the_file_limit_and_a_version_1_keeps_it<B: Backend>(backend: &B) {
     let store = backend.connect();
     let identity = [0x46; 32];
     let limited = Admitted {
@@ -76,16 +76,27 @@ pub fn an_admission_records_its_file_limit_and_a_later_one_replaces_it<B: Backen
     let fresh = backend.connect();
     let record = block_on(fresh.admission(identity)).unwrap().unwrap();
     assert_eq!(record.file_bytes, Some(10 << 30));
-    // A later admission of version 1 sets no limit: it drops the earlier.
-    block_on(store.admit(identity, admitted(200, 2))).unwrap();
+    // A later admission of version 1 replaces until and spaces and leaves
+    // the file limit as it is (Carsten, 2026-12-19, NOC-1002).
+    block_on(store.admit(identity, admitted(200, 3))).unwrap();
     let record = block_on(fresh.admission(identity)).unwrap().unwrap();
-    assert_eq!(record.file_bytes, None);
-    // A limit of 0 is a limit, not none.
+    assert_eq!((record.until, record.spaces), (200, 3));
+    assert_eq!(record.file_bytes, Some(10 << 30));
+    // A later admission of version 2 replaces the limit, lower or higher.
+    let lower = Admitted {
+        file_bytes: Some(1 << 30),
+        ..admitted(300, 3)
+    };
+    block_on(store.admit(identity, lower)).unwrap();
+    let record = block_on(fresh.admission(identity)).unwrap().unwrap();
+    assert_eq!(record.file_bytes, Some(1 << 30));
+    // A limit of 0 is a limit, not none, and a version 1 keeps it too.
     let none_at_all = Admitted {
         file_bytes: Some(0),
-        ..admitted(300, 2)
+        ..admitted(400, 3)
     };
     block_on(store.admit(identity, none_at_all)).unwrap();
+    block_on(store.admit(identity, admitted(500, 3))).unwrap();
     let record = block_on(fresh.admission(identity)).unwrap().unwrap();
     assert_eq!(record.file_bytes, Some(0));
 }
