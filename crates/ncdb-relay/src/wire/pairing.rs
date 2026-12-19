@@ -199,7 +199,8 @@ fn read_positions(value: Value) -> Option<[u8; 2]> {
         return None;
     };
     let in_range = |p: u64| (1..=32).contains(&p);
-    (in_range(*first) && in_range(*second) && first < second).then(|| [*first as u8, *second as u8])
+    (in_range(*first) && in_range(*second) && first < second)
+        .then_some([*first as u8, *second as u8])
 }
 
 fn positions(positions: [u8; 2]) -> Value {
