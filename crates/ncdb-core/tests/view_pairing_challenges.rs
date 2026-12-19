@@ -4,9 +4,10 @@
 //! restart, until the request closes"; pm, 2026-12-17, NOC-934). For each
 //! request id: the sealed request it held when it drew the positions, the
 //! invitation that request opened to, when the relay accepted it and when
-//! it lapses, the two positions, and how many pairs of typed words did not
-//! match. Like `shreds_held`, the table is not computed from the log, so
-//! nothing rebuilds it.
+//! it lapses, the two positions, how many pairs of typed words did not
+//! match, and when the device answered, after which the row is the add the
+//! device still owes (pm, 2026-12-19, NOC-935). Like `shreds_held`, the
+//! table is not computed from the log, so nothing rebuilds it.
 
 #[path = "support/view.rs"]
 mod view_support;
@@ -37,6 +38,7 @@ fn record(id: [u8; 16], n: u8, posted_at: u64) -> PairingChallengeRecord {
         until: posted_at + 600_000,
         positions: [3, 17],
         wrong_answers: 0,
+        answered_at: None,
     }
 }
 
@@ -206,4 +208,57 @@ fn a_corrupt_row_is_skipped_by_the_list_and_lapsed_or_unreadable_rows_are_forgot
     view.forget_lapsed_pairing_challenges(NOON + 1_600_000)
         .unwrap();
     assert_eq!(view.pairing_challenge(T).unwrap(), None);
+}
+
+#[test]
+fn an_answered_record_outlives_its_until_and_a_restart_until_it_is_forgotten() {
+    // The add the device owes the new member (pm, 2026-12-19, NOC-935):
+    // marked before the answer goes out, kept past the request's until
+    // and across a restart, listed with its invitation, and forgotten only
+    // once the member is added.
+    let db = TempDb::new("pairing-challenges-answered");
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        view.keep_pairing_challenge(&record(R, 1, NOON)).unwrap();
+        view.keep_pairing_challenge(&record(S, 2, NOON)).unwrap();
+        assert!(view.answered_pairings().unwrap().is_empty());
+        assert!(view.mark_pairing_answered(R, NOON + 5_000).unwrap());
+        // A request it did not challenge has nothing to mark.
+        assert!(!view.mark_pairing_answered(T, NOON + 5_000).unwrap());
+    }
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut answered = record(R, 1, NOON);
+    answered.answered_at = Some(NOON + 5_000);
+    assert_eq!(view.pairing_challenge(R).unwrap(), Some(answered));
+    assert_eq!(view.answered_pairings().unwrap(), vec![(R, vec![1; 150])]);
+
+    // Past the until, the record not answered goes and the answered stays.
+    view.forget_lapsed_pairing_challenges(NOON + 700_000)
+        .unwrap();
+    assert_eq!(view.pairing_challenge(S).unwrap(), None);
+    assert_eq!(view.answered_pairings().unwrap(), vec![(R, vec![1; 150])]);
+
+    view.forget_pairing_challenge(R).unwrap();
+    assert!(view.answered_pairings().unwrap().is_empty());
+}
+
+#[test]
+fn an_answered_row_is_listed_whatever_its_other_columns_hold() {
+    let db = TempDb::new("pairing-challenges-answered-corrupt");
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        view.keep_pairing_challenge(&record(R, 1, NOON)).unwrap();
+        view.mark_pairing_answered(R, NOON + 5_000).unwrap();
+    }
+    let conn = Connection::open(&db.0).unwrap();
+    conn.execute(
+        "UPDATE pairing_challenges SET first = 0, until = -1 WHERE request_id = ?1",
+        [R.to_vec()],
+    )
+    .unwrap();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    assert!(view.pairing_challenge(R).is_err());
+    // An unreadable until does not sweep an answered row.
+    view.forget_lapsed_pairing_challenges(NOON).unwrap();
+    assert_eq!(view.answered_pairings().unwrap(), vec![(R, vec![1; 150])]);
 }

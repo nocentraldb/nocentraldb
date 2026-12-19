@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS pairing_challenges (
     until INTEGER NOT NULL,
     first INTEGER NOT NULL,
     second INTEGER NOT NULL,
-    wrong_answers INTEGER NOT NULL DEFAULT 0
+    wrong_answers INTEGER NOT NULL DEFAULT 0,
+    answered_at INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS stored_files (
     space_id BLOB NOT NULL,
