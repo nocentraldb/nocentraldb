@@ -23,6 +23,7 @@ use view_support::*;
 
 const R: [u8; 16] = [0xa1; 16];
 const S: [u8; 16] = [0xa2; 16];
+const T: [u8; 16] = [0xa3; 16];
 
 /// 2026-11-10T12:00:00Z, in milliseconds since the Unix epoch.
 const NOON: u64 = 1_794_312_000_000;
@@ -151,4 +152,55 @@ fn positions_that_are_not_two_increasing_ones_from_1_to_32_read_as_a_corrupt_vie
         assert!(view.pairing_challenge(R).is_err(), "{first} {second}");
         assert!(view.pairing_challenges().is_err(), "{first} {second}");
     }
+}
+
+#[test]
+fn a_corrupt_row_is_skipped_by_the_list_and_lapsed_or_unreadable_rows_are_forgotten() {
+    let db = TempDb::new("pairing-challenges-sweep");
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        // R lapses at NOON + 600_000; S is clean and open; T is corrupt.
+        view.keep_pairing_challenge(&record(R, 1, NOON)).unwrap();
+        view.keep_pairing_challenge(&record(S, 2, NOON + 900_000))
+            .unwrap();
+        view.keep_pairing_challenge(&record(T, 3, NOON + 900_000))
+            .unwrap();
+    }
+    let conn = Connection::open(&db.0).unwrap();
+    conn.execute(
+        "UPDATE pairing_challenges SET first = 0 WHERE request_id = ?1",
+        [T.to_vec()],
+    )
+    .unwrap();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    // The list skips the corrupt row, and one read of it fails alone.
+    assert_eq!(
+        view.pairing_challenges().unwrap(),
+        vec![record(R, 1, NOON), record(S, 2, NOON + 900_000)]
+    );
+    assert!(view.pairing_challenge(T).is_err());
+
+    // At NOON + 700_000, R lapsed and goes; T's stored until is later, so
+    // it stays until then.
+    view.forget_lapsed_pairing_challenges(NOON + 700_000)
+        .unwrap();
+    assert_eq!(view.pairing_challenge(R).unwrap(), None);
+    assert!(view.pairing_challenge(S).unwrap().is_some());
+    assert!(view.pairing_challenge(T).is_err());
+    // Once its until passed, the corrupt row goes too.
+    view.forget_lapsed_pairing_challenges(NOON + 1_600_000)
+        .unwrap();
+    assert_eq!(view.pairing_challenge(T).unwrap(), None);
+
+    // A row whose until cannot be read goes at once.
+    view.keep_pairing_challenge(&record(T, 3, NOON + 2_000_000))
+        .unwrap();
+    conn.execute(
+        "UPDATE pairing_challenges SET until = -1 WHERE request_id = ?1",
+        [T.to_vec()],
+    )
+    .unwrap();
+    view.forget_lapsed_pairing_challenges(NOON + 1_600_000)
+        .unwrap();
+    assert_eq!(view.pairing_challenge(T).unwrap(), None);
 }
