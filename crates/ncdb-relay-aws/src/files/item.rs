@@ -54,12 +54,40 @@ pub(crate) fn upload_item(
     upload: &FileUpload,
     upload_id: &str,
 ) -> Item {
-    todo!("the layout of the file stores' items")
+    Item::from([
+        (attr::ID.to_owned(), b(&file_upload_key(space, id))),
+        (attr::SPACE.to_owned(), b(&space.0)),
+        (attr::MEMBER.to_owned(), b(&upload.member.0)),
+        (attr::SIZE.to_owned(), n(upload.size)),
+        (attr::HASHES.to_owned(), b(&upload.hashes.concat())),
+        (attr::BEGAN_AT.to_owned(), n(upload.began_at)),
+        (attr::UPLOAD_ID.to_owned(), s(upload_id)),
+        (
+            attr::TTL.to_owned(),
+            ttl(upload.began_at.saturating_add(FILE_UPLOAD_KEPT_FOR)),
+        ),
+    ])
 }
 
 /// An upload from its `uploads` item.
 pub(crate) fn upload_of(item: &Item) -> Result<Begun, StoreError> {
-    todo!("the layout of the file stores' items")
+    let hashes = get_b(item, UPLOADS, attr::HASHES)?;
+    let (chunks, rest) = hashes.as_chunks::<32>();
+    if chunks.is_empty() || !rest.is_empty() {
+        return Err(StoreError(format!(
+            "an item of {UPLOADS} has no valid hashes"
+        )));
+    }
+    let upload = FileUpload {
+        member: MemberId(get_id(item, UPLOADS, attr::MEMBER)?),
+        size: get_n(item, UPLOADS, attr::SIZE)?,
+        hashes: chunks.to_vec(),
+        began_at: get_n(item, UPLOADS, attr::BEGAN_AT)?,
+    };
+    let upload_id = get_s(item, attr::UPLOAD_ID)
+        .ok_or_else(|| StoreError(format!("an item of {UPLOADS} has no valid upload_id")))?
+        .to_owned();
+    Ok(Begun { upload, upload_id })
 }
 
 /// The `files` item of `file`, committed as `id` of `space`, with the step
@@ -70,12 +98,44 @@ pub(crate) fn file_item(
     file: &StoredFile,
     pending: Option<&Pending>,
 ) -> Item {
-    todo!("the layout of the file stores' items")
+    let mut item = Item::from([
+        (attr::SPACE.to_owned(), b(&space.0)),
+        (attr::ID.to_owned(), b(&id.0)),
+        (attr::SIZE.to_owned(), n(file.size)),
+        (attr::UPLOADER.to_owned(), b(&file.uploader.0)),
+        (attr::COMMITTED_AT.to_owned(), n(file.committed_at)),
+    ]);
+    match pending {
+        Some(Pending::Complete(upload_id)) => {
+            item.insert(attr::UPLOAD_ID.to_owned(), s(upload_id));
+        }
+        Some(Pending::Copy(from)) => {
+            item.insert(attr::COPY_FROM.to_owned(), b(&from.0));
+        }
+        None => {}
+    }
+    item
 }
 
 /// A committed file from its `files` item, with the step it waits for.
 pub(crate) fn file_of(item: &Item) -> Result<(StoredFile, Option<Pending>), StoreError> {
-    todo!("the layout of the file stores' items")
+    let file = StoredFile {
+        size: get_n(item, FILES, attr::SIZE)?,
+        uploader: MemberId(get_id(item, FILES, attr::UPLOADER)?),
+        committed_at: get_n(item, FILES, attr::COMMITTED_AT)?,
+    };
+    let pending = if let Some(upload_id) = get_s(item, attr::UPLOAD_ID) {
+        Some(Pending::Complete(upload_id.to_owned()))
+    } else if item.contains_key(attr::COPY_FROM) {
+        Some(Pending::Copy(SpaceId(get_id(
+            item,
+            FILES,
+            attr::COPY_FROM,
+        )?)))
+    } else {
+        None
+    };
+    Ok((file, pending))
 }
 
 #[cfg(test)]
