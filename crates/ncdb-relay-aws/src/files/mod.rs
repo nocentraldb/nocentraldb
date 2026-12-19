@@ -1,64 +1,55 @@
 //! The spaces' file stores on AWS (RFC 0007, "Stored files", "How stored
 //! files go to S3"; NOC-852). The relay core runs every check; this module
-//! only stores.
+//! only stores. The items are laid out in [`item`].
 //!
-//! - **An upload** is an item in `uploads` under [`file_upload_key`], with
-//!   its member, size, parts' hashes, when it began, the S3 multipart
-//!   upload it fills under [`file_key`] (`upload_id`) and `ttl`, 7 days
-//!   after it began. The parts go straight into that multipart upload
-//!   through presigned `UploadPart` URLs, each under the SHA-256 checksum
-//!   the member announced; the store reads them back with `ListParts`.
-//! - **A committed file** is an item in `files` under its space and id,
-//!   with its size, uploader and when it was committed. The space's item
-//!   in `spaces` counts the space's stored bytes, and the identity's item
-//!   under [`usage_key`] the stored bytes of the spaces it created, both
-//!   as `file_bytes`.
+//! - **An upload** is an item in `uploads` that names the S3 multipart
+//!   upload it fills under [`file_key`](crate::file_key). The parts go
+//!   straight into that multipart upload through presigned `UploadPart`
+//!   URLs, each under the SHA-256 checksum the member announced; the store
+//!   reads them back with `ListParts`.
+//! - **A committed file** is an item in `files`. The space's item in
+//!   `spaces` counts the space's stored bytes, and the identity's item
+//!   under [`usage_key`] the stored bytes of the spaces it created; both
+//!   name the count `file_bytes`, as the admission item names the
+//!   identity's limit, so which of the three it is follows from the item.
 //!
 //! Choices inside the core (NOC-852):
 //!
-//! - A commit records the file, ends the upload and raises both counts in
-//!   one `TransactWriteItems`, on the condition that the file is not
-//!   recorded yet and the identity's count stays within its limit; only
-//!   then does it complete the multipart upload. If S3 refuses to complete
-//!   it, a second transaction takes the record back and restores the
-//!   upload, so the commit changes nothing and the member commits again.
+//! - A commit first records the file, waiting for S3's completion, and
+//!   raises both counts, in one `TransactWriteItems` within the identity's
+//!   limit; the upload stays. Then S3 completes the multipart upload, and a
+//!   second transaction ends the upload and the wait. A read of a file that
+//!   still waits, after an interrupted commit, finishes it: S3 completes
+//!   the upload, or holds the object already when its answer got lost. A
+//!   completion that S3 refuses outright (`InvalidPart`, `InvalidPartOrder`,
+//!   `EntityTooSmall`) takes the record and the counts back, so the commit
+//!   changes nothing; any other failure leaves the wait for the next read.
 //!   A copy is the same, with S3's `CopyObject` in place of the completion.
 //! - A takeover begins a new multipart upload, replaces the item on the
 //!   condition that it still names the upload taken over, and then aborts
-//!   the old multipart upload.
-//! - Beginning an upload first drops the uploads begun at or before the
-//!   stale time, with their multipart uploads; the bucket's lifecycle rule
-//!   aborts what no begin reached, and `ttl` deletes the items.
+//!   the old one. An upload whose multipart upload S3 no longer has, and
+//!   whose file S3 does not hold, starts a fresh multipart upload.
+//! - Beginning an upload drops only a stale upload of the same file, with
+//!   its multipart upload; `ttl` deletes the other stale items, and the
+//!   bucket's lifecycle rule aborts their multipart uploads.
 
 mod commit;
-// Used from the next change on (NOC-852).
-#[allow(dead_code)]
 mod item;
 mod upload;
 
 use std::collections::BTreeMap;
 use std::future::Future;
 
-use aws_sdk_dynamodb::types::AttributeValue;
-use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_core::ids::SpaceId;
 use ncdb_relay::store::file::{Charge, FileStore, FileUpload, HeldPart, Recorded, StoredFile};
 use ncdb_relay::store::{FileId, StoreError, Token};
 
-use crate::item::{Item, b, failed, get_b, get_id, get_n, get_s};
+use crate::item::{Item, b, failed, get_n};
 use crate::schema::attr;
 use crate::{Aws, AwsStore, file_upload_key, usage_key};
+use item::{Begun, file_of, upload_of};
 
-const UPLOADS: &str = "uploads";
-const FILES: &str = "files";
-
-/// An upload as its item holds it, with its multipart upload.
-#[derive(Clone, Debug)]
-pub(crate) struct Begun {
-    pub upload: FileUpload,
-    pub upload_id: String,
-}
-
-/// The upload item of `id` in `space`, read consistently.
+/// The `uploads` item of `id` in `space`, read consistently.
 pub(crate) async fn upload_item(
     aws: &Aws,
     space: SpaceId,
@@ -76,26 +67,6 @@ pub(crate) async fn upload_item(
     Ok(got.item)
 }
 
-/// An upload from its item.
-pub(crate) fn upload_of(item: &Item) -> Result<Begun, StoreError> {
-    let hashes = get_b(item, UPLOADS, attr::HASHES)?;
-    if hashes.is_empty() || hashes.len() % 32 != 0 {
-        return Err(StoreError(format!(
-            "an item of {UPLOADS} has no valid hashes"
-        )));
-    }
-    let upload = FileUpload {
-        member: MemberId(get_id(item, UPLOADS, attr::MEMBER)?),
-        size: get_n(item, UPLOADS, attr::SIZE)?,
-        hashes: hashes.as_chunks::<32>().0.to_vec(),
-        began_at: get_n(item, UPLOADS, attr::BEGAN_AT)?,
-    };
-    let upload_id = get_s(item, attr::UPLOAD_ID)
-        .ok_or_else(|| StoreError(format!("an item of {UPLOADS} has no valid upload_id")))?
-        .to_owned();
-    Ok(Begun { upload, upload_id })
-}
-
 /// The recorded upload of `id` in `space`, with its multipart upload.
 pub(crate) async fn begun(
     aws: &Aws,
@@ -108,7 +79,8 @@ pub(crate) async fn begun(
         .transpose()
 }
 
-/// The `files` item of `id` in `space`, read consistently.
+/// The committed file `id` of `space`, read consistently; a step it still
+/// waits for is finished first, and a file whose step S3 refused is gone.
 async fn stored_file(
     aws: &Aws,
     space: SpaceId,
@@ -127,11 +99,11 @@ async fn stored_file(
     let Some(item) = got.item else {
         return Ok(None);
     };
-    Ok(Some(StoredFile {
-        size: get_n(&item, FILES, attr::SIZE)?,
-        uploader: MemberId(get_id(&item, FILES, attr::UPLOADER)?),
-        committed_at: get_n(&item, FILES, attr::COMMITTED_AT)?,
-    }))
+    let (file, pending) = file_of(&item)?;
+    match pending {
+        None => Ok(Some(file)),
+        Some(pending) => commit::finish(aws, space, id, &file, &pending).await,
+    }
 }
 
 /// The `file_bytes` of the `spaces` item under `key`, 0 without one.
@@ -162,7 +134,7 @@ impl AwsStore {
         space: SpaceId,
         id: FileId,
     ) -> impl Future<Output = Result<Option<String>, StoreError>> + Send + use<> {
-        self.run(move |aws| async move { Ok(begun(&aws, space, id).await?.map(|r| r.upload_id)) })
+        self.run(move |aws| async move { Ok(begun(&aws, space, id).await?.map(|b| b.upload_id)) })
     }
 }
 
@@ -180,7 +152,7 @@ impl FileStore for AwsStore {
         space: SpaceId,
         id: FileId,
     ) -> impl Future<Output = Result<Option<FileUpload>, StoreError>> + Send {
-        self.run(move |aws| async move { Ok(begun(&aws, space, id).await?.map(|r| r.upload)) })
+        self.run(move |aws| async move { Ok(begun(&aws, space, id).await?.map(|b| b.upload)) })
     }
 
     fn begin_file_upload(
@@ -209,12 +181,7 @@ impl FileStore for AwsStore {
         space: SpaceId,
         id: FileId,
     ) -> impl Future<Output = Result<BTreeMap<u64, HeldPart>, StoreError>> + Send {
-        self.run(move |aws| async move {
-            match begun(&aws, space, id).await? {
-                Some(begun) => upload::held_parts(&aws, space, id, &begun.upload_id).await,
-                None => Ok(BTreeMap::new()),
-            }
-        })
+        self.run(move |aws| async move { upload::held_parts(&aws, space, id).await })
     }
 
     fn commit_file(
@@ -269,23 +236,4 @@ impl FileStore for AwsStore {
     async fn grant_file(&self, _: Token, _: SpaceId, _: FileId, _: u64) -> Result<(), StoreError> {
         Ok(())
     }
-}
-
-/// The `files` item of a committed file.
-fn file_item(space: SpaceId, id: FileId, file: &StoredFile) -> Item {
-    Item::from([
-        (attr::SPACE.to_owned(), b(&space.0)),
-        (attr::ID.to_owned(), b(&id.0)),
-        (attr::SIZE.to_owned(), crate::item::n(file.size)),
-        (attr::UPLOADER.to_owned(), b(&file.uploader.0)),
-        (
-            attr::COMMITTED_AT.to_owned(),
-            crate::item::n(file.committed_at),
-        ),
-    ])
-}
-
-/// A string attribute.
-fn s(text: &str) -> AttributeValue {
-    AttributeValue::S(text.to_owned())
 }

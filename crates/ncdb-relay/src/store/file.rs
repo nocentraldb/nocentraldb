@@ -102,9 +102,10 @@ pub trait FileStore: RelayStore {
     ) -> impl Future<Output = Result<Option<FileUpload>, StoreError>> + Send;
 
     /// Records `upload` unless an upload of `id` into `space`'s store is
-    /// recorded; the one recorded afterwards. It first drops every
-    /// uncommitted upload begun at or before `stale`, with its parts,
-    /// and every URL token that expired before it.
+    /// recorded that began after `stale`; the one recorded afterwards. An
+    /// upload of `id` begun at or before `stale` is dropped first, with its
+    /// parts. A backend may drop other stale uploads and expired URL tokens
+    /// here too, or leave them to its own expiry.
     fn begin_file_upload(
         &self,
         space: SpaceId,

@@ -3,8 +3,9 @@
 //! file and space; a commit records the file, ends its upload and counts
 //! it for the space and the identity in one step, and only within the
 //! identity's limit, even when two commits race; a file is recorded once;
-//! a copy records the file in the other space and counts it there; uploads
-//! begun long ago are dropped; an upload is taken over only from the
+//! a copy records the file in the other space and counts it there; an
+//! upload begun long ago gives way to a new one; a resumed upload holds the
+//! parts put before; an upload is taken over only from the
 //! upload recorded, and starts without parts. The spaces exist, as the relay checks
 //! before it reaches the store, and the store holds every part of an upload
 //! before the suite commits it, as the relay checks too: a member puts each
@@ -79,7 +80,8 @@ macro_rules! file_conformance_suite {
             a_file_is_recorded_once,
             a_copy_records_the_file_in_the_other_space_and_counts_it_there,
             concurrent_commits_do_not_exceed_the_limit,
-            uploads_begun_long_ago_are_dropped,
+            an_upload_begun_long_ago_gives_way_to_a_new_one,
+            a_resumed_upload_holds_the_parts_put_before,
             an_upload_is_taken_over_only_from_the_upload_recorded,
         );
     };
@@ -292,30 +294,64 @@ where
     assert_eq!(block_on(store.file_usage(IDENTITY)).unwrap(), 200);
 }
 
-pub fn uploads_begun_long_ago_are_dropped<B: FileBackend>(backend: &B)
+pub fn an_upload_begun_long_ago_gives_way_to_a_new_one<B: FileBackend>(backend: &B)
 where
     B::Store: FileStore,
 {
     let store = with_spaces(backend);
     block_on(store.begin_file_upload(space(1), file(1), upload(1, 100, 10), 0)).unwrap();
+    backend.put_part(&store, space(1), file(1), 0, bytes(1, 100));
     block_on(store.begin_file_upload(space(1), file(2), upload(1, 100, 30), 0)).unwrap();
-    // Another upload begins once the first is stale.
-    block_on(store.begin_file_upload(space(1), file(3), upload(1, 100, 40), 10)).unwrap();
+    // Beginning the file again once its upload is stale starts anew,
+    // without the stale upload's parts; an upload that is not stale stays.
+    let again = block_on(store.begin_file_upload(space(1), file(1), upload(2, 100, 40), 10));
+    assert_eq!(again.unwrap(), upload(2, 100, 40));
+    let kept = block_on(store.begin_file_upload(space(1), file(2), upload(2, 100, 40), 10));
+    assert_eq!(kept.unwrap(), upload(1, 100, 30));
     let fresh = backend.connect();
     assert_eq!(
         block_on(fresh.file_upload(space(1), file(1))).unwrap(),
-        None
+        Some(upload(2, 100, 40))
     );
     assert!(
-        block_on(fresh.file_upload(space(1), file(2)))
+        block_on(fresh.held_parts(space(1), file(1)))
             .unwrap()
-            .is_some()
+            .is_empty()
     );
-    assert!(
-        block_on(fresh.file_upload(space(1), file(3)))
-            .unwrap()
-            .is_some()
-    );
+}
+
+/// RFC 0022, "Testing": an upload broken off and resumed. The parts the
+/// member put before the break are held, each with its hash and size, so
+/// that the relay grants only the others.
+pub fn a_resumed_upload_holds_the_parts_put_before<B: FileBackend>(backend: &B)
+where
+    B::Store: FileStore,
+{
+    let store = with_spaces(backend);
+    let parts: Vec<Vec<u8>> = (0..4u8).map(|n| vec![n; 50 + usize::from(n)]).collect();
+    let resumed = FileUpload {
+        member: MemberId([1; 32]),
+        size: parts.iter().map(|part| part.len() as u64).sum(),
+        hashes: parts
+            .iter()
+            .map(|part| Sha256::digest(part).into())
+            .collect(),
+        began_at: 10,
+    };
+    block_on(store.begin_file_upload(space(1), file(1), resumed.clone(), 0)).unwrap();
+    for n in [0, 2] {
+        backend.put_part(&store, space(1), file(1), n, parts[n as usize].clone());
+    }
+    // The member comes back and begins again: the same upload, its parts.
+    let fresh = backend.connect();
+    let again = block_on(fresh.begin_file_upload(space(1), file(1), resumed.clone(), 0));
+    assert_eq!(again.unwrap(), resumed);
+    let held = block_on(fresh.held_parts(space(1), file(1))).unwrap();
+    assert_eq!(held.keys().copied().collect::<Vec<_>>(), [0, 2]);
+    for (n, part) in &held {
+        assert_eq!(part.hash, resumed.hashes[*n as usize]);
+        assert_eq!(part.size, parts[*n as usize].len() as u64);
+    }
 }
 
 pub fn an_upload_is_taken_over_only_from_the_upload_recorded<B: FileBackend>(backend: &B)

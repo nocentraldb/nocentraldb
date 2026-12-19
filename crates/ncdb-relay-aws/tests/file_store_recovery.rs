@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 const SPACE: SpaceId = SpaceId([0x5a; 16]);
 const OTHER: SpaceId = SpaceId([0x5b; 16]);
 const FILE: FileId = FileId([0x6c; 32]);
+const IDENTITY: [u8; 32] = [0x7d; 32];
 
 fn file(size: u64) -> StoredFile {
     StoredFile {
@@ -58,8 +59,9 @@ fn num(n: u64) -> AttributeValue {
     AttributeValue::N(n.to_string())
 }
 
-/// Writes the `files` item of a committed file of `size` bytes in `space`
-/// that still waits for `pending`: `("upload_id", S)` or `("copy_from", B)`.
+/// Writes the `files` item of a committed file of `size` bytes in `space`,
+/// counted for `IDENTITY`, that still waits for `pending`: `("upload_id",
+/// S)` or `("copy_from", B)`.
 fn recorded(aws: &Aws, space: SpaceId, size: u64, pending: (&str, AttributeValue)) {
     let put = aws
         .db()
@@ -70,6 +72,7 @@ fn recorded(aws: &Aws, space: SpaceId, size: u64, pending: (&str, AttributeValue
         .item("size", num(size))
         .item("uploader", bin(&[1; 32]))
         .item("committed_at", num(1_000))
+        .item("identity", bin(&IDENTITY))
         .item(pending.0, pending.1);
     aws.runtime.block_on(put.send()).unwrap();
 }
