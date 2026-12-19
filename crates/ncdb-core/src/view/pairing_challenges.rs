@@ -10,10 +10,17 @@
 //! tells a request replayed with other bytes under that id; `invitation`,
 //! the invitation that request opened to; `posted_at` and `until`, the
 //! relay's times in milliseconds since the Unix epoch; `first` and
-//! `second`, the positions; and `wrong_answers`, how many pairs of typed
-//! words did not match, so that a restart gives no new attempts. The
-//! sealed request and the invitation are public bytes: the invitation
-//! holds the new member's public keys and no secret.
+//! `second`, the positions; `wrong_answers`, how many pairs of typed
+//! words did not match, so that a restart gives no new attempts; and
+//! `answered_at`, null until the device sends its answer, then when it
+//! did, by its own clock. The sealed request and the invitation are public
+//! bytes: the invitation holds the new member's public keys and no secret.
+//!
+//! An answered row is the add the device still owes the new member (pm,
+//! 2026-12-19, NOC-935): the device marks the row before it sends the
+//! answer and keeps it, past the request's until, until the new member is
+//! added to its spaces, so that a failed add or a restart between the
+//! answer and the add is tried again.
 //!
 //! Like `shreds_held`, it lives in the member's SQLite file beside the view
 //! but is no part of it: no fold computes it, so neither folding the log
@@ -44,13 +51,29 @@ pub struct PairingChallengeRecord {
     pub positions: [u8; 2],
     /// How many pairs of typed words did not match.
     pub wrong_answers: u8,
+    /// When the device sent its answer, by its own clock; `None` before.
+    pub answered_at: Option<u64>,
 }
+
+/// An add the device still owes: the request id and the invitation of an
+/// answered record.
+pub type AnsweredPairing = ([u8; 16], Vec<u8>);
 
 /// The columns of a row, in this order.
 const COLUMNS: &str =
-    "request_id, sealed, invitation, posted_at, until, first, second, wrong_answers";
+    "request_id, sealed, invitation, posted_at, until, first, second, wrong_answers, answered_at";
 
-type Columns = (Vec<u8>, Vec<u8>, Vec<u8>, i64, i64, i64, i64, i64);
+type Columns = (
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<i64>,
+);
 
 fn columns(row: &rusqlite::Row<'_>) -> rusqlite::Result<Columns> {
     Ok((
@@ -62,6 +85,7 @@ fn columns(row: &rusqlite::Row<'_>) -> rusqlite::Result<Columns> {
         row.get(5)?,
         row.get(6)?,
         row.get(7)?,
+        row.get(8)?,
     ))
 }
 
@@ -70,7 +94,7 @@ fn corrupt() -> Error {
 }
 
 fn record(
-    (request, sealed, invitation, posted_at, until, first, second, wrong): Columns,
+    (request, sealed, invitation, posted_at, until, first, second, wrong, answered): Columns,
 ) -> Result<PairingChallengeRecord, Error> {
     let small = |n: i64| u8::try_from(n).map_err(|_| corrupt());
     let time = |n: i64| u64::try_from(n).map_err(|_| corrupt());
@@ -88,6 +112,7 @@ fn record(
         until: time(until)?,
         positions,
         wrong_answers: small(wrong)?,
+        answered_at: answered.map(time).transpose()?,
     })
 }
 
@@ -105,8 +130,9 @@ impl View {
         let [first, second] = record.positions;
         let kept = self.conn.execute(
             "INSERT INTO pairing_challenges
-             (request_id, sealed, invitation, posted_at, until, first, second, wrong_answers)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             (request_id, sealed, invitation, posted_at, until, first, second, wrong_answers,
+              answered_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT (request_id) DO NOTHING",
             params![
                 record.request,
@@ -116,7 +142,8 @@ impl View {
                 integer(record.until)?,
                 first,
                 second,
-                record.wrong_answers
+                record.wrong_answers,
+                record.answered_at.map(integer).transpose()?
             ],
         )?;
         Ok(kept == 1)
@@ -152,17 +179,52 @@ impl View {
         Ok(kept)
     }
 
-    /// Forgets every record whose request lapsed at or before `now`, by the
-    /// stored until, and every record whose until cannot be read, each row
-    /// on its own: a row that does not read otherwise still lapses by its
-    /// until.
+    /// Forgets every record not answered whose request lapsed at or before
+    /// `now`, by the stored until, and every such record whose until cannot
+    /// be read, each row on its own: a row that does not read otherwise
+    /// still lapses by its until. An answered record stays until
+    /// [`View::forget_pairing_challenge`] forgets it.
     pub fn forget_lapsed_pairing_challenges(&mut self, now: u64) -> Result<(), Error> {
         let now = integer(now)?;
         self.conn.execute(
-            "DELETE FROM pairing_challenges WHERE until <= ?1 OR until < 0",
+            "DELETE FROM pairing_challenges
+             WHERE answered_at IS NULL AND (until <= ?1 OR until < 0)",
             [now],
         )?;
         Ok(())
+    }
+
+    /// Marks the record kept for the request `id` as answered at `now`, by
+    /// this device's clock, before the device sends its answer. Whether a
+    /// record is kept for it.
+    pub fn mark_pairing_answered(&mut self, id: [u8; 16], now: u64) -> Result<bool, Error> {
+        let marked = self.conn.execute(
+            "UPDATE pairing_challenges SET answered_at = ?2 WHERE request_id = ?1",
+            params![id, integer(now)?],
+        )?;
+        Ok(marked == 1)
+    }
+
+    /// The request id and the invitation of every answered record, in the
+    /// order the device answered them: the adds it still owes. A row is
+    /// listed whatever its other columns hold, since only these two are
+    /// needed to add the member.
+    pub fn answered_pairings(&self) -> Result<Vec<AnsweredPairing>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT request_id, invitation FROM pairing_challenges
+             WHERE answered_at IS NOT NULL ORDER BY answered_at, request_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        let mut answered = Vec::new();
+        for row in rows {
+            let (id, invitation) = row?;
+            if let Ok(id) = <[u8; 16]>::try_from(id) {
+                answered.push((id, invitation));
+            }
+        }
+        Ok(answered)
     }
 
     /// Counts one more pair of typed words that did not match for the
@@ -184,7 +246,8 @@ impl View {
     }
 
     /// Forgets the record kept for the request `id`, once the request
-    /// closed. Nothing happens when none is kept.
+    /// closed and, for an answered one, the member is added. Nothing
+    /// happens when none is kept.
     pub fn forget_pairing_challenge(&mut self, id: [u8; 16]) -> Result<(), Error> {
         self.conn
             .execute("DELETE FROM pairing_challenges WHERE request_id = ?1", [id])?;
