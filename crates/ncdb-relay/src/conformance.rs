@@ -116,7 +116,7 @@ macro_rules! conformance_suite {
             an_account_records_one_guest_space,
             the_highest_statement_number_is_kept_per_identity,
             an_admission_is_recorded_and_replaced_with_its_count_kept,
-            an_admission_records_its_file_limit_and_a_later_one_replaces_it,
+            a_version_2_admission_sets_the_file_limit_and_a_version_1_keeps_it,
             an_admitted_space_holds_only_below_spaces,
             concurrent_admitted_spaces_do_not_exceed_spaces,
         );
