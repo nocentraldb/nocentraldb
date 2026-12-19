@@ -135,13 +135,34 @@ impl View {
         row.map(record).transpose()
     }
 
-    /// Every record kept, in the order the relay accepted their requests.
+    /// Every record kept that reads, in the order the relay accepted their
+    /// requests. A row that does not read is left out: each such row fails
+    /// alone, in [`View::pairing_challenge`].
     pub fn pairing_challenges(&self) -> Result<Vec<PairingChallengeRecord>, Error> {
         let mut statement = self.conn.prepare(&format!(
             "SELECT {COLUMNS} FROM pairing_challenges ORDER BY posted_at, request_id"
         ))?;
         let rows = statement.query_map([], columns)?;
-        rows.map(|row| record(row?)).collect()
+        let mut kept = Vec::new();
+        for row in rows {
+            if let Ok(record) = record(row?) {
+                kept.push(record);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Forgets every record whose request lapsed at or before `now`, by the
+    /// stored until, and every record whose until cannot be read, each row
+    /// on its own: a row that does not read otherwise still lapses by its
+    /// until.
+    pub fn forget_lapsed_pairing_challenges(&mut self, now: u64) -> Result<(), Error> {
+        let now = integer(now)?;
+        self.conn.execute(
+            "DELETE FROM pairing_challenges WHERE until <= ?1 OR until < 0",
+            [now],
+        )?;
+        Ok(())
     }
 
     /// Counts one more pair of typed words that did not match for the
