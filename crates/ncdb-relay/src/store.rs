@@ -24,6 +24,7 @@
 use std::fmt;
 use std::future::Future;
 
+pub mod file;
 pub mod pairing;
 
 use ncdb_core::change::Kind;

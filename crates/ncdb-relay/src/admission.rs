@@ -70,7 +70,7 @@ impl<S: RelayStore> Relay<S> {
     }
 
     /// The relay's clock, in milliseconds since the Unix epoch.
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         (self.config().clock)()
     }
 }
