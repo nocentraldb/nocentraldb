@@ -227,6 +227,19 @@ impl IncomingPairing {
         &self.received.invitation
     }
 
+    /// The sealed request, as the relay sent it: the tests keep a record of
+    /// it.
+    #[cfg(test)]
+    pub(crate) fn sealed(&self) -> &[u8] {
+        &self.received.sealed
+    }
+
+    /// What the device received of the request: the tests list it again.
+    #[cfg(test)]
+    pub(crate) fn received(&self) -> &Received {
+        &self.received
+    }
+
     /// The request id the relay gave the request.
     #[cfg(any(test, feature = "bridge"))]
     pub(crate) fn id(&self) -> [u8; 16] {
