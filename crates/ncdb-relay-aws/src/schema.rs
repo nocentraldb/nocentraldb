@@ -37,7 +37,14 @@ pub(crate) mod attr {
     pub(crate) const AT_POSITION: &str = "at_position";
     pub(crate) const AT_SPACE: &str = "at_space";
     pub(crate) const AUTHOR: &str = "author";
+    /// When a stored file's upload began (NOC-852).
+    pub(crate) const BEGAN_AT: &str = "began_at";
     pub(crate) const CHANGE: &str = "change";
+    /// When the relay committed a stored file (NOC-852).
+    pub(crate) const COMMITTED_AT: &str = "committed_at";
+    /// The space a stored file is copied from, on its `files` item until
+    /// S3 holds the copy (NOC-852).
+    pub(crate) const COPY_FROM: &str = "copy_from";
     /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
     /// Q1). A `keys` read tells from the numbers it gets whether the index
     /// lags behind the log.
@@ -60,6 +67,8 @@ pub(crate) mod attr {
     pub(crate) const FRAME_KEY: &str = "frame_key";
     pub(crate) const GENERATION: &str = "generation";
     pub(crate) const GUEST_SPACE: &str = "guest_space";
+    /// A stored file's parts' SHA-256 hashes, in order (NOC-852).
+    pub(crate) const HASHES: &str = "hashes";
     pub(crate) const HEAD: &str = "head";
     pub(crate) const ID: &str = "id";
     pub(crate) const IDENTITY: &str = "identity";
@@ -84,6 +93,11 @@ pub(crate) mod attr {
     pub(crate) const STATEMENT: &str = "statement";
     pub(crate) const TTL: &str = "ttl";
     pub(crate) const UNTIL: &str = "until";
+    /// The S3 multipart upload of a stored file's upload, and on its
+    /// `files` item until S3 completed it (NOC-852).
+    pub(crate) const UPLOAD_ID: &str = "upload_id";
+    /// The member that uploaded a stored file (NOC-852).
+    pub(crate) const UPLOADER: &str = "uploader";
     pub(crate) const VERSION: &str = "version";
     pub(crate) const WAIT: &str = "wait";
     pub(crate) const WRAPPED: &str = "wrapped";
