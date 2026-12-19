@@ -120,3 +120,36 @@ fn a_commit_s3_cannot_complete_changes_nothing() {
     assert_eq!(block_on(fresh_store.space_file_bytes(SPACE)).unwrap(), 0);
     assert_eq!(object(&aws, file_key(SPACE, FILE)), None);
 }
+
+/// A file of more than one part, as the relay's parts of 8 MiB make it:
+/// S3 completes it only when every part but the last holds 5 MiB or more.
+#[test]
+#[ignore = "needs the AWS Emulator (docs/aws-emulator.md)"]
+fn a_file_of_several_parts_is_the_object_of_its_parts_in_order() {
+    let aws = fresh();
+    let store = aws.connect();
+    let first: Vec<u8> = (0..5u32 << 20).map(|i| (i % 251) as u8).collect();
+    let last = vec![0x46; 1000];
+    uploaded(&aws, &store, &[first.clone(), last.clone()]);
+    let size = (first.len() + last.len()) as u64;
+    let recorded = block_on(store.commit_file(SPACE, FILE, stored(size), charge()));
+    assert_eq!(recorded.unwrap(), Recorded::Recorded);
+    assert_eq!(
+        object(&aws, file_key(SPACE, FILE)),
+        Some([first, last].concat())
+    );
+}
+
+/// A large file's parts take more than one page of `ListParts`: the store
+/// reads every page.
+#[test]
+#[ignore = "needs the AWS Emulator (docs/aws-emulator.md)"]
+fn the_parts_of_a_large_upload_are_held_across_pages() {
+    let aws = fresh();
+    let store = aws.connect();
+    let parts: Vec<Vec<u8>> = (0..105u32).map(|n| n.to_be_bytes().to_vec()).collect();
+    uploaded(&aws, &store, &parts);
+    let held = block_on(store.held_parts(SPACE, FILE)).unwrap();
+    assert_eq!(held.len(), 105);
+    assert_eq!(held.get(&104).map(|part| part.size), Some(4));
+}

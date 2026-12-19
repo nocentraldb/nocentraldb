@@ -171,6 +171,19 @@ fn a_part_url_takes_only_its_part_and_a_file_url_serves_it_by_range() {
         403,
         "no checksum header"
     );
+    let other_hash: [u8; 32] = Sha256::digest(b"other bytes").into();
+    let checksum = put(&d, &url, bytes.clone(), Some(other_hash));
+    assert_eq!(
+        checksum.as_u16(),
+        403,
+        "another checksum than the URL signs"
+    );
+    let longer = [bytes.as_slice(), &[0]].concat();
+    assert_eq!(
+        put(&d, &url, longer, Some(part.hash)).as_u16(),
+        403,
+        "another length"
+    );
     let none = d
         .runtime
         .block_on(d.relay.store().held_parts(SPACE, FILE))
