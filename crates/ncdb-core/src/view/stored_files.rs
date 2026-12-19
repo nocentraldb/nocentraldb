@@ -48,20 +48,34 @@ fn unsigned(n: i64) -> Result<u64, Error> {
 
 impl View {
     /// Notes that the member's file store holds the stored file `id` of
-    /// `space` whole, `sealed_size` sealed bytes. A file noted before keeps
-    /// its record.
+    /// `space` whole, `sealed_size` sealed bytes, not yet committed. A file
+    /// noted before keeps its record. Says whether it wrote a new row.
     pub fn note_stored_file(
         &mut self,
         space: SpaceId,
         id: FileId,
         sealed_size: u64,
-    ) -> Result<(), Error> {
-        self.conn.execute(
-            "INSERT INTO stored_files (space_id, file_id, sealed_size) VALUES (?1, ?2, ?3)
+    ) -> Result<bool, Error> {
+        self.note_stored_file_as(space, id, sealed_size, false)
+    }
+
+    /// [`View::note_stored_file`] with whether the relay committed the file,
+    /// written in the same statement as the row. Says whether it wrote a new
+    /// row; a file noted before keeps its record.
+    pub fn note_stored_file_as(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        sealed_size: u64,
+        committed: bool,
+    ) -> Result<bool, Error> {
+        let written = self.conn.execute(
+            "INSERT INTO stored_files (space_id, file_id, sealed_size, committed)
+             VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (space_id, file_id) DO NOTHING",
-            params![space.0, id.0, integer(sealed_size)?],
+            params![space.0, id.0, integer(sealed_size)?, committed],
         )?;
-        Ok(())
+        Ok(written == 1)
     }
 
     /// Notes that the relay committed the stored file, or answered that it
@@ -147,5 +161,44 @@ impl View {
             |row| row.get(0),
         )?;
         unsigned(size)
+    }
+
+    /// Every stored file this device records, by space and file id, with
+    /// its sealed size: what the member's file store checks against what it
+    /// holds when it opens.
+    pub fn stored_file_records(&self) -> Result<Vec<(SpaceId, FileId, u64)>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT space_id, file_id, sealed_size FROM stored_files ORDER BY space_id, file_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut records = Vec::new();
+        for row in rows {
+            let (space, id, size) = row?;
+            let space = space
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            let id = id
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            records.push((SpaceId(space), FileId(id), unsigned(size)?));
+        }
+        Ok(records)
+    }
+
+    /// Drops the record of a stored file the member's file store does not
+    /// hold whole: its row was written before the file took its name, and
+    /// the app stopped in between.
+    pub fn forget_stored_file(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM stored_files WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+        )?;
+        Ok(())
     }
 }

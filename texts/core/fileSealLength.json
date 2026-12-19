@@ -1,0 +1,6 @@
+{
+  "id": "core.fileSealLength",
+  "kind": "core",
+  "text": "a stored file's bytes do not match the size given to seal it",
+  "when": "The core's reason when a stored file sealed as it is read (file_sealer::Sealer) gets more bytes than the size it was given, or ends with fewer. Not shown to a developer today: the SDK gives the size of the bytes or Blob it reads."
+}
