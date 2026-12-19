@@ -4,7 +4,13 @@
 //! size fixed in the signature, so S3 refuses a body of any other length.
 //! An entry's frame comes from `frames/<space id>/<change id>` through a
 //! GET URL valid for 5 minutes, so large frames never pass through Lambda
-//! on the way out. Presigning signs locally; it calls no AWS API.
+//! on the way out. A stored file's part goes into the upload's multipart
+//! upload under `files/<space id>/<file id>` through an `UploadPart` URL
+//! valid for 15 minutes that signs the part's size and its SHA-256
+//! checksum, the hash the member announced, so S3 takes only that part's
+//! bytes; the committed file comes from there through a GET URL valid for
+//! 5 minutes, which a member resumes with `Range` (RFC 0007, "How stored
+//! files go to S3"). Presigning signs locally; it calls no AWS API.
 //!
 //! The relay core's tokens play no part here: the AWS backend's `tokens`
 //! table, which serves them on a deployment that serves its own URLs, is
@@ -14,10 +20,15 @@ use std::time::Duration;
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::presigning::PresigningConfig;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use ncdb_core::ids::SpaceId;
-use ncdb_relay::store::{Entry, RelayStore, Token, UploadId};
-use ncdb_relay::{DOWNLOAD_URL_VALID_FOR, ErrorCode, Relay, UPLOAD_URL_VALID_FOR};
-use ncdb_relay_aws::{frame_key, upload_key};
+use ncdb_relay::store::{Entry, FileId, RelayStore, Token, UploadId};
+use ncdb_relay::{
+    DOWNLOAD_URL_VALID_FOR, ErrorCode, FILE_URL_VALID_FOR, GrantedPart, PART_URL_VALID_FOR, Relay,
+    UPLOAD_URL_VALID_FOR,
+};
+use ncdb_relay_aws::{file_key, frame_key, upload_key};
 
 use crate::handler::Urls;
 
@@ -44,6 +55,49 @@ impl S3Urls {
             s3,
             bucket: bucket.into(),
         }
+    }
+}
+
+impl S3Urls {
+    /// The `UploadPart` URL of `part` of the multipart upload `upload_id`
+    /// of `id` in `space`: S3 numbers parts from 1, and the signature
+    /// fixes the part's size and its SHA-256 checksum, which the member
+    /// sends as the header `x-amz-checksum-sha256`.
+    pub async fn part_url(
+        &self,
+        space: SpaceId,
+        id: FileId,
+        upload_id: &str,
+        part: &GrantedPart,
+    ) -> Result<String, ErrorCode> {
+        let number = i32::try_from(part.n + 1).map_err(|_| ErrorCode::FileTooLarge)?;
+        let size = i64::try_from(part.size).map_err(|_| ErrorCode::FileTooLarge)?;
+        let presigned = self
+            .s3
+            .upload_part()
+            .bucket(&self.bucket)
+            .key(file_key(space, id))
+            .upload_id(upload_id)
+            .part_number(number)
+            .content_length(size)
+            .checksum_sha256(STANDARD.encode(part.hash))
+            .presigned(valid_for(PART_URL_VALID_FOR)?)
+            .await
+            .map_err(|_| ErrorCode::Unavailable)?;
+        Ok(presigned.uri().to_owned())
+    }
+
+    /// The GET URL of the committed file `id` of `space`.
+    pub async fn file_url(&self, space: SpaceId, id: FileId) -> Result<String, ErrorCode> {
+        let presigned = self
+            .s3
+            .get_object()
+            .bucket(&self.bucket)
+            .key(file_key(space, id))
+            .presigned(valid_for(FILE_URL_VALID_FOR)?)
+            .await
+            .map_err(|_| ErrorCode::Unavailable)?;
+        Ok(presigned.uri().to_owned())
     }
 }
 
