@@ -1,0 +1,7 @@
+{
+  "id": "ts.fingerprintPositionOutside",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "position {position} is not one of the fingerprint's 32 words, counted from 1",
+  "when": "nc.fingerprintWordList with a position that is not a whole number from 1 to 32."
+}
