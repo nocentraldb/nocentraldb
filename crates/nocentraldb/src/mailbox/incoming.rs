@@ -16,7 +16,7 @@ use ncdb_core::mailbox as core;
 use ncdb_core::view::PairingChallengeRecord;
 use zeroize::Zeroizing;
 
-use super::{Message, Received, ask, decline_unseen, refused, state};
+use super::{Message, Received, ask, decline_unseen, forget_challenge, refused, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
@@ -303,6 +303,7 @@ impl IncomingPairing {
             {
                 return Err(challenged_already());
             }
+            state(&mut inner)?.challenging.insert(id);
         }
         let message = Message::Challenge {
             id,
@@ -311,14 +312,20 @@ impl IncomingPairing {
         let answer = ask(&self.db, message).await;
         let code = match answer {
             Ok(Answer::Error { code, .. }) => code,
-            Ok(_) => return Ok(positions),
+            Ok(_) => {
+                let mut inner = lock(&self.db);
+                let mailbox = state(&mut inner)?;
+                mailbox.challenging.remove(&id);
+                mailbox.taken.insert(id);
+                return Ok(positions);
+            }
             Err(error) => {
-                let _ = lock(&self.db).view.forget_pairing_challenge(id);
+                forget_challenge(&mut lock(&self.db), id);
                 return Err(error);
             }
         };
         let mut inner = lock(&self.db);
-        let _ = inner.view.forget_pairing_challenge(id);
+        forget_challenge(&mut inner, id);
         if code == "not_allowed" {
             // The relay holds positions for the request that this device
             // has no record of: its own from before a record it lost, which
@@ -337,7 +344,11 @@ impl IncomingPairing {
     /// it as [`Account::pair`] does, sends it the answer through the relay,
     /// sealed to its agreement key, and returns the spaces it added it to.
     ///
-    /// Before [`IncomingPairing::challenge`] resolved, it is `NotAllowed`.
+    /// Before the relay took this device's challenge, from its answer to
+    /// [`IncomingPairing::challenge`] or, after a restart, from the replay
+    /// of the challenged request, it is `NotAllowed`. When what the device
+    /// kept of the challenge cannot be read, it declines the request and
+    /// fails with `PairingDeclined`.
     /// A word that does not match fails with `InvalidValue`, naming which of
     /// the two it is, first or second, never a word, and the request stays
     /// open for a corrected answer, up to three pairs of words: the third
@@ -345,21 +356,26 @@ impl IncomingPairing {
     /// `PairingDeclined`. A request no longer open is `PairingExpired`.
     pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
         let id = self.received.id;
-        let (kept, invitation) = {
-            let inner = lock(&self.db);
-            match inner.view.pairing_challenge(id).map_err(storage)? {
-                None => return Err(not_challenged()),
-                Some(kept) => {
-                    let invitation = Invitation::read(&kept.invitation);
-                    (kept, invitation)
-                }
+        let kept = {
+            let mut inner = lock(&self.db);
+            let kept = inner.view.pairing_challenge(id);
+            let taken = state(&mut inner)?.taken.contains(&id);
+            match kept {
+                Ok(None) => return Err(not_challenged()),
+                // The relay has not taken this device's challenge yet.
+                Ok(Some(_)) if !taken => return Err(not_challenged()),
+                Ok(Some(kept)) => Invitation::read(&kept.invitation)
+                    .ok()
+                    .map(|invitation| (kept, invitation)),
+                Err(_) => None,
             }
         };
-        let Ok(invitation) = invitation else {
-            // A kept invitation it cannot read: it declines.
-            let _ = lock(&self.db).view.forget_pairing_challenge(id);
+        let Some((kept, invitation)) = kept else {
+            // What it kept cannot be read, positions outside the list
+            // included: it declines.
+            forget_challenge(&mut lock(&self.db), id);
             self.answer(None).await?;
-            return Err(declined_after_tries());
+            return Err(not_restored());
         };
         self.still_open()?;
         let words = invitation.fingerprint().words();
@@ -378,7 +394,7 @@ impl IncomingPairing {
                 .map_err(storage)?
                 .unwrap_or(ATTEMPTS);
             if count >= ATTEMPTS {
-                let _ = lock(&self.db).view.forget_pairing_challenge(id);
+                forget_challenge(&mut lock(&self.db), id);
                 self.answer(None).await?;
                 return Err(declined_after_tries());
             }
@@ -412,7 +428,7 @@ impl IncomingPairing {
                 )
             })?;
         self.answer(Some(sealed.to_vec())).await?;
-        let _ = lock(&self.db).view.forget_pairing_challenge(id);
+        forget_challenge(&mut lock(&self.db), id);
         Ok(PairedThroughRelay {
             added: paired.added,
             ask_admins: paired.ask_admins,
@@ -457,9 +473,7 @@ impl IncomingPairing {
     pub async fn decline(&self) -> Result<(), Error> {
         self.still_open()?;
         self.answer(None).await?;
-        let _ = lock(&self.db)
-            .view
-            .forget_pairing_challenge(self.received.id);
+        forget_challenge(&mut lock(&self.db), self.received.id);
         Ok(())
     }
 
@@ -509,6 +523,13 @@ fn not_challenged() -> Error {
     Error::new(
         ErrorCode::NotAllowed,
         crate::texts::error::PAIRING_NOT_CHALLENGED,
+    )
+}
+
+fn not_restored() -> Error {
+    Error::new(
+        ErrorCode::PairingDeclined,
+        crate::texts::error::PAIRING_CHALLENGE_NOT_RESTORED,
     )
 }
 

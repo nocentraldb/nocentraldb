@@ -128,6 +128,13 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
 pub(crate) const ANSWER_OF_ANOTHER_ACCOUNT: &str =
     "the pairing answer is of another account than the one this database asked or waits for";
 
+/// `pairingChallengeNotRestored` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) when the invitation or the positions this device kept at
+/// the challenge cannot be read; the new device's completed rejects with
+/// pairingDeclined.
+pub(crate) const PAIRING_CHALLENGE_NOT_RESTORED: &str =
+    "this device could not read what it kept of the request's challenge, so it declined the request";
+
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
 /// removed_member for.
