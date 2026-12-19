@@ -101,6 +101,7 @@ async fn main() -> ExitCode {
     let mut config = Config::new(settings.allowed_accounts);
     config.admission_keys = settings.admission_keys;
     config.max_frame = ncdb_relay::MAX_FRAME;
+    config.file_bytes = settings.file_bytes;
     let mut connections = DynamoConnections::new(db, settings.connections, runtime.clone());
     if let Some(days) = settings.keep_connections_days {
         connections = connections.keeping(days);

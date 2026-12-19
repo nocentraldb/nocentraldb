@@ -19,7 +19,10 @@
 //!   `https://<api id>.execute-api.<region>.amazonaws.com/<stage>`;
 //! - `NCDB_KEEP_CONNECTIONS_DAYS`: how many days the relay keeps a
 //!   connection's records after it ends, a whole number, at least 1 (RFC
-//!   0007, "What the relay sees"; NOC-532); missing, it keeps none.
+//!   0007, "What the relay sees"; NOC-532); missing, it keeps none;
+//! - `NCDB_FILE_BYTES`: the operator's limit of stored file bytes per
+//!   identity whose admission names none, in bytes (RFC 0015, "Stored file
+//!   bytes"); missing, there is none.
 //!
 //! A missing or malformed variable is refused by its name; its value never
 //! appears in the error.
@@ -47,6 +50,9 @@ pub struct Settings {
     /// How many days the relay keeps a connection's records after it ends;
     /// `None` keeps none.
     pub keep_connections_days: Option<u32>,
+    /// The operator's limit of stored file bytes per identity whose
+    /// admission names none; `None` sets none.
+    pub file_bytes: Option<u64>,
 }
 
 /// A variable that is missing or malformed.
@@ -122,6 +128,15 @@ impl Settings {
                     .ok_or(Refused("NCDB_KEEP_CONNECTIONS_DAYS"))?,
             ),
         };
+        let file_bytes = match var("NCDB_FILE_BYTES") {
+            None => None,
+            Some(bytes) => Some(
+                bytes
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|_| Refused("NCDB_FILE_BYTES"))?,
+            ),
+        };
         Ok(Settings {
             relay_id,
             allowed_accounts,
@@ -130,6 +145,7 @@ impl Settings {
             connections,
             connections_url,
             keep_connections_days,
+            file_bytes,
         })
     }
 }
