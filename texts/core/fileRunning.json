@@ -1,0 +1,6 @@
+{
+  "id": "core.fileRunning",
+  "kind": "core",
+  "text": "a download of this stored file is already running",
+  "when": "The core's reason when a second download of a stored file is asked for while the first runs (file_store::FileStore::download). Not shown to a developer today: the SDK runs one download per file."
+}

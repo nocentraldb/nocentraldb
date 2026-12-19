@@ -1,0 +1,6 @@
+{
+  "id": "core.unreadableStoredFile",
+  "kind": "core",
+  "text": "stored file record",
+  "when": "In core.viewCorrupt, as `what`, when the database holds a stored file's sealed size or last opening out of range."
+}
