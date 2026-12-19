@@ -64,7 +64,9 @@ describe("the file stores", () => {
     });
     relay.hasResourceProperties("AWS::Lambda::Function", {
       Environment: {
-        Variables: Match.not(Match.objectLike({ NCDB_FILE_BYTES: Match.anyValue() })),
+        Variables: Match.not(
+          Match.objectLike({ NCDB_FILE_BYTES: Match.anyValue() }),
+        ),
       },
     });
   });
