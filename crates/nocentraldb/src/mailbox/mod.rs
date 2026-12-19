@@ -19,6 +19,7 @@ mod pending;
 mod request;
 mod scanned;
 mod wait;
+mod word_list;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -43,6 +44,7 @@ pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::PairingRequest;
 pub use wait::PairingWait;
+pub use word_list::fingerprint_word_list;
 
 /// How long a request lives at the relay: 10 minutes (RFC 0019, "How long
 /// a request lives"). The tests shorten it.
