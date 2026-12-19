@@ -44,7 +44,7 @@ pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
 /// `pairingNotChallenged` (notAllowed): IncomingPairing::accept
 /// (request.accept) before challenge() resolved for the request on this device.
 pub(crate) const PAIRING_NOT_CHALLENGED: &str =
-    "challenge() has not resolved for this request yet, so there are no positions to check the words at";
+    "accept needs the positions of challenge(), which has not resolved for this request yet";
 
 /// `keystoreUnreachable` (keyStoreUnavailable): Opening a database at a path
 /// when no platform keystore is reachable, as on a headless Linux without the
