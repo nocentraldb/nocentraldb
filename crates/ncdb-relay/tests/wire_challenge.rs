@@ -68,7 +68,10 @@ fn positions_of_another_shape_are_malformed() {
     }
     assert_eq!(challenge(vec![(3, id())]), malformed);
     assert_eq!(
-        challenge(vec![(3, Value::Bytes(vec![5; 15])), (4, positions(&[3, 17]))]),
+        challenge(vec![
+            (3, Value::Bytes(vec![5; 15])),
+            (4, positions(&[3, 17]))
+        ]),
         malformed
     );
     assert_eq!(

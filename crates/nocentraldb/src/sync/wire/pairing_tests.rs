@@ -88,7 +88,7 @@ fn the_sdk_reads_what_the_relay_sends() {
         }
         _ => panic!("mailbox"),
     }
-    match decode(&relay::pairing_posted(4, RequestId(ID), 1_000)).unwrap() {
+    match decode(&relay::pairing_posted(4, RequestId(ID), 1_000, None)).unwrap() {
         Answer::PairingPosted { req, id, until } => assert_eq!((req, id, until), (4, ID, 1_000)),
         _ => panic!("pairing-posted"),
     }

@@ -68,6 +68,16 @@ pub enum PairingRequest {
         /// The sealed answer.
         sealed: Vec<u8>,
     },
+    /// `challenge-pairing {req, request id, positions}`: the two positions
+    /// of the fingerprint words, different, from 1 to 32, increasing.
+    ChallengePairing {
+        /// The request id.
+        req: u64,
+        /// The pairing request it challenges.
+        id: RequestId,
+        /// The two positions.
+        positions: [u8; 2],
+    },
     /// `pairing-status {req, request id}`.
     PairingStatus {
         /// The request id.
@@ -95,6 +105,7 @@ impl PairingRequest {
             | PairingRequest::WaitPairing { req, .. }
             | PairingRequest::AnswerPairing { req, .. }
             | PairingRequest::SendPairing { req, .. }
+            | PairingRequest::ChallengePairing { req, .. }
             | PairingRequest::PairingStatus { req, .. }
             | PairingRequest::WithdrawPairing { req, .. } => *req,
         }
@@ -110,6 +121,7 @@ impl PairingRequest {
             PairingRequest::WaitPairing { .. } => "wait-pairing",
             PairingRequest::AnswerPairing { .. } => "answer-pairing",
             PairingRequest::SendPairing { .. } => "send-pairing",
+            PairingRequest::ChallengePairing { .. } => "challenge-pairing",
             PairingRequest::PairingStatus { .. } => "pairing-status",
             PairingRequest::WithdrawPairing { .. } => "withdraw-pairing",
         }
@@ -158,6 +170,11 @@ pub(super) fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<
             member: MemberId(fields.array(3)?),
             sealed: fields.bytes(4)?,
         },
+        "challenge-pairing" => PairingRequest::ChallengePairing {
+            req: req?,
+            id: RequestId(fields.array(3)?),
+            positions: read_positions(fields.take(4)?)?,
+        },
         "pairing-status" => PairingRequest::PairingStatus {
             req: req?,
             id: RequestId(fields.array(3)?),
@@ -171,6 +188,24 @@ pub(super) fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<
     Some(request)
 }
 
+/// The positions of a challenge (RFC 0019, "In the protocol"): an array of
+/// two unsigned integers, different, from 1 to 32, in increasing order (pm,
+/// 2026-12-17, NOC-934); none for any other shape.
+fn read_positions(value: Value) -> Option<[u8; 2]> {
+    let Value::Array(items) = value else {
+        return None;
+    };
+    let [Value::Unsigned(first), Value::Unsigned(second)] = items.as_slice() else {
+        return None;
+    };
+    let in_range = |p: u64| (1..=32).contains(&p);
+    (in_range(*first) && in_range(*second) && first < second).then(|| [*first as u8, *second as u8])
+}
+
+fn positions(positions: [u8; 2]) -> Value {
+    Value::Array(positions.map(|p| Value::Unsigned(p.into())).to_vec())
+}
+
 /// Why a pairing request closed, as `pairing-closed` gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -182,6 +217,9 @@ pub enum Closed {
     Withdrawn,
     /// It lapsed unanswered.
     Lapsed,
+    /// Another device of the account challenged it: sent to the devices
+    /// that did not.
+    Challenged,
 }
 
 impl Closed {
@@ -192,6 +230,7 @@ impl Closed {
             Closed::Declined => "declined",
             Closed::Withdrawn => "withdrawn",
             Closed::Lapsed => "lapsed",
+            Closed::Challenged => "challenged",
         }
     }
 }
@@ -212,12 +251,28 @@ pub fn mailbox(req: u64, identity: &[u8; 32], record: &[u8]) -> Vec<u8> {
     )
 }
 
-/// `pairing-posted {req, request id, until}`.
-pub fn pairing_posted(req: u64, request: RequestId, until: u64) -> Vec<u8> {
+/// `pairing-posted {req, request id, until, positions}`: the positions
+/// only once a device of the account challenged the request.
+pub fn pairing_posted(
+    req: u64,
+    request: RequestId,
+    until: u64,
+    challenge: Option<[u8; 2]>,
+) -> Vec<u8> {
+    let mut fields = vec![(3, id(request)), (4, Value::Unsigned(until))];
+    if let Some(challenge) = challenge {
+        fields.push((5, positions(challenge)));
+    }
+    message("pairing-posted", Some(req), fields)
+}
+
+/// `pairing-challenge {request id, positions}`, to each open connection of
+/// the member that posted the request.
+pub fn pairing_challenge(request: RequestId, challenge: [u8; 2]) -> Vec<u8> {
     message(
-        "pairing-posted",
-        Some(req),
-        vec![(3, id(request)), (4, Value::Unsigned(until))],
+        "pairing-challenge",
+        None,
+        vec![(3, id(request)), (4, positions(challenge))],
     )
 }
 

@@ -125,7 +125,7 @@ where
             PairingRequest::PairingStatus { id, .. } => {
                 let status = relay.pairing_status(member, id).await;
                 let answer = status.map(|status| match status {
-                    Status::Open { until } => wire::pairing_posted(req, id, until),
+                    Status::Open { until } => wire::pairing_posted(req, id, until, None),
                     Status::Answered(sealed) => {
                         wire::pairing_answer(Some(req), id, sealed.as_deref())
                     }
@@ -169,7 +169,7 @@ where
     ) -> Option<Posted> {
         match posted {
             Ok(posted) => {
-                let answer = wire::pairing_posted(req, posted.id, posted.until);
+                let answer = wire::pairing_posted(req, posted.id, posted.until, None);
                 self.send(call, answer).await;
                 Some(posted)
             }

@@ -135,7 +135,7 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
                 let status =
                     blocking(async move { relay.pairing_status(member, request).await }).await;
                 let answer = status.map(|status| match status {
-                    Status::Open { until } => wire::pairing_posted(req, request, until),
+                    Status::Open { until } => wire::pairing_posted(req, request, until, None),
                     Status::Answered(sealed) => {
                         wire::pairing_answer(Some(req), request, sealed.as_deref())
                     }
@@ -170,7 +170,7 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
     ) -> Option<ncdb_relay::pairing::Posted> {
         match posted {
             Ok(posted) => {
-                self.send(wire::pairing_posted(req, posted.id, posted.until))
+                self.send(wire::pairing_posted(req, posted.id, posted.until, None))
                     .await;
                 Some(posted)
             }
