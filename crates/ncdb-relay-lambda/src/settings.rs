@@ -207,6 +207,24 @@ mod tests {
         assert!(!refused.to_string().contains("not-a-key"));
     }
 
+    /// RFC 0015, "Stored file bytes": the operator's limit for an identity
+    /// whose admission names none, in bytes; missing, there is none.
+    #[test]
+    fn the_operators_file_limit_reads_back_and_by_default_is_none() {
+        let settings = Settings::from_vars(vars(&FULL)).unwrap();
+        assert_eq!(settings.file_bytes, None);
+        let mut pairs = FULL.to_vec();
+        pairs.push(("NCDB_FILE_BYTES", "10737418240"));
+        let settings = Settings::from_vars(vars(&pairs)).unwrap();
+        assert_eq!(settings.file_bytes, Some(10 << 30));
+        for bad in ["-1", "1.5", "ten", ""] {
+            let mut pairs = FULL.to_vec();
+            pairs.push(("NCDB_FILE_BYTES", bad));
+            let refused = Settings::from_vars(vars(&pairs)).unwrap_err();
+            assert_eq!(refused, Refused("NCDB_FILE_BYTES"));
+        }
+    }
+
     #[test]
     fn connection_records_are_kept_for_the_days_set_and_by_default_not() {
         let settings = Settings::from_vars(vars(&FULL)).unwrap();
