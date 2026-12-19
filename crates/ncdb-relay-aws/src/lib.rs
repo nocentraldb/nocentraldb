@@ -57,7 +57,8 @@ use std::sync::atomic::AtomicBool;
 
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 use ncdb_relay::store::pairing::{
-    Close, Lapsed, NewPairing, Opened, Pairing, PairingStore, RequestId, StoredRecord,
+    Challenge, Challenged, Close, Lapsed, NewPairing, Opened, Pairing, PairingStore, RequestId,
+    StoredRecord,
 };
 use ncdb_relay::store::{
     AdmissionRecord, Admitted, AppendOutcome, Effect, Entry, Epoch, MemberRecord, NewEntry,
@@ -527,16 +528,29 @@ impl PairingStore for AwsStore {
         self.run(move |aws| async move { pairing::open_requests(&aws, identity, now).await })
     }
 
+    fn challenge_request(
+        &self,
+        id: RequestId,
+        identity: [u8; 32],
+        challenge: Challenge,
+        now: u64,
+    ) -> impl Future<Output = Result<Challenged, StoreError>> + Send {
+        self.run(move |aws| async move {
+            pairing::challenge_request(&aws, id, identity, challenge, now).await
+        })
+    }
+
     fn close_request(
         &self,
         id: RequestId,
         identity: [u8; 32],
+        by: MemberId,
         close: Close,
         now: u64,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send {
-        self.run(
-            move |aws| async move { pairing::close_request(&aws, id, identity, close, now).await },
-        )
+        self.run(move |aws| async move {
+            pairing::close_request(&aws, id, identity, by, close, now).await
+        })
     }
 
     fn answer_wait(
