@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, expectTypeOf, test } from "vitest";
-import { PGP_WORD_LIST } from "../src/fingerprintWordList.ts";
+import { PGP_WORD_LIST } from "../src/words.ts";
 import { nc } from "../src/index.ts";
 
 const VECTORS = new URL("../../../docs/rfc/vectors/0019/", import.meta.url);

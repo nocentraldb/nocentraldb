@@ -462,9 +462,6 @@ export declare class NcError extends Error {
     readonly fingerprint?: string;
     constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string);
 }
-// file: fingerprintWordList.d.ts
-export declare const PGP_WORD_LIST: string;
-export declare const fingerprintWordList: (position: number) => readonly string[];
 // file: index.d.ts
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
@@ -735,7 +732,7 @@ export { add, open, remove } from "./db.ts";
 export { deleteDatabase } from "./deletion.ts";
 export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
-export { fingerprintWordList } from "./fingerprintWordList.ts";
+export { fingerprintWordList } from "./words.ts";
 export { invitation } from "./members.ts";
 export { verifyAccountSignature } from "./signature.ts";
 // file: readonly.d.ts
@@ -805,3 +802,6 @@ export interface SyncStatus {
     readonly epochChanged: boolean;
     readonly error?: string;
 }
+// file: words.d.ts
+export declare const PGP_WORD_LIST: string;
+export declare const fingerprintWordList: (position: number) => readonly string[];
