@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingChallengeNotRestored",
+  "kind": "error",
+  "code": "pairingDeclined",
+  "text": "this device could not read what it kept of the request's challenge, so it declined the request",
+  "when": "IncomingPairing::accept (request.accept) when the invitation or the positions this device kept at the challenge cannot be read; the new device's completed rejects with pairingDeclined."
+}

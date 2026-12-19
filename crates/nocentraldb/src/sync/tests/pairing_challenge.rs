@@ -22,10 +22,10 @@ use crate::members::NoticeCode;
 use crate::sync::wire::Answer;
 
 /// The laptop, the account's first device.
-const LAPTOP: Who = 1;
+pub(super) const LAPTOP: Who = 1;
 
 /// A new database waiting to be paired, syncing with the relay at `url`.
-async fn waiting(url: &str) -> Db {
+pub(super) async fn waiting(url: &str) -> Db {
     Db::open(OpenOptions::new(LOCK).in_memory().relay(url).pairing())
         .await
         .expect("the test lock opens")
@@ -46,7 +46,7 @@ async fn laptop_at(options: OpenOptions, first: bool) -> Db {
 
 /// The request `db` posts to the account `identity`, once a device of the
 /// account follows the mailbox.
-async fn posted(db: &Db, identity: &str) -> crate::PairingRequest {
+pub(super) async fn posted(db: &Db, identity: &str) -> crate::PairingRequest {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match db.account().request_pairing(identity).await {
@@ -63,7 +63,7 @@ async fn posted(db: &Db, identity: &str) -> crate::PairingRequest {
 }
 
 /// The next list of requests the stream yields that holds `count`.
-async fn requests(
+pub(super) async fn requests(
     stream: &mut (impl futures_core::Stream<Item = Vec<IncomingPairing>> + Unpin),
     count: usize,
 ) -> Vec<IncomingPairing> {
@@ -80,7 +80,7 @@ async fn requests(
 }
 
 /// The words the new device shows once it was challenged.
-async fn shown(request: &crate::PairingRequest) -> [&'static str; 2] {
+pub(super) async fn shown(request: &crate::PairingRequest) -> [&'static str; 2] {
     tokio::time::timeout(Duration::from_secs(10), request.challenged())
         .await
         .expect("challenged in time")
@@ -91,7 +91,7 @@ async fn shown(request: &crate::PairingRequest) -> [&'static str; 2] {
 /// A laptop of the account that follows its mailbox, a phone waiting to
 /// be paired, the phone's request, and the laptop's view of it. The laptop
 /// follows while the test holds the last of them, the stream.
-async fn asked(
+pub(super) async fn asked(
     relay: &LocalRelay,
 ) -> (
     Db,
@@ -252,7 +252,7 @@ async fn a_replay_with_other_bytes_after_the_challenge_is_ignored() {
 
 /// The laptop at `dir`, on disk with its keys in a key file there, so that
 /// it can restart; on its first open it creates an app space.
-async fn laptop_on_disk(dir: &TempDir, url: &str, first: bool) -> Db {
+pub(super) async fn laptop_on_disk(dir: &TempDir, url: &str, first: bool) -> Db {
     let key_file = dir.0.join("laptop.keys");
     if !key_file.exists() {
         let keys = Keys::of_account(Secrets::new([LAPTOP; 32], [LAPTOP ^ 0x80; 32]), account());
