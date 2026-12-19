@@ -28,6 +28,7 @@ use crate::texts;
 ///         Kind::Date => "date",
 ///         Kind::Timestamp => "timestamp",
 ///         Kind::InlineFile => "inline file",
+///         Kind::StoredFile => "stored file",
 ///     }
 /// }
 /// ```
@@ -54,6 +55,10 @@ pub enum Kind {
     /// [`INLINE_FILE_BLOCK`] bytes (key 1), its size (2), its media type
     /// (3) and an optional name (4), of at most [`INLINE_FILE_LIMIT`] bytes.
     InlineFile,
+    /// A stored file's field (RFC 0022, "How a field refers to a stored
+    /// file"): its value is the reference, a
+    /// [`FileReference`](crate::file_reference::FileReference).
+    StoredFile,
 }
 
 /// The largest inline file, in bytes: 256 KiB (RFC 0022, "The inline
@@ -259,6 +264,9 @@ impl Kind {
             (Kind::Date, value) => integer(value).is_some_and(|n| DAYS.contains(&n)),
             (Kind::Timestamp, value) => integer(value).is_some_and(|n| MILLISECONDS.contains(&n)),
             (Kind::InlineFile, value) => inline_file(value),
+            (Kind::StoredFile, value) => {
+                crate::file_reference::FileReference::from_value(value).is_ok()
+            }
             _ => false,
         }
     }

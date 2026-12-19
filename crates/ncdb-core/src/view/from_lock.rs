@@ -55,9 +55,7 @@ impl Model {
                 .iter()
                 .filter(|(field, _)| !fields.contains_key(*field))
                 .filter_map(|(field, f)| match &f.kind {
-                    model_lock::Kind::Plugin { .. }
-                    | model_lock::Kind::RichText
-                    | model_lock::Kind::File { inline: false } => {
+                    model_lock::Kind::Plugin { .. } | model_lock::Kind::RichText => {
                         Some((field.clone(), (f.kind.type_id().to_owned(), f.rule)))
                     }
                     _ => None,
@@ -212,7 +210,7 @@ fn field_type(field: &model_lock::Field, registry: &Registry) -> Option<Field> {
             plugin(type_id, field.rule, config, registry)
         }
         model_lock::Kind::File { inline: true } => basic(Kind::InlineFile),
-        model_lock::Kind::File { inline: false } => None,
+        model_lock::Kind::File { inline: false } => basic(Kind::StoredFile),
     }
 }
 
