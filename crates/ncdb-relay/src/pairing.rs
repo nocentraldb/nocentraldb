@@ -209,6 +209,7 @@ impl<S: PairingStore> Relay<S> {
     pub async fn answer_pairing(
         &self,
         following: Option<[u8; 32]>,
+        member: MemberId,
         id: RequestId,
         sealed: Option<Vec<u8>>,
     ) -> Result<MemberId, ErrorCode> {
@@ -225,7 +226,11 @@ impl<S: PairingStore> Relay<S> {
             Some(sealed) => Close::Answer(sealed),
             None => Close::Decline,
         };
-        match self.store().close_request(id, identity, close, now).await? {
+        match self
+            .store()
+            .close_request(id, identity, member, close, now)
+            .await?
+        {
             true => Ok(pairing.member),
             false => Err(ErrorCode::UnknownRequest),
         }

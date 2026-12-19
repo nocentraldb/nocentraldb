@@ -1,8 +1,9 @@
 //! The SQLite backend's pairing mailbox (RFC 0019, "In the backend"): one
-//! row of `mailbox_records` per identity, and one row of `pairings` per
-//! request or wait. Each conditional write is one write transaction that
-//! reads what its condition needs before it writes. A row past its until
-//! counts as gone, and a sweep deletes it.
+//! row of `mailbox_records` per identity, one row of `pairings` per
+//! request or wait, and one row of `pairing_challenges` per challenged
+//! request, deleted with it. Each conditional write is one write
+//! transaction that reads what its condition needs before it writes. A row
+//! past its until counts as gone, and a sweep deletes it.
 
 use ncdb_core::ids::MemberId;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -10,8 +11,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{SqliteStore, array, failed, immediate, int, unsigned};
 use crate::store::StoreError;
 use crate::store::pairing::{
-    Close, Lapsed, MAILBOX_PLACES, NewPairing, Opened, Pairing, PairingState, PairingStore,
-    RequestId, StoredRecord,
+    Challenge, Challenged, Close, Lapsed, MAILBOX_PLACES, NewPairing, Opened, Pairing,
+    PairingState, PairingStore, RequestId, StoredRecord,
 };
 
 /// `pairings.state`: neither answered nor declined.
@@ -21,8 +22,13 @@ const ANSWERED: i64 = 1;
 /// `pairings.state`: declined.
 const DECLINED: i64 = 2;
 
-/// The columns of a `pairings` row, in this order.
-const COLUMNS: &str = "id, identity, member, posted_at, until, wait, sealed, state, answer";
+/// The columns of a `pairings` row and its challenge, in this order, from
+/// `pairings p LEFT JOIN pairing_challenges c`.
+const COLUMNS: &str = "p.id, p.identity, p.member, p.posted_at, p.until, p.wait, p.sealed, \
+                       p.state, p.answer, c.first, c.second, c.member";
+
+/// The rows of `pairings`, each with its challenge if it has one.
+const FROM: &str = "pairings p LEFT JOIN pairing_challenges c ON c.id = p.id";
 
 type Columns = (
     Vec<u8>,
@@ -33,6 +39,9 @@ type Columns = (
     bool,
     Option<Vec<u8>>,
     i64,
+    Option<Vec<u8>>,
+    Option<i64>,
+    Option<i64>,
     Option<Vec<u8>>,
 );
 
@@ -47,12 +56,23 @@ fn columns(row: &rusqlite::Row<'_>) -> rusqlite::Result<Columns> {
         row.get(6)?,
         row.get(7)?,
         row.get(8)?,
+        row.get(9)?,
+        row.get(10)?,
+        row.get(11)?,
     ))
 }
 
 fn pairing(
-    (id, identity, member, posted_at, until, wait, sealed, state, answer): Columns,
+    (id, identity, member, posted_at, until, wait, sealed, state, answer, first, second, by): Columns,
 ) -> Result<Pairing, StoreError> {
+    let challenge = match (first, second, by) {
+        (Some(first), Some(second), Some(by)) => Some(Challenge {
+            positions: [position(first)?, position(second)?],
+            member: MemberId(array(by)?),
+        }),
+        (None, None, None) => None,
+        _ => return Err(StoreError("a stored challenge is incomplete".into())),
+    };
     let state = match (state, answer) {
         (OPEN, _) => PairingState::Open,
         (ANSWERED, Some(answer)) => PairingState::Answered(answer),
@@ -68,7 +88,12 @@ fn pairing(
         wait,
         sealed,
         state,
+        challenge,
     })
+}
+
+fn position(stored: i64) -> Result<u8, StoreError> {
+    u8::try_from(stored).map_err(|_| StoreError("a stored position is out of range".into()))
 }
 
 /// The rows `sql` selects with `params`, in its order.
@@ -177,7 +202,7 @@ impl PairingStore for SqliteStore {
     }
 
     async fn pairing(&self, id: RequestId, now: u64) -> Result<Option<Pairing>, StoreError> {
-        let sql = format!("SELECT {COLUMNS} FROM pairings WHERE id = ?1 AND until > ?2");
+        let sql = format!("SELECT {COLUMNS} FROM {FROM} WHERE p.id = ?1 AND p.until > ?2");
         Ok(select(&self.connection(), &sql, params![id.0, int(now)])?
             .into_iter()
             .next())
@@ -189,34 +214,81 @@ impl PairingStore for SqliteStore {
         now: u64,
     ) -> Result<Vec<Pairing>, StoreError> {
         let sql = format!(
-            "SELECT {COLUMNS} FROM pairings
-             WHERE identity = ?1 AND wait = 0 AND state = ?2 AND until > ?3
-             ORDER BY posted_at, id"
+            "SELECT {COLUMNS} FROM {FROM}
+             WHERE p.identity = ?1 AND p.wait = 0 AND p.state = ?2 AND p.until > ?3
+             ORDER BY p.posted_at, p.id"
         );
         select(&self.connection(), &sql, params![identity, OPEN, int(now)])
+    }
+
+    async fn challenge_request(
+        &self,
+        id: RequestId,
+        identity: [u8; 32],
+        challenge: Challenge,
+        now: u64,
+    ) -> Result<Challenged, StoreError> {
+        let mut connection = self.connection();
+        let tx = immediate(&mut connection)?;
+        let open: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pairings
+                 WHERE id = ?1 AND identity = ?2 AND wait = 0 AND state = ?3 AND until > ?4)",
+                params![id.0, identity, OPEN, int(now)],
+                |row| row.get(0),
+            )
+            .map_err(failed("challenge pairing"))?;
+        if !open {
+            return Ok(Challenged::NotOpen);
+        }
+        let [first, second] = challenge.positions;
+        let stored = tx
+            .execute(
+                "INSERT OR IGNORE INTO pairing_challenges (id, first, second, member)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id.0, first, second, challenge.member.0],
+            )
+            .map_err(failed("challenge pairing"))?;
+        tx.commit().map_err(failed("challenge pairing"))?;
+        Ok(match stored {
+            1 => Challenged::Taken,
+            _ => Challenged::Already,
+        })
     }
 
     async fn close_request(
         &self,
         id: RequestId,
         identity: [u8; 32],
+        by: MemberId,
         close: Close,
         now: u64,
     ) -> Result<bool, StoreError> {
         let connection = self.connection();
+        // Only the member that challenged a request closes it, once it is
+        // challenged (RFC 0019, "The challenge").
+        let open = "id = ?3 AND identity = ?4 AND wait = 0 AND state = ?5 AND until > ?6
+             AND NOT EXISTS (SELECT 1 FROM pairing_challenges c
+                             WHERE c.id = pairings.id AND c.member <> ?7)";
         let changed = match close {
             Close::Answer(sealed) => connection.execute(
-                "UPDATE pairings SET state = ?1, answer = ?2
-                 WHERE id = ?3 AND identity = ?4 AND wait = 0 AND state = ?5 AND until > ?6",
-                params![ANSWERED, sealed, id.0, identity, OPEN, int(now)],
+                &format!("UPDATE pairings SET state = ?1, answer = ?2 WHERE {open}"),
+                params![ANSWERED, sealed, id.0, identity, OPEN, int(now), by.0],
             ),
             // A decline deletes the sealed request at once (RFC 0019, "How
             // long a request lives"); the row stays until it lapses, so
             // that its poster still learns it was declined.
             Close::Decline => connection.execute(
-                "UPDATE pairings SET state = ?1, sealed = NULL
-                 WHERE id = ?2 AND identity = ?3 AND wait = 0 AND state = ?4 AND until > ?5",
-                params![DECLINED, id.0, identity, OPEN, int(now)],
+                &format!("UPDATE pairings SET state = ?1, sealed = ?2 WHERE {open}"),
+                params![
+                    DECLINED,
+                    None::<Vec<u8>>,
+                    id.0,
+                    identity,
+                    OPEN,
+                    int(now),
+                    by.0
+                ],
             ),
         }
         .map_err(failed("close pairing"))?;
@@ -250,29 +322,58 @@ impl PairingStore for SqliteStore {
         member: MemberId,
         now: u64,
     ) -> Result<Option<Pairing>, StoreError> {
+        let mut connection = self.connection();
+        let tx = immediate(&mut connection)?;
         let sql = format!(
-            "DELETE FROM pairings
-             WHERE id = ?1 AND member = ?2 AND state = ?3 AND until > ?4
-             RETURNING {COLUMNS}"
+            "SELECT {COLUMNS} FROM {FROM}
+             WHERE p.id = ?1 AND p.member = ?2 AND p.state = ?3 AND p.until > ?4"
         );
-        let deleted = select(
-            &self.connection(),
-            &sql,
-            params![id.0, member.0, OPEN, int(now)],
-        )?;
-        Ok(deleted.into_iter().next())
+        let found = select(&tx, &sql, params![id.0, member.0, OPEN, int(now)])?;
+        let Some(pairing) = found.into_iter().next() else {
+            return Ok(None);
+        };
+        tx.execute("DELETE FROM pairings WHERE id = ?1", [id.0])
+            .map_err(failed("withdraw pairing"))?;
+        tx.execute("DELETE FROM pairing_challenges WHERE id = ?1", [id.0])
+            .map_err(failed("withdraw pairing"))?;
+        tx.commit().map_err(failed("withdraw pairing"))?;
+        Ok(Some(pairing))
     }
 
     async fn sweep_pairings(&self, now: u64) -> Result<Vec<Lapsed>, StoreError> {
-        let sql = format!("DELETE FROM pairings WHERE until <= ?1 RETURNING {COLUMNS}");
-        let deleted = select(&self.connection(), &sql, [int(now)])?;
-        Ok(deleted.into_iter().map(lapsed).collect())
+        self.sweep("p.until <= ?1", params![int(now)])
     }
 
     async fn sweep_mailbox(&self, identity: [u8; 32], now: u64) -> Result<Vec<Lapsed>, StoreError> {
-        let sql =
-            format!("DELETE FROM pairings WHERE identity = ?1 AND until <= ?2 RETURNING {COLUMNS}");
-        let deleted = select(&self.connection(), &sql, params![identity, int(now)])?;
+        self.sweep(
+            "p.until <= ?1 AND p.identity = ?2",
+            params![int(now), identity],
+        )
+    }
+}
+
+impl SqliteStore {
+    /// Deletes the requests and waits `condition` selects, with their
+    /// challenges, in one write transaction, and returns them.
+    fn sweep(
+        &self,
+        condition: &str,
+        params: impl rusqlite::Params + Copy,
+    ) -> Result<Vec<Lapsed>, StoreError> {
+        let mut connection = self.connection();
+        let tx = immediate(&mut connection)?;
+        let sql = format!("SELECT {COLUMNS} FROM {FROM} WHERE {condition}");
+        let deleted = select(&tx, &sql, params)?;
+        for pairing in &deleted {
+            tx.execute("DELETE FROM pairings WHERE id = ?1", [pairing.id.0])
+                .map_err(failed("sweep pairings"))?;
+            tx.execute(
+                "DELETE FROM pairing_challenges WHERE id = ?1",
+                [pairing.id.0],
+            )
+            .map_err(failed("sweep pairings"))?;
+        }
+        tx.commit().map_err(failed("sweep pairings"))?;
         Ok(deleted.into_iter().map(lapsed).collect())
     }
 }

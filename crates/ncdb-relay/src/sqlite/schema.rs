@@ -2,8 +2,9 @@
 //! entries alone (NOC-660), and the spaces' heads, the
 //! membership table, the person-key store, the one space of each account
 //! the relay does not list, the highest statement number per identity, uploads and download tokens,
-//! the pairing mailbox's records, requests and waits (RFC 0019), and the
-//! epoch.
+//! the pairing mailbox's records, requests and waits (RFC 0019) with the
+//! challenges of its requests, and the epoch. A relay whose database was
+//! made before a table existed gains it, empty, the next time it opens.
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS relay (
@@ -94,4 +95,10 @@ CREATE TABLE IF NOT EXISTS pairings (
 CREATE INDEX IF NOT EXISTS pairings_identity ON pairings (identity, posted_at);
 CREATE INDEX IF NOT EXISTS pairings_member ON pairings (member);
 CREATE INDEX IF NOT EXISTS pairings_until ON pairings (until);
+CREATE TABLE IF NOT EXISTS pairing_challenges (
+    id BLOB PRIMARY KEY,
+    first INTEGER NOT NULL,
+    second INTEGER NOT NULL,
+    member BLOB NOT NULL
+) WITHOUT ROWID;
 ";
