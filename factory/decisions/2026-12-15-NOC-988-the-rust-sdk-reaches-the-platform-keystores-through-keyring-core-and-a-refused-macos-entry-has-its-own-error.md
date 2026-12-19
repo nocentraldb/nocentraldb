@@ -1,0 +1,8 @@
+# 2026-12-15 · NOC-988 · The Rust SDK reaches the platform keystores through keyring-core, and a macOS entry refused to this build has its own error
+
+- Decided by: pm, 2026-12-15, NOC-988, with the RFC 0003 change of NOC-988
+- Why: RFC 0003 names the Keychain on macOS, the Credential Manager on Windows and the Secret Service on Linux. `keyring-core` =1.0.1 with `apple-native-keyring-store` =1.0.2, `windows-native-keyring-store` =1.1.0 and `zbus-secret-service-keyring-store` =1.0.1 (`crypto-rust`) reach them, each only on its own platform, and the Linux store talks D-Bus in pure Rust, so building needs no system library. The `keyring` crate itself recommends linking these directly. A keystore that cannot be reached, or is locked and cannot be unlocked, is `KeyStoreUnavailable`; an existing macOS keychain entry that the unlocked keychain refuses to this build gets the error RFC 0003 gives a refused build (NOC-987). The tests of the keystore run on a fake keystore in CI, which has none; the test of the platform's own keystore runs where one is reachable and prints why it is skipped elsewhere.
+- Instead of: the `keyring` crate, which sets a process-wide default store; `dbus-secret-service`, which needs libdbus; the Linux kernel keyring, which the RFC does not name and which does not survive a reboot; `KeyStoreUnavailable` for every refusal, which tells the developer to name a key file that would not help.
+- What this does not do: iOS, Android and the browser have no keystore here; on those targets a database at a path needs a key file. The crate as a whole is native only.
+- Topics: sdk-rust, keys, crates, rfc-0003
+- Supersedes: 2026-11-10-NOC-108-the-rust-sdk-reaches-the-platform-keystores-through-keyring-core.md

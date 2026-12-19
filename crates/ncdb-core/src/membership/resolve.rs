@@ -314,8 +314,8 @@ pub(super) struct Walk {
     pub(super) keys: PersonKeys,
     /// The shreds that an accepted take-back names.
     pub(super) taken_back: BTreeSet<ChangeId>,
-    /// The first accepted shred of each person-key id in the order.
-    pub(super) shreds: BTreeMap<[u8; 16], ChangeId>,
+    /// The accepted shreds of each person-key id, in the order.
+    pub(super) shreds: BTreeMap<[u8; 16], Vec<ChangeId>>,
 }
 
 /// Steps 2 to 5 over `set`, a set of nodes closed under dependencies or

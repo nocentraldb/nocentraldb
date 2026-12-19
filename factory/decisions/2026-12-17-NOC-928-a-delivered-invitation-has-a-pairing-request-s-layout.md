@@ -1,0 +1,6 @@
+# 2026-12-17 · NOC-928 · A delivered invitation has a pairing request's layout: HPKE base mode, invitation version 1 only, a 2-byte length and zero padding to 269 bytes, an empty aad
+
+- Decided by: pm, 2026-12-17, NOC-928 (Q13 A), under the owner's condition (2026-12-13-NOC-928-an-invitation-never-gives-the-apps-backend-or-the-relay-access-to-a-spaces-content.md)
+- Why: the owner left RFC 0023's details to pm under one condition, that no principle breaks and an invitation never gives the app's backend or a compromised relay access to a space's content; under it pm answered A for Q12 to Q18. None of them lets the relay or the backend see an invitation or a space's content: the delivery stays sealed to the inviting account's mailbox key (Q13), and the relay only stores and forwards ciphertext (Q12, Q14, Q16). The layout: HPKE base mode with RFC 0003's suite; only invitation version 1, checked by `deliver` before sealing and by the reader after opening; a 2-byte big-endian length, with zero padding to 269 bytes; `info` holds the recovery key (32 bytes), the statement number (8, big-endian) and the drop id (16); an empty aad; 32 bytes of encapsulated key plus 285 of ciphertext and tag.
+- Instead of: another layout (Q13 B).
+- Topics: rfc-0023, rfc-0003, invitations, crypto

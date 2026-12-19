@@ -4,7 +4,8 @@
 //! mailbox a connection follows in its connections store between
 //! invocations (NOC-731). On AWS no timer runs between invocations, so a
 //! request that lapsed closes for the followers when the relay next reads
-//! the mailbox (RFC 0019, "In the backend").
+//! its mailbox (RFC 0019, "In the backend"): at a pairing call to it, or at
+//! a follower's ping, and no other mailbox is read (NOC-965).
 
 #[path = "../../ncdb-relay-server/tests/support/mod.rs"]
 mod support;
@@ -14,7 +15,9 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ncdb_core::cbor::Value;
+use ncdb_core::ids::MemberId;
 use ncdb_relay::sqlite::SqliteStore;
+use ncdb_relay::store::pairing::{NewPairing, Opened, PairingStore, RequestId};
 use ncdb_relay::{Config, Relay};
 use ncdb_relay_lambda::harness::Gateway;
 use support::mailbox::*;
@@ -227,4 +230,65 @@ async fn a_lapsed_request_closes_for_the_followers_when_the_mailbox_is_next_read
     let live = phone.recv().await;
     assert_eq!(kind(&live), "pairing-request");
     assert_eq!(bytes(field(&live, 3)), again);
+}
+
+/// The relay's clock in the ping test, apart from the other tests' clocks,
+/// which run at the same time.
+static PING_NOW: AtomicU64 = AtomicU64::new(1_700_000_000_000);
+
+fn ping_now() -> u64 {
+    PING_NOW.load(Ordering::SeqCst)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lapsed_request_closes_for_a_follower_at_its_next_ping() {
+    let (addr, _dir) = serving_with(ping_now).await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+    let (mut new, _) = Client::member(addr, NEW).await;
+    let (id, until) = post(&mut new, &request(1, 5), 1).await;
+    assert_eq!(kind(&phone.recv().await), "pairing-request");
+
+    // Nobody pairs again. The phone's connection is idle, so it pings
+    // within 5 minutes (RFC 0007, "Liveness"): the relay answers, then
+    // reads the mailbox it follows and tells it that the request lapsed.
+    PING_NOW.store(until, Ordering::SeqCst);
+    phone.send(&message("ping", Some(2), &[])).await;
+    assert_eq!(phone.recv().await, message("pong", Some(2), &[]));
+    assert_closed(&phone.recv().await, &id, "lapsed");
+}
+
+/// The relay's clock in the test of another mailbox.
+static OTHER_NOW: AtomicU64 = AtomicU64::new(1_700_000_000_000);
+
+fn other_now() -> u64 {
+    OTHER_NOW.load(Ordering::SeqCst)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pairing_call_reads_its_own_mailbox_and_no_other() {
+    let (addr, dir) = serving_with(other_now).await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+    // A wait for another account, which lapses in a second.
+    let store = SqliteStore::open(&dir.database()).expect("the database opens");
+    let other = NewPairing {
+        id: RequestId([0x77; 16]),
+        identity: [0x77; 32],
+        member: MemberId([0x77; 32]),
+        posted_at: other_now(),
+        until: other_now() + 1_000,
+        sealed: None,
+    };
+    let opened = store.open_pairing(other.clone(), other_now()).await;
+    assert_eq!(opened.expect("the store opens it"), Opened::Opened);
+
+    // Once it lapsed, a request to the account's mailbox reads that
+    // mailbox only: the other one keeps its lapsed wait, which a read at
+    // an earlier time still finds.
+    OTHER_NOW.store(other.until, Ordering::SeqCst);
+    let (mut new, _) = Client::member(addr, NEW).await;
+    post(&mut new, &request(1, 5), 1).await;
+    let kept = store.pairing(other.id, other.posted_at).await;
+    assert!(kept.expect("the store reads").is_some());
 }

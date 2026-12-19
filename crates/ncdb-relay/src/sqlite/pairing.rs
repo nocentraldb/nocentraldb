@@ -266,14 +266,23 @@ impl PairingStore for SqliteStore {
     async fn sweep_pairings(&self, now: u64) -> Result<Vec<Lapsed>, StoreError> {
         let sql = format!("DELETE FROM pairings WHERE until <= ?1 RETURNING {COLUMNS}");
         let deleted = select(&self.connection(), &sql, [int(now)])?;
-        Ok(deleted
-            .into_iter()
-            .map(|pairing| Lapsed {
-                id: pairing.id,
-                identity: pairing.identity,
-                wait: pairing.wait,
-                open: pairing.state == PairingState::Open,
-            })
-            .collect())
+        Ok(deleted.into_iter().map(lapsed).collect())
+    }
+
+    async fn sweep_mailbox(&self, identity: [u8; 32], now: u64) -> Result<Vec<Lapsed>, StoreError> {
+        let sql =
+            format!("DELETE FROM pairings WHERE identity = ?1 AND until <= ?2 RETURNING {COLUMNS}");
+        let deleted = select(&self.connection(), &sql, params![identity, int(now)])?;
+        Ok(deleted.into_iter().map(lapsed).collect())
+    }
+}
+
+/// What a sweep reports of a request or a wait it deleted.
+fn lapsed(pairing: Pairing) -> Lapsed {
+    Lapsed {
+        id: pairing.id,
+        identity: pairing.identity,
+        wait: pairing.wait,
+        open: pairing.state == PairingState::Open,
     }
 }

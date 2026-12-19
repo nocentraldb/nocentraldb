@@ -119,8 +119,8 @@ export const CONCERNS = {
     ["lock", "name", "refusal"],
   ],
   value: [
-    "The texts of a field's value, and of the plugins that define one.",
-    ["anchor", "link", "plugin", "value"],
+    "The texts of a field's value, of a stored file's sealed bytes, and of the plugins that define one.",
+    ["anchor", "file", "link", "plugin", "value"],
   ],
   view: [
     "The texts of the local view, and what it could not read.",
