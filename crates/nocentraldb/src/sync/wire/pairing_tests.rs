@@ -89,7 +89,12 @@ fn the_sdk_reads_what_the_relay_sends() {
         _ => panic!("mailbox"),
     }
     match decode(&relay::pairing_posted(4, RequestId(ID), 1_000, None)).unwrap() {
-        Answer::PairingPosted { req, id, until } => assert_eq!((req, id, until), (4, ID, 1_000)),
+        Answer::PairingPosted {
+            req,
+            id,
+            until,
+            positions,
+        } => assert_eq!((req, id, until, positions), (4, ID, 1_000, None)),
         _ => panic!("pairing-posted"),
     }
     let request = relay::pairing_request(RequestId(ID), MemberId([0x07; 32]), 10, 20, &[0x08; 317]);
@@ -153,4 +158,67 @@ fn the_relay_reads_what_the_one_scan_way_sends() {
             sealed: vec![0x06; 398]
         }
     );
+}
+
+#[test]
+fn the_relay_reads_the_challenge_a_device_of_the_account_sends() {
+    assert_eq!(
+        read(challenge_pairing(13, &ID, [3, 17])),
+        Sent::ChallengePairing {
+            req: 13,
+            id: RequestId(ID),
+            positions: [3, 17]
+        }
+    );
+}
+
+#[test]
+fn the_sdk_reads_the_positions_the_relay_sends() {
+    match decode(&relay::pairing_challenge(RequestId(ID), [3, 17])).unwrap() {
+        Answer::PairingChallenge { id, positions } => assert_eq!((id, positions), (ID, [3, 17])),
+        _ => panic!("pairing-challenge"),
+    }
+    match decode(&relay::pairing_posted(
+        4,
+        RequestId(ID),
+        1_000,
+        Some([1, 32]),
+    ))
+    .unwrap()
+    {
+        Answer::PairingPosted { positions, .. } => assert_eq!(positions, Some([1, 32])),
+        _ => panic!("pairing-posted"),
+    }
+    match decode(&relay::pairing_closed(RequestId(ID), Closed::Challenged)).unwrap() {
+        Answer::PairingClosed { id, reason } => {
+            assert_eq!((id, reason.as_str()), (ID, "challenged"));
+        }
+        _ => panic!("pairing-closed"),
+    }
+}
+
+#[test]
+fn positions_of_another_shape_are_unreadable() {
+    use ncdb_core::cbor::{self, Key, Value};
+    let challenge = |positions: Value| {
+        let map = std::collections::BTreeMap::from([
+            (Key::Unsigned(1), Value::Text("pairing-challenge".into())),
+            (Key::Unsigned(3), Value::Bytes(ID.to_vec())),
+            (Key::Unsigned(4), positions),
+        ]);
+        decode(&cbor::encode(&Value::Map(map)))
+    };
+    let list = |items: &[u64]| Value::Array(items.iter().map(|p| Value::Unsigned(*p)).collect());
+    for bad in [
+        list(&[3]),
+        list(&[17, 3]),
+        list(&[3, 3]),
+        list(&[0, 3]),
+        list(&[3, 33]),
+        list(&[3, 17, 20]),
+        Value::Bytes(vec![3, 17]),
+    ] {
+        assert!(challenge(bad).is_err());
+    }
+    assert!(challenge(list(&[3, 17])).is_ok());
 }
