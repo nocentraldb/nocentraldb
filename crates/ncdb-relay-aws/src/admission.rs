@@ -1,11 +1,12 @@
 //! An identity's admission (RFC 0015, "How the relay takes it"; NOC-469):
 //! an item in `spaces` under [`admission_key`], with the latest admission's
-//! `until`, `spaces`, `admission_key` and, from an admission of version 2,
-//! `file_bytes` (RFC 0015, "Stored file bytes"), and `created`, the count
-//! of spaces the identity created under its admissions.
+//! `until`, `spaces` and `admission_key`, the `file_bytes` of the latest
+//! admission of version 2 (RFC 0015, "Stored file bytes"), and `created`,
+//! the count of spaces the identity created under its admissions.
 //!
-//! `admit` is one `UpdateItem` that sets the first three, sets or removes
-//! `file_bytes`, and keeps `created`, starting it at 0 for a new identity. An append raises
+//! `admit` is one `UpdateItem` that sets the first three, sets `file_bytes`
+//! for an admission of version 2 and leaves it for one of version 1
+//! (NOC-1002), and keeps `created`, starting it at 0 for a new identity. An append raises
 //! `created` with an `ADD` in its own transaction, on the condition that
 //! the item exists and `created` is below `spaces`, so two appends at once
 //! cannot exceed it.
@@ -26,7 +27,8 @@ pub fn admission_key(identity: [u8; 32]) -> Vec<u8> {
     key
 }
 
-/// Records `admitted` for `identity`, keeping its count.
+/// Records `admitted` for `identity`, keeping its count. An admission of
+/// version 1 leaves the stored file limit as it is (NOC-1002).
 pub async fn admit(aws: &Aws, identity: [u8; 32], admitted: Admitted) -> Result<(), StoreError> {
     let set = "SET #until = :until, #spaces = :spaces, #key = :key, \
                #created = if_not_exists(#created, :zero)";
@@ -39,7 +41,6 @@ pub async fn admit(aws: &Aws, identity: [u8; 32], admitted: Admitted) -> Result<
         .expression_attribute_names("#spaces", attr::SPACES)
         .expression_attribute_names("#key", attr::ADMISSION_KEY)
         .expression_attribute_names("#created", attr::CREATED)
-        .expression_attribute_names("#file_bytes", attr::FILE_BYTES)
         .expression_attribute_values(":until", n(admitted.until))
         .expression_attribute_values(":spaces", n(admitted.spaces))
         .expression_attribute_values(":key", b(&admitted.key))
@@ -47,8 +48,9 @@ pub async fn admit(aws: &Aws, identity: [u8; 32], admitted: Admitted) -> Result<
     let update = match admitted.file_bytes {
         Some(file_bytes) => update
             .update_expression(format!("{set}, #file_bytes = :file_bytes"))
+            .expression_attribute_names("#file_bytes", attr::FILE_BYTES)
             .expression_attribute_values(":file_bytes", n(file_bytes)),
-        None => update.update_expression(format!("{set} REMOVE #file_bytes")),
+        None => update.update_expression(set),
     };
     update.send().await.map_err(failed("admit"))?;
     Ok(())
