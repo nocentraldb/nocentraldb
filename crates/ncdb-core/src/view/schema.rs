@@ -98,6 +98,16 @@ CREATE TABLE IF NOT EXISTS person_key_records (
     waiting INTEGER NOT NULL,
     PRIMARY KEY (space_id, person_key_id, generation, writer)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS pairing_challenges (
+    request_id BLOB PRIMARY KEY,
+    sealed BLOB NOT NULL,
+    invitation BLOB NOT NULL,
+    posted_at INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    first INTEGER NOT NULL,
+    second INTEGER NOT NULL,
+    wrong_answers INTEGER NOT NULL DEFAULT 0
+) STRICT;
 CREATE TABLE IF NOT EXISTS stored_files (
     space_id BLOB NOT NULL,
     file_id BLOB NOT NULL,
