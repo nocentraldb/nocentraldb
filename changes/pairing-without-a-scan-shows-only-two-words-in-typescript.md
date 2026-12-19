@@ -1,0 +1,24 @@
+---
+type: breaking
+tickets: [NOC-935]
+components: [sdk-ts]
+---
+## Problem
+Pairing without a scan showed all 32 fingerprint words on the new device and the account's device, and the account's device asked for two of them at positions the SDK picked when it listed the request. A person could copy the words from the account's own screen without looking at the new device.
+
+## Use
+The account's device challenges the request the person chose, and the new device shows only its two words at the positions that device drew:
+
+```ts
+// On the device of the account.
+await chosen.challenge();
+// On the new device.
+const { words } = await request.challenged;
+// On the device of the account, with the two words the person typed, in order.
+const { added } = await chosen.accept([first, second]);
+```
+
+A wrong word rejects with `invalidValue`, naming the first or the second word; the third pair of words that does not match declines the request with `pairingDeclined`.
+
+## Migration
+`fingerprint` and `fingerprintWords` are removed from `PairingRequest` and from the requests of `db.account.pairingRequests()`: show the words of `request.challenged` on the new device, and none on the account's device. `challenge()` now returns a promise and draws the positions itself; await it before `accept`, which rejects with `notAllowed` until it resolved, and pass the two words in the order the new device shows them instead of looking them up by position.
