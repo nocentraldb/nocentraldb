@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ncdb_relay::Filled;
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Token, TokenUrls};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -54,7 +55,7 @@ fn token(hex: &str) -> Option<Token> {
 }
 
 /// Serves requests until the listener fails.
-pub(super) async fn serve<S: TokenUrls + PairingStore + 'static>(
+pub(super) async fn serve<S: TokenUrls + PairingStore + FileStore + 'static>(
     listener: TcpListener,
     handler: Arc<Local<S>>,
 ) {
@@ -74,7 +75,10 @@ async fn blocking<T: Send + 'static>(future: impl Future<Output = T> + Send + 's
         .expect("a relay call does not panic")
 }
 
-async fn one<S: TokenUrls + PairingStore + 'static>(mut stream: TcpStream, handler: Arc<Local<S>>) {
+async fn one<S: TokenUrls + PairingStore + FileStore + 'static>(
+    mut stream: TcpStream,
+    handler: Arc<Local<S>>,
+) {
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
     let (method, path, length, start) = loop {
@@ -134,7 +138,7 @@ async fn one<S: TokenUrls + PairingStore + 'static>(mut stream: TcpStream, handl
 
 /// `PUT /uploads/<token>`: the declared size, the body of exactly that
 /// length, then the core fills the upload.
-async fn put<S: TokenUrls + PairingStore + 'static>(
+async fn put<S: TokenUrls + PairingStore + FileStore + 'static>(
     stream: &mut TcpStream,
     handler: &Arc<Local<S>>,
     token: Token,

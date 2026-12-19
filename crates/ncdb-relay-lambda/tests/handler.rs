@@ -71,6 +71,27 @@ impl<S: RelayStore> Urls<S> for NoUrls {
     }
 }
 
+impl<S: Sync> ncdb_relay_lambda::FileUrls<S> for NoUrls {
+    async fn part(
+        &self,
+        _: &Relay<S>,
+        _: ncdb_core::ids::SpaceId,
+        _: ncdb_relay::store::FileId,
+        _: &ncdb_relay::GrantedPart,
+    ) -> Result<String, ErrorCode> {
+        Ok(String::from("http://parts.invalid/"))
+    }
+    async fn file(
+        &self,
+        _: &Relay<S>,
+        _: ncdb_core::ids::SpaceId,
+        _: ncdb_relay::store::FileId,
+        _: Token,
+    ) -> Result<String, ErrorCode> {
+        Ok(String::from("http://files.invalid/"))
+    }
+}
+
 type Tested = Handler<SqliteStore, MemoryConnections, Recording, NoUrls>;
 
 /// A handler on a fresh SQLite database, and the database's directory.
@@ -420,10 +441,10 @@ async fn a_pairing_request_to_an_unknown_mailbox_is_refused_and_logs_no_sealed_b
 }
 
 /// A request of stored files goes through the relay core (RFC 0007,
-/// "Stored files"): a fetch from a space the relay does not hold is
+/// "Stored files"): a commit into a space the relay does not hold is
 /// `unknown_space`, as on the WebSocket server, not `malformed`.
 #[tokio::test]
-async fn a_file_fetch_from_a_space_the_relay_does_not_hold_is_unknown_space() {
+async fn a_file_commit_into_a_space_the_relay_does_not_hold_is_unknown_space() {
     let (handler, _dir) = handler();
     let now = ncdb_relay_lambda::contract::now();
     let member = Connection {
@@ -434,7 +455,7 @@ async fn a_file_fetch_from_a_space_the_relay_does_not_hold_is_unknown_space() {
     handler.connections().put(RECORDED, member).await.unwrap();
     let request = Value::Map(
         [
-            (Key::Unsigned(1), Value::Text("file-fetch".into())),
+            (Key::Unsigned(1), Value::Text("file-commit".into())),
             (Key::Unsigned(2), Value::Unsigned(11)),
             (Key::Unsigned(3), Value::Bytes(vec![0x1a; 16])),
             (Key::Unsigned(4), Value::Bytes(vec![0x1b; 32])),
@@ -449,5 +470,5 @@ async fn a_file_fetch_from_a_space_the_relay_does_not_hold_is_unknown_space() {
     assert_eq!(kind(&posts[0].1), "error");
     assert_eq!(code(&posts[0].1), "unknown_space");
     assert_eq!(field(&posts[0].1, 2), Some(&Value::Unsigned(11)));
-    assert_eq!(line.kind, Some("file-fetch"));
+    assert_eq!(line.kind, Some("file-commit"));
 }

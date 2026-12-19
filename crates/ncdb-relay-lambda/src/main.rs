@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use aws_config::BehaviorVersion;
 use aws_lambda_events::apigw::ApiGatewayProxyResponse;
 use lambda_runtime::{Error, LambdaEvent, service_fn};
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::{Config, Relay};
 use ncdb_relay_aws::AwsStore;
@@ -34,17 +35,17 @@ use ncdb_relay_lambda::dynamo::DynamoConnections;
 use ncdb_relay_lambda::invocation::{Sweep, invoke};
 use ncdb_relay_lambda::s3::S3Urls;
 use ncdb_relay_lambda::settings::Settings;
-use ncdb_relay_lambda::{ConnectionApi, Connections, Handler, Urls};
+use ncdb_relay_lambda::{ConnectionApi, Connections, FileUrls, Handler, Urls};
 use serde_json::Value;
 use tokio::runtime::Handle;
 
 /// Runs Lambda's loop of invocations around `handler` and `sweep`.
 async fn serve<S, C, A, U, W>(handler: Handler<S, C, A, U>, sweep: W) -> Result<(), Error>
 where
-    S: PairingStore + 'static,
+    S: PairingStore + FileStore + 'static,
     C: Connections + 'static,
     A: ConnectionApi + 'static,
-    U: Urls<S> + 'static,
+    U: Urls<S> + FileUrls<S> + 'static,
     W: Sweep + 'static,
 {
     let both = Arc::new((handler, sweep));

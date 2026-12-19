@@ -30,6 +30,7 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::{SinkExt, StreamExt};
 use ncdb_core::ids::SpaceId;
 use ncdb_relay::page::{Downloads, TokenDownloads};
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::store::{Entry, StoreError, Token, TokenUrls, UploadId};
 use ncdb_relay::{ErrorCode, Relay};
@@ -42,7 +43,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::connections::{ConnectionApi, MAX_CONNECTION_AGE, MemoryConnections, Posted};
 use crate::event::Event;
-use crate::handler::{Handler, Urls};
+use crate::handler::{FileUrls, Handler, Urls};
 
 const CONNECT: &str = include_str!("events/connect.json");
 const MESSAGE: &str = include_str!("events/message.json");
@@ -145,6 +146,30 @@ impl<S: TokenUrls> Urls<S> for LocalUrls {
 
 /// Ends the maximum age of every connection open now, at once (NOC-309):
 /// a test that needs a connection to reach its age at a point of its own,
+/// The harness serves no stored files: their requests pass every check in
+/// the relay core, and the URL they would need answers `unavailable`.
+impl<S: Sync> FileUrls<S> for LocalUrls {
+    async fn part(
+        &self,
+        _: &Relay<S>,
+        _: SpaceId,
+        _: ncdb_relay::store::FileId,
+        _: &ncdb_relay::GrantedPart,
+    ) -> Result<String, ErrorCode> {
+        Err(ErrorCode::Unavailable)
+    }
+
+    async fn file(
+        &self,
+        _: &Relay<S>,
+        _: SpaceId,
+        _: ncdb_relay::store::FileId,
+        _: Token,
+    ) -> Result<String, ErrorCode> {
+        Err(ErrorCode::Unavailable)
+    }
+}
+
 /// after its answers, says so instead of racing a timer.
 #[derive(Clone)]
 pub struct Expiry(Arc<watch::Sender<()>>);
@@ -167,7 +192,7 @@ pub struct Gateway<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + PairingStore + 'static> Gateway<S> {
+impl<S: TokenUrls + PairingStore + FileStore + 'static> Gateway<S> {
     /// A gateway on `addr`, and its URLs on another port of the same
     /// host, in front of the handler over `relay`, whose deployment has
     /// the stable id `relay_id`.
@@ -255,7 +280,7 @@ struct Link<S> {
     log: Arc<Mutex<Vec<String>>>,
 }
 
-impl<S: TokenUrls + PairingStore + 'static> Link<S> {
+impl<S: TokenUrls + PairingStore + FileStore + 'static> Link<S> {
     async fn serve(mut self, stream: TcpStream) {
         let config = WebSocketConfig::default()
             .max_message_size(Some(API_MESSAGE))

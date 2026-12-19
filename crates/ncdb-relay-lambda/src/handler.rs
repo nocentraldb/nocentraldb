@@ -10,10 +10,11 @@
 use std::time::Instant;
 
 use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
-use ncdb_relay::store::{Entry, RelayStore, Token, UploadId};
+use ncdb_relay::store::{Entry, FileId, RelayStore, Token, UploadId};
 use ncdb_relay::wire::{self, Cursor, Frame, MAX_MESSAGE, MAX_PUSH, Request, VERSIONS};
-use ncdb_relay::{ErrorCode, PushFrame, Pushed, Relay, auth, page};
+use ncdb_relay::{ErrorCode, GrantedPart, PushFrame, Pushed, Relay, auth, page};
 
 use crate::connections::{
     Connection, ConnectionApi, Connections, MAX_CONNECTION_AGE, Posted, Stage, Subscription,
@@ -60,6 +61,32 @@ pub trait Urls<S: RelayStore>: Send + Sync {
     ) -> impl Future<Output = Result<String, ErrorCode>> + Send;
 }
 
+/// How the deployment makes the URLs of stored files (RFC 0007, "Stored
+/// files"): presigned S3 URLs into the upload's multipart upload and of the
+/// committed file on AWS (`s3::S3Urls`). Its futures are `Send`.
+pub trait FileUrls<S>: Send + Sync {
+    /// The URL that takes `part` of the upload of `id` into `space`'s
+    /// store, its size and SHA-256 hash fixed; the relay core gave it a
+    /// token, which a deployment that serves parts itself puts in the URL.
+    fn part(
+        &self,
+        relay: &Relay<S>,
+        space: SpaceId,
+        id: FileId,
+        part: &GrantedPart,
+    ) -> impl Future<Output = Result<String, ErrorCode>> + Send;
+
+    /// The URL that serves the committed file `id` of `space`, with the
+    /// token the relay core gave for it.
+    fn file(
+        &self,
+        relay: &Relay<S>,
+        space: SpaceId,
+        id: FileId,
+        token: Token,
+    ) -> impl Future<Output = Result<String, ErrorCode>> + Send;
+}
+
 /// A page's download URLs, through the deployment's [`Urls`].
 struct Through<'a, S, U> {
     relay: &'a Relay<S>,
@@ -94,10 +121,10 @@ struct Call<'a> {
 
 impl<S, C, A, U> Handler<S, C, A, U>
 where
-    S: PairingStore,
+    S: PairingStore + FileStore,
     C: Connections,
     A: ConnectionApi,
-    U: Urls<S>,
+    U: Urls<S> + FileUrls<S>,
 {
     /// A handler over `relay`, whose deployment has the stable id
     /// `relay_id`.
@@ -411,11 +438,10 @@ where
                 self.sweep_followed(call).await;
             }
             Request::Pairing(pairing) => self.pairing(call, member, pairing).await,
-            // The relay keeps no file store yet (NOC-852): a request of
-            // stored files reads as a message it does not know.
             Request::File(file) => {
-                self.fail(call, Some(file.req()), ErrorCode::Malformed)
-                    .await
+                let req = file.req();
+                let answer = self.file(member, file).await;
+                self.answer(call, req, answer).await
             }
             Request::Hello { .. } | Request::Auth { .. } => {
                 self.fail(call, None, ErrorCode::Malformed).await
@@ -579,6 +605,7 @@ where
     }
 }
 
+mod file;
 mod pairing;
 
 /// The type of a request, as its message names it.
