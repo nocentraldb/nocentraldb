@@ -131,3 +131,24 @@ fn a_record_out_of_range_reads_as_a_corrupt_view() {
     let view = View::open(&db.0, &lock()).unwrap();
     assert!(view.pairing_challenge(R).is_err());
 }
+
+#[test]
+fn positions_that_are_not_two_increasing_ones_from_1_to_32_read_as_a_corrupt_view() {
+    for (first, second) in [(0, 3), (3, 33), (17, 3), (3, 3)] {
+        let db = TempDb::new("pairing-challenges-positions");
+        {
+            let mut view = View::open(&db.0, &lock()).unwrap();
+            view.keep_pairing_challenge(&record(R, 1, NOON)).unwrap();
+        }
+        Connection::open(&db.0)
+            .unwrap()
+            .execute(
+                "UPDATE pairing_challenges SET first = ?1, second = ?2",
+                [first, second],
+            )
+            .unwrap();
+        let view = View::open(&db.0, &lock()).unwrap();
+        assert!(view.pairing_challenge(R).is_err(), "{first} {second}");
+        assert!(view.pairing_challenges().is_err(), "{first} {second}");
+    }
+}
