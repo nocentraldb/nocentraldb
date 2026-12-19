@@ -73,12 +73,15 @@ async fn a_restart_between_the_kept_record_and_the_challenge_declines_and_adds_n
 #[tokio::test(flavor = "multi_thread")]
 async fn when_another_device_challenged_the_relay_refuses_the_answer_and_nothing_is_added() {
     let relay = LocalRelay::server(None).await;
-    let (laptop, phone, request, chosen, _followed) = asked(&relay).await;
+    let (laptop, phone, request, chosen, mut followed) = asked(&relay).await;
     // A second device of the account challenges the request first.
     let desk = open(2, &relay.url()).await;
     let mut on_desk = desk.account().pairing_requests().unwrap().subscribe();
     let at_desk = requests(&mut on_desk, 1).await.remove(0);
     at_desk.challenge().await.unwrap();
+    // The laptop sees the request closed as challenged before it plants
+    // its own record, which the close would otherwise forget.
+    requests(&mut followed, 0).await;
     // The laptop holds a record of its own, which it takes for the
     // relay's, as after a replay it saw before the desk's challenge.
     let invitation = now(phone.invitation());
