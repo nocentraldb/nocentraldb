@@ -75,8 +75,10 @@ fn the_vector_of_version_2_is_taken_with_its_file_bytes() {
     assert_eq!(record.file_bytes, Some(10 << 30));
 }
 
+/// A version 1 leaves the stored file limit as it is, and a version 2
+/// replaces it (Carsten, 2026-12-19, NOC-1002).
 #[test]
-fn a_version_1_after_a_version_2_drops_the_limit() {
+fn a_version_1_after_a_version_2_keeps_the_limit_and_a_version_2_replaces_it() {
     let (relay, _dir) = admitting();
     let key = admission_key();
     let limited = Admission::sign_with_file_bytes(&key, relay_id(), IDENTITY, NOW + 60, 3, 1 << 20);
@@ -86,12 +88,20 @@ fn a_version_1_after_a_version_2_drops_the_limit() {
         .unwrap();
     assert_eq!(record.file_bytes, Some(1 << 20));
 
-    let unlimited = Admission::sign(&key, relay_id(), IDENTITY, NOW + 60, 3);
-    admit(&relay, &unlimited.encode()).unwrap();
+    let renewed = Admission::sign(&key, relay_id(), IDENTITY, NOW + 120, 4);
+    admit(&relay, &renewed.encode()).unwrap();
     let record = block_on(relay.store().admission(IDENTITY))
         .unwrap()
         .unwrap();
-    assert_eq!(record.file_bytes, None);
+    assert_eq!((record.until, record.spaces), (NOW + 120, 4));
+    assert_eq!(record.file_bytes, Some(1 << 20));
+
+    let lower = Admission::sign_with_file_bytes(&key, relay_id(), IDENTITY, NOW + 120, 4, 1 << 10);
+    admit(&relay, &lower.encode()).unwrap();
+    let record = block_on(relay.store().admission(IDENTITY))
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.file_bytes, Some(1 << 10));
 }
 
 #[test]

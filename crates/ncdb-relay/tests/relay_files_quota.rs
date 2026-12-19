@@ -116,6 +116,25 @@ fn the_admissions_limit_wins_over_the_operators() {
     );
 }
 
+/// A later admission of version 1 leaves the limit of version 2 in force,
+/// so the operator's lower limit does not apply again (Carsten,
+/// 2026-12-19, NOC-1002).
+#[test]
+fn a_version_1_after_a_version_2_keeps_the_admissions_limit() {
+    let (relay, space, _, _dir) = relay(Some(100));
+    let key = admission_key();
+    let limited =
+        Admission::sign_with_file_bytes(&key, RELAY_ID.to_vec(), identity(), NOW + 60, 5, 2000);
+    block_on(relay.admit(&RELAY_ID, &limited.encode())).unwrap();
+    let renewed = Admission::sign(&key, RELAY_ID.to_vec(), identity(), NOW + 120, 5);
+    block_on(relay.admit(&RELAY_ID, &renewed.encode())).unwrap();
+    store(&relay, &space, &Sealed::new(1500, 1)).unwrap();
+    assert_eq!(
+        store(&relay, &space, &Sealed::new(501, 2)),
+        Err(ErrorCode::FileQuota)
+    );
+}
+
 #[test]
 fn a_copy_counts_against_the_target_spaces_identity() {
     let (relay, space, other, _dir) = relay(Some(1500));
