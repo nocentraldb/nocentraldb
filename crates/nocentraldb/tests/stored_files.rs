@@ -356,7 +356,7 @@ fn reading_a_file_that_is_not_local_or_does_not_open_is_refused() {
         .join("data")
         .join("nocentraldb.sqlite-files")
         .join(space_id.to_string())
-        .join(&set.id());
+        .join(set.id());
     let mut sealed = std::fs::read(&path).unwrap();
     let middle = sealed.len() / 2;
     sealed[middle] ^= 1;
