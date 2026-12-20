@@ -1,0 +1,268 @@
+//! A stored file on the writing device (RFC 0022, "On a member", "What a
+//! member sees before the bytes arrive", "What changes for developers";
+//! NOC-853): `space.files().add` seals it into the member's store and
+//! returns a [`File`] to set in a write; a read gives it back as plain
+//! data, without its key; `open` answers its state at once, `reader` opens
+//! its bytes, `info` serves the app's cache, and `db.files().local_size()`
+//! counts every local file.
+
+mod support;
+
+use std::io::{Cursor, Read};
+
+use nocentraldb::{
+    Db, ErrorCode, File, FileMeta, FileState, InlineFile, ObjectId, OpenOptions, Space, Value,
+};
+use support::{LOCK, TempDir, now};
+
+/// 1 GiB, the largest stored file.
+const LARGEST: u64 = 1 << 30;
+
+/// The test model with `tasks.original`, a stored file, and
+/// `projects.scan`, a personal stored file about the project itself.
+fn lock() -> String {
+    let lock = LOCK
+        .replacen(
+            r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
+            r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
+        "original": { "rule": 1, "since": 1, "type": "ncdb/file" },"#,
+            1,
+        )
+        .replacen(
+            r#""name": { "rule": 1, "since": 1, "type": "ncdb/string" }"#,
+            r#""name": { "rule": 1, "since": 1, "type": "ncdb/string" },
+        "scan": { "personal": { "person": "self" }, "rule": 1, "since": 1, "type": "ncdb/file" }"#,
+            1,
+        );
+    assert!(lock.contains(r#""original""#) && lock.contains(r#""scan""#));
+    lock
+}
+
+fn open() -> Db {
+    now(Db::open(OpenOptions::new(&lock()).in_memory())).unwrap()
+}
+
+/// `len` bytes that differ from chunk to chunk.
+fn bytes(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+fn add(space: &Space, content: &[u8], meta: FileMeta) -> File {
+    now(space.files().add(Cursor::new(content.to_vec()), meta)).unwrap()
+}
+
+fn original(space: &Space, task: ObjectId) -> Option<File> {
+    now(space.get("tasks", task))
+        .unwrap()
+        .unwrap()
+        .get::<File>("original")
+        .unwrap()
+}
+
+fn read_all(space: &Space, file: &File) -> Vec<u8> {
+    let mut read = Vec::new();
+    now(space.files().reader(file))
+        .unwrap()
+        .read_to_end(&mut read)
+        .unwrap();
+    read
+}
+
+#[test]
+fn a_stored_file_is_added_written_and_read_back_whole() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    // Three chunks of 64 KiB and a shorter fourth.
+    let content = bytes(200_000);
+    let file = add(
+        &space,
+        &content,
+        FileMeta::new(200_000)
+            .name("whiteboard.jpg")
+            .media_type("image/jpeg"),
+    );
+    assert_eq!(file.size, 200_000);
+    assert_eq!(file.name.as_deref(), Some("whiteboard.jpg"));
+    assert_eq!(file.media_type, "image/jpeg");
+    assert_eq!(file.id.len(), 64, "the file id in lowercase hex");
+    assert!(file.id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+
+    let task = now(space.create("tasks", [("original", Value::from(file.clone()))]))
+        .unwrap()
+        .ids[0];
+    let read = original(&space, task).expect("the stored file reads back");
+    assert_eq!(read, file);
+    assert_eq!(now(space.files().open(&read)).unwrap(), FileState::Here);
+    assert_eq!(read_all(&space, &read), content);
+}
+
+#[test]
+fn a_stored_file_is_attached_to_an_object_that_exists_and_cleared() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let task = now(space.create("tasks", [("title", Value::from("Whiteboard"))]))
+        .unwrap()
+        .ids[0];
+    assert_eq!(original(&space, task), None);
+
+    let content = bytes(70_000);
+    let file = add(&space, &content, FileMeta::new(70_000).name("board.png"));
+    now(space.update("tasks", task, [("original", Value::from(file.clone()))])).unwrap();
+    let read = original(&space, task).expect("the update attaches the file");
+    assert_eq!(read, file);
+    assert_eq!(read_all(&space, &read), content);
+
+    now(space.update("tasks", task, [("original", Value::clear())])).unwrap();
+    assert_eq!(original(&space, task), None);
+}
+
+#[test]
+fn a_file_without_a_name_or_media_type_reads_no_name_and_octet_stream() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let unnamed = add(&space, b"abc", FileMeta::new(3));
+    assert_eq!(unnamed.name, None);
+    assert_eq!(unnamed.media_type, "application/octet-stream");
+    // An empty name is no name: the reference carries no key 5.
+    let empty = add(&space, b"abc", FileMeta::new(3).name(""));
+    assert_eq!(empty.name, None);
+
+    let task = now(space.create("tasks", [("original", Value::from(empty))]))
+        .unwrap()
+        .ids[0];
+    assert_eq!(original(&space, task).unwrap().name, None);
+}
+
+#[test]
+fn an_empty_file_is_a_stored_file() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let file = add(&space, b"", FileMeta::new(0).media_type("text/plain"));
+    assert_eq!(file.size, 0);
+    assert_eq!(read_all(&space, &file), Vec::<u8>::new());
+}
+
+#[test]
+fn a_file_above_1_gib_is_refused_before_a_byte_is_read() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    // A reader that panics when read: the size alone refuses the file.
+    struct Unread;
+    impl Read for Unread {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("a file above 1 GiB is refused before it is read")
+        }
+    }
+    let refused = now(space.files().add(Unread, FileMeta::new(LARGEST + 1))).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FileTooLarge);
+    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+}
+
+#[test]
+fn an_add_that_reads_more_or_fewer_bytes_than_its_size_keeps_nothing() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    for (content, size) in [(bytes(10), 11), (bytes(12), 11)] {
+        let refused =
+            now(space.files().add(Cursor::new(content), FileMeta::new(size))).unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+    }
+    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+}
+
+#[test]
+fn a_stored_file_and_an_inline_file_do_not_take_each_others_field() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let file = add(&space, b"abc", FileMeta::new(3));
+    let inline = InlineFile::new(b"abc".to_vec(), "text/plain").unwrap();
+
+    let refused = now(space.create("tasks", [("title", Value::from(file.clone()))])).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue);
+    let refused = now(space.create("tasks", [("original", Value::from(inline))])).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue);
+}
+
+#[test]
+fn info_gives_the_size_whether_it_is_local_and_when_it_was_last_opened() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let file = add(&space, &bytes(1_000), FileMeta::new(1_000));
+    let info = now(space.files().info(&file)).unwrap();
+    assert_eq!(info.size, 1_000);
+    assert!(info.local);
+    assert_eq!(info.last_opened, None);
+
+    read_all(&space, &file);
+    let opened = now(space.files().info(&file)).unwrap().last_opened;
+    assert!(opened.is_some(), "reading the file notes when it was opened");
+}
+
+#[test]
+fn local_size_counts_the_sealed_bytes_of_every_local_file() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+    add(&space, &bytes(1_000), FileMeta::new(1_000));
+    let one = now(db.files().local_size()).unwrap();
+    // A sealed file is padded and carries a header and each chunk's tag.
+    assert!(one > 1_000, "{one}");
+    let other = now(db.spaces().create()).unwrap();
+    add(&other, &bytes(1_000), FileMeta::new(1_000));
+    assert_eq!(now(db.files().local_size()).unwrap(), 2 * one);
+}
+
+#[test]
+fn a_personal_stored_file_is_written_and_read_back() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let content = bytes(5_000);
+    let scan = add(&space, &content, FileMeta::new(5_000).name("passport.pdf"));
+    let project = now(space.create("projects", [("scan", Value::from(scan.clone()))]))
+        .unwrap()
+        .ids[0];
+    let read = now(space.get("projects", project))
+        .unwrap()
+        .unwrap()
+        .get::<File>("scan")
+        .unwrap()
+        .expect("the personal stored file reads back");
+    assert_eq!(read, scan);
+    assert_eq!(read_all(&space, &read), content);
+}
+
+#[test]
+fn a_file_on_disk_stays_after_the_database_reopens() {
+    let dir = TempDir::new("stored-files");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let content = bytes(100_000);
+    let (space_id, task) = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let file = add(&space, &content, FileMeta::new(100_000));
+        let task = now(space.create("tasks", [("original", Value::from(file))]))
+            .unwrap()
+            .ids[0];
+        (space.id(), task)
+    };
+    // Beside the database file, as `<database file>-files`.
+    assert!(dir.join("data").join("nocentraldb.sqlite-files").is_dir());
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    let file = original(&space, task).unwrap();
+    assert_eq!(now(space.files().open(&file)).unwrap(), FileState::Here);
+    assert_eq!(read_all(&space, &file), content);
+}
+
+#[test]
+fn a_file_s_debug_output_shows_neither_its_name_nor_its_key() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let file = add(&space, b"abc", FileMeta::new(3).name("secret-plan.pdf"));
+    let debug = format!("{file:?}");
+    assert!(!debug.contains("secret-plan"), "{debug}");
+}
