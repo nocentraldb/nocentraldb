@@ -401,7 +401,7 @@ fn write_made(
     }
     let written = write_values(inner, space, tx, writer, allowed)?;
     for (id, _) in files {
-        inner.unset_files.remove(&(space, id));
+        inner.loads.unset.remove(&(space, id));
     }
     Ok(written)
 }

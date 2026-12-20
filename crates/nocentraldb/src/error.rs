@@ -176,6 +176,10 @@ pub enum ErrorCode {
     /// `space.files().reader`; the store keeps them (RFC 0022, "What a
     /// member sees before the bytes arrive").
     FileDamaged,
+    /// A call that needs the relay found none it can reach: `keep` or
+    /// `save` of a stored file on a database opened without a relay (RFC
+    /// 0022, "On a member").
+    Unavailable,
 }
 
 impl Error {

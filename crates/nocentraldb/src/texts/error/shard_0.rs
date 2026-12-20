@@ -193,6 +193,13 @@ pub(crate) const DEVICE_REMOVED_FROM_ACCOUNT: &str =
 pub(crate) const CERTIFICATE_UNDER_REPLACED_KEY: &str =
     "the invitation's certificate is under an account key its account replaced";
 
+/// `storedFileRefused` (unavailable): space.files().keep or space.files().save,
+/// when the relay refuses the file's fetch with another code than file_missing
+/// or file_mismatch (RFC 0007, "Stored files").
+pub(crate) fn stored_file_refused(code: impl std::fmt::Display) -> String {
+    format!("the relay refused to serve the stored file: {code}")
+}
+
 /// `cursorOfAnotherQuery` (cursorOfAnotherModel): A query continued with a
 /// cursor of another model, index or equality prefix.
 pub(crate) const CURSOR_OF_ANOTHER_QUERY: &str =
@@ -302,6 +309,12 @@ pub(crate) const MOVE_INTO_ITS_OWN_SPACE: &str =
 pub(crate) fn no_plugin(name: impl std::fmt::Display, collection: impl std::fmt::Display, type_id: impl std::fmt::Display, rule: impl std::fmt::Display) -> String {
     format!("the field {name} of {collection} has the plugin type {type_id}, rule {rule}, which no plugin given to OpenOptions::plugin implements")
 }
+
+/// `storedFileUploadOpen` (notAllowed): space.files().release of a file a write
+/// set on this device whose upload the relay has not committed (pm, 2026-12-20,
+/// NOC-853).
+pub(crate) const STORED_FILE_UPLOAD_OPEN: &str =
+    "the relay does not hold this stored file yet, so releasing it would delete its only copy; it can be released once its upload is committed";
 
 /// `newerAccountKeyNotTaken` (accountKeyNotTaken): Account::remove_member
 /// (db.account.removeMember) while the account space records an account key

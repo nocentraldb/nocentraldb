@@ -60,9 +60,9 @@ impl<T: Transport> Session<'_, T> {
         }
         with(self.db, |inner| {
             if quota {
-                inner.file_quota.insert(space);
+                inner.loads.quota.insert(space);
             } else if committed {
-                inner.file_quota.remove(&space);
+                inner.loads.quota.remove(&space);
             }
         })?;
         Ok(false)

@@ -124,6 +124,11 @@ pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
 }
 
+/// `storedFileClosed` (unavailable): space.files().keep or space.files().save,
+/// when the database closes while it waits (RFC 0022, "On a member").
+pub(crate) const STORED_FILE_CLOSED: &str =
+    "the database closed before the stored file was loaded";
+
 /// `storedFileUnreadable` (storageFailed): space.files().add, when the app's
 /// reader fails while the file is sealed (RFC 0022, "On a member").
 pub(crate) fn stored_file_unreadable(error: impl std::fmt::Display) -> String {
@@ -299,4 +304,10 @@ pub(crate) const EQUALITY_PREFIX: &str =
 /// only the difference (Carsten, 2026-11-27, NOC-560; NOC-581).
 pub(crate) fn move_rich_text_back_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
     format!("the object {id} has a written rich-text field {name}, and the space it moves to already holds the object, so its document cannot be moved there yet")
+}
+
+/// `storedFileNotWritten` (storageFailed): space.files().save, when the app's
+/// writer fails (RFC 0022, "Large files in a browser").
+pub(crate) fn stored_file_not_written(error: impl std::fmt::Display) -> String {
+    format!("writing the stored file to its sink failed: {error}")
 }

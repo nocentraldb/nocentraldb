@@ -86,6 +86,7 @@ mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod file_loads;
 mod handle;
 mod id;
 mod inline_file;
@@ -153,6 +154,7 @@ pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 #[cfg(target_arch = "wasm32")]
 pub use delete::{delete_browser_database, delete_browser_database_with};
+pub use file_loads::FileEvent;
 pub use inline_file::InlineFile;
 pub use stored_file::{DbFiles, File, FileInfo, FileMeta, FileReader, FileState, SpaceFiles};
 

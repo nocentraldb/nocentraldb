@@ -75,6 +75,7 @@ use crate::db::{Db, Inner};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use finalize::set_finalize_after;
+pub(crate) use http::get_from as get_file;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use merge::set_merge_delay;
 #[cfg_attr(not(test), allow(unused_imports))]

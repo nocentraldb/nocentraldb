@@ -42,7 +42,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let response = fetch("GET", url, None, None).await?;
+        let response = fetch("GET", url, None, None, None).await?;
         if response.status() != 200 {
             return Err(Failed::Status(response.status()));
         }
@@ -73,13 +73,38 @@ pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(
 async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
     timed(async {
         let body = Uint8Array::from(body);
-        let response = fetch("PUT", url, Some(&body), checksum).await?;
+        let response = fetch("PUT", url, Some(&body), checksum, None).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
         }
     })
     .await
+}
+
+/// `GET url` of a stored file of `total` sealed bytes, from byte `from` on:
+/// `sink` takes the body, and stops the download when it answers `false`.
+/// The browser reads the body whole before it hands it on, until the
+/// browser's calls of stored files come (NOC-853, B1).
+#[allow(dead_code)]
+pub(crate) async fn get_from(
+    url: &str,
+    from: u64,
+    total: u64,
+    sink: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), Failed> {
+    let want = total.checked_sub(from).ok_or(Failed::Size)?;
+    let range = (from > 0).then(|| format!("bytes={from}-"));
+    let response = fetch("GET", url, None, None, range.as_deref()).await?;
+    match (response.status(), from) {
+        (200, 0) | (206, _) => {}
+        (status, _) => return Err(Failed::Status(status)),
+    }
+    let body = read(&response, want).await?;
+    match sink(&body) {
+        true => Ok(()),
+        false => Err(Failed::Network),
+    }
 }
 
 async fn timed<T>(
@@ -97,6 +122,7 @@ async fn fetch(
     url: &str,
     body: Option<&Uint8Array>,
     checksum: Option<&str>,
+    range: Option<&str>,
 ) -> Result<Response, Failed> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(Failed::Unsupported);
@@ -107,11 +133,18 @@ async fn fetch(
     if let Some(body) = body {
         init.set_body(body);
     }
-    if let Some(checksum) = checksum {
+    if checksum.is_some() || range.is_some() {
         let headers = web_sys::Headers::new().map_err(|_| Failed::Unsupported)?;
-        headers
-            .set("x-amz-checksum-sha256", checksum)
-            .map_err(|_| Failed::Unsupported)?;
+        if let Some(checksum) = checksum {
+            headers
+                .set("x-amz-checksum-sha256", checksum)
+                .map_err(|_| Failed::Unsupported)?;
+        }
+        if let Some(range) = range {
+            headers
+                .set("Range", range)
+                .map_err(|_| Failed::Unsupported)?;
+        }
         init.set_headers(&headers);
     }
     let request = Request::new_with_str_and_init(url, &init).map_err(|_| Failed::Unsupported)?;

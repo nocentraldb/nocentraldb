@@ -278,7 +278,7 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
         provisional_erasures: Vec::new(),
         only_member: false,
         files_waiting: crate::stored_file::waiting(inner, space).len() as u64,
-        file_quota: inner.file_quota.contains(&space),
+        file_quota: inner.loads.quota.contains(&space),
     };
     let Some(state) = inner.spaces.get(&space) else {
         return status;

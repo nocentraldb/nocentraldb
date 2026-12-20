@@ -261,8 +261,7 @@ async fn a_member_follows_a_file_s_state_and_every_load() {
     while last != Some(FileState::Here) {
         last = tokio::time::timeout(std::time::Duration::from_secs(10), states.next())
             .await
-            .expect("the state follows the load")
-            ;
+            .expect("the state follows the load");
     }
     let event = tokio::time::timeout(std::time::Duration::from_secs(10), loads.next())
         .await

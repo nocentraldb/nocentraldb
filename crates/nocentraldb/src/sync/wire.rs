@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use ncdb_core::cbor::{self, Key, Value};
 use ncdb_core::ids::SpaceId;
 
+mod files;
 pub(crate) mod pairing;
+
+pub(crate) use files::{file_commit, file_fetch, file_upload};
 
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
@@ -176,42 +179,6 @@ pub(crate) fn push_upload(req: u64, space: SpaceId, id: &[u8]) -> Vec<u8> {
             Value::Bytes(space.0.to_vec()),
             Value::Array(vec![reference]),
         ],
-    )
-}
-
-/// `file-upload {req, space, id, size, hashes}`: begin or resume the
-/// upload of a sealed file of `size` bytes whose parts hash to `hashes`,
-/// part 0 first (RFC 0007, "Stored files").
-pub(crate) fn file_upload(
-    req: u64,
-    space: SpaceId,
-    id: [u8; 32],
-    size: u64,
-    hashes: &[[u8; 32]],
-) -> Vec<u8> {
-    message(
-        "file-upload",
-        Some(req),
-        vec![
-            Value::Bytes(space.0.to_vec()),
-            Value::Bytes(id.to_vec()),
-            Value::Unsigned(size),
-            Value::Array(
-                hashes
-                    .iter()
-                    .map(|hash| Value::Bytes(hash.to_vec()))
-                    .collect(),
-            ),
-        ],
-    )
-}
-
-/// `file-commit {req, space, id}`: finish the upload of a file.
-pub(crate) fn file_commit(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
-    message(
-        "file-commit",
-        Some(req),
-        vec![Value::Bytes(space.0.to_vec()), Value::Bytes(id.to_vec())],
     )
 }
 
@@ -403,6 +370,13 @@ pub(crate) enum Answer {
     FileCommitted {
         req: u64,
     },
+    /// The answer to `file-fetch`: a URL that serves the committed file,
+    /// and its sealed size.
+    FileFetch {
+        req: u64,
+        url: String,
+        size: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -501,6 +475,7 @@ impl Answer {
             | Answer::Upload { req, .. }
             | Answer::FileUpload { req, .. }
             | Answer::FileCommitted { req }
+            | Answer::FileFetch { req, .. }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
             Answer::Entries { req, .. }
@@ -633,19 +608,13 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
         },
         "file-upload" => Answer::FileUpload {
             req: req.ok_or(Unreadable)?,
-            parts: match m.get(&Key::Unsigned(3)) {
-                Some(parts) => array(parts)?
-                    .iter()
-                    .map(|part| match part {
-                        Value::Map(part) => {
-                            Ok((uint(field(part, 1)?)?, text(field(part, 2)?)?.to_owned()))
-                        }
-                        _ => Err(Unreadable),
-                    })
-                    .collect::<Result<_, _>>()?,
-                None => Vec::new(),
-            },
+            parts: files::parts(m)?,
             stored: matches!(m.get(&Key::Unsigned(4)), Some(Value::Bool(true))),
+        },
+        "file-fetch" => Answer::FileFetch {
+            req: req.ok_or(Unreadable)?,
+            url: text(field(m, 3)?)?.to_owned(),
+            size: uint(field(m, 4)?)?,
         },
         "file-commit" => Answer::FileCommitted {
             req: req.ok_or(Unreadable)?,

@@ -13,7 +13,7 @@ use std::io::{self, Cursor, Read};
 
 use data_encoding::HEXLOWER;
 use ncdb_core::file_reference::{DEFAULT_MEDIA_TYPE, FileReference};
-use ncdb_core::file_store::{FileStore, Local, MemoryStorage, Storage, StoreError};
+use ncdb_core::file_store::{FileStore, MemoryStorage, Storage, StoreError};
 use ncdb_core::sealed_file::FileId;
 use zeroize::Zeroizing;
 
@@ -267,13 +267,10 @@ impl Drop for Inner {
     /// set (RFC 0022, "Writing").
     fn drop(&mut self) {
         let Inner {
-            files,
-            view,
-            unset_files,
-            ..
+            files, view, loads, ..
         } = self;
         let Some(files) = files else { return };
-        for (space, id) in std::mem::take(unset_files) {
+        for (space, id) in std::mem::take(&mut loads.unset) {
             // A file a failure leaves behind holds only ciphertext.
             let _ = files.remove(view, space, id);
         }
@@ -288,7 +285,7 @@ pub(crate) fn waiting(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Vec<File
     };
     files
         .into_iter()
-        .filter(|(of, id)| *of == space && !inner.unset_files.contains(&(*of, *id)))
+        .filter(|(of, id)| *of == space && !inner.loads.unset.contains(&(*of, *id)))
         .map(|(_, id)| id)
         .collect()
 }
@@ -303,6 +300,11 @@ fn store_error(error: StoreError) -> Error {
         _ => ErrorCode::StorageFailed,
     };
     Error::new(code, error.to_string())
+}
+
+/// `StorageUnavailable` where the member has no store yet.
+pub(crate) fn has_store(inner: &mut Inner) -> Result<(), Error> {
+    store(inner).map(|_| ())
 }
 
 /// The member's store, or `StorageUnavailable` where it has none yet.
@@ -372,7 +374,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.unset_files.insert((space, id));
+        inner.loads.unset.insert((space, id));
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
@@ -389,14 +391,8 @@ impl SpaceFiles<'_> {
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
         let mut inner = lock(self.space.inner());
-        let (store, _) = store(&mut inner)?;
-        let local = store
-            .local(self.space.id().0, file.file_id)
-            .map_err(store_error)?;
-        Ok(match local {
-            Local::Here => FileState::Here,
-            Local::Partial(_) | Local::Absent => FileState::Remote,
-        })
+        store(&mut inner)?;
+        Ok(crate::file_loads::state(&inner, self.space.id().0, file))
     }
 
     /// The bytes of a local file, checked whole against its reference, and
@@ -435,6 +431,47 @@ impl SpaceFiles<'_> {
                 .and_then(|at| Timestamp::from_millis(i64::try_from(at).ok()?).ok()),
         })
     }
+}
+
+/// Removes the local copy of the file `id` of `space`, and its row.
+pub(crate) fn remove(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    id: FileId,
+) -> Result<(), Error> {
+    let (store, view) = store(inner)?;
+    store.remove(view, space, id).map_err(store_error)
+}
+
+/// Writes the bytes of the local `file` of `space` to `sink`, checked chunk
+/// by chunk, and notes it as opened now.
+pub(crate) fn open_into(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    file: &File,
+    sink: &mut dyn std::io::Write,
+) -> Result<(), Error> {
+    let (store, view) = store(inner)?;
+    let mut written = Ok(());
+    store
+        .open(
+            view,
+            space,
+            &file.reference(),
+            crate::clock::now_millis(),
+            |chunk| {
+                if written.is_ok() {
+                    written = sink.write_all(chunk);
+                }
+            },
+        )
+        .map_err(store_error)?;
+    written.and_then(|()| sink.flush()).map_err(|error| {
+        Error::new(
+            ErrorCode::StorageFailed,
+            crate::texts::error::stored_file_not_written(error),
+        )
+    })
 }
 
 /// The stored files of every space of the database, from [`Db::files`].
