@@ -78,6 +78,30 @@ impl LocalRelay {
         }
     }
 
+    /// [`LocalRelay::start`] with the operator's limit of stored file
+    /// bytes per identity, `NCDB_FILE_BYTES` (RFC 0015, "Stored file
+    /// bytes").
+    pub async fn with_file_bytes(file_bytes: u64) -> LocalRelay {
+        let allowed = BTreeSet::from([account().verifying_key().to_bytes()]);
+        let dir = TempDir::new();
+        let store = SqliteStore::open(&dir.database()).expect("the relay's database opens");
+        let mut config = Config::new(allowed.clone());
+        config.max_frame = ncdb_relay_server::MAX_FRAME;
+        config.file_bytes = Some(file_bytes);
+        let server = Server::bind("127.0.0.1:0", Relay::new(store, config), RELAY_ID)
+            .await
+            .expect("the server binds");
+        let addr = server.local_addr().expect("an address");
+        tokio::spawn(server.run());
+        let proxy = Proxy::start(addr).await;
+        LocalRelay {
+            addr,
+            dir,
+            proxy,
+            allowed,
+        }
+    }
+
     /// A relay on which no member may create a space.
     pub async fn closed() -> LocalRelay {
         LocalRelay::with(BTreeSet::new()).await
