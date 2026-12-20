@@ -37,15 +37,10 @@ const READ: usize = 64 * 1024;
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct File {
-    /// The file id, as 64 lowercase hex digits.
-    pub id: String,
-    /// The file's name as the app gave it, such as `"receipt.pdf"`.
-    pub name: Option<String>,
-    /// The file's media type, `"application/octet-stream"` when the app
-    /// gave none.
-    pub media_type: String,
-    /// The file's length in bytes.
-    pub size: u64,
+    id: String,
+    name: Option<String>,
+    media_type: String,
+    size: u64,
     file_id: FileId,
     /// The reference's canonical CBOR, which holds the file key.
     reference: Zeroizing<Vec<u8>>,
@@ -72,6 +67,27 @@ impl fmt::Debug for File {
 }
 
 impl File {
+    /// The file id, as 64 lowercase hex digits.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The file's name as the app gave it, such as `"receipt.pdf"`.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// The file's media type, `"application/octet-stream"` when the app
+    /// gave none.
+    pub fn media_type(&self) -> &str {
+        &self.media_type
+    }
+
+    /// The file's length in bytes.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
     /// The file a reference names. An empty name is no name: the
     /// reference carries no key 5.
     pub(crate) fn from_reference(mut reference: FileReference, holder: Holder) -> File {
@@ -129,7 +145,7 @@ impl Holder {
 
 /// What [`SpaceFiles::add`] needs besides the bytes: the file's size, which
 /// sealing needs before the first byte, its name and its media type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileMeta {
     /// The file's length in bytes.
@@ -138,6 +154,16 @@ pub struct FileMeta {
     pub name: Option<String>,
     /// The file's media type; `"application/octet-stream"` when none.
     pub media_type: Option<String>,
+}
+
+impl fmt::Debug for FileMeta {
+    /// Names only the size: the name and the media type can say as much as
+    /// the file.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileMeta")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
 }
 
 impl FileMeta {
@@ -177,7 +203,7 @@ pub enum FileState {
     Remote,
     /// The member is loading the file, with the bytes so far.
     Fetching {
-        /// The sealed bytes received so far.
+        /// The file's bytes received so far.
         received: u64,
         /// The file's length in bytes.
         size: u64,
@@ -185,7 +211,10 @@ pub enum FileState {
     /// The relay does not hold the file yet.
     Waiting,
     /// The file's bytes do not open with its reference.
-    Damaged,
+    Damaged {
+        /// The member whose change carried the reference.
+        author: crate::members::MemberId,
+    },
 }
 
 /// What [`SpaceFiles::info`] gives the app's cache: the file's size,

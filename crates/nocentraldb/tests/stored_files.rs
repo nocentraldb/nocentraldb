@@ -81,11 +81,15 @@ fn a_stored_file_is_added_written_and_read_back_whole() {
             .name("whiteboard.jpg")
             .media_type("image/jpeg"),
     );
-    assert_eq!(file.size, 200_000);
-    assert_eq!(file.name.as_deref(), Some("whiteboard.jpg"));
-    assert_eq!(file.media_type, "image/jpeg");
-    assert_eq!(file.id.len(), 64, "the file id in lowercase hex");
-    assert!(file.id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+    assert_eq!(file.size(), 200_000);
+    assert_eq!(file.name(), Some("whiteboard.jpg"));
+    assert_eq!(file.media_type(), "image/jpeg");
+    assert_eq!(file.id().len(), 64, "the file id in lowercase hex");
+    assert!(
+        file.id()
+            .chars()
+            .all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    );
 
     let task = now(space.create("tasks", [("original", Value::from(file.clone()))]))
         .unwrap()
@@ -121,16 +125,16 @@ fn a_file_without_a_name_or_media_type_reads_no_name_and_octet_stream() {
     let db = open();
     let space = now(db.spaces().create()).unwrap();
     let unnamed = add(&space, b"abc", FileMeta::new(3));
-    assert_eq!(unnamed.name, None);
-    assert_eq!(unnamed.media_type, "application/octet-stream");
+    assert_eq!(unnamed.name(), None);
+    assert_eq!(unnamed.media_type(), "application/octet-stream");
     // An empty name is no name: the reference carries no key 5.
     let empty = add(&space, b"abc", FileMeta::new(3).name(""));
-    assert_eq!(empty.name, None);
+    assert_eq!(empty.name(), None);
 
     let task = now(space.create("tasks", [("original", Value::from(empty))]))
         .unwrap()
         .ids[0];
-    assert_eq!(original(&space, task).unwrap().name, None);
+    assert_eq!(original(&space, task).unwrap().name(), None);
 }
 
 #[test]
@@ -138,7 +142,7 @@ fn an_empty_file_is_a_stored_file() {
     let db = open();
     let space = now(db.spaces().create()).unwrap();
     let file = add(&space, b"", FileMeta::new(0).media_type("text/plain"));
-    assert_eq!(file.size, 0);
+    assert_eq!(file.size(), 0);
     assert_eq!(read_all(&space, &file), Vec::<u8>::new());
 }
 
@@ -265,9 +269,15 @@ fn a_file_on_disk_stays_after_the_database_reopens() {
 fn a_file_s_debug_output_shows_neither_its_name_nor_its_key() {
     let db = open();
     let space = now(db.spaces().create()).unwrap();
-    let file = add(&space, b"abc", FileMeta::new(3).name("secret-plan.pdf"));
-    let debug = format!("{file:?}");
+    let meta = FileMeta::new(3).name("secret-plan.pdf");
+    let debug = format!("{meta:?}");
     assert!(!debug.contains("secret-plan"), "{debug}");
+    let file = add(&space, b"abc", meta);
+    // Only the id and the size: no name, no media type, no key.
+    assert_eq!(
+        format!("{file:?}"),
+        format!("File {{ id: {:?}, size: 3, .. }}", file.id())
+    );
 }
 
 #[test]
@@ -346,7 +356,7 @@ fn reading_a_file_that_is_not_local_or_does_not_open_is_refused() {
         .join("data")
         .join("nocentraldb.sqlite-files")
         .join(space_id.to_string())
-        .join(&set.id);
+        .join(&set.id());
     let mut sealed = std::fs::read(&path).unwrap();
     let middle = sealed.len() / 2;
     sealed[middle] ^= 1;
