@@ -116,9 +116,18 @@ impl File {
     /// The file's reference, as a set carries it (RFC 0022, "How a field
     /// refers to a stored file").
     pub(crate) fn reference(&self) -> FileReference {
-        let value = ncdb_core::cbor::decode(&self.reference)
+        let mut value = ncdb_core::cbor::decode(&self.reference)
             .expect("a file holds the canonical CBOR of its reference");
-        FileReference::from_value(&value).expect("a file holds a reference")
+        let reference = FileReference::from_value(&value).expect("a file holds a reference");
+        // The decoded map's copy of the key goes, as the key's own does.
+        if let ncdb_core::cbor::Value::Map(map) = &mut value {
+            for entry in map.values_mut() {
+                if let ncdb_core::cbor::Value::Bytes(bytes) = entry {
+                    zeroize::Zeroize::zeroize(bytes);
+                }
+            }
+        }
+        reference
     }
 }
 
@@ -446,8 +455,14 @@ impl SpaceFiles<'_> {
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
+                    let mut inner = lock(self.space.inner());
+                    if let Ok((store, _)) = store(&mut inner) {
+                        // What a failure leaves holds only ciphertext, and
+                        // the next first open removes it.
+                        let _ = add.abort(store);
+                    }
                     return Err(Error::new(
-                        ErrorCode::StorageFailed,
+                        ErrorCode::InvalidValue,
                         crate::texts::error::stored_file_unreadable(error),
                     ));
                 }
@@ -498,12 +513,19 @@ impl SpaceFiles<'_> {
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
-        let mut bytes = Zeroizing::new(Vec::with_capacity(usize::try_from(file.size).unwrap_or(0)));
+        let space = self.space.id().0;
+        if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
+            return Err(store_error(StoreError::NotLocal));
+        }
+        let reference = file.reference();
+        let mut bytes = Zeroizing::new(Vec::with_capacity(
+            usize::try_from(reference.size).unwrap_or(0),
+        ));
         store
             .open(
                 view,
-                self.space.id().0,
-                &file.reference(),
+                space,
+                &reference,
                 crate::clock::now_millis(),
                 |chunk| bytes.extend_from_slice(chunk),
             )
@@ -514,7 +536,8 @@ impl SpaceFiles<'_> {
     /// The file's size, whether this device holds it whole, and when this
     /// device last opened it.
     pub async fn info(&self, file: &File) -> Result<FileInfo, Error> {
-        let inner = lock(self.space.inner());
+        let mut inner = lock(self.space.inner());
+        store(&mut inner)?;
         let record = inner
             .view
             .stored_file(self.space.id().0, file.file_id)
@@ -546,7 +569,8 @@ impl Db {
 impl DbFiles<'_> {
     /// The sealed bytes of every stored file this device holds whole.
     pub async fn local_size(&self) -> Result<u64, Error> {
-        let inner = self.db.lock();
+        let mut inner = self.db.lock();
+        store(&mut inner)?;
         inner
             .view
             .stored_files_size()

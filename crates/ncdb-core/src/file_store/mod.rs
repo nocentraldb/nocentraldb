@@ -496,6 +496,13 @@ impl StoreAdd {
         }
     }
 
+    /// Gives the add up, as when the app's bytes fail: removes what it
+    /// sealed so far.
+    pub fn abort<S: Storage>(self, store: &mut FileStore<S>) -> Result<(), StoreError> {
+        store.storage.remove(&self.name)?;
+        Ok(())
+    }
+
     /// Ends the add once every byte of the file arrived: records the sealed
     /// file in `view`, not yet committed, then gives it its own name, so the
     /// store never holds a file under its name without its row, and gives
