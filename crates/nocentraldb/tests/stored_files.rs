@@ -630,3 +630,26 @@ fn a_file_of_another_space_is_refused_by_open_reader_and_info() {
     let refused = now(there.files().info(&file)).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
 }
+
+#[test]
+fn deleting_a_database_deletes_its_stored_files() {
+    let dir = TempDir::new("delete-with-files");
+    let data = dir.join("data");
+    let key_file = dir.join("member.key");
+    {
+        let db = now(Db::open(OpenOptions::new(&lock()).path(&data).key_file(&key_file))).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let file = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        now(space.create("tasks", [("original", Value::from(file))])).unwrap();
+    }
+    assert!(data.join("nocentraldb.sqlite-files").is_dir());
+    now(nocentraldb::delete_database_with(
+        &data,
+        nocentraldb::DeleteDatabase {
+            key_file: Some(key_file.clone()),
+            ..nocentraldb::DeleteDatabase::default()
+        },
+    ))
+    .unwrap();
+    assert!(!data.exists(), "the store and its lock go with the database");
+}
