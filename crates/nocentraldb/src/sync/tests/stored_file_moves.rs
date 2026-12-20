@@ -84,3 +84,24 @@ async fn a_later_edit_that_sets_a_stored_file_is_not_carried_over() {
     let refused = now(project.moves().carry_over(&later[0].edits)).unwrap_err();
     assert_eq!(refused.code(), crate::ErrorCode::InvalidValue, "{refused}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_another_member_added_is_refused_in_the_same_space() {
+    let relay = LocalRelay::start().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let project = now(a.spaces().create()).unwrap();
+    share(&a, &b, &project).await;
+    let mut on_b = Err(());
+    eventually("B holds the space", || {
+        on_b = now(b.spaces().get(project.id())).map_err(|_| ());
+        on_b.is_ok()
+    })
+    .await;
+    let on_b = on_b.unwrap();
+
+    // A's store holds the file, B's does not: the same space, another store.
+    let file = add(&project, 2_000);
+    let refused = now(on_b.create("tasks", [("original", Value::from(file))])).unwrap_err();
+    assert_eq!(refused.code(), crate::ErrorCode::InvalidValue, "{refused}");
+}
