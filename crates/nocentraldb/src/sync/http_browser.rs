@@ -42,7 +42,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let response = fetch("GET", url, None).await?;
+        let response = fetch("GET", url, None, None).await?;
         if response.status() != 200 {
             return Err(Failed::Status(response.status()));
         }
@@ -59,9 +59,21 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
+    put_with(url, body, None).await
+}
+
+/// `PUT url` with a part of a stored file and its SHA-256 in base64 as
+/// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
+/// 0007, "How stored files go to S3").
+#[allow(dead_code)]
+pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
+    put_with(url, part, Some(checksum)).await
+}
+
+async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
     timed(async {
         let body = Uint8Array::from(body);
-        let response = fetch("PUT", url, Some(&body)).await?;
+        let response = fetch("PUT", url, Some(&body), checksum).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -80,7 +92,12 @@ async fn timed<T>(
 
 /// `fetch(url)` with `method` and `body`, a redirect refused, through the
 /// global's `fetch`, which a window and a worker both have.
-async fn fetch(method: &str, url: &str, body: Option<&Uint8Array>) -> Result<Response, Failed> {
+async fn fetch(
+    method: &str,
+    url: &str,
+    body: Option<&Uint8Array>,
+    checksum: Option<&str>,
+) -> Result<Response, Failed> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(Failed::Unsupported);
     }
@@ -89,6 +106,13 @@ async fn fetch(method: &str, url: &str, body: Option<&Uint8Array>) -> Result<Res
     init.set_redirect(RequestRedirect::Error);
     if let Some(body) = body {
         init.set_body(body);
+    }
+    if let Some(checksum) = checksum {
+        let headers = web_sys::Headers::new().map_err(|_| Failed::Unsupported)?;
+        headers
+            .set("x-amz-checksum-sha256", checksum)
+            .map_err(|_| Failed::Unsupported)?;
+        init.set_headers(&headers);
     }
     let request = Request::new_with_str_and_init(url, &init).map_err(|_| Failed::Unsupported)?;
     let global = js_sys::global();

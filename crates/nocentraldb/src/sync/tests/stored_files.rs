@@ -7,8 +7,8 @@
 
 use std::io::Cursor;
 
-use ncdb_relay::store::file::FileStore as _;
 use ncdb_relay::sqlite::SqliteStore;
+use ncdb_relay::store::file::FileStore as _;
 
 use super::support::*;
 use crate::members::{AddMember, Role};
@@ -36,9 +36,10 @@ fn bytes(len: usize) -> Vec<u8> {
 }
 
 fn add(space: &crate::Space, len: usize) -> File {
-    now(space
-        .files()
-        .add(Cursor::new(bytes(len)), FileMeta::new(len as u64).media_type("image/jpeg")))
+    now(space.files().add(
+        Cursor::new(bytes(len)),
+        FileMeta::new(len as u64).media_type("image/jpeg"),
+    ))
     .unwrap()
 }
 
@@ -112,7 +113,10 @@ async fn a_file_the_relay_refuses_for_the_quota_waits_and_its_change_goes_up() {
         .ids[0];
 
     eventually("B receives the task", || received(&b, space.id(), task)).await;
-    eventually("A reports the quota", || space.status().current().file_quota).await;
+    eventually("A reports the quota", || {
+        space.status().current().file_quota
+    })
+    .await;
     assert_eq!(space.status().current().files_waiting, 1);
     assert!(!committed(&relay, space.id(), &file).await);
 }

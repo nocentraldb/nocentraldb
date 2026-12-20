@@ -115,6 +115,9 @@ pub(crate) struct Inner {
     /// write set yet: they are deleted when the database closes (RFC 0022,
     /// "Writing").
     pub(crate) unset_files: BTreeSet<(CoreSpaceId, ncdb_core::sealed_file::FileId)>,
+    /// The spaces whose last file upload the relay refused for the quota
+    /// (RFC 0022, "Pushing when a file waits").
+    pub(crate) file_quota: BTreeSet<CoreSpaceId>,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -572,6 +575,7 @@ impl Db {
             held,
             files,
             unset_files: BTreeSet::new(),
+            file_quota: BTreeSet::new(),
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

@@ -280,6 +280,19 @@ impl Drop for Inner {
     }
 }
 
+/// The stored files of `space` that a write set and the relay has not
+/// committed: the ones a push uploads first (RFC 0022, "Writing").
+pub(crate) fn waiting(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Vec<FileId> {
+    let Ok(files) = inner.view.uncommitted_stored_files() else {
+        return Vec::new();
+    };
+    files
+        .into_iter()
+        .filter(|(of, id)| *of == space && !inner.unset_files.contains(&(*of, *id)))
+        .map(|(_, id)| id)
+        .collect()
+}
+
 /// The error a store's failure gives the app.
 fn store_error(error: StoreError) -> Error {
     let code = match &error {
