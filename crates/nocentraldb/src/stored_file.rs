@@ -458,6 +458,18 @@ impl Drop for Inner {
     }
 }
 
+/// `InvalidValue` for a file another space's store, or another member's
+/// database, holds, as a write refuses it.
+fn held_here(inner: &Inner, space: ncdb_core::ids::SpaceId, file: &File) -> Result<(), Error> {
+    match file.holder == Holder::of(inner, space) {
+        true => Ok(()),
+        false => Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::STORED_FILE_OF_ANOTHER_SPACE,
+        )),
+    }
+}
+
 /// The error a store's failure gives the app.
 fn store_error(error: StoreError) -> Error {
     let code = match &error {
@@ -538,7 +550,10 @@ impl SpaceFiles<'_> {
             }
             let mut inner = lock(self.space.inner());
             let (store, _) = store(&mut inner)?;
-            add.push(store, &buf[..read]).map_err(store_error)?;
+            if let Err(error) = add.push(store, &buf[..read]) {
+                let _ = add.abort(store);
+                return Err(store_error(error));
+            }
         }
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
@@ -562,6 +577,7 @@ impl SpaceFiles<'_> {
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
         let mut inner = lock(self.space.inner());
+        held_here(&inner, self.space.id().0, file)?;
         let (store, _) = store(&mut inner)?;
         let local = store
             .local(self.space.id().0, file.file_id)
@@ -578,6 +594,7 @@ impl SpaceFiles<'_> {
     /// `FileDamaged`.
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
         let mut inner = lock(self.space.inner());
+        held_here(&inner, self.space.id().0, file)?;
         let (store, view) = store(&mut inner)?;
         let space = self.space.id().0;
         if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
@@ -603,6 +620,7 @@ impl SpaceFiles<'_> {
     /// device last opened it.
     pub async fn info(&self, file: &File) -> Result<FileInfo, Error> {
         let mut inner = lock(self.space.inner());
+        held_here(&inner, self.space.id().0, file)?;
         store(&mut inner)?;
         let record = inner
             .view
