@@ -1,0 +1,414 @@
+//! Stored files (RFC 0022, "On a member", "What a member sees before the
+//! bytes arrive", "What changes for developers"; NOC-853): a file up to
+//! 1 GiB that the member keeps sealed in its store beside the database,
+//! natively in `<database file>-files`, and that a field refers to by a
+//! reference in the log. [`SpaceFiles::add`] seals one into the store and
+//! returns a [`File`] to set in a write; a read gives it back as a [`File`],
+//! whose key the app never sees; [`SpaceFiles::open`] answers its
+//! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
+//! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
+
+use std::fmt;
+use std::io::{self, Cursor, Read};
+
+use data_encoding::HEXLOWER;
+use ncdb_core::file_reference::{DEFAULT_MEDIA_TYPE, FileReference};
+use ncdb_core::file_store::{FileStore, Local, MemoryStorage, Storage, StoreError};
+use ncdb_core::sealed_file::FileId;
+use zeroize::Zeroizing;
+
+use crate::date::Timestamp;
+use crate::db::{Db, Inner, lock};
+use crate::error::{Error, ErrorCode};
+use crate::space::Space;
+
+/// The largest stored file, 1 GiB (RFC 0022, "At the relay").
+const LARGEST: u64 = 1 << 30;
+
+/// How much of the app's reader [`SpaceFiles::add`] seals at a time.
+const READ: usize = 64 * 1024;
+
+/// A stored file, as a read gives it and a write sets it: its id, its
+/// name if it has one, its media type and its size. Made by
+/// [`SpaceFiles::add`] or read with `get::<File>`, never built by the app.
+/// It carries the file's key for the SDK, which the app cannot read, and
+/// its `Debug` output names only the id and the size: the name and the
+/// media type can say as much as the file.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct File {
+    /// The file id, as 64 lowercase hex digits.
+    pub id: String,
+    /// The file's name as the app gave it, such as `"receipt.pdf"`.
+    pub name: Option<String>,
+    /// The file's media type, `"application/octet-stream"` when the app
+    /// gave none.
+    pub media_type: String,
+    /// The file's length in bytes.
+    pub size: u64,
+    file_id: FileId,
+    /// The reference's canonical CBOR, which holds the file key.
+    reference: Zeroizing<Vec<u8>>,
+}
+
+impl PartialEq for File {
+    fn eq(&self, other: &File) -> bool {
+        *self.reference == *other.reference
+    }
+}
+
+impl Eq for File {}
+
+impl fmt::Debug for File {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("File")
+            .field("id", &self.id)
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
+impl File {
+    /// The file a reference names. An empty name is no name: the
+    /// reference carries no key 5.
+    pub(crate) fn from_reference(mut reference: FileReference) -> File {
+        reference.name = reference.name.filter(|name| !name.is_empty());
+        File {
+            id: HEXLOWER.encode(&reference.id.0),
+            name: reference.name.clone(),
+            media_type: reference.media_type.clone(),
+            size: reference.size,
+            file_id: reference.id,
+            reference: Zeroizing::new(reference.encode()),
+        }
+    }
+
+    /// The file's reference, as a set carries it (RFC 0022, "How a field
+    /// refers to a stored file").
+    pub(crate) fn reference(&self) -> FileReference {
+        let value = ncdb_core::cbor::decode(&self.reference)
+            .expect("a file holds the canonical CBOR of its reference");
+        FileReference::from_value(&value).expect("a file holds a reference")
+    }
+}
+
+/// What [`SpaceFiles::add`] needs besides the bytes: the file's size, which
+/// sealing needs before the first byte, its name and its media type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FileMeta {
+    /// The file's length in bytes.
+    pub size: u64,
+    /// The file's name, if any; an empty name is none.
+    pub name: Option<String>,
+    /// The file's media type; `"application/octet-stream"` when none.
+    pub media_type: Option<String>,
+}
+
+impl FileMeta {
+    /// A file of `size` bytes, with no name and no media type.
+    pub fn new(size: u64) -> FileMeta {
+        FileMeta {
+            size,
+            name: None,
+            media_type: None,
+        }
+    }
+
+    /// The same, named `name`.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> FileMeta {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The same, of the media type `media_type`, such as `"image/jpeg"`.
+    #[must_use]
+    pub fn media_type(mut self, media_type: impl Into<String>) -> FileMeta {
+        self.media_type = Some(media_type.into());
+        self
+    }
+}
+
+/// What this member holds of a stored file (RFC 0022, "What a member sees
+/// before the bytes arrive"): local information, never part of the shared
+/// state, read at once and without the network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileState {
+    /// The file is local: [`SpaceFiles::reader`] opens it.
+    Here,
+    /// The member does not hold the file.
+    Remote,
+    /// The member is loading the file, with the bytes so far.
+    Fetching {
+        /// The sealed bytes received so far.
+        received: u64,
+        /// The file's length in bytes.
+        size: u64,
+    },
+    /// The relay does not hold the file yet.
+    Waiting,
+    /// The file's bytes do not open with its reference.
+    Damaged,
+}
+
+/// What [`SpaceFiles::info`] gives the app's cache: the file's size,
+/// whether it is local, and when this device last opened it. When it was
+/// last opened is local information: it never leaves the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FileInfo {
+    /// The file's length in bytes.
+    pub size: u64,
+    /// Whether this device holds the file whole.
+    pub local: bool,
+    /// When this device last opened the file, if it did since it holds it.
+    pub last_opened: Option<Timestamp>,
+}
+
+/// The bytes of a local stored file, from [`SpaceFiles::reader`], checked
+/// whole before the first byte is read.
+#[derive(Debug)]
+pub struct FileReader(Cursor<Zeroizing<Vec<u8>>>);
+
+impl Read for FileReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+/// The storage of the member's stored files: a directory natively, memory
+/// for a database in memory.
+pub(crate) struct AnyStorage(Box<dyn Storage + Send>);
+
+impl AnyStorage {
+    pub(crate) fn memory() -> AnyStorage {
+        AnyStorage(Box::new(MemoryStorage::default()))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn directory(database: &std::path::Path) -> AnyStorage {
+        let root = ncdb_core::file_store::layout::directory(database);
+        AnyStorage(Box::new(ncdb_core::file_store::DirectoryStorage::new(root)))
+    }
+}
+
+impl Storage for AnyStorage {
+    fn size(&self, name: &str) -> io::Result<Option<u64>> {
+        self.0.size(name)
+    }
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(name, offset, buf)
+    }
+    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0.append(name, bytes)
+    }
+    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
+        self.0.truncate(name, len)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
+        self.0.rename(from, to)
+    }
+    fn remove(&mut self, name: &str) -> io::Result<()> {
+        self.0.remove(name)
+    }
+    fn list(&self) -> io::Result<Vec<String>> {
+        self.0.list()
+    }
+}
+
+/// The member's store of stored files.
+pub(crate) type Store = FileStore<AnyStorage>;
+
+/// The error a store's failure gives the app.
+fn store_error(error: StoreError) -> Error {
+    let code = match &error {
+        StoreError::TooLarge => ErrorCode::FileTooLarge,
+        StoreError::Length => ErrorCode::InvalidValue,
+        StoreError::NotLocal => ErrorCode::FileNotLocal,
+        StoreError::Damaged(_) => ErrorCode::FileDamaged,
+        _ => ErrorCode::StorageFailed,
+    };
+    Error::new(code, error.to_string())
+}
+
+/// The member's store, or `StorageUnavailable` where it has none yet.
+fn store(inner: &mut Inner) -> Result<(&mut Store, &mut ncdb_core::view::View), Error> {
+    let Inner { files, view, .. } = inner;
+    match files {
+        Some(files) => Ok((files, view)),
+        None => Err(Error::new(
+            ErrorCode::StorageUnavailable,
+            crate::texts::error::STORED_FILES_UNAVAILABLE,
+        )),
+    }
+}
+
+/// The stored files of one space, from [`Space::files`].
+#[derive(Debug)]
+pub struct SpaceFiles<'a> {
+    pub(crate) space: &'a Space,
+}
+
+impl Space {
+    /// The stored files of this space (RFC 0022, "On a member").
+    pub fn files(&self) -> SpaceFiles<'_> {
+        SpaceFiles { space: self }
+    }
+}
+
+impl SpaceFiles<'_> {
+    /// Seals the file `reader` gives into the member's store and returns it
+    /// to set in a write; it is local on this device at once and needs no
+    /// relay. The file must be `meta.size` bytes long: more or fewer is
+    /// `InvalidValue`, and nothing is kept. A file above 1 GiB is
+    /// `FileTooLarge` before a byte is read. A file that no write sets
+    /// stays in the store until it is set or the store drops it.
+    pub async fn add(&self, mut reader: impl Read, meta: FileMeta) -> Result<File, Error> {
+        if meta.size > LARGEST {
+            return Err(Error::new(
+                ErrorCode::FileTooLarge,
+                crate::texts::error::stored_file_too_large(LARGEST, meta.size),
+            ));
+        }
+        let space = self.space.id().0;
+        let mut add = {
+            let mut inner = lock(self.space.inner());
+            let (store, _) = store(&mut inner)?;
+            store.add(space, meta.size).map_err(store_error)?
+        };
+        let mut buf = vec![0; READ];
+        loop {
+            let read = match reader.read(&mut buf) {
+                Ok(read) => read,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(Error::new(
+                        ErrorCode::StorageFailed,
+                        crate::texts::error::stored_file_unreadable(error),
+                    ));
+                }
+            };
+            if read == 0 {
+                break;
+            }
+            let mut inner = lock(self.space.inner());
+            let (store, _) = store(&mut inner)?;
+            add.push(store, &buf[..read]).map_err(store_error)?;
+        }
+        let mut inner = lock(self.space.inner());
+        let (store, view) = store(&mut inner)?;
+        let (id, key) = add.finish(store, view).map_err(store_error)?;
+        let media_type = meta
+            .media_type
+            .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
+        Ok(File::from_reference(FileReference {
+            id,
+            key,
+            size: meta.size,
+            media_type,
+            name: meta.name,
+        }))
+    }
+
+    /// The file's state on this member, at once and without the network.
+    pub async fn open(&self, file: &File) -> Result<FileState, Error> {
+        let mut inner = lock(self.space.inner());
+        let (store, _) = store(&mut inner)?;
+        let local = store
+            .local(self.space.id().0, file.file_id)
+            .map_err(store_error)?;
+        Ok(match local {
+            Local::Here => FileState::Here,
+            Local::Partial(_) | Local::Absent => FileState::Remote,
+        })
+    }
+
+    /// The bytes of a local file, checked whole against its reference, and
+    /// noted as opened now. A file this device does not hold whole is
+    /// `FileNotLocal`; one whose bytes do not open with its reference is
+    /// `FileDamaged`.
+    pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
+        let mut inner = lock(self.space.inner());
+        let (store, view) = store(&mut inner)?;
+        let mut bytes = Zeroizing::new(Vec::with_capacity(usize::try_from(file.size).unwrap_or(0)));
+        store
+            .open(
+                view,
+                self.space.id().0,
+                &file.reference(),
+                crate::clock::now_millis(),
+                |chunk| bytes.extend_from_slice(chunk),
+            )
+            .map_err(store_error)?;
+        Ok(FileReader(Cursor::new(bytes)))
+    }
+
+    /// The file's size, whether this device holds it whole, and when this
+    /// device last opened it.
+    pub async fn info(&self, file: &File) -> Result<FileInfo, Error> {
+        let inner = lock(self.space.inner());
+        let record = inner
+            .view
+            .stored_file(self.space.id().0, file.file_id)
+            .map_err(crate::error::storage)?;
+        Ok(FileInfo {
+            size: file.size,
+            local: record.is_some(),
+            last_opened: record
+                .and_then(|record| record.last_opened)
+                .and_then(|at| Timestamp::from_millis(i64::try_from(at).ok()?).ok()),
+        })
+    }
+}
+
+/// The stored files of every space of the database, from [`Db::files`].
+#[derive(Debug)]
+pub struct DbFiles<'a> {
+    pub(crate) db: &'a Db,
+}
+
+impl Db {
+    /// The stored files of every space of this database (RFC 0022, "What
+    /// the app's cache needs").
+    pub fn files(&self) -> DbFiles<'_> {
+        DbFiles { db: self }
+    }
+}
+
+impl DbFiles<'_> {
+    /// The sealed bytes of every stored file this device holds whole.
+    pub async fn local_size(&self) -> Result<u64, Error> {
+        let inner = self.db.lock();
+        inner
+            .view
+            .stored_files_size()
+            .map_err(crate::error::storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ncdb_core::file_reference::FileReference;
+    use ncdb_core::keys::FileKey;
+    use ncdb_core::sealed_file::FileId;
+
+    use super::File;
+
+    #[test]
+    fn a_reference_with_an_empty_name_reads_as_a_file_without_a_name() {
+        let reference = |name: Option<&str>| FileReference {
+            id: FileId([7; 32]),
+            key: FileKey::from_bytes([9; 32]),
+            size: 3,
+            media_type: "text/plain".into(),
+            name: name.map(str::to_owned),
+        };
+        let empty = File::from_reference(reference(Some("")));
+        let none = File::from_reference(reference(None));
+        assert_eq!(empty.name, None);
+        assert_eq!(empty, none, "both carry no key 5");
+        assert_eq!(empty.reference().encode(), reference(None).encode());
+    }
+}

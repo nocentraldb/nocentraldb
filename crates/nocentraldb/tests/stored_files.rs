@@ -195,7 +195,10 @@ fn info_gives_the_size_whether_it_is_local_and_when_it_was_last_opened() {
 
     read_all(&space, &file);
     let opened = now(space.files().info(&file)).unwrap().last_opened;
-    assert!(opened.is_some(), "reading the file notes when it was opened");
+    assert!(
+        opened.is_some(),
+        "reading the file notes when it was opened"
+    );
 }
 
 #[test]

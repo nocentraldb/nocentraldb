@@ -124,6 +124,12 @@ pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
 }
 
+/// `storedFileUnreadable` (storageFailed): space.files().add, when the app's
+/// reader fails while the file is sealed (RFC 0022, "On a member").
+pub(crate) fn stored_file_unreadable(error: impl std::fmt::Display) -> String {
+    format!("reading the file to add failed: {error}; nothing was kept")
+}
+
 /// `mailboxRecordDoesNotHold` (invalidCertificate): Account::request_pairing
 /// (db.account.requestPairing) when the mailbox record the relay gives does not
 /// verify under the identity: its statement is of another account, or the

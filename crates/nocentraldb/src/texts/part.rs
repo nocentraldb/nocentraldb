@@ -293,6 +293,11 @@ pub(crate) const KIND_REFERENCE: &str =
 pub(crate) const INDEXED_DB_UNREADABLE: &str =
     "IndexedDB cannot be read";
 
+/// `kindStoredFile`: What the read asked for, in fieldDoesNotHold: a stored
+/// file (File).
+pub(crate) const KIND_STORED_FILE: &str =
+    "a stored file";
+
 /// `erasureTextBase64`: Why a text is not an erasure request or a set of
 /// sign-offs: what follows its prefix is not unpadded base64url.
 pub(crate) const ERASURE_TEXT_BASE64: &str =

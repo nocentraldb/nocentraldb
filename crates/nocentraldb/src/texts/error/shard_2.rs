@@ -58,6 +58,13 @@ pub(crate) const DELETE_BROWSER_KEY_FILE: &str =
 pub(crate) const TAKE_BACK_NOT_ALLOWED: &str =
     "only an admin of the performer's account takes an erasure back";
 
+/// `storedFileTooLarge` (fileTooLarge): space.files().add (space.files.add),
+/// when the file is larger than 1 GiB, before a byte of it is read (RFC 0022,
+/// "On a member").
+pub(crate) fn stored_file_too_large(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("a stored file holds at most {limit} bytes (1 GiB); this one holds {size}, so nothing was written")
+}
+
 /// `noSuchField` (notFound): A write that names a field the collection does not
 /// have.
 pub(crate) fn no_such_field(collection: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
@@ -186,6 +193,13 @@ pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
 pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
     format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
 }
+
+/// `storedFilesUnavailable` (storageUnavailable): A call of space.files() or
+/// db.files() on a database that has no store for stored files: a browser
+/// database, until the browser's store is built (RFC 0022, "On a member";
+/// NOC-853).
+pub(crate) const STORED_FILES_UNAVAILABLE: &str =
+    "this database keeps no stored files yet";
 
 /// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
 /// that sets an inline file's field (nc.file({ inline: true })), when the file

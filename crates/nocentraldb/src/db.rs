@@ -107,6 +107,10 @@ pub(crate) struct Inner {
     /// a browser.
     #[allow(dead_code)]
     pub(crate) held: Option<crate::delete::Held>,
+    /// The member's stored files (RFC 0022, "On a member"): in
+    /// `<database file>-files` natively, in memory for a database in
+    /// memory; `None` in a browser, until its store is built (NOC-853).
+    pub(crate) files: Option<crate::stored_file::Store>,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -462,6 +466,7 @@ impl Db {
         // member key drawn for the pairing is dropped, and the key record of
         // the recovered account replaces its record once the open finished.
         // A database that holds an account refuses the code (NOC-267).
+        let database = file.clone();
         let (mut view, keys, save) = match (&code, &keys.account, file) {
             (Some(_), keys::Account::None, Some(file)) if !drawn.get() => {
                 // A device of the account added it to spaces already: the
@@ -528,6 +533,18 @@ impl Db {
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
         ncdb_core::open_marks::mark("db.shreds_person_keys");
+        let files = match &database {
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(file) => Some(crate::stored_file::AnyStorage::directory(file)),
+            #[cfg(target_arch = "wasm32")]
+            Some(_) => None,
+            None => Some(crate::stored_file::AnyStorage::memory()),
+        };
+        let files = files
+            .map(|storage| ncdb_core::file_store::FileStore::new(storage, &mut view))
+            .transpose()
+            .map_err(|error| Error::new(ErrorCode::StorageFailed, error.to_string()))?;
+        ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             view,
             model,
@@ -559,6 +576,7 @@ impl Db {
             #[cfg(ncdb_rich_text)]
             agent: Default::default(),
             held,
+            files,
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

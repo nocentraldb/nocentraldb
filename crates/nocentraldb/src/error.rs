@@ -144,9 +144,18 @@ pub enum ErrorCode {
     /// "In the protocol").
     UnknownMailbox,
     /// An inline file larger than 256 KiB, from `InlineFile::new` or a
-    /// write that sets one; nothing is written (RFC 0022, "The inline
-    /// file"). The message names the limit.
+    /// write that sets one, or a stored file larger than 1 GiB, from
+    /// `space.files().add`; nothing is written (RFC 0022, "The inline
+    /// file", "On a member"). The message names the limit.
     FileTooLarge,
+    /// A stored file this device does not hold whole, from
+    /// `space.files().reader` (RFC 0022, "What a member sees before the
+    /// bytes arrive").
+    FileNotLocal,
+    /// A stored file whose bytes do not open with its reference, from
+    /// `space.files().reader`; the store keeps them (RFC 0022, "What a
+    /// member sees before the bytes arrive").
+    FileDamaged,
     /// `remove_member` found a newer account key the account space records
     /// and could not take it in time: the app retries on its own after the
     /// next sync, without asking the user (NOC-938).
