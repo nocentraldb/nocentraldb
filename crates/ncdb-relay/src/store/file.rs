@@ -11,7 +11,12 @@
 //! - **A commit and its counts are one atomic step**: the file's record,
 //!   the end of its upload, the space's stored bytes and the identity's
 //!   are written together, and only while the identity's count stays at or
-//!   below its limit. A copy is the same step for the target space.
+//!   below its limit. A copy is the same step for the target space. A
+//!   backend that moves the file's bytes outside that step may fail
+//!   between the two: it answers an error and leaves the file recorded and
+//!   counted, waiting for its bytes. The next read of the file finishes
+//!   it, or takes back the record and both counts; no read answers a file
+//!   that still waits.
 //! - **A file is recorded once**: committing or copying a file a space's
 //!   store already holds changes nothing and counts nothing.
 //!
@@ -136,7 +141,8 @@ pub trait FileStore: RelayStore {
     /// Records the upload of `id` as `file` of `space`'s store, ends the
     /// upload, and adds its size to the space's and `charge`'s counts, in
     /// one atomic step, unless that takes the identity's count above its
-    /// limit.
+    /// limit. On an error the file may stay recorded and counted, waiting
+    /// for its bytes, until a read finishes it or takes it back.
     fn commit_file(
         &self,
         space: SpaceId,
@@ -147,7 +153,9 @@ pub trait FileStore: RelayStore {
 
     /// Copies the committed file `id` of `from`'s store into `to`'s, as
     /// `file`, and counts it for `to` and `charge`, in one atomic step,
-    /// unless that takes the identity's count above its limit.
+    /// unless that takes the identity's count above its limit. On an error
+    /// the copy may stay recorded and counted, waiting for its bytes, until
+    /// a read finishes it or takes it back.
     fn copy_file(
         &self,
         from: SpaceId,

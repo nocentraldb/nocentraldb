@@ -14,9 +14,9 @@ use ncdb_core::ids::SpaceId;
 use ncdb_relay::store::file::{Charge, Recorded, StoredFile};
 use ncdb_relay::store::{FileId, StoreError};
 
-use super::item::{Begun, Pending, file_item, upload_of};
+use super::item::{Begun, Pending, file_item};
 use super::upload::{list_parts, object_exists};
-use super::{stored_file, upload_item};
+use super::{begun, file_record, stored_file};
 use crate::item::{self, ATTEMPTS, b, failed, n};
 use crate::schema::attr;
 use crate::{Aws, file_key, file_upload_key, usage_key};
@@ -217,26 +217,26 @@ async fn copy_object(
     }
 }
 
+/// A condition expression with its names and values.
+struct Waiting {
+    condition: &'static str,
+    names: [(&'static str, &'static str); 2],
+    values: [(&'static str, AttributeValue); 2],
+}
+
 /// The condition that the `files` item of a file still waits for
-/// `pending`, with its names and values.
-fn waiting_for(
-    pending: &Pending,
-) -> (
-    &'static str,
-    [(&'static str, &'static str); 1],
-    (&'static str, AttributeValue),
-) {
-    match pending {
-        Pending::Complete { upload_id, .. } => (
-            "#wait = :wait",
-            [("#wait", attr::UPLOAD_ID)],
-            (":wait", s(upload_id)),
-        ),
-        Pending::Copy { from, .. } => (
-            "#wait = :wait",
-            [("#wait", attr::COPY_FROM)],
-            (":wait", b(&from.0)),
-        ),
+/// `pending` from the attempt that committed `file`, with its names and
+/// values. The time of the commit tells two attempts at the same step
+/// apart, so that one never ends or takes back the other's record.
+fn waiting_for(file: &StoredFile, pending: &Pending) -> Waiting {
+    let (attribute, value) = match pending {
+        Pending::Complete { upload_id, .. } => (attr::UPLOAD_ID, s(upload_id)),
+        Pending::Copy { from, .. } => (attr::COPY_FROM, b(&from.0)),
+    };
+    Waiting {
+        condition: "#wait = :wait AND #at = :at",
+        names: [("#wait", attribute), ("#at", attr::COMMITTED_AT)],
+        values: [(":wait", value), (":at", n(file.committed_at))],
     }
 }
 
@@ -257,26 +257,33 @@ pub(crate) async fn finish(
     };
     match step {
         Step::Done => {
-            end_wait(aws, space, id, pending).await?;
+            end_wait(aws, space, id, file, pending).await?;
             Ok(Some(*file))
         }
         Step::Refused => {
-            take_back(aws, space, id, file.size, pending).await?;
+            take_back(aws, space, id, file, pending).await?;
             Ok(None)
         }
     }
 }
 
-/// Ends the wait of the `files` item of `id` in `space` for `pending`, and
-/// a completed upload's item, each while it still names that step.
+/// Ends the wait of the `files` item of `id` in `space` for `pending`
+/// from the attempt that committed `file`, and a completed upload's item,
+/// each while it still names that step. An error when the record is gone
+/// or waits for another attempt: the step S3 did is not this record's.
 async fn end_wait(
     aws: &Aws,
     space: SpaceId,
     id: FileId,
+    file: &StoredFile,
     pending: &Pending,
 ) -> Result<(), StoreError> {
-    let (condition, [(name, attribute)], (key, value)) = waiting_for(pending);
-    let ended = aws
+    let Waiting {
+        condition,
+        names,
+        values,
+    } = waiting_for(file, pending);
+    let mut update = aws
         .db
         .update_item()
         .table_name(&aws.names.files)
@@ -284,17 +291,31 @@ async fn end_wait(
         .key(attr::ID, b(&id.0))
         .update_expression("REMOVE #wait, #identity")
         .condition_expression(condition)
-        .expression_attribute_names(name, attribute)
-        .expression_attribute_names("#identity", attr::IDENTITY)
-        .expression_attribute_values(key, value)
-        .send()
-        .await;
-    if let Err(error) = ended
-        && !error
-            .as_service_error()
-            .is_some_and(|e| e.is_conditional_check_failed_exception())
-    {
-        return Err(failed("end a stored file's wait")(error));
+        .expression_attribute_names("#identity", attr::IDENTITY);
+    for (name, attribute) in names {
+        update = update.expression_attribute_names(name, attribute);
+    }
+    for (key, value) in values {
+        update = update.expression_attribute_values(key, value);
+    }
+    match update.send().await {
+        Ok(_) => {}
+        Err(error)
+            if error
+                .as_service_error()
+                .is_some_and(|e| e.is_conditional_check_failed_exception()) =>
+        {
+            // Another call may have ended this wait first.
+            match file_record(aws, space, id).await? {
+                Some((found, None)) if found == *file => {}
+                _ => {
+                    return Err(StoreError(
+                        "end a stored file's wait: its record is gone or another's".into(),
+                    ));
+                }
+            }
+        }
+        Err(error) => return Err(failed("end a stored file's wait")(error)),
     }
     if let Pending::Complete { upload_id, .. } = pending {
         let deleted = aws
@@ -319,29 +340,37 @@ async fn end_wait(
 }
 
 /// Takes back a record S3 refused to follow: deletes the `files` item of
-/// `id` in `space` while it still waits for `pending`, and lowers the
-/// space's and the identity's counts by `size` with it. The upload stays.
+/// `id` in `space` while it still waits for `pending` from the attempt
+/// that committed `file`, and lowers the space's and the identity's counts
+/// by its size with it. The upload stays.
 async fn take_back(
     aws: &Aws,
     space: SpaceId,
     id: FileId,
-    size: u64,
+    file: &StoredFile,
     pending: &Pending,
 ) -> Result<(), StoreError> {
-    let (condition, [(name, attribute)], (key, value)) = waiting_for(pending);
+    let Waiting {
+        condition,
+        names,
+        values,
+    } = waiting_for(file, pending);
     let identity = match pending {
         Pending::Complete { identity, .. } | Pending::Copy { identity, .. } => *identity,
     };
-    let unrecord = Delete::builder()
+    let mut unrecord = Delete::builder()
         .table_name(&aws.names.files)
         .key(attr::SPACE, b(&space.0))
         .key(attr::ID, b(&id.0))
-        .condition_expression(condition)
-        .expression_attribute_names(name, attribute)
-        .expression_attribute_values(key, value)
-        .build()
-        .expect("a delete names its table and key");
-    let size = -i128::from(size);
+        .condition_expression(condition);
+    for (name, attribute) in names {
+        unrecord = unrecord.expression_attribute_names(name, attribute);
+    }
+    for (key, value) in values {
+        unrecord = unrecord.expression_attribute_values(key, value);
+    }
+    let unrecord = unrecord.build().expect("a delete names its table and key");
+    let size = -i128::from(file.size);
     let items = vec![
         TransactWriteItem::builder().delete(unrecord).build(),
         add(aws, space.0.to_vec(), size, None),
@@ -351,6 +380,18 @@ async fn take_back(
     transact(aws, items, "take back a stored file")
         .await
         .map(|_| ())
+}
+
+/// What a commit or copy that found another's record of `id` in `space`
+/// answers: held once that record's step is done; an error while it may
+/// still be refused, or once it was.
+async fn held(aws: &Aws, space: SpaceId, id: FileId) -> Result<Recorded, StoreError> {
+    match stored_file(aws, space, id).await? {
+        Some(_) => Ok(Recorded::Held),
+        None => Err(StoreError(
+            "record a stored file: another attempt's record was taken back".into(),
+        )),
+    }
 }
 
 /// Records the upload of `id` as `file` of `space`, waiting for S3, raises
@@ -365,10 +406,9 @@ pub(crate) async fn commit(
     if stored_file(aws, space, id).await?.is_some() {
         return Ok(Recorded::Held);
     }
-    let Some(item) = upload_item(aws, space, id).await? else {
+    let Some(Begun { upload_id, .. }) = begun(aws, space, id).await? else {
         return Err(StoreError("no file upload to commit".into()));
     };
-    let Begun { upload_id, .. } = upload_of(&item)?;
     let Ok(room) = room(&charge, file.size) else {
         return Ok(Recorded::OverLimit);
     };
@@ -395,7 +435,7 @@ pub(crate) async fn commit(
     ];
     match transact(aws, items, "commit a stored file").await? {
         Ended::Done => {}
-        Ended::Refused(codes) if refused_at(&codes, 0) => return Ok(Recorded::Held),
+        Ended::Refused(codes) if refused_at(&codes, 0) => return held(aws, space, id).await,
         Ended::Refused(codes) if refused_at(&codes, 3) => return Ok(Recorded::OverLimit),
         Ended::Refused(_) => {
             return Err(StoreError(
@@ -439,7 +479,7 @@ pub(crate) async fn copy(
     ];
     match transact(aws, items, "copy a stored file").await? {
         Ended::Done => {}
-        Ended::Refused(codes) if refused_at(&codes, 0) => return Ok(Recorded::Held),
+        Ended::Refused(codes) if refused_at(&codes, 0) => return held(aws, to, id).await,
         Ended::Refused(_) => return Ok(Recorded::OverLimit),
     }
     match finish(aws, to, id, &file, &pending).await? {

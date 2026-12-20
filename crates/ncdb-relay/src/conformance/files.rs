@@ -1,8 +1,10 @@
 //! The suite's rules for the spaces' file stores (RFC 0007, "Stored
 //! files"; NOC-852), against [`FileStore`]: an upload is recorded once per
-//! file and space; a commit records the file, ends its upload and counts
-//! it for the space and the identity in one step, and only within the
-//! identity's limit, even when two commits race; a file is recorded once;
+//! file and space; a commit that succeeds records the file, ends its
+//! upload and counts it for the space and the identity in one step, and
+//! only within the identity's limit, even when two commits race (one that
+//! fails may leave the file recorded and counted, waiting for its bytes,
+//! until a read finishes it or takes it back); a file is recorded once;
 //! a copy records the file in the other space and counts it there; an
 //! upload begun long ago gives way to a new one; a resumed upload holds the
 //! parts put before; an upload is taken over only from the

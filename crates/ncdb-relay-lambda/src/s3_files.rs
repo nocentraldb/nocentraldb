@@ -19,6 +19,9 @@ impl FileUrls<AwsStore> for S3Urls {
         id: FileId,
         parts: &[GrantedPart],
     ) -> Result<Vec<String>, ErrorCode> {
+        if parts.is_empty() {
+            return Ok(Vec::new());
+        }
         let upload_id = relay
             .store()
             .file_upload_id(space, id)

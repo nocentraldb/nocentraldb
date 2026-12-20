@@ -11,8 +11,9 @@ use ncdb_core::ids::SpaceId;
 use ncdb_relay::store::file::{FileUpload, HeldPart};
 use ncdb_relay::store::{FileId, StoreError};
 
+use super::begun;
 use super::item::{self, Begun};
-use super::{begun, upload_item, upload_of};
+use crate::item::Item;
 use crate::item::{b, failed};
 use crate::schema::attr;
 use crate::{Aws, file_key, file_upload_key};
@@ -157,6 +158,39 @@ async fn drop_stale(
 
 /// Records `upload` of `id` in `space` unless one is recorded that began
 /// after `stale`; the one recorded afterwards.
+/// Drops the `uploads` item `found` of `id` in `space` that no reader can
+/// parse, with the multipart upload it names, if it names one, while the
+/// item still names the same.
+pub(crate) async fn drop_unreadable(
+    aws: &Aws,
+    space: SpaceId,
+    id: FileId,
+    found: &Item,
+) -> Result<(), StoreError> {
+    let named = found.get(attr::UPLOAD_ID);
+    if let Some(upload_id) = named.and_then(|value| value.as_s().ok()) {
+        // The bucket's lifecycle rule aborts what this leaves.
+        let _ = abort(aws, space, id, upload_id).await;
+    }
+    let delete = aws
+        .db
+        .delete_item()
+        .table_name(&aws.names.uploads)
+        .key(attr::ID, b(&file_upload_key(space, id)))
+        .expression_attribute_names("#upload", attr::UPLOAD_ID);
+    let delete = match named {
+        Some(value) => delete
+            .condition_expression("#upload = :upload")
+            .expression_attribute_values(":upload", value.clone()),
+        None => delete.condition_expression("attribute_not_exists(#upload)"),
+    };
+    match delete.send().await {
+        Ok(_) => Ok(()),
+        Err(error) if condition_failed!(error) => Ok(()),
+        Err(error) => Err(failed("drop an unreadable file upload")(error)),
+    }
+}
+
 pub(crate) async fn begin(
     aws: &Aws,
     space: SpaceId,
@@ -164,8 +198,7 @@ pub(crate) async fn begin(
     upload: FileUpload,
     stale: u64,
 ) -> Result<FileUpload, StoreError> {
-    if let Some(found) = upload_item(aws, space, id).await? {
-        let found = upload_of(&found)?;
+    if let Some(found) = begun(aws, space, id).await? {
         if found.upload.began_at > stale {
             return Ok(found.upload);
         }

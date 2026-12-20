@@ -25,12 +25,16 @@
 //!   `EntityTooSmall`) takes the record and the counts back, so the commit
 //!   changes nothing; any other failure leaves the wait for the next read.
 //!   A copy is the same, with S3's `CopyObject` in place of the completion.
+//!   The wait names its step and the time of the commit, so a late call of
+//!   one attempt never ends or takes back another's record; a commit or
+//!   copy that finds another's record answers once that record is
+//!   finished.
 //! - A takeover begins a new multipart upload, replaces the item on the
 //!   condition that it still names the upload taken over, and then aborts
 //!   the old one. An upload whose multipart upload S3 no longer has, and
 //!   whose file S3 does not hold, starts a fresh multipart upload.
 //! - Beginning an upload drops only a stale upload of the same file, with
-//!   its multipart upload; `ttl` deletes the other stale items, and the
+//!   its multipart upload; an item no reader can parse counts as stale; `ttl` deletes the other stale items, and the
 //!   bucket's lifecycle rule aborts their multipart uploads.
 
 mod commit;
@@ -50,11 +54,7 @@ use crate::{Aws, AwsStore, file_upload_key, usage_key};
 use item::{Begun, file_of, upload_of};
 
 /// The `uploads` item of `id` in `space`, read consistently.
-pub(crate) async fn upload_item(
-    aws: &Aws,
-    space: SpaceId,
-    id: FileId,
-) -> Result<Option<Item>, StoreError> {
+async fn upload_item(aws: &Aws, space: SpaceId, id: FileId) -> Result<Option<Item>, StoreError> {
     let got = aws
         .db
         .get_item()
@@ -67,25 +67,32 @@ pub(crate) async fn upload_item(
     Ok(got.item)
 }
 
-/// The recorded upload of `id` in `space`, with its multipart upload.
+/// The recorded upload of `id` in `space`, with its multipart upload. An
+/// item it cannot read counts as stale: it is dropped, and there is none.
 pub(crate) async fn begun(
     aws: &Aws,
     space: SpaceId,
     id: FileId,
 ) -> Result<Option<Begun>, StoreError> {
-    upload_item(aws, space, id)
-        .await?
-        .map(|item| upload_of(&item))
-        .transpose()
+    let Some(found) = upload_item(aws, space, id).await? else {
+        return Ok(None);
+    };
+    match upload_of(&found) {
+        Ok(begun) => Ok(Some(begun)),
+        Err(_) => {
+            upload::drop_unreadable(aws, space, id, &found).await?;
+            Ok(None)
+        }
+    }
 }
 
-/// The committed file `id` of `space`, read consistently; a step it still
-/// waits for is finished first, and a file whose step S3 refused is gone.
-async fn stored_file(
+/// The `files` item of `id` in `space`, read consistently: the file and
+/// the step it still waits for.
+pub(crate) async fn file_record(
     aws: &Aws,
     space: SpaceId,
     id: FileId,
-) -> Result<Option<StoredFile>, StoreError> {
+) -> Result<Option<(StoredFile, Option<item::Pending>)>, StoreError> {
     let got = aws
         .db
         .get_item()
@@ -96,17 +103,23 @@ async fn stored_file(
         .send()
         .await
         .map_err(failed("read a stored file"))?;
-    let Some(item) = got.item else {
-        return Ok(None);
-    };
-    let (file, pending) = file_of(&item)?;
-    match pending {
-        None => Ok(Some(file)),
-        Some(pending) => commit::finish(aws, space, id, &file, &pending).await,
+    got.item.map(|item| file_of(&item)).transpose()
+}
+
+/// The committed file `id` of `space`, read consistently; a step it still
+/// waits for is finished first, and a file whose step S3 refused is gone.
+pub(crate) async fn stored_file(
+    aws: &Aws,
+    space: SpaceId,
+    id: FileId,
+) -> Result<Option<StoredFile>, StoreError> {
+    match file_record(aws, space, id).await? {
+        None => Ok(None),
+        Some((file, None)) => Ok(Some(file)),
+        Some((file, Some(pending))) => commit::finish(aws, space, id, &file, &pending).await,
     }
 }
 
-/// The `file_bytes` of the `spaces` item under `key`, 0 without one.
 async fn bytes_of(aws: &Aws, key: Vec<u8>) -> Result<u64, StoreError> {
     let got = aws
         .db
