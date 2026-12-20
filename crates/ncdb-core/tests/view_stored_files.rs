@@ -49,7 +49,6 @@ fn a_file_noted_is_uncommitted_and_never_opened_and_noting_it_again_keeps_it() {
             sealed_size: 1065,
             committed: false,
             last_opened: None,
-            unset: false,
         })
     );
     view.note_stored_file_committed(SPACE, F).unwrap();
@@ -126,18 +125,20 @@ fn a_file_noted_as_added_is_unset_until_a_write_sets_it() {
             sealed_size: 1065,
             committed: false,
             last_opened: None,
-            unset: true,
         })
     );
-    assert!(!view.stored_file(SPACE, G).unwrap().unwrap().unset);
+    assert!(view.stored_file_unset(SPACE, F).unwrap());
+    assert!(!view.stored_file_unset(SPACE, G).unwrap());
     assert_eq!(view.unset_stored_files().unwrap(), vec![(SPACE, F)]);
 
     view.note_stored_file_set(SPACE, F).unwrap();
-    assert!(!view.stored_file(SPACE, F).unwrap().unwrap().unset);
+    assert!(!view.stored_file_unset(SPACE, F).unwrap());
     assert!(view.unset_stored_files().unwrap().is_empty());
     // Noting the added file again keeps its record.
     view.note_stored_file_added(SPACE, F, 1065).unwrap();
-    assert!(!view.stored_file(SPACE, F).unwrap().unwrap().unset);
+    assert!(!view.stored_file_unset(SPACE, F).unwrap());
+    // A file this device does not hold is not unset.
+    assert!(!view.stored_file_unset(OTHER, F).unwrap());
 }
 
 #[test]
@@ -171,11 +172,10 @@ fn a_database_from_before_the_column_gains_it_with_every_file_set() {
         .execute_batch("ALTER TABLE stored_files DROP COLUMN unset")
         .unwrap();
     let view = View::open(&db.0, &lock()).unwrap();
-    let record = view.stored_file(SPACE, F).unwrap().unwrap();
     assert!(
-        !record.unset,
+        !view.stored_file_unset(SPACE, F).unwrap(),
         "a file of a database from before was never added unset"
     );
-    assert!(record.committed);
+    assert!(view.stored_file(SPACE, F).unwrap().unwrap().committed);
     assert!(view.unset_stored_files().unwrap().is_empty());
 }
