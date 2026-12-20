@@ -246,6 +246,7 @@ pub(crate) type Store = FileStore<AnyStorage>;
 #[derive(Default)]
 pub(crate) struct Added {
     pub(crate) files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     at: Option<std::path::PathBuf>,
 }
 
