@@ -201,6 +201,7 @@ pub(crate) fn fold_all(
     view: &mut View,
     checks: &mut SealChecks,
     changes: Vec<Change>,
+    files: &[ncdb_core::sealed_file::FileId],
 ) -> Result<ChangeId, Error> {
     let space = changes
         .first()
@@ -210,6 +211,11 @@ pub(crate) fn fold_all(
     let ids: Vec<ChangeId> = changes.iter().map(Change::id).collect();
     view.receive_all_own_changes(changes, checks, crate::clock::now_millis())
         .map_err(storage)?;
+    // The stored files the folded parts set are no longer unset, whatever
+    // fails after this (RFC 0022, "Writing"; pm, 2026-12-20, NOC-853).
+    for id in files {
+        view.note_stored_file_set(space, *id).map_err(storage)?;
+    }
     crate::status::note_shreds(view, space, checks.resolved()).map_err(storage)?;
     for id in &ids {
         match view.state(space, *id) {

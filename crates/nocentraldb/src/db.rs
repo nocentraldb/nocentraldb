@@ -111,10 +111,9 @@ pub(crate) struct Inner {
     /// `<database file>-files` natively, in memory for a database in
     /// memory; `None` in a browser, until its store is built (NOC-853).
     pub(crate) files: Option<crate::stored_file::Store>,
-    /// The stored files `space.files().add` sealed on this open that no
-    /// write set yet: they are deleted when the database closes (RFC 0022,
-    /// "Writing").
-    pub(crate) unset_files: BTreeSet<(CoreSpaceId, ncdb_core::sealed_file::FileId)>,
+    /// The stored files `space.files().add` sealed on this handle, and
+    /// where its store is registered (`crate::stored_file::Added`).
+    pub(crate) added: crate::stored_file::Added,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -537,7 +536,7 @@ impl Db {
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
         ncdb_core::open_marks::mark("db.shreds_person_keys");
-        let files = crate::stored_file::open_store(database.as_deref(), &mut view)?;
+        let (files, added) = crate::stored_file::open_store(database.as_deref(), &mut view)?;
         ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             view,
@@ -571,7 +570,7 @@ impl Db {
             agent: Default::default(),
             held,
             files,
-            unset_files: BTreeSet::new(),
+            added,
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

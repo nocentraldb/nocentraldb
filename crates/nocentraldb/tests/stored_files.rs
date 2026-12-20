@@ -433,18 +433,21 @@ fn a_file_no_write_set_before_a_crash_is_deleted_on_the_next_open() {
             .path(dir.join("data"))
             .key_file(dir.join("member.key"))
     };
-    let (space_id, unset) = {
+    let (space_id, left) = {
         let db = now(Db::open(options())).unwrap();
         let space = now(db.spaces().create()).unwrap();
-        let unset = add(&space, &bytes(3_000), FileMeta::new(3_000));
-        let id = space.id();
-        // The app is killed: nothing runs when the database would close.
-        std::mem::forget(space);
-        std::mem::forget(db);
-        (id, unset)
+        let left = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        now(space.create("tasks", [("original", Value::from(left.clone()))])).unwrap();
+        (space.id(), left)
     };
+    // What a crash between add and write leaves: the file, and its row
+    // still marked unset.
+    rusqlite::Connection::open(dir.join("data").join("nocentraldb.sqlite"))
+        .unwrap()
+        .execute_batch("UPDATE stored_files SET unset = 1")
+        .unwrap();
     let db = now(Db::open(options())).unwrap();
     let space = now(db.spaces().get(space_id)).unwrap();
-    assert!(!now(space.files().info(&unset)).unwrap().local);
+    assert!(!now(space.files().info(&left)).unwrap().local);
     assert_eq!(now(db.files().local_size()).unwrap(), 0);
 }

@@ -166,7 +166,7 @@ pub(crate) fn create_space_with(
     // Both are stored or neither is; the state is the space's only once
     // they are (NOC-813).
     let mut state = SpaceState::new(space, member);
-    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own])?;
+    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own], &[])?;
     inner.spaces.insert(space, state);
     crate::sync::wake(inner);
     Ok(space)
@@ -396,20 +396,19 @@ fn write_made(
             crate::texts::error::STORED_FILE_OF_ANOTHER_SPACE,
         ));
     }
-    let written = write_values(inner, space, tx, writer, allowed)?;
-    for (id, _) in files {
-        inner.unset_files.remove(&(space, id));
-    }
-    Ok(written)
+    let files: Vec<_> = files.into_iter().map(|(id, _)| id).collect();
+    write_values(inner, space, tx, writer, allowed, &files)
 }
 
-/// [`write_made`] without the stored files.
+/// [`write_made`] once its stored files are checked: `files`, which the
+/// fold of its parts marks as set.
 fn write_values(
     inner: &mut Inner,
     space: CoreSpaceId,
     tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+    files: &[ncdb_core::sealed_file::FileId],
 ) -> Result<Written, Error> {
     let member = inner.member.key();
     let no_keys = std::collections::BTreeMap::new();
@@ -500,7 +499,12 @@ fn write_values(
     })?;
     // What other folds of the space touched before is not this write's.
     view.take_touched(space);
-    let id = ChangeId(crate::split::fold_all(view, &mut state.checks, changes)?);
+    let id = ChangeId(crate::split::fold_all(
+        view,
+        &mut state.checks,
+        changes,
+        files,
+    )?);
     let objects = view.take_touched(space);
     crate::personal::refresh(view, space, state).map_err(storage)?;
     touched(

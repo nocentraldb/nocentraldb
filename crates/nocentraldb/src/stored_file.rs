@@ -238,40 +238,99 @@ impl Storage for AnyStorage {
 /// The member's store of stored files.
 pub(crate) type Store = FileStore<AnyStorage>;
 
+/// The stored files `space.files().add` sealed on one handle of a
+/// database, and the path its store is registered under. When the handle
+/// closes, it deletes those of them that the database still records as
+/// unset: no write of any handle set them (RFC 0022, "Writing"; pm,
+/// 2026-12-20, NOC-853).
+#[derive(Default)]
+pub(crate) struct Added {
+    pub(crate) files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    at: Option<std::path::PathBuf>,
+}
+
+/// The stores open in this process, by database path: the downloads they
+/// share, and how many handles hold each. The first handle cleans up what
+/// a crash left; the others join its store.
+#[cfg(not(target_arch = "wasm32"))]
+static OPEN: std::sync::Mutex<
+    std::collections::BTreeMap<std::path::PathBuf, (ncdb_core::file_store::Downloads, usize)>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// The store of the database at `database`: in `<database file>-files`
 /// natively, in memory for a database in memory, and none in a browser,
-/// until its store is built (NOC-853, B1).
+/// until its store is built (NOC-853, B1). The first handle of a database
+/// in this process removes what a crash left: files being added, and
+/// files no write set; another handle joins its store and cleans nothing.
 pub(crate) fn open_store(
     database: Option<&std::path::Path>,
     view: &mut ncdb_core::view::View,
-) -> Result<Option<Store>, Error> {
-    let storage = match database {
-        #[cfg(not(target_arch = "wasm32"))]
-        Some(database) => Some(AnyStorage::directory(database)),
-        #[cfg(target_arch = "wasm32")]
-        Some(_) => None,
-        None => Some(AnyStorage::memory()),
+) -> Result<(Option<Store>, Added), Error> {
+    let failed = |error: StoreError| Error::new(ErrorCode::StorageFailed, error.to_string());
+    let Some(database) = database else {
+        let store = FileStore::new(AnyStorage::memory(), view).map_err(failed)?;
+        return Ok((Some(store), Added::default()));
     };
-    storage
-        .map(|storage| FileStore::new(storage, view))
-        .transpose()
-        .map_err(|error| Error::new(ErrorCode::StorageFailed, error.to_string()))
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = database;
+        Ok((None, Added::default()))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let storage = AnyStorage::directory(database);
+        let store = match open.get_mut(database) {
+            Some((downloads, handles)) => {
+                *handles += 1;
+                FileStore::join(storage, downloads.clone())
+            }
+            None => {
+                let mut store = FileStore::new(storage, view).map_err(failed)?;
+                for (space, id) in view.unset_stored_files().map_err(crate::error::storage)? {
+                    store.remove(view, space, id).map_err(failed)?;
+                }
+                open.insert(database.to_owned(), (store.downloads(), 1));
+                store
+            }
+        };
+        let added = Added {
+            files: Default::default(),
+            at: Some(database.to_owned()),
+        };
+        Ok((Some(store), added))
+    }
 }
 
 impl Drop for Inner {
-    /// Deletes the stored files `add` sealed on this open that no write
-    /// set (RFC 0022, "Writing").
+    /// Deletes the stored files this handle added that no write set, and
+    /// leaves the store's registration.
     fn drop(&mut self) {
         let Inner {
-            files,
-            view,
-            unset_files,
-            ..
+            files, view, added, ..
         } = self;
-        let Some(files) = files else { return };
-        for (space, id) in std::mem::take(unset_files) {
-            // A file a failure leaves behind holds only ciphertext.
-            let _ = files.remove(view, space, id);
+        if let Some(files) = files {
+            for (space, id) in std::mem::take(&mut added.files) {
+                let unset = view
+                    .stored_file(space, id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|record| record.unset);
+                if unset {
+                    // A file a failure leaves behind holds only ciphertext.
+                    let _ = files.remove(view, space, id);
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = added.at.take() {
+            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some((_, handles)) = open.get_mut(&at) {
+                *handles -= 1;
+                if *handles == 0 {
+                    open.remove(&at);
+                }
+            }
         }
     }
 }
@@ -355,7 +414,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.unset_files.insert((space, id));
+        inner.added.files.insert((space, id));
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
