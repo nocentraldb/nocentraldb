@@ -321,6 +321,7 @@ static OPEN: std::sync::Mutex<
 /// files no write set; another handle joins its store and cleans nothing.
 pub(crate) fn open_store(
     database: Option<&std::path::Path>,
+    held: Option<&crate::delete::Held>,
     view: &mut ncdb_core::view::View,
 ) -> Result<(Option<Store>, Added), Error> {
     let failed = |error: StoreError| Error::new(ErrorCode::StorageFailed, error.to_string());
@@ -330,11 +331,15 @@ pub(crate) fn open_store(
     };
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = database;
+        let _ = (database, held);
         Ok((None, Added::default()))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // The store registers under the directory as `delete::hold` holds
+        // it, canonical, whatever the app's spelling of the path.
+        let canonical = held.map(|held| held.path().join(crate::db::DATABASE_FILE));
+        let database = canonical.as_deref().unwrap_or(database);
         let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let storage = AnyStorage::directory(database);
         let store = match open.get_mut(database) {

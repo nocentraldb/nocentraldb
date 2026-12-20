@@ -536,7 +536,8 @@ impl Db {
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
         ncdb_core::open_marks::mark("db.shreds_person_keys");
-        let (files, added) = crate::stored_file::open_store(database.as_deref(), &mut view)?;
+        let (files, added) =
+            crate::stored_file::open_store(database.as_deref(), held.as_ref(), &mut view)?;
         ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             view,

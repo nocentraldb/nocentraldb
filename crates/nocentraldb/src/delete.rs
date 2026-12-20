@@ -125,9 +125,9 @@ pub(crate) enum Release {
     WhenIdle,
 }
 
-#[cfg(test)]
 impl Held {
     /// The directory, canonical.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
