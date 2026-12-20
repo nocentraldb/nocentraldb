@@ -9,8 +9,10 @@ export interface PairingAnswer {
 }
 export declare const pairingAnswer: (text: string) => PairingAnswer;
 export interface PairingRequest {
-    readonly fingerprint: string;
-    readonly fingerprintWords: readonly string[];
+    readonly challenged: Promise<{
+        readonly positions: readonly [number, number];
+        readonly words: readonly [string, string];
+    }>;
     readonly until: Date;
     readonly completed: Promise<{
         readonly notices: readonly import("./members.ts").Notice[];
@@ -27,11 +29,9 @@ export interface PairingWait {
 export interface IncomingPairing {
     readonly kind: "device" | "agent";
     readonly memberId: string;
-    readonly fingerprint: string;
-    readonly fingerprintWords: readonly string[];
     readonly postedAt: Date;
     readonly until: Date;
-    challenge(): readonly [number, number];
+    challenge(): Promise<readonly [number, number]>;
     accept(answers: readonly [string, string]): Promise<{
         readonly added: readonly {
             readonly space: string;
@@ -734,6 +734,7 @@ export { erasureRequest, signOffs } from "./erase.ts";
 export { NcError as Error } from "./error.ts";
 export { invitation } from "./members.ts";
 export { verifyAccountSignature } from "./signature.ts";
+export { fingerprintWordList } from "./words.ts";
 // file: readonly.d.ts
 export type ReadOnlyReason = string;
 // file: references.d.ts
@@ -801,3 +802,6 @@ export interface SyncStatus {
     readonly epochChanged: boolean;
     readonly error?: string;
 }
+// file: words.d.ts
+export declare const PGP_WORD_LIST: string;
+export declare const fingerprintWordList: (position: number) => readonly string[];
