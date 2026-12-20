@@ -70,6 +70,7 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/space.rs",
   "crates/nocentraldb/src/split.rs",
   "crates/nocentraldb/src/status/mod.rs",
+  "crates/nocentraldb/src/stored_file.rs",
   "crates/nocentraldb/src/tx.rs",
   "crates/nocentraldb/src/sync/acknowledge.rs",
   "crates/nocentraldb/src/sync/finalize.rs",

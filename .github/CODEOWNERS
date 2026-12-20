@@ -151,6 +151,7 @@
 /crates/nocentraldb/src/space.rs @cabcookie
 /crates/nocentraldb/src/split.rs @cabcookie
 /crates/nocentraldb/src/status/mod.rs @cabcookie
+/crates/nocentraldb/src/stored_file.rs @cabcookie
 /crates/nocentraldb/src/tx.rs @cabcookie
 /crates/nocentraldb/src/sync/acknowledge.rs @cabcookie
 /crates/nocentraldb/src/sync/finalize.rs @cabcookie
