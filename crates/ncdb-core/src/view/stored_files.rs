@@ -37,9 +37,6 @@ pub struct StoredFileRecord {
     /// When this device last opened it, in milliseconds since the Unix
     /// epoch; `None` until it does.
     pub last_opened: Option<u64>,
-    /// Whether `space.files.add` sealed it on this device and no write set
-    /// it yet.
-    pub unset: bool,
 }
 
 /// `n` as SQLite's integer, or the database is corrupt.
@@ -112,6 +109,20 @@ impl View {
         Ok(())
     }
 
+    /// Whether `space.files.add` sealed the stored file on this device and
+    /// no write set it yet; `false` for a file this device does not hold.
+    pub fn stored_file_unset(&self, space: SpaceId, id: FileId) -> Result<bool, Error> {
+        let unset: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT unset FROM stored_files WHERE space_id = ?1 AND file_id = ?2",
+                params![space.0, id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(unset.unwrap_or(false))
+    }
+
     /// The stored files added on this device that no write set yet, by
     /// space and file id.
     pub fn unset_stored_files(&self) -> Result<Vec<(SpaceId, FileId)>, Error> {
@@ -150,21 +161,20 @@ impl View {
         space: SpaceId,
         id: FileId,
     ) -> Result<Option<StoredFileRecord>, Error> {
-        let row: Option<(i64, bool, Option<i64>, bool)> = self
+        let row: Option<(i64, bool, Option<i64>)> = self
             .conn
             .query_row(
-                "SELECT sealed_size, committed, last_opened, unset FROM stored_files
+                "SELECT sealed_size, committed, last_opened FROM stored_files
                  WHERE space_id = ?1 AND file_id = ?2",
                 params![space.0, id.0],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        row.map(|(size, committed, opened, unset)| {
+        row.map(|(size, committed, opened)| {
             Ok(StoredFileRecord {
                 sealed_size: unsigned(size)?,
                 committed,
                 last_opened: opened.map(unsigned).transpose()?,
-                unset,
             })
         })
         .transpose()
