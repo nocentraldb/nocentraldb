@@ -16,6 +16,7 @@ use ncdb_core::personal::{self, Place, Sealed};
 use crate::db::{Inner, SpaceState};
 use crate::error::{Error, ErrorCode, storage};
 use crate::id::{ObjectId, SpaceId};
+use crate::stored_file::Holder;
 use crate::value::{Repr, Value};
 
 /// One object read from the view.
@@ -218,7 +219,10 @@ impl Object {
             .filter(|(name, _)| !name.starts_with('$'))
             .map(|(name, field)| {
                 if inner.model.person(collection, name).is_none() {
-                    return (name.clone(), value(field, &row, name, space));
+                    return (
+                        name.clone(),
+                        value(field, &row, name, Holder::of(inner, space)),
+                    );
                 }
                 let place = Place {
                     space,
@@ -227,7 +231,7 @@ impl Object {
                     collection,
                     field: name,
                 };
-                let read = personal_value(field, &row, place, state);
+                let read = personal_value(field, &row, place, state, Holder::of(inner, space));
                 if let Personal::Erased = read {
                     erased.push(name.clone());
                 }
@@ -258,12 +262,12 @@ impl Object {
 
 /// The read value of the field `name` of `row`: the winning write, when
 /// the reader's schema allows it.
-pub(crate) fn value(field: &Field, row: &Row, name: &str, space: CoreSpaceId) -> Option<Value> {
+pub(crate) fn value(field: &Field, row: &Row, name: &str, holder: Holder) -> Option<Value> {
     let state = row.fields.get(name)?;
     match (field, state) {
         (Field::Basic(basic), FieldState::Basic(state)) => {
             let entry = basic.read(state).value.filter(|entry| entry.known)?;
-            Value::from_basic(&basic.kind, &entry.value, space)
+            Value::from_basic(&basic.kind, &entry.value, holder)
         }
         (Field::Link(link), FieldState::Basic(state)) => {
             let entry = link.read(state).value.filter(|entry| entry.known)?;
@@ -347,6 +351,7 @@ fn personal_value(
     row: &Row,
     mut place: Place<'_>,
     state: Option<&SpaceState>,
+    holder: Holder,
 ) -> Personal {
     let (Field::Basic(basic), Some(FieldState::Basic(written))) =
         (field, row.fields.get(place.field))
@@ -377,7 +382,7 @@ fn personal_value(
     let value = personal::open(key, &place, &sealed.bytes)
         .ok()
         .filter(|value| basic.kind.allows(value))
-        .and_then(|value| Value::from_basic(&basic.kind, &value, place.space));
+        .and_then(|value| Value::from_basic(&basic.kind, &value, holder));
     Personal::Value(value)
 }
 

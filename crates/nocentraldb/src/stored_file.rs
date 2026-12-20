@@ -49,9 +49,9 @@ pub struct File {
     file_id: FileId,
     /// The reference's canonical CBOR, which holds the file key.
     reference: Zeroizing<Vec<u8>>,
-    /// The space whose store holds the file: the space `add` sealed it
-    /// into, or the space a read gave it from.
-    space: ncdb_core::ids::SpaceId,
+    /// The store that holds the file: the space and the database `add`
+    /// sealed it into, or that a read gave it from.
+    holder: Holder,
 }
 
 impl PartialEq for File {
@@ -74,10 +74,7 @@ impl fmt::Debug for File {
 impl File {
     /// The file a reference names. An empty name is no name: the
     /// reference carries no key 5.
-    pub(crate) fn from_reference(
-        mut reference: FileReference,
-        space: ncdb_core::ids::SpaceId,
-    ) -> File {
+    pub(crate) fn from_reference(mut reference: FileReference, holder: Holder) -> File {
         reference.name = reference.name.filter(|name| !name.is_empty());
         File {
             id: HEXLOWER.encode(&reference.id.0),
@@ -86,13 +83,13 @@ impl File {
             size: reference.size,
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
-            space,
+            holder,
         }
     }
 
-    /// The space whose store holds the file.
-    pub(crate) fn space(&self) -> ncdb_core::ids::SpaceId {
-        self.space
+    /// The store that holds the file.
+    pub(crate) fn holder(&self) -> Holder {
+        self.holder
     }
 
     /// The file id.
@@ -106,6 +103,27 @@ impl File {
         let value = ncdb_core::cbor::decode(&self.reference)
             .expect("a file holds the canonical CBOR of its reference");
         FileReference::from_value(&value).expect("a file holds a reference")
+    }
+}
+
+/// The store of one space in one member's database: a stored file lies in
+/// the store of the space and the database that added or read it, and a
+/// write elsewhere would name a file that store does not hold (pm,
+/// 2026-12-20, NOC-853).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Holder {
+    pub(crate) space: ncdb_core::ids::SpaceId,
+    /// The member id of the database.
+    pub(crate) member: [u8; 32],
+}
+
+impl Holder {
+    /// The store of `space` in the database `inner`.
+    pub(crate) fn of(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Holder {
+        Holder {
+            space,
+            member: inner.member.key().id().0,
+        }
     }
 }
 
@@ -427,7 +445,7 @@ impl SpaceFiles<'_> {
                 media_type,
                 name: meta.name,
             },
-            space,
+            Holder::of(&inner, space),
         ))
     }
 
@@ -524,8 +542,20 @@ mod tests {
             media_type: "text/plain".into(),
             name: name.map(str::to_owned),
         };
-        let empty = File::from_reference(reference(Some("")), ncdb_core::ids::SpaceId([1; 16]));
-        let none = File::from_reference(reference(None), ncdb_core::ids::SpaceId([1; 16]));
+        let empty = File::from_reference(
+            reference(Some("")),
+            super::Holder {
+                space: ncdb_core::ids::SpaceId([1; 16]),
+                member: [2; 32],
+            },
+        );
+        let none = File::from_reference(
+            reference(None),
+            super::Holder {
+                space: ncdb_core::ids::SpaceId([1; 16]),
+                member: [2; 32],
+            },
+        );
         assert_eq!(empty.name, None);
         assert_eq!(empty, none, "both carry no key 5");
         assert_eq!(empty.reference().encode(), reference(None).encode());

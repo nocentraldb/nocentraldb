@@ -323,7 +323,7 @@ impl Value {
     pub(crate) fn from_basic(
         kind: &Kind,
         value: &cbor::Value,
-        space: ncdb_core::ids::SpaceId,
+        holder: crate::stored_file::Holder,
     ) -> Option<Value> {
         let n = || match Value::from_cbor(value, false)?.0 {
             Repr::Integer(n) => Some(n),
@@ -335,7 +335,7 @@ impl Value {
             Kind::InlineFile => InlineFile::from_cbor(value).map(Value::from),
             Kind::StoredFile => ncdb_core::file_reference::FileReference::from_value(value)
                 .ok()
-                .map(|reference| Value::from(File::from_reference(reference, space))),
+                .map(|reference| Value::from(File::from_reference(reference, holder))),
             _ => Value::from_cbor(value, false),
         }
     }

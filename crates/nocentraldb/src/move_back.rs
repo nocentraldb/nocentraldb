@@ -53,7 +53,7 @@ pub(crate) fn difference(
     collection: &str,
     base: &BTreeMap<String, FieldState>,
     carried: Vec<(String, Value)>,
-    space: ncdb_core::ids::SpaceId,
+    holder: crate::stored_file::Holder,
 ) -> Vec<(String, Value)> {
     let row = Row {
         object: Default::default(),
@@ -83,14 +83,14 @@ pub(crate) fn difference(
                 match carried {
                     Some(value)
                         if single
-                            && read_value(field, &row, name, space).as_ref() == Some(&value) => {}
+                            && read_value(field, &row, name, holder).as_ref() == Some(&value) => {}
                     Some(value) => values.push((name.clone(), value)),
                     None if live(field, state) > 0 => values.push((name.clone(), Value::clear())),
                     None => {}
                 }
             }
             Field::Set(_) | Field::Links(_) => {
-                let had = elements(read_value(field, &row, name, space));
+                let had = elements(read_value(field, &row, name, holder));
                 let has = elements(carried);
                 let removed: Vec<Value> =
                     had.iter().filter(|e| !has.contains(e)).cloned().collect();

@@ -219,7 +219,12 @@ fn rows(
                 .map(|(field, kind)| {
                     (
                         field.clone(),
-                        crate::object::value(kind, &row, field, space),
+                        crate::object::value(
+                            kind,
+                            &row,
+                            field,
+                            crate::stored_file::Holder::of(inner, space),
+                        ),
                     )
                 })
                 .collect();

@@ -390,7 +390,8 @@ fn write_made(
     // A file another space's store holds would leave a reference without
     // its file: the app moves the object or adds the file again (pm,
     // 2026-12-20, NOC-853).
-    if files.iter().any(|(_, held)| *held != space) {
+    let here = crate::stored_file::Holder::of(inner, space);
+    if files.iter().any(|(_, held)| *held != here) {
         return Err(Error::new(
             ErrorCode::InvalidValue,
             crate::texts::error::STORED_FILE_OF_ANOTHER_SPACE,

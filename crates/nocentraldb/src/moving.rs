@@ -147,8 +147,13 @@ impl Space {
             let back = crate::move_back::base(&inner, new.0, object, id)?;
             if let Some(base) = &back {
                 let values = std::mem::take(&mut carried.values);
-                carried.values =
-                    crate::move_back::difference(&model, object.collection(), base, values, new.0);
+                carried.values = crate::move_back::difference(
+                    &model,
+                    object.collection(),
+                    base,
+                    values,
+                    crate::stored_file::Holder::of(&inner, new.0),
+                );
             }
             let values = carried
                 .values

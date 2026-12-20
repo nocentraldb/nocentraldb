@@ -260,6 +260,7 @@ fn read_edit(
         return Edit::Other;
     }
     let field = name.to_owned();
+    let holder = crate::stored_file::Holder::of(inner, space);
     let set = |value: Option<Value>| match value {
         Some(value) => Edit::Set {
             field: field.clone(),
@@ -276,7 +277,7 @@ fn read_edit(
     };
     match inner.model.field(collection, name) {
         Some(Field::Basic(t)) => match t.decode(operation, origin) {
-            Ok(write) => set(value_of(&write, &|v| Value::from_basic(&t.kind, v, space))),
+            Ok(write) => set(value_of(&write, &|v| Value::from_basic(&t.kind, v, holder))),
             Err(_) => Edit::Other,
         },
         Some(Field::Link(t)) => match t.decode(operation, origin) {
@@ -288,7 +289,7 @@ fn read_edit(
             Err(_) => Edit::Other,
         },
         Some(Field::Set(t)) => elements(t.decode(operation, origin), field, |v| {
-            Value::from_basic(&t.kind, v, space)
+            Value::from_basic(&t.kind, v, holder)
         }),
         Some(Field::Links(t)) => elements(t.decode(operation, origin), field, |v| {
             Value::from_cbor(v, true)
