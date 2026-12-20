@@ -5,7 +5,10 @@
 //! bytes the member's file store holds whole: `space_id`, `file_id`,
 //! `sealed_size`, `committed`, 1 once the relay committed the file or
 //! answered that it holds it, and `last_opened`, when this device last
-//! opened it, in milliseconds since the Unix epoch, `NULL` until then.
+//! opened it, in milliseconds since the Unix epoch, `NULL` until then, and
+//! `unset`, 1 from `space.files.add` on this device until a write sets the
+//! file (NOC-853), so that every handle of the database, and an open after
+//! a crash, knows which files no write names.
 //! `space.files.info` reads the last opening, `db.files.localSize` the
 //! sizes, and the SDK uploads the files the relay has not committed. When
 //! a file was last opened never leaves the device.
@@ -78,6 +81,54 @@ impl View {
         Ok(written == 1)
     }
 
+    /// Notes that `space.files.add` sealed the stored file `id` of `space`
+    /// on this device, `sealed_size` sealed bytes, not yet committed and
+    /// set by no write. A file noted before keeps its record. Says whether
+    /// it wrote a new row.
+    pub fn note_stored_file_added(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        sealed_size: u64,
+    ) -> Result<bool, Error> {
+        let written = self.conn.execute(
+            "INSERT INTO stored_files (space_id, file_id, sealed_size, committed, unset)
+             VALUES (?1, ?2, ?3, 0, 1)
+             ON CONFLICT (space_id, file_id) DO NOTHING",
+            params![space.0, id.0, integer(sealed_size)?],
+        )?;
+        Ok(written == 1)
+    }
+
+    /// Notes that a write set the stored file.
+    pub fn note_stored_file_set(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE stored_files SET unset = 0 WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+        )?;
+        Ok(())
+    }
+
+    /// Whether `space.files.add` sealed the stored file on this device and
+    /// no write set it yet; `false` for a file this device does not hold.
+    pub fn stored_file_unset(&self, space: SpaceId, id: FileId) -> Result<bool, Error> {
+        let unset: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT unset FROM stored_files WHERE space_id = ?1 AND file_id = ?2",
+                params![space.0, id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(unset.unwrap_or(false))
+    }
+
+    /// The stored files added on this device that no write set yet, by
+    /// space and file id.
+    pub fn unset_stored_files(&self) -> Result<Vec<(SpaceId, FileId)>, Error> {
+        self.files_where("unset = 1")
+    }
+
     /// Notes that the relay committed the stored file, or answered that it
     /// holds it.
     pub fn note_stored_file_committed(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
@@ -131,10 +182,15 @@ impl View {
 
     /// The stored files the relay has not committed, by space and file id.
     pub fn uncommitted_stored_files(&self) -> Result<Vec<(SpaceId, FileId)>, Error> {
-        let mut statement = self.conn.prepare(
-            "SELECT space_id, file_id FROM stored_files WHERE committed = 0
-             ORDER BY space_id, file_id",
-        )?;
+        self.files_where("committed = 0")
+    }
+
+    /// The stored files whose row meets `condition`, by space and file id.
+    fn files_where(&self, condition: &str) -> Result<Vec<(SpaceId, FileId)>, Error> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT space_id, file_id FROM stored_files WHERE {condition}
+             ORDER BY space_id, file_id"
+        ))?;
         let rows = statement.query_map([], |row| {
             Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
         })?;

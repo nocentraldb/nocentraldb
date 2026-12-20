@@ -48,7 +48,7 @@ fn a_file_noted_is_uncommitted_and_never_opened_and_noting_it_again_keeps_it() {
         Some(StoredFileRecord {
             sealed_size: 1065,
             committed: false,
-            last_opened: None
+            last_opened: None,
         })
     );
     view.note_stored_file_committed(SPACE, F).unwrap();
@@ -109,4 +109,73 @@ fn the_records_outlive_a_close_and_a_database_from_before_gains_the_table() {
     let view = View::open(&db.0, &lock()).unwrap();
     assert_eq!(view.stored_file(SPACE, F).unwrap(), None);
     assert_eq!(view.stored_files_size().unwrap(), 0);
+}
+
+#[test]
+fn a_file_noted_as_added_is_unset_until_a_write_sets_it() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    view.note_stored_file_added(SPACE, F, 1065).unwrap();
+    // A file the relay sent was never added on this device.
+    view.note_stored_file_as(SPACE, G, 2000, true).unwrap();
+    assert_eq!(
+        view.stored_file(SPACE, F).unwrap(),
+        Some(StoredFileRecord {
+            sealed_size: 1065,
+            committed: false,
+            last_opened: None,
+        })
+    );
+    assert!(view.stored_file_unset(SPACE, F).unwrap());
+    assert!(!view.stored_file_unset(SPACE, G).unwrap());
+    assert_eq!(view.unset_stored_files().unwrap(), vec![(SPACE, F)]);
+
+    view.note_stored_file_set(SPACE, F).unwrap();
+    assert!(!view.stored_file_unset(SPACE, F).unwrap());
+    assert!(view.unset_stored_files().unwrap().is_empty());
+    // Noting the added file again keeps its record.
+    view.note_stored_file_added(SPACE, F, 1065).unwrap();
+    assert!(!view.stored_file_unset(SPACE, F).unwrap());
+    // A file this device does not hold is not unset.
+    assert!(!view.stored_file_unset(OTHER, F).unwrap());
+}
+
+#[test]
+fn unset_is_an_integer_that_defaults_to_0() {
+    let db = MemDb::new();
+    let conn = db.connect();
+    let _view = View::open(&db.0, &lock()).unwrap();
+    let (kind, not_null, default): (String, bool, Option<String>) = conn
+        .query_row(
+            "SELECT type, \"notnull\", dflt_value FROM pragma_table_info('stored_files')
+             WHERE name = 'unset'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (kind.as_str(), not_null, default.as_deref()),
+        ("INTEGER", true, Some("0"))
+    );
+}
+
+#[test]
+fn a_database_from_before_the_column_gains_it_with_every_file_set() {
+    let db = TempDb::new("stored-files-unset");
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        view.note_stored_file_as(SPACE, F, 1000, true).unwrap();
+    }
+    Connection::open(&db.0)
+        .unwrap()
+        .execute_batch("ALTER TABLE stored_files DROP COLUMN unset")
+        .unwrap();
+    let view = View::open(&db.0, &lock()).unwrap();
+    assert!(
+        !view.stored_file_unset(SPACE, F).unwrap(),
+        "a file of a database from before was never added unset"
+    );
+    assert!(view.stored_file(SPACE, F).unwrap().unwrap().committed);
+    assert!(view.unset_stored_files().unwrap().is_empty());
 }
