@@ -520,3 +520,28 @@ fn an_add_whose_reader_fails_keeps_nothing_on_disk() {
     let left = std::fs::read_dir(&held).map_or(0, |entries| entries.count());
     assert_eq!(left, 0, "no part of the file is left");
 }
+
+#[test]
+fn a_second_handle_under_another_spelling_of_the_path_keeps_the_first_one_s_adds() {
+    let dir = TempDir::new("two-spellings");
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    let first = now(Db::open(
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key")),
+    ))
+    .unwrap();
+    let space = now(first.spaces().create()).unwrap();
+    let pending = add(&space, &bytes(3_000), FileMeta::new(3_000));
+    // The same directory, spelled through another one.
+    let again = dir.join("other").join("..").join("data");
+    drop(now(Db::open(
+        OpenOptions::new(&lock())
+            .path(again)
+            .key_file(dir.join("member.key")),
+    ))
+    .unwrap());
+    assert_eq!(now(space.files().open(&pending)).unwrap(), FileState::Here);
+    now(space.create("tasks", [("original", Value::from(pending.clone()))])).unwrap();
+    assert_eq!(now(space.files().open(&pending)).unwrap(), FileState::Here);
+}
