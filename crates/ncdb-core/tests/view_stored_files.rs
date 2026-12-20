@@ -172,7 +172,10 @@ fn a_database_from_before_the_column_gains_it_with_every_file_set() {
         .unwrap();
     let view = View::open(&db.0, &lock()).unwrap();
     let record = view.stored_file(SPACE, F).unwrap().unwrap();
-    assert!(!record.unset, "a file of a database from before was never added unset");
+    assert!(
+        !record.unset,
+        "a file of a database from before was never added unset"
+    );
     assert!(record.committed);
     assert!(view.unset_stored_files().unwrap().is_empty());
 }
