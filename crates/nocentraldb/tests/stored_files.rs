@@ -436,30 +436,36 @@ fn a_second_handle_closing_keeps_the_files_the_first_one_adds() {
 }
 
 #[test]
-fn a_file_no_write_set_before_a_crash_is_deleted_on_the_next_open() {
+fn after_a_crash_a_file_still_unset_goes_and_one_marked_set_stays() {
     let dir = TempDir::new("crash");
     let options = || {
         OpenOptions::new(&lock())
             .path(dir.join("data"))
             .key_file(dir.join("member.key"))
     };
-    let (space_id, left) = {
+    let (space_id, left, kept) = {
         let db = now(Db::open(options())).unwrap();
         let space = now(db.spaces().create()).unwrap();
         let left = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        let kept = add(&space, &bytes(4_000), FileMeta::new(4_000));
         now(space.create("tasks", [("original", Value::from(left.clone()))])).unwrap();
-        (space.id(), left)
+        now(space.create("tasks", [("original", Value::from(kept.clone()))])).unwrap();
+        (space.id(), left, kept)
     };
-    // What a crash between add and write leaves: the file, and its row
-    // still marked unset.
+    // What a crash between an add and the write that sets it leaves: the
+    // file, its row still marked unset. A write marks its files set before
+    // its fold, so a crash during the fold leaves them marked set.
     rusqlite::Connection::open(dir.join("data").join("nocentraldb.sqlite"))
         .unwrap()
-        .execute_batch("UPDATE stored_files SET unset = 1")
+        .execute(
+            "UPDATE stored_files SET unset = 1 WHERE sealed_size < ?1",
+            [kept.size() as i64],
+        )
         .unwrap();
     let db = now(Db::open(options())).unwrap();
     let space = now(db.spaces().get(space_id)).unwrap();
     assert!(!now(space.files().info(&left)).unwrap().local);
-    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+    assert!(now(space.files().info(&kept)).unwrap().local);
 }
 
 #[test]
