@@ -25,6 +25,12 @@ fn followed() -> (Relay<SqliteStore>, support::TempDir) {
     (relay, dir)
 }
 
+/// The phone challenges the request, which an answer needs (RFC 0019,
+/// "The challenge").
+fn challenge(relay: &Relay<SqliteStore>, id: RequestId) {
+    block_on(relay.challenge_pairing(Some(identity()), member(PHONE), id, [3, 17])).unwrap();
+}
+
 fn rate_limited(retry_after: Option<u64>) -> PairingError {
     PairingError {
         code: ErrorCode::RateLimited,
@@ -74,7 +80,8 @@ fn sealed_bytes_of_another_length_are_malformed() {
     assert_eq!(posted, Err(code(ErrorCode::Malformed)));
     let posted = block_on(relay.request_pairing(member(NEW), identity(), sealed_request(1)));
     let id = posted.unwrap().id;
-    let answered = block_on(relay.answer_pairing(Some(identity()), id, Some(vec![1; 399])));
+    let answered =
+        block_on(relay.answer_pairing(Some(identity()), member(PHONE), id, Some(vec![1; 399])));
     assert_eq!(answered, Err(ErrorCode::Malformed));
     block_on(relay.wait_pairing(member(NEW + 1), identity())).unwrap();
     let sent = block_on(relay.send_pairing(Some(identity()), member(NEW + 1), vec![1; 397]));
@@ -115,13 +122,16 @@ fn a_follower_answers_a_request_once_and_its_poster_reads_the_answer() {
     assert_eq!(
         block_on(relay.pairing_status(member(NEW), id)),
         Ok(Status::Open {
-            until: START + LIFE
+            until: START + LIFE,
+            positions: None,
         })
     );
-    let answered = block_on(relay.answer_pairing(Some(identity()), id, Some(sealed_answer(2))));
+    challenge(&relay, id);
+    let answered =
+        block_on(relay.answer_pairing(Some(identity()), member(PHONE), id, Some(sealed_answer(2))));
     assert_eq!(answered, Ok(member(NEW)));
     assert_eq!(
-        block_on(relay.answer_pairing(Some(identity()), id, None)),
+        block_on(relay.answer_pairing(Some(identity()), member(PHONE), id, None)),
         Err(ErrorCode::UnknownRequest)
     );
     assert_eq!(
@@ -148,11 +158,11 @@ fn only_a_follower_of_the_account_answers() {
         .id;
     let answer = || Some(sealed_answer(2));
     assert_eq!(
-        block_on(relay.answer_pairing(None, id, answer())),
+        block_on(relay.answer_pairing(None, member(PHONE), id, answer())),
         Err(ErrorCode::NotAllowed)
     );
     assert_eq!(
-        block_on(relay.answer_pairing(Some([0x33; 32]), id, answer())),
+        block_on(relay.answer_pairing(Some([0x33; 32]), member(PHONE), id, answer())),
         Err(ErrorCode::UnknownRequest)
     );
     block_on(relay.wait_pairing(member(NEW + 1), identity())).unwrap();
@@ -169,7 +179,7 @@ fn a_declined_request_tells_its_poster_without_bytes() {
         .unwrap()
         .id;
     assert_eq!(
-        block_on(relay.answer_pairing(Some(identity()), id, None)),
+        block_on(relay.answer_pairing(Some(identity()), member(PHONE), id, None)),
         Ok(member(NEW))
     );
     assert_eq!(
@@ -233,7 +243,12 @@ fn a_withdrawn_or_lapsed_request_is_unknown() {
         Err(ErrorCode::UnknownRequest)
     );
     assert_eq!(
-        block_on(relay.answer_pairing(Some(identity()), second, Some(sealed_answer(2)))),
+        block_on(relay.answer_pairing(
+            Some(identity()),
+            member(PHONE),
+            second,
+            Some(sealed_answer(2))
+        )),
         Err(ErrorCode::UnknownRequest)
     );
     let unknown = RequestId([0; 16]);
@@ -266,7 +281,14 @@ fn debug_output_holds_no_sealed_bytes() {
     let posted =
         block_on(relay.request_pairing(member(NEW), identity(), sealed_request(0xEE))).unwrap();
     let open = block_on(relay.open_requests(Some(identity()))).unwrap();
-    block_on(relay.answer_pairing(Some(identity()), posted.id, Some(sealed_answer(0xDD)))).unwrap();
+    challenge(&relay, posted.id);
+    block_on(relay.answer_pairing(
+        Some(identity()),
+        member(PHONE),
+        posted.id,
+        Some(sealed_answer(0xDD)),
+    ))
+    .unwrap();
     let status = block_on(relay.pairing_status(member(NEW), posted.id)).unwrap();
     let shown = format!("{posted:?} {open:?} {status:?}");
     for byte in [0xEE, 0xDD] {

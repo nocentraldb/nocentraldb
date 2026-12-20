@@ -122,6 +122,8 @@
 /crates/ncdb-relay-aws/src/keys.rs @cabcookie
 /crates/ncdb-relay-aws/src/admission.rs @cabcookie
 /crates/ncdb-relay-aws/src/pairing.rs @cabcookie
+/crates/ncdb-relay-aws/src/pairing/challenge.rs @cabcookie
+/crates/ncdb-relay-aws/src/pairing/sweep.rs @cabcookie
 /crates/ncdb-relay-lambda/src/handler.rs @cabcookie
 /crates/ncdb-relay-lambda/src/main.rs @cabcookie
 /crates/ncdb-relay-lambda/src/settings.rs @cabcookie

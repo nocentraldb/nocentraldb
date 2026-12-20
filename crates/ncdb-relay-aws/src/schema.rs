@@ -38,6 +38,9 @@ pub(crate) mod attr {
     pub(crate) const AT_SPACE: &str = "at_space";
     pub(crate) const AUTHOR: &str = "author";
     pub(crate) const CHANGE: &str = "change";
+    /// The member that challenged a pairing request (RFC 0019, "The
+    /// challenge").
+    pub(crate) const CHALLENGER: &str = "challenger";
     /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
     /// Q1). A `keys` read tells from the numbers it gets whether the index
     /// lags behind the log.
@@ -71,6 +74,9 @@ pub(crate) mod attr {
     pub(crate) const OPEN: &str = "open";
     pub(crate) const OWNER: &str = "owner";
     pub(crate) const POSITION: &str = "position";
+    /// The two positions of a pairing request's challenge, a list of two
+    /// numbers.
+    pub(crate) const POSITIONS: &str = "positions";
     pub(crate) const POSTED_AT: &str = "posted_at";
     pub(crate) const RECORD: &str = "record";
     pub(crate) const SEALED: &str = "sealed";

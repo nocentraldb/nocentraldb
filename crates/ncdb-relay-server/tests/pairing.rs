@@ -96,6 +96,14 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
 
+    // An answer needs the phone's challenge, which closes the request for
+    // the laptop.
+    assert_ok(
+        &ask_past(&mut phone, &challenge(5, &id, [3, 17]), &id).await,
+        5,
+    );
+    assert_eq!(kind(&new.recv().await), "pairing-challenge");
+    assert_closed(&recv_past(&mut laptop, &id).await, &id, "challenged");
     let answered = ask_past(&mut phone, &answer(2, &id, Some(9)), &id).await;
     assert_ok(&answered, 2);
     let reached = new.recv().await;
@@ -131,6 +139,10 @@ async fn a_request_that_reaches_a_follower_twice_still_closes_for_it() {
     // open requests.
     follows(&mut phone, 2, PHONE).await;
 
+    assert_ok(
+        &ask_past(&mut phone, &challenge(4, &id, [3, 17]), &id).await,
+        4,
+    );
     let answered = ask_past(&mut phone, &answer(3, &id, Some(9)), &id).await;
     assert_ok(&answered, 3);
     assert_closed(&recv_past(&mut phone, &id).await, &id, "answered");

@@ -41,6 +41,8 @@ export const KEY_AND_CRYPTO = [
   "crates/ncdb-relay-aws/src/keys.rs",
   "crates/ncdb-relay-aws/src/admission.rs",
   "crates/ncdb-relay-aws/src/pairing.rs",
+  "crates/ncdb-relay-aws/src/pairing/challenge.rs",
+  "crates/ncdb-relay-aws/src/pairing/sweep.rs",
   "crates/ncdb-relay-lambda/src/handler.rs",
   "crates/ncdb-relay-lambda/src/main.rs",
   "crates/ncdb-relay-lambda/src/settings.rs",

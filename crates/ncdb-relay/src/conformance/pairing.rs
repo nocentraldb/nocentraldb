@@ -42,30 +42,34 @@ macro_rules! pairing_conformance_suite {
             a_pairing_is_withdrawn_only_by_its_member_while_open,
             a_sweep_deletes_what_lapsed,
             a_mailbox_sweep_deletes_what_lapsed_in_that_mailbox_only,
+            a_request_is_challenged_once,
+            only_an_open_request_is_challenged,
+            a_challenged_request_closes_only_for_its_challenger,
+            a_challenge_is_gone_with_its_request,
         );
     };
 }
 
 /// The clock of the suite, in milliseconds.
-const NOW: u64 = 1_700_000_000_000;
+pub(super) const NOW: u64 = 1_700_000_000_000;
 
 /// The lifetime of a pairing in the suite: 10 minutes.
-const LIFE: u64 = 10 * 60 * 1000;
+pub(super) const LIFE: u64 = 10 * 60 * 1000;
 
-const ACCOUNT: [u8; 32] = [0xA1; 32];
-const OTHER: [u8; 32] = [0xA2; 32];
+pub(super) const ACCOUNT: [u8; 32] = [0xA1; 32];
+pub(super) const OTHER: [u8; 32] = [0xA2; 32];
 
-fn member(n: u8) -> MemberId {
+pub(super) fn member(n: u8) -> MemberId {
     MemberId([n; 32])
 }
 
-fn id(n: u8) -> RequestId {
+pub(super) fn id(n: u8) -> RequestId {
     RequestId([n; 16])
 }
 
 /// A request of `member` to `identity`, posted at `at`, its sealed bytes
 /// telling it apart.
-fn request(n: u8, identity: [u8; 32], at: u64) -> NewPairing {
+pub(super) fn request(n: u8, identity: [u8; 32], at: u64) -> NewPairing {
     NewPairing {
         id: id(n),
         identity,
@@ -77,14 +81,14 @@ fn request(n: u8, identity: [u8; 32], at: u64) -> NewPairing {
 }
 
 /// A wait of `member` for `identity`.
-fn wait(n: u8, identity: [u8; 32], at: u64) -> NewPairing {
+pub(super) fn wait(n: u8, identity: [u8; 32], at: u64) -> NewPairing {
     NewPairing {
         sealed: None,
         ..request(n, identity, at)
     }
 }
 
-fn open<S: PairingStore>(store: &S, pairing: NewPairing, now: u64) -> Opened {
+pub(super) fn open<S: PairingStore>(store: &S, pairing: NewPairing, now: u64) -> Opened {
     block_on(store.open_pairing(pairing, now)).expect("the backend opens")
 }
 
@@ -136,7 +140,7 @@ where
     assert_eq!(block_on(store.pairing(id(3), NOW)).unwrap(), None);
     // Once it is answered, it is no longer open.
     let answer = Close::Answer(vec![0xAA; 398]);
-    assert!(block_on(store.close_request(id(1), ACCOUNT, answer, NOW)).unwrap());
+    assert!(block_on(store.close_request(id(1), ACCOUNT, member(0xD0), answer, NOW)).unwrap());
     let mut later = wait(1, OTHER, NOW + 1);
     later.id = id(4);
     assert_eq!(open(&store, later, NOW + 1), Opened::Opened);
@@ -169,7 +173,10 @@ where
         Opened::Opened
     );
     // A declined one frees its place.
-    assert!(block_on(store.close_request(id(1), ACCOUNT, Close::Decline, NOW + 101)).unwrap());
+    assert!(
+        block_on(store.close_request(id(1), ACCOUNT, member(0xD0), Close::Decline, NOW + 101))
+            .unwrap()
+    );
     assert_eq!(
         open(&store, request(9, ACCOUNT, NOW + 102), NOW + 102),
         Opened::Opened
@@ -191,7 +198,7 @@ where
             .is_empty()
     );
     let answer = Close::Answer(vec![0xAA; 398]);
-    assert!(!block_on(store.close_request(id(1), ACCOUNT, answer, lapse)).unwrap());
+    assert!(!block_on(store.close_request(id(1), ACCOUNT, member(0xD0), answer, lapse)).unwrap());
     // Its member may post again, and its place is free.
     let mut again = request(1, ACCOUNT, lapse);
     again.id = id(2);
@@ -206,11 +213,15 @@ where
     open(&store, request(1, ACCOUNT, NOW), NOW);
     let answer = vec![0xAB; 398];
     let close = |sealed: Vec<u8>| {
-        block_on(store.close_request(id(1), ACCOUNT, Close::Answer(sealed), NOW + 5)).unwrap()
+        block_on(store.close_request(id(1), ACCOUNT, member(0xD0), Close::Answer(sealed), NOW + 5))
+            .unwrap()
     };
     assert!(close(answer.clone()));
     assert!(!close(vec![0xAC; 398]));
-    assert!(!block_on(store.close_request(id(1), ACCOUNT, Close::Decline, NOW + 6)).unwrap());
+    assert!(
+        !block_on(store.close_request(id(1), ACCOUNT, member(0xD0), Close::Decline, NOW + 6))
+            .unwrap()
+    );
     let held = block_on(backend.connect().pairing(id(1), NOW + 7))
         .unwrap()
         .expect("an answered request is kept until it lapses");
@@ -230,7 +241,10 @@ where
     let held = block_on(store.pairing(id(1), NOW)).unwrap().unwrap();
     assert_eq!(held.sealed, Some(vec![1; 317]));
     assert_eq!(held.state, PairingState::Open);
-    assert!(block_on(store.close_request(id(1), ACCOUNT, Close::Decline, NOW + 1)).unwrap());
+    assert!(
+        block_on(store.close_request(id(1), ACCOUNT, member(0xD0), Close::Decline, NOW + 1))
+            .unwrap()
+    );
     let held = block_on(store.pairing(id(1), NOW + 2)).unwrap().unwrap();
     assert_eq!(held.state, PairingState::Declined);
     assert_eq!(held.sealed, None);
@@ -243,10 +257,12 @@ where
     let store = backend.connect();
     open(&store, request(1, ACCOUNT, NOW), NOW);
     open(&store, wait(2, ACCOUNT, NOW), NOW);
-    assert!(!block_on(store.close_request(id(1), OTHER, Close::Decline, NOW)).unwrap());
+    assert!(
+        !block_on(store.close_request(id(1), OTHER, member(0xD0), Close::Decline, NOW)).unwrap()
+    );
     // A wait is not a request: only `answer_wait` closes it.
     let answer = Close::Answer(vec![0xAA; 398]);
-    assert!(!block_on(store.close_request(id(2), ACCOUNT, answer, NOW)).unwrap());
+    assert!(!block_on(store.close_request(id(2), ACCOUNT, member(0xD0), answer, NOW)).unwrap());
     let state = |n| block_on(store.pairing(id(n), NOW)).unwrap().unwrap().state;
     assert_eq!(state(1), PairingState::Open);
     assert_eq!(state(2), PairingState::Open);
@@ -284,7 +300,7 @@ where
     open(&store, wait(2, ACCOUNT, NOW + 1), NOW + 2);
     open(&store, request(4, ACCOUNT, NOW + 3), NOW + 3);
     open(&store, request(5, OTHER, NOW + 3), NOW + 3);
-    block_on(store.close_request(id(4), ACCOUNT, Close::Decline, NOW + 4)).unwrap();
+    block_on(store.close_request(id(4), ACCOUNT, member(0xD0), Close::Decline, NOW + 4)).unwrap();
     let open: Vec<_> = block_on(store.open_requests(ACCOUNT, NOW + 5))
         .unwrap()
         .into_iter()
@@ -315,7 +331,7 @@ where
     assert_eq!(withdrawn.map(|p| (p.id, p.wait)), Some((id(2), true)));
     // An answered one is no longer open.
     let answer = Close::Answer(vec![0xAA; 398]);
-    block_on(store.close_request(id(3), ACCOUNT, answer, NOW)).unwrap();
+    block_on(store.close_request(id(3), ACCOUNT, member(0xD0), answer, NOW)).unwrap();
     assert_eq!(
         block_on(store.withdraw(id(3), member(3), NOW)).unwrap(),
         None
@@ -332,7 +348,7 @@ where
     open(&store, wait(2, OTHER, NOW + 1), NOW + 1);
     open(&store, request(3, ACCOUNT, NOW + 2), NOW + 2);
     let answer = Close::Answer(vec![0xAA; 398]);
-    block_on(store.close_request(id(3), ACCOUNT, answer, NOW + 3)).unwrap();
+    block_on(store.close_request(id(3), ACCOUNT, member(0xD0), answer, NOW + 3)).unwrap();
     open(&store, request(4, ACCOUNT, NOW + 10), NOW + 10);
     assert!(
         block_on(store.sweep_pairings(NOW + LIFE - 1))
@@ -372,7 +388,7 @@ where
     open(&store, wait(2, OTHER, NOW + 1), NOW + 1);
     open(&store, request(3, ACCOUNT, NOW + 2), NOW + 2);
     let answer = Close::Answer(vec![0xAA; 398]);
-    block_on(store.close_request(id(3), ACCOUNT, answer, NOW + 3)).unwrap();
+    block_on(store.close_request(id(3), ACCOUNT, member(0xD0), answer, NOW + 3)).unwrap();
     open(&store, request(4, ACCOUNT, NOW + 10), NOW + 10);
     assert!(
         block_on(store.sweep_mailbox(ACCOUNT, NOW + LIFE - 1))

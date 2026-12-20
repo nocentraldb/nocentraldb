@@ -392,11 +392,21 @@ pub(crate) enum Answer {
         req: u64,
         record: Vec<u8>,
     },
-    /// The relay took a pairing request: its id and when it lapses.
+    /// The relay took a pairing request: its id and when it lapses, and
+    /// once a device of the account challenged it, the two positions.
     PairingPosted {
         req: u64,
         id: [u8; 16],
         until: u64,
+        #[cfg_attr(not(test), allow(dead_code))]
+        positions: Option<[u8; 2]>,
+    },
+    /// The two positions a device of the account drew for this database's
+    /// request, live.
+    #[cfg_attr(not(test), allow(dead_code))]
+    PairingChallenge {
+        id: [u8; 16],
+        positions: [u8; 2],
     },
     /// A pairing request, to a device that follows the mailbox.
     PairingRequest {
@@ -446,6 +456,7 @@ impl Answer {
             | Answer::Welcome { .. }
             | Answer::Added { .. }
             | Answer::PairingRequest { .. }
+            | Answer::PairingChallenge { .. }
             | Answer::PairingClosed { .. } => None,
         }
     }

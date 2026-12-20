@@ -108,6 +108,10 @@ pub(crate) enum Message {
         id: [u8; 16],
         sealed: Option<Vec<u8>>,
     },
+    Challenge {
+        id: [u8; 16],
+        positions: [u8; 2],
+    },
     Status {
         id: [u8; 16],
     },
@@ -128,6 +132,7 @@ impl Message {
             Message::WaitPairing { identity } => w::wait_pairing(req, identity),
             Message::SendPairing { member, sealed } => w::send_pairing(req, member, sealed),
             Message::Answer { id, sealed } => w::answer_pairing(req, id, sealed.as_deref()),
+            Message::Challenge { id, positions } => w::challenge_pairing(req, id, *positions),
             Message::Status { id } => w::pairing_status(req, id),
             Message::Withdraw { id } => w::withdraw_pairing(req, id),
         }

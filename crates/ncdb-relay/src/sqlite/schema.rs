@@ -2,8 +2,9 @@
 //! entries alone (NOC-660), and the spaces' heads, the
 //! membership table, the person-key store, the one space of each account
 //! the relay does not list, the highest statement number per identity, uploads and download tokens,
-//! the pairing mailbox's records, requests and waits (RFC 0019), and the
-//! epoch.
+//! the pairing mailbox's records, requests and waits (RFC 0019) with the
+//! challenges of its requests, and the epoch. A relay whose database was
+//! made before a table existed gains it, empty, the next time it opens.
 //!
 //! The spaces' file stores (RFC 0007, "Stored files"; NOC-852): `files`
 //! holds each committed file of a space, `file_uploads` each upload in
@@ -173,5 +174,11 @@ CREATE INDEX IF NOT EXISTS file_tokens_expiry ON file_tokens (expires_at);
 CREATE TABLE IF NOT EXISTS file_usage (
     identity BLOB PRIMARY KEY,
     bytes INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS pairing_challenges (
+    id BLOB PRIMARY KEY,
+    first INTEGER NOT NULL,
+    second INTEGER NOT NULL,
+    member BLOB NOT NULL
 ) WITHOUT ROWID;
 ";
