@@ -600,7 +600,8 @@ fn a_process_that_does_not_get_the_store_s_lock_cleans_nothing_up() {
         .execute_batch("UPDATE stored_files SET unset = 1")
         .unwrap();
     // Another process holds the database open: it holds the store's lock.
-    let other = std::fs::File::create(dir.join("data").join("nocentraldb.sqlite-files.lock")).unwrap();
+    let other =
+        std::fs::File::create(dir.join("data").join("nocentraldb.sqlite-files.lock")).unwrap();
     other.lock_shared().unwrap();
     {
         let db = now(Db::open(options())).unwrap();

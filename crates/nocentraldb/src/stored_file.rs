@@ -294,31 +294,83 @@ impl Storage for AnyStorage {
 /// The member's store of stored files.
 pub(crate) type Store = FileStore<AnyStorage>;
 
-/// The stored files `space.files().add` sealed on one handle of a
-/// database, and the path its store is registered under. When the handle
-/// closes, it deletes those of them that the database still records as
-/// unset: no write of any handle set them (RFC 0022, "Writing"; pm,
-/// 2026-12-20, NOC-853).
+/// Where the stored files `space.files().add` sealed on one handle are
+/// kept until the database closes: with the database's registration in
+/// this process, so that the last handle to close deletes those that no
+/// write of any handle set (RFC 0022, "Writing"; pm, 2026-12-20, NOC-853),
+/// or, for a database in memory, with the handle itself.
 #[derive(Default)]
 pub(crate) struct Added {
-    pub(crate) files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     at: Option<std::path::PathBuf>,
 }
 
-/// The stores open in this process, by database path: the downloads they
-/// share, and how many handles hold each. The first handle cleans up what
-/// a crash left; the others join its store.
+impl Added {
+    /// Notes that this handle added the file `id` of `space`.
+    pub(crate) fn insert(&mut self, space: ncdb_core::ids::SpaceId, id: FileId) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = &self.at {
+            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(registered) = open.get_mut(at) {
+                registered.added.insert((space, id));
+                return;
+            }
+        }
+        self.files.insert((space, id));
+    }
+}
+
+/// One database's store as this process holds it.
 #[cfg(not(target_arch = "wasm32"))]
-static OPEN: std::sync::Mutex<
-    std::collections::BTreeMap<std::path::PathBuf, (ncdb_core::file_store::Downloads, usize)>,
-> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+struct Registered {
+    /// The downloads its handles share.
+    downloads: ncdb_core::file_store::Downloads,
+    /// How many handles hold it.
+    handles: usize,
+    /// The files its handles added.
+    added: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    /// The shared lock on `<database file>-files.lock` that tells another
+    /// process the database is open here; released when the last handle
+    /// closes.
+    _lock: Option<std::fs::File>,
+}
+
+/// The stores open in this process, by the database file under its
+/// canonical directory.
+#[cfg(not(target_arch = "wasm32"))]
+static OPEN: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Registered>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The lock of the store of `database`, and whether this process may clean
+/// up: it may when no other process holds the lock, and then holds it
+/// shared like every other process that opens the database.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_lock(database: &std::path::Path) -> (Option<std::fs::File>, bool) {
+    let mut name = database.as_os_str().to_owned();
+    name.push("-files.lock");
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(std::path::PathBuf::from(name))
+    else {
+        return (None, false);
+    };
+    let alone = file.try_lock().is_ok();
+    if alone {
+        let _ = file.unlock();
+    }
+    let _ = file.try_lock_shared();
+    (Some(file), alone)
+}
 
 /// The store of the database at `database`: in `<database file>-files`
 /// natively, in memory for a database in memory, and none in a browser,
 /// until its store is built (NOC-853, B1). The first handle of a database
-/// in this process removes what a crash left: files being added, and
-/// files no write set; another handle joins its store and cleans nothing.
+/// in this process, when no other process holds it open, removes what a
+/// crash left: files being added, and files no write set; any other handle
+/// joins the store and cleans nothing.
 pub(crate) fn open_store(
     database: Option<&std::path::Path>,
     held: Option<&crate::delete::Held>,
@@ -343,16 +395,33 @@ pub(crate) fn open_store(
         let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let storage = AnyStorage::directory(database);
         let store = match open.get_mut(database) {
-            Some((downloads, handles)) => {
-                *handles += 1;
-                FileStore::join(storage, downloads.clone())
+            Some(registered) => {
+                registered.handles += 1;
+                FileStore::join(storage, registered.downloads.clone())
             }
             None => {
-                let mut store = FileStore::new(storage, view).map_err(failed)?;
-                for (space, id) in view.unset_stored_files().map_err(crate::error::storage)? {
-                    store.remove(view, space, id).map_err(failed)?;
-                }
-                open.insert(database.to_owned(), (store.downloads(), 1));
+                let (file_lock, alone) = file_lock(database);
+                let store = match alone {
+                    true => {
+                        let mut store = FileStore::new(storage, view).map_err(failed)?;
+                        for (space, id) in
+                            view.unset_stored_files().map_err(crate::error::storage)?
+                        {
+                            store.remove(view, space, id).map_err(failed)?;
+                        }
+                        store
+                    }
+                    false => FileStore::join(storage, Default::default()),
+                };
+                open.insert(
+                    database.to_owned(),
+                    Registered {
+                        downloads: store.downloads(),
+                        handles: 1,
+                        added: Default::default(),
+                        _lock: file_lock,
+                    },
+                );
                 store
             }
         };
@@ -365,29 +434,29 @@ pub(crate) fn open_store(
 }
 
 impl Drop for Inner {
-    /// Deletes the stored files this handle added that no write set, and
-    /// leaves the store's registration.
+    /// Leaves the store's registration; the last handle of a database, or
+    /// a database in memory, deletes the stored files added on it that no
+    /// write set.
     fn drop(&mut self) {
         let Inner {
             files, view, added, ..
         } = self;
-        if let Some(files) = files {
-            for (space, id) in std::mem::take(&mut added.files) {
-                let unset = view.stored_file_unset(space, id).unwrap_or(false);
-                if unset {
-                    // A file a failure leaves behind holds only ciphertext.
-                    let _ = files.remove(view, space, id);
-                }
-            }
-        }
+        let mut gone = std::mem::take(&mut added.files);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(at) = added.at.take() {
             let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some((_, handles)) = open.get_mut(&at) {
-                *handles -= 1;
-                if *handles == 0 {
+            if let Some(registered) = open.get_mut(&at) {
+                registered.handles -= 1;
+                if registered.handles == 0 {
+                    gone.extend(std::mem::take(&mut registered.added));
                     open.remove(&at);
                 }
+            }
+        }
+        let Some(files) = files else { return };
+        for (space, id) in gone {
+            if view.stored_file_unset(space, id).unwrap_or(false) {
+                let _ = files.remove(view, space, id);
             }
         }
     }
@@ -478,7 +547,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.added.files.insert((space, id));
+        inner.added.insert(space, id);
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
