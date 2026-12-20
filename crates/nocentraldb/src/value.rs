@@ -188,6 +188,16 @@ impl From<Timestamp> for Value {
     }
 }
 
+impl Value {
+    /// The same value, a stored file of it held in the store of `space`.
+    pub(crate) fn in_space(self, space: ncdb_core::ids::SpaceId) -> Value {
+        match self.0 {
+            Repr::StoredFile(file) => Value::from(file.in_space(space)),
+            _ => self,
+        }
+    }
+}
+
 impl From<File> for Value {
     fn from(file: File) -> Value {
         Value(Repr::StoredFile(Box::new(file)))

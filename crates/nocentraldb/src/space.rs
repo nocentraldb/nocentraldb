@@ -387,8 +387,20 @@ fn write_made(
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
 ) -> Result<Written, Error> {
     let files = tx.stored_files();
+    // A file another space's store holds would leave a reference without
+    // its file: the app moves the object or adds the file again (pm,
+    // 2026-12-20, NOC-853).
+    if files
+        .iter()
+        .any(|(_, held)| held.is_some_and(|held| held != space))
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::STORED_FILE_OF_ANOTHER_SPACE,
+        ));
+    }
     let written = write_values(inner, space, tx, writer, allowed)?;
-    for id in files {
+    for (id, _) in files {
         inner.unset_files.remove(&(space, id));
     }
     Ok(written)

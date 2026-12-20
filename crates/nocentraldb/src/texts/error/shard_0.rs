@@ -41,6 +41,12 @@ pub(crate) const REMOVE_MEMBER_NEEDS_ACCOUNT_KEY: &str =
 pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
     "the database was folded by another model than the lock's, and holds no lock to check this one against";
 
+/// `storedFileOfAnotherSpace` (invalidValue): A write (space.write) that sets a
+/// stored file read from, or added to, another space than the one it writes
+/// (pm, 2026-12-20, NOC-853).
+pub(crate) const STORED_FILE_OF_ANOTHER_SPACE: &str =
+    "the write sets a stored file of another space, whose store holds it; move the object, or add the file to this space with space.files().add";
+
 /// `pairingNotChallenged` (notAllowed): IncomingPairing::accept
 /// (request.accept) before challenge() resolved for the request on this device.
 pub(crate) const PAIRING_NOT_CHALLENGED: &str =

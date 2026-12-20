@@ -49,6 +49,10 @@ pub struct File {
     file_id: FileId,
     /// The reference's canonical CBOR, which holds the file key.
     reference: Zeroizing<Vec<u8>>,
+    /// The space whose store holds the file: the space `add` sealed it
+    /// into, or the space a read gave it from; `None` where the SDK read
+    /// it without one.
+    space: Option<ncdb_core::ids::SpaceId>,
 }
 
 impl PartialEq for File {
@@ -80,7 +84,19 @@ impl File {
             size: reference.size,
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
+            space: None,
         }
+    }
+
+    /// The same file, held in the store of `space`.
+    pub(crate) fn in_space(mut self, space: ncdb_core::ids::SpaceId) -> File {
+        self.space = Some(space);
+        self
+    }
+
+    /// The space whose store holds the file, when the SDK knows it.
+    pub(crate) fn space(&self) -> Option<ncdb_core::ids::SpaceId> {
+        self.space
     }
 
     /// The file id.
@@ -353,7 +369,8 @@ impl SpaceFiles<'_> {
             size: meta.size,
             media_type,
             name: meta.name,
-        }))
+        })
+        .in_space(space))
     }
 
     /// The file's state on this member, at once and without the network.

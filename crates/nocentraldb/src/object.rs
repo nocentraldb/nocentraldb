@@ -237,6 +237,7 @@ impl Object {
                 };
                 (name.clone(), value)
             })
+            .map(|(name, value)| (name, value.map(|value| value.in_space(space))))
             .chain(unregistered(&inner.model, collection))
             .collect();
         let person = crate::personal::held_person(&inner.view, space, collection, object)?

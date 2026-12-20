@@ -216,8 +216,11 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
-    /// The stored files the transaction sets (RFC 0022, "Writing").
-    pub(crate) fn stored_files(&self) -> Vec<ncdb_core::sealed_file::FileId> {
+    /// The stored files the transaction sets (RFC 0022, "Writing"), each
+    /// with the space whose store holds it, when the SDK knows it.
+    pub(crate) fn stored_files(
+        &self,
+    ) -> Vec<(ncdb_core::sealed_file::FileId, Option<CoreSpaceId>)> {
         self.records
             .iter()
             .flat_map(|record| match record {
@@ -225,7 +228,7 @@ impl<'a> Transaction<'a> {
                 _ => &[],
             })
             .filter_map(|(_, value)| match &value.0 {
-                Repr::StoredFile(file) => Some(file.file_id()),
+                Repr::StoredFile(file) => Some((file.file_id(), file.space())),
                 _ => None,
             })
             .collect()
