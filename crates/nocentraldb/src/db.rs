@@ -117,22 +117,6 @@ pub(crate) struct Inner {
     pub(crate) unset_files: BTreeSet<(CoreSpaceId, ncdb_core::sealed_file::FileId)>,
 }
 
-impl Drop for Inner {
-    fn drop(&mut self) {
-        let Inner {
-            files,
-            view,
-            unset_files,
-            ..
-        } = self;
-        let Some(files) = files else { return };
-        for (space, id) in std::mem::take(unset_files) {
-            // A file a failure leaves behind holds only ciphertext.
-            let _ = files.remove(view, space, id);
-        }
-    }
-}
-
 /// What the database keeps of one space besides its log: the checks,
 /// which hold the space keys its envelopes gave the member, and the
 /// member's clock in the space. The rest of what a write needs comes from
@@ -553,17 +537,7 @@ impl Db {
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
         ncdb_core::open_marks::mark("db.shreds_person_keys");
-        let files = match &database {
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(file) => Some(crate::stored_file::AnyStorage::directory(file)),
-            #[cfg(target_arch = "wasm32")]
-            Some(_) => None,
-            None => Some(crate::stored_file::AnyStorage::memory()),
-        };
-        let files = files
-            .map(|storage| ncdb_core::file_store::FileStore::new(storage, &mut view))
-            .transpose()
-            .map_err(|error| Error::new(ErrorCode::StorageFailed, error.to_string()))?;
+        let files = crate::stored_file::open_store(database.as_deref(), &mut view)?;
         ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             view,

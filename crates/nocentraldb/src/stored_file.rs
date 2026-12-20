@@ -226,6 +226,44 @@ impl Storage for AnyStorage {
 /// The member's store of stored files.
 pub(crate) type Store = FileStore<AnyStorage>;
 
+/// The store of the database at `database`: in `<database file>-files`
+/// natively, in memory for a database in memory, and none in a browser,
+/// until its store is built (NOC-853, B1).
+pub(crate) fn open_store(
+    database: Option<&std::path::Path>,
+    view: &mut ncdb_core::view::View,
+) -> Result<Option<Store>, Error> {
+    let storage = match database {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(database) => Some(AnyStorage::directory(database)),
+        #[cfg(target_arch = "wasm32")]
+        Some(_) => None,
+        None => Some(AnyStorage::memory()),
+    };
+    storage
+        .map(|storage| FileStore::new(storage, view))
+        .transpose()
+        .map_err(|error| Error::new(ErrorCode::StorageFailed, error.to_string()))
+}
+
+impl Drop for Inner {
+    /// Deletes the stored files `add` sealed on this open that no write
+    /// set (RFC 0022, "Writing").
+    fn drop(&mut self) {
+        let Inner {
+            files,
+            view,
+            unset_files,
+            ..
+        } = self;
+        let Some(files) = files else { return };
+        for (space, id) in std::mem::take(unset_files) {
+            // A file a failure leaves behind holds only ciphertext.
+            let _ = files.remove(view, space, id);
+        }
+    }
+}
+
 /// The error a store's failure gives the app.
 fn store_error(error: StoreError) -> Error {
     let code = match &error {
