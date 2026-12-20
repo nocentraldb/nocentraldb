@@ -62,6 +62,7 @@ mod pairing_mailbox_order;
 mod pairing_one_scan;
 mod pairing_syncing;
 mod pause;
+mod stored_file_moves;
 // The editor binding (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 mod person_keys;
