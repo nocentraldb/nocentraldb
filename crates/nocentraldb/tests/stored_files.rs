@@ -616,3 +616,17 @@ fn a_process_that_does_not_get_the_store_s_lock_cleans_nothing_up() {
     let space = now(db.spaces().get(space_id)).unwrap();
     assert!(!now(space.files().info(&left)).unwrap().local);
 }
+
+#[test]
+fn a_file_of_another_space_is_refused_by_open_reader_and_info() {
+    let db = open();
+    let here = now(db.spaces().create()).unwrap();
+    let there = now(db.spaces().create()).unwrap();
+    let file = add(&here, &bytes(2_000), FileMeta::new(2_000));
+    let refused = now(there.files().open(&file)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+    let refused = now(there.files().reader(&file)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+    let refused = now(there.files().info(&file)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+}
