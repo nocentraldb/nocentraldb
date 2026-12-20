@@ -85,6 +85,7 @@
 /crates/ncdb-core/src/view/ad_hoc.rs @cabcookie
 /crates/ncdb-core/src/view/joined.rs @cabcookie
 /crates/ncdb-core/src/view/origin.rs @cabcookie
+/crates/ncdb-core/src/view/pairing_challenges.rs @cabcookie
 /crates/ncdb-core/src/view/pending_links.rs @cabcookie
 /crates/ncdb-core/src/view/pending_moves.rs @cabcookie
 /crates/ncdb-core/src/view/person_key_records.rs @cabcookie
