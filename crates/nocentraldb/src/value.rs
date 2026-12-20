@@ -36,8 +36,9 @@ pub(crate) enum Repr {
     Timestamp(Timestamp),
     /// An inline file (RFC 0022, "The inline file").
     InlineFile(InlineFile),
-    /// A stored file (RFC 0022, "How a field refers to a stored file").
-    StoredFile(File),
+    /// A stored file (RFC 0022, "How a field refers to a stored file"),
+    /// boxed so that every other value stays as small as before.
+    StoredFile(Box<File>),
     Id(ObjectId),
     /// A reference: the target's space id and object id (RFC 0004,
     /// "References").
@@ -189,7 +190,7 @@ impl From<Timestamp> for Value {
 
 impl From<File> for Value {
     fn from(file: File) -> Value {
-        Value(Repr::StoredFile(file))
+        Value(Repr::StoredFile(Box::new(file)))
     }
 }
 
@@ -241,7 +242,7 @@ read_as!(bool, crate::texts::part::KIND_BOOLEAN, Repr::Boolean(b) => *b);
 read_as!(Date, crate::texts::part::KIND_DATE, Repr::Date(day) => *day);
 read_as!(Timestamp, crate::texts::part::KIND_TIMESTAMP, Repr::Timestamp(point) => *point);
 read_as!(InlineFile, crate::texts::part::KIND_INLINE_FILE, Repr::InlineFile(file) => file.clone());
-read_as!(File, crate::texts::part::KIND_STORED_FILE, Repr::StoredFile(file) => file.clone());
+read_as!(File, crate::texts::part::KIND_STORED_FILE, Repr::StoredFile(file) => (**file).clone());
 read_as!(ObjectId, crate::texts::part::KIND_OBJECT_ID, Repr::Id(id) => *id);
 read_as!(Reference, crate::texts::part::KIND_REFERENCE, Repr::Ref(reference) => *reference);
 // A set that holds an option the lock does not list reads, as a list,
