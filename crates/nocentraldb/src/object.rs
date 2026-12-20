@@ -218,7 +218,7 @@ impl Object {
             .filter(|(name, _)| !name.starts_with('$'))
             .map(|(name, field)| {
                 if inner.model.person(collection, name).is_none() {
-                    return (name.clone(), value(field, &row, name));
+                    return (name.clone(), value(field, &row, name, space));
                 }
                 let place = Place {
                     space,
@@ -237,7 +237,6 @@ impl Object {
                 };
                 (name.clone(), value)
             })
-            .map(|(name, value)| (name, value.map(|value| value.in_space(space))))
             .chain(unregistered(&inner.model, collection))
             .collect();
         let person = crate::personal::held_person(&inner.view, space, collection, object)?
@@ -259,12 +258,12 @@ impl Object {
 
 /// The read value of the field `name` of `row`: the winning write, when
 /// the reader's schema allows it.
-pub(crate) fn value(field: &Field, row: &Row, name: &str) -> Option<Value> {
+pub(crate) fn value(field: &Field, row: &Row, name: &str, space: CoreSpaceId) -> Option<Value> {
     let state = row.fields.get(name)?;
     match (field, state) {
         (Field::Basic(basic), FieldState::Basic(state)) => {
             let entry = basic.read(state).value.filter(|entry| entry.known)?;
-            Value::from_basic(&basic.kind, &entry.value)
+            Value::from_basic(&basic.kind, &entry.value, space)
         }
         (Field::Link(link), FieldState::Basic(state)) => {
             let entry = link.read(state).value.filter(|entry| entry.known)?;
@@ -378,7 +377,7 @@ fn personal_value(
     let value = personal::open(key, &place, &sealed.bytes)
         .ok()
         .filter(|value| basic.kind.allows(value))
-        .and_then(|value| Value::from_basic(&basic.kind, &value));
+        .and_then(|value| Value::from_basic(&basic.kind, &value, place.space));
     Personal::Value(value)
 }
 

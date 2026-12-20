@@ -218,9 +218,7 @@ impl<'a> Transaction<'a> {
 
     /// The stored files the transaction sets (RFC 0022, "Writing"), each
     /// with the space whose store holds it, when the SDK knows it.
-    pub(crate) fn stored_files(
-        &self,
-    ) -> Vec<(ncdb_core::sealed_file::FileId, Option<CoreSpaceId>)> {
+    pub(crate) fn stored_files(&self) -> Vec<(ncdb_core::sealed_file::FileId, CoreSpaceId)> {
         self.records
             .iter()
             .flat_map(|record| match record {

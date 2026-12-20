@@ -50,9 +50,8 @@ pub struct File {
     /// The reference's canonical CBOR, which holds the file key.
     reference: Zeroizing<Vec<u8>>,
     /// The space whose store holds the file: the space `add` sealed it
-    /// into, or the space a read gave it from; `None` where the SDK read
-    /// it without one.
-    space: Option<ncdb_core::ids::SpaceId>,
+    /// into, or the space a read gave it from.
+    space: ncdb_core::ids::SpaceId,
 }
 
 impl PartialEq for File {
@@ -75,7 +74,10 @@ impl fmt::Debug for File {
 impl File {
     /// The file a reference names. An empty name is no name: the
     /// reference carries no key 5.
-    pub(crate) fn from_reference(mut reference: FileReference) -> File {
+    pub(crate) fn from_reference(
+        mut reference: FileReference,
+        space: ncdb_core::ids::SpaceId,
+    ) -> File {
         reference.name = reference.name.filter(|name| !name.is_empty());
         File {
             id: HEXLOWER.encode(&reference.id.0),
@@ -84,18 +86,12 @@ impl File {
             size: reference.size,
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
-            space: None,
+            space,
         }
     }
 
-    /// The same file, held in the store of `space`.
-    pub(crate) fn in_space(mut self, space: ncdb_core::ids::SpaceId) -> File {
-        self.space = Some(space);
-        self
-    }
-
-    /// The space whose store holds the file, when the SDK knows it.
-    pub(crate) fn space(&self) -> Option<ncdb_core::ids::SpaceId> {
+    /// The space whose store holds the file.
+    pub(crate) fn space(&self) -> ncdb_core::ids::SpaceId {
         self.space
     }
 
@@ -363,14 +359,16 @@ impl SpaceFiles<'_> {
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
-        Ok(File::from_reference(FileReference {
-            id,
-            key,
-            size: meta.size,
-            media_type,
-            name: meta.name,
-        })
-        .in_space(space))
+        Ok(File::from_reference(
+            FileReference {
+                id,
+                key,
+                size: meta.size,
+                media_type,
+                name: meta.name,
+            },
+            space,
+        ))
     }
 
     /// The file's state on this member, at once and without the network.
@@ -466,8 +464,8 @@ mod tests {
             media_type: "text/plain".into(),
             name: name.map(str::to_owned),
         };
-        let empty = File::from_reference(reference(Some("")));
-        let none = File::from_reference(reference(None));
+        let empty = File::from_reference(reference(Some("")), ncdb_core::ids::SpaceId([1; 16]));
+        let none = File::from_reference(reference(None), ncdb_core::ids::SpaceId([1; 16]));
         assert_eq!(empty.name, None);
         assert_eq!(empty, none, "both carry no key 5");
         assert_eq!(empty.reference().encode(), reference(None).encode());

@@ -222,7 +222,7 @@ fn later_edits(inner: &Inner, space: SpaceId) -> Result<Vec<LaterEdits>, Error> 
                 collection: edit.operation.collection.clone(),
                 change: ChangeId(edit.id.change),
                 position: edit.id.position,
-                edit: read_edit(inner, &edit.operation, edit.origin()),
+                edit: read_edit(inner, space.0, &edit.operation, edit.origin()),
             })
             .collect();
         all.push(LaterEdits {
@@ -234,8 +234,14 @@ fn later_edits(inner: &Inner, space: SpaceId) -> Result<Vec<LaterEdits>, Error> 
     Ok(all)
 }
 
-/// What `operation` writes, as the app reads it.
-fn read_edit(inner: &Inner, operation: &Operation, origin: Origin) -> Edit {
+/// What `operation` of `space` writes, as the app reads it: a stored file
+/// as held in `space`'s store.
+fn read_edit(
+    inner: &Inner,
+    space: ncdb_core::ids::SpaceId,
+    operation: &Operation,
+    origin: Origin,
+) -> Edit {
     let collection = &operation.collection;
     let Some(name) = operation.field.as_deref() else {
         if operation.op != DELETE {
@@ -270,7 +276,7 @@ fn read_edit(inner: &Inner, operation: &Operation, origin: Origin) -> Edit {
     };
     match inner.model.field(collection, name) {
         Some(Field::Basic(t)) => match t.decode(operation, origin) {
-            Ok(write) => set(value_of(&write, &|v| Value::from_basic(&t.kind, v))),
+            Ok(write) => set(value_of(&write, &|v| Value::from_basic(&t.kind, v, space))),
             Err(_) => Edit::Other,
         },
         Some(Field::Link(t)) => match t.decode(operation, origin) {
@@ -282,7 +288,7 @@ fn read_edit(inner: &Inner, operation: &Operation, origin: Origin) -> Edit {
             Err(_) => Edit::Other,
         },
         Some(Field::Set(t)) => elements(t.decode(operation, origin), field, |v| {
-            Value::from_basic(&t.kind, v)
+            Value::from_basic(&t.kind, v, space)
         }),
         Some(Field::Links(t)) => elements(t.decode(operation, origin), field, |v| {
             Value::from_cbor(v, true)

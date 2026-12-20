@@ -188,16 +188,6 @@ impl From<Timestamp> for Value {
     }
 }
 
-impl Value {
-    /// The same value, a stored file of it held in the store of `space`.
-    pub(crate) fn in_space(self, space: ncdb_core::ids::SpaceId) -> Value {
-        match self.0 {
-            Repr::StoredFile(file) => Value::from(file.in_space(space)),
-            _ => self,
-        }
-    }
-}
-
 impl From<File> for Value {
     fn from(file: File) -> Value {
         Value(Repr::StoredFile(Box::new(file)))
@@ -330,7 +320,11 @@ impl Value {
     /// for those kinds (RFC 0005, "Days and points in time"), otherwise as
     /// [`Value::from_cbor`] reads it. `None` for a value the SDK cannot read
     /// as one: the field reads unset.
-    pub(crate) fn from_basic(kind: &Kind, value: &cbor::Value) -> Option<Value> {
+    pub(crate) fn from_basic(
+        kind: &Kind,
+        value: &cbor::Value,
+        space: ncdb_core::ids::SpaceId,
+    ) -> Option<Value> {
         let n = || match Value::from_cbor(value, false)?.0 {
             Repr::Integer(n) => Some(n),
             _ => None,
@@ -341,7 +335,7 @@ impl Value {
             Kind::InlineFile => InlineFile::from_cbor(value).map(Value::from),
             Kind::StoredFile => ncdb_core::file_reference::FileReference::from_value(value)
                 .ok()
-                .map(|reference| Value::from(File::from_reference(reference))),
+                .map(|reference| Value::from(File::from_reference(reference, space))),
             _ => Value::from_cbor(value, false),
         }
     }
