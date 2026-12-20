@@ -18,18 +18,19 @@
 use ncdb_core::ids::MemberId;
 use ncdb_relay::ErrorCode;
 use ncdb_relay::pairing::{PairingError, Posted, Status};
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::wire::{self, Closed, PairingRequest};
 
-use super::{Call, Handler, Urls};
+use super::{Call, FileUrls, Handler, Urls};
 use crate::connections::{ConnectionApi, Connections};
 
 impl<S, C, A, U> Handler<S, C, A, U>
 where
-    S: PairingStore,
+    S: PairingStore + FileStore,
     C: Connections,
     A: ConnectionApi,
-    U: Urls<S>,
+    U: Urls<S> + FileUrls<S>,
 {
     /// A pairing request of `member` on the event's connection. The
     /// connection stays open whatever the answer.

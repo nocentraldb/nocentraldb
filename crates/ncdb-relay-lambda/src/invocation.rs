@@ -22,12 +22,13 @@ use std::time::{Duration, Instant};
 
 use aws_lambda_events::apigw::ApiGatewayWebsocketProxyRequest;
 use ncdb_relay::store::StoreError;
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use serde_json::Value;
 
 use crate::connections::{ConnectionApi, Connections};
 use crate::event::Event;
-use crate::handler::{Handler, Urls};
+use crate::handler::{FileUrls, Handler, Urls};
 
 /// The schedule's event, which the stack sets as its input.
 pub const SWEEP_INPUT: &str = r#"{"ncdb-relay":"sweep-orphans"}"#;
@@ -201,10 +202,10 @@ pub async fn invoke<S, C, A, U, W>(
     log: &(dyn Fn(&str) + Sync),
 ) -> bool
 where
-    S: PairingStore,
+    S: PairingStore + FileStore,
     C: Connections,
     A: ConnectionApi,
-    U: Urls<S>,
+    U: Urls<S> + FileUrls<S>,
     W: Sweep,
 {
     match Invocation::read(payload) {

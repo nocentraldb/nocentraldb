@@ -52,9 +52,11 @@ pub mod log;
 #[cfg(feature = "aws")]
 pub mod s3;
 #[cfg(feature = "aws")]
+mod s3_files;
+#[cfg(feature = "aws")]
 pub mod settings;
 
 pub use connections::{ConnectionApi, Connections, MemoryConnections, Posted};
 pub use event::{Body, Event, Route};
-pub use handler::{Handler, Urls};
+pub use handler::{FileUrls, Handler, Urls};
 pub use log::Line;

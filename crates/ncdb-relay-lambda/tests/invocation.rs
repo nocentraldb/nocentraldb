@@ -153,6 +153,27 @@ impl<S: RelayStore> Urls<S> for NoUrls {
     }
 }
 
+impl<S: Sync> ncdb_relay_lambda::FileUrls<S> for NoUrls {
+    async fn parts(
+        &self,
+        _: &Relay<S>,
+        _: ncdb_core::ids::SpaceId,
+        _: ncdb_relay::store::FileId,
+        parts: &[ncdb_relay::GrantedPart],
+    ) -> Result<Vec<String>, ErrorCode> {
+        Ok(vec![String::from("http://parts.invalid/"); parts.len()])
+    }
+    async fn file(
+        &self,
+        _: &Relay<S>,
+        _: ncdb_core::ids::SpaceId,
+        _: ncdb_relay::store::FileId,
+        _: Token,
+    ) -> Result<String, ErrorCode> {
+        Ok(String::from("http://files.invalid/"))
+    }
+}
+
 type Tested = Handler<SqliteStore, MemoryConnections, Nowhere, NoUrls>;
 
 fn handler() -> Tested {
