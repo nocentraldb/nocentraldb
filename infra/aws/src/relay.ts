@@ -18,12 +18,15 @@
 //   - RFC 0019's `pairing`, the accounts' pairing mailboxes, with its TTL
 //     ("In the backend"; NOC-731);
 //   - `connections`, with its TTL and indexes, one of them on the mailbox
-//     a connection follows.
+//     a connection follows;
+//   - RFC 0007's `files`, the committed files of the spaces' file stores
+//     (NOC-852).
 //   Their keys are those the backend creates in tests (ncdb_relay_aws::schema,
 //   ncdb_relay_lambda::dynamo).
 // - The bucket: all public access blocked, S3-managed encryption, no
-//   versions, TLS only, uploads deleted after a day, and CORS for any origin
-//   (NOC-245 A).
+//   versions, TLS only, uploads deleted after a day, multipart uploads of
+//   stored files left unfinished aborted after 7 days, and CORS for any
+//   origin (NOC-245 A).
 // - A rule that runs the orphan sweep every hour in bounded runs.
 // - On `addAlarms`: alarms on the function's errors and throttles, one when
 //   a sweep run starts and never ends (NOC-290), and one when no pass
@@ -139,6 +142,7 @@ export class Relay extends Construct {
       table("person-keys", binary("space"), binary("id")),
       table("uploads", binary("id"), undefined, "ttl"),
       table("pairing", binary("identity"), binary("item"), "ttl"),
+      table("files", binary("space"), binary("id")),
     ];
     // NOC-660: the control-only index. Only a control item carries
     // control_position, so the index holds the control items alone, with
@@ -190,10 +194,21 @@ export class Relay extends Construct {
       enforceSSL: true,
       versioned: false,
       removalPolicy: RemovalPolicy.RETAIN,
-      lifecycleRules: [{ prefix: "uploads/", expiration: Duration.days(1) }],
+      lifecycleRules: [
+        { prefix: "uploads/", expiration: Duration.days(1) },
+        // A stored file's upload that no commit finished (RFC 0007, "How
+        // stored files go to S3"): its multipart upload goes after 7 days,
+        // as its item in `uploads` does.
+        {
+          prefix: "files/",
+          abortIncompleteMultipartUploadAfter: Duration.days(7),
+        },
+      ],
       // A browser uses the presigned URLs directly (NOC-245 A): PUT to
-      // uploads/, GET from frames/. A CORS rule cannot name a prefix; the
-      // presigned signature decides what each URL may do.
+      // uploads/, GET from frames/, and for stored files PUT of each part
+      // to files/, with its header x-amz-checksum-sha256, and GET from
+      // files/, with Range. A CORS rule cannot name a prefix; the presigned
+      // signature decides what each URL may do.
       cors: [
         {
           allowedOrigins: ["*"],

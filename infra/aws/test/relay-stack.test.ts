@@ -61,6 +61,12 @@ const tables: Record<string, { keys: Key[]; ttl?: string }> = {
     ],
   },
   uploads: { keys: [["id", "B", "HASH"]], ttl: "ttl" },
+  files: {
+    keys: [
+      ["space", "B", "HASH"],
+      ["id", "B", "RANGE"],
+    ],
+  },
   pairing: {
     keys: [
       ["identity", "B", "HASH"],
@@ -78,8 +84,8 @@ const tables: Record<string, { keys: Key[]; ttl?: string }> = {
 };
 
 describe("the tables", () => {
-  test("there are exactly the eight tables, and no tokens table (NOC-295 A)", () => {
-    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 8);
+  test("there are exactly the nine tables, and no tokens table (NOC-295 A)", () => {
+    template.resourceCountIs("AWS::DynamoDB::GlobalTable", 9);
   });
 
   for (const [name, { keys, ttl }] of Object.entries(tables)) {
@@ -222,13 +228,18 @@ describe("the bucket", () => {
     });
   });
 
-  test("deletes uploads after a day", () => {
+  test("deletes uploads after a day, and aborts unfinished multipart uploads under files/ after 7 days", () => {
     template.hasResourceProperties("AWS::S3::Bucket", {
       LifecycleConfiguration: {
         Rules: [
           Match.objectLike({
             Prefix: "uploads/",
             ExpirationInDays: 1,
+            Status: "Enabled",
+          }),
+          Match.objectLike({
+            Prefix: "files/",
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
             Status: "Enabled",
           }),
         ],
