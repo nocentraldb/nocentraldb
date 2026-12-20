@@ -220,9 +220,12 @@ fn request_value(request: &IncomingPairing) -> Value {
         ("member", Value::Text(request.member_id().to_string())),
         (
             "fingerprint",
-            Value::Text(request.fingerprint().to_string()),
+            Value::Text(request.invitation().fingerprint().to_string()),
         ),
-        ("fingerprintWords", words(&request.fingerprint())),
+        (
+            "fingerprintWords",
+            words(&request.invitation().fingerprint()),
+        ),
         ("postedAt", millis(request.posted_at())),
         ("until", millis(request.until())),
     ])
@@ -288,7 +291,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let requests = pairing.requests.clone();
             Ok(pairing.start(move |n| async move {
                 let request = db.account().request_pairing(&identity).await?;
-                let fingerprint = request.fingerprint();
+                // The TypeScript SDK shows them until it drops them (NOC-935).
+                let fingerprint = db.invitation().await.fingerprint();
                 let until = request.until().as_millis().max(0) as u64;
                 guard(&requests).insert(n, Arc::new(Held::Request(request)));
                 Ok(entries([
@@ -360,9 +364,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let id = request_id(args)?;
             let answers = answers(args)?;
             Ok(pairing.start(move |_| async move {
-                let positions = [answers[0].0, answers[1].0];
-                let request =
-                    IncomingPairing::find(&db.inner, id, positions).ok_or_else(expired)?;
+                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
                 let paired = request
                     .accept_at([
                         (answers[0].0, answers[0].1.as_str()),
@@ -378,7 +380,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         _ => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id, [1, 2]).ok_or_else(expired)?;
+                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
                 request.decline().await?;
                 Ok(Value::Null)
             }))

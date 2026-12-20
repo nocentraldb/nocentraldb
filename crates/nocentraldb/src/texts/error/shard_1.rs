@@ -8,13 +8,6 @@
 pub(crate) const PAIR_NEEDS_ACCOUNT_KEY: &str =
     "this database holds no account key, so it pairs nobody";
 
-/// `fingerprintWordWrong` (invalidValue): IncomingPairing::accept
-/// (request.accept) when a word typed from the new device's screen is not its
-/// fingerprint word at that position; it names the position, never a word.
-pub(crate) fn fingerprint_word_wrong(position: impl std::fmt::Display) -> String {
-    format!("word {position} does not match the new device's fingerprint, and the request stays open for a corrected answer")
-}
-
 /// `noWebCrypto` (keyStoreUnavailable): nc.open in a browser context without
 /// WebCrypto, which wraps the member's keys.
 pub(crate) const NO_WEB_CRYPTO: &str =

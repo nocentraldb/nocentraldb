@@ -10,6 +10,12 @@
 //! request with `pairing-status` after a reconnect, and when its 10
 //! minutes are over.
 //!
+//! The account's device keeps a request it challenged in the member's
+//! SQLite file (`pairing_challenges`): the sealed request and the
+//! invitation it held then, the positions and the wrong answers. A request
+//! that arrives again under that id with other sealed bytes is ignored, and
+//! one whose record cannot be read is declined (RFC 0019, "The challenge").
+//!
 //! `request` is the new device's side, `incoming` the account device's.
 //! The state, the queue and following the mailbox are shared with the
 //! one-scan way (NOC-733), which adds a wait and a sent answer.
@@ -19,8 +25,9 @@ mod pending;
 mod request;
 mod scanned;
 mod wait;
+mod word_list;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,8 +48,9 @@ use crate::sync::wire::{self, Answer};
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
-pub use request::PairingRequest;
+pub use request::{PairingChallenge, PairingRequest};
 pub use wait::PairingWait;
+pub use word_list::fingerprint_word_list;
 
 /// How long a request lives at the relay: 10 minutes (RFC 0019, "How long
 /// a request lives"). The tests shorten it.
@@ -60,6 +68,14 @@ pub(crate) struct State {
     /// The open requests the relay sent this device while it follows, by
     /// request id; each opened and checked.
     pub(crate) incoming: BTreeMap<[u8; 16], Received>,
+    /// The requests this device sent a challenge for and the relay has not
+    /// answered yet.
+    pub(crate) challenging: BTreeSet<[u8; 16]>,
+    /// The requests whose challenge the relay took from this device: from
+    /// its answer to the challenge, or, after a restart, from the replay of
+    /// the challenged request, which only its challenger receives. `accept`
+    /// checks only these.
+    pub(crate) taken: BTreeSet<[u8; 16]>,
     /// This database's own open request, while it waits to be paired.
     pub(crate) outgoing: Option<Outgoing>,
     /// How long after it was posted a request is asked after: 10 minutes,
@@ -74,6 +90,8 @@ impl State {
             wake: Arc::new(Notify::new()),
             followers: 0,
             incoming: BTreeMap::new(),
+            challenging: BTreeSet::new(),
+            taken: BTreeSet::new(),
             outgoing: None,
             lifetime: LIFETIME,
         }
@@ -157,6 +175,8 @@ pub(crate) struct Received {
     pub(crate) until: u64,
     pub(crate) kind: PairKind,
     pub(crate) invitation: Invitation,
+    /// The sealed request, which a challenge keeps beside the invitation.
+    pub(crate) sealed: Vec<u8>,
 }
 
 /// The open requests hold no reading of the clock: their times are the
@@ -174,6 +194,8 @@ pub(crate) struct Outgoing {
     pub(crate) deadline: Instant,
     /// What became of it, once something did.
     pub(crate) outcome: watch::Sender<Option<Outcome>>,
+    /// The positions a device of the account drew for it, once it did.
+    pub(crate) challenge: watch::Sender<Option<[u8; 2]>>,
 }
 
 /// What became of a request.
@@ -247,8 +269,12 @@ pub(crate) fn follow(inner: &Inner) -> Option<(Vec<u8>, Vec<u8>)> {
 }
 
 /// Forgets the requests the device received: it no longer follows, or
-/// follows anew, and the relay sends every open one again.
+/// follows anew, and the relay sends every open one again. The challenges
+/// it keeps of requests that lapsed by this device's clock go too.
 pub(crate) fn forget_incoming(inner: &mut Inner) {
+    let _ = inner
+        .view
+        .forget_lapsed_pairing_challenges(crate::clock::now_millis());
     if let Some(sync) = inner.sync.as_mut()
         && !sync.mailbox.incoming.is_empty()
     {
@@ -265,9 +291,33 @@ pub(crate) fn outgoing(inner: &Inner) -> Option<[u8; 16]> {
     outgoing.outcome.borrow().is_none().then_some(outgoing.id)
 }
 
+/// Records the positions a device of the account drew for this database's
+/// own request `id`, from a live `pairing-challenge` or `pairing-status`.
+fn challenged(inner: &mut Inner, id: [u8; 16], positions: [u8; 2]) {
+    if let Some(sync) = inner.sync.as_mut()
+        && let Some(outgoing) = &sync.mailbox.outgoing
+        && outgoing.id == id
+    {
+        outgoing.challenge.send_if_modified(|now| match now {
+            None => {
+                *now = Some(positions);
+                true
+            }
+            Some(_) => false,
+        });
+    }
+}
+
 /// Records what became of this database's own request `id`, from the
 /// relay's answer to `pairing-status` or a live `pairing-answer`.
 pub(crate) fn settle(inner: &mut Inner, id: [u8; 16], answer: &Answer) {
+    if let Answer::PairingPosted {
+        positions: Some(positions),
+        ..
+    } = answer
+    {
+        challenged(inner, id, *positions);
+    }
     let outcome = match answer {
         Answer::PairingReply {
             sealed: Some(sealed),
@@ -304,12 +354,14 @@ pub(crate) fn live(inner: &mut Inner, answer: Answer) {
             sealed,
         } => received(inner, id, member, posted_at, until, &sealed),
         Answer::PairingClosed { id, .. } => {
+            forget_closed(inner, id);
             if let Some(sync) = inner.sync.as_mut()
                 && sync.mailbox.incoming.remove(&id).is_some()
             {
                 inner.status.notify();
             }
         }
+        Answer::PairingChallenge { id, positions } => challenged(inner, id, positions),
         Answer::PairingReply { id, .. } => settle(inner, id, &answer),
         _ => {}
     }
@@ -331,13 +383,33 @@ fn received(
     let keys::Account::Holds { key, statement } = &inner.account else {
         return;
     };
-    let opened = core::open_request(
-        &MailboxKey::derive(key),
-        &statement.recovery_key,
-        statement.number,
-        sealed,
-    );
-    let Ok(bytes) = opened else { return };
+    // A request this device challenged reads from what it kept then: the
+    // same bytes again are the request it challenged, other bytes under
+    // that id are ignored, and a record it cannot read declines it.
+    let bytes = match inner.view.pairing_challenge(id) {
+        Ok(Some(kept)) if kept.sealed != sealed => return,
+        Ok(Some(kept)) => {
+            if let Some(sync) = inner.sync.as_mut()
+                && !sync.mailbox.challenging.contains(&id)
+            {
+                sync.mailbox.taken.insert(id);
+            }
+            Ok(kept.invitation)
+        }
+        Ok(None) => core::open_request(
+            &MailboxKey::derive(key),
+            &statement.recovery_key,
+            statement.number,
+            sealed,
+        )
+        .map_err(|_| ()),
+        Err(_) => {
+            forget_challenge(inner, id);
+            decline_unseen(inner, id);
+            return;
+        }
+    };
+    let Ok(bytes) = bytes else { return };
     let invitation = Invitation::read(&bytes).ok();
     let kind = invitation.as_ref().and_then(|invitation| {
         let kind = match &invitation.form {
@@ -363,19 +435,55 @@ fn received(
                     until,
                     kind,
                     invitation,
+                    sealed: sealed.to_vec(),
                 },
             );
             inner.status.notify();
         }
         _ => {
-            // Nobody waits for the relay's answer to the decline.
-            let (reply, _) = oneshot::channel();
-            sync.mailbox.queue.push_back(Command {
-                message: Message::Answer { id, sealed: None },
-                reply,
-            });
-            sync.mailbox.wake.notify_one();
+            forget_challenge(inner, id);
+            decline_unseen(inner, id);
         }
+    }
+}
+
+/// Forgets what this device kept of its challenge of the request `id`,
+/// once the request closed or its record cannot be used.
+pub(super) fn forget_challenge(inner: &mut Inner, id: [u8; 16]) {
+    let _ = inner.view.forget_pairing_challenge(id);
+    if let Some(sync) = inner.sync.as_mut() {
+        sync.mailbox.challenging.remove(&id);
+        sync.mailbox.taken.remove(&id);
+    }
+}
+
+/// Forgets what this device kept of its challenge of the closed request
+/// `id`, unless it answered it: the add it owes the new member then stays
+/// until it succeeds (pm, 2026-12-19, NOC-935).
+fn forget_closed(inner: &mut Inner, id: [u8; 16]) {
+    let owed = inner
+        .view
+        .answered_pairings()
+        .is_ok_and(|owed| owed.iter().any(|(answered, _)| *answered == id));
+    if !owed {
+        let _ = inner.view.forget_pairing_challenge(id);
+    }
+    if let Some(sync) = inner.sync.as_mut() {
+        sync.mailbox.challenging.remove(&id);
+        sync.mailbox.taken.remove(&id);
+    }
+}
+
+/// Declines the request `id` without showing it: nobody waits for the
+/// relay's answer to the decline.
+pub(super) fn decline_unseen(inner: &mut Inner, id: [u8; 16]) {
+    if let Some(sync) = inner.sync.as_mut() {
+        let (reply, _) = oneshot::channel();
+        sync.mailbox.queue.push_back(Command {
+            message: Message::Answer { id, sealed: None },
+            reply,
+        });
+        sync.mailbox.wake.notify_one();
     }
 }
 

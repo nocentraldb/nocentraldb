@@ -59,8 +59,9 @@ pub(crate) const PLUGIN_STATE_UNREADABLE: &str =
     "the database holds an unreadable plugin state";
 
 /// `fingerprintPositionOutside` (invalidValue):
-/// Account::fingerprint_words_match (account.fingerprintWordsMatch) with a
-/// position below 1 or above 32.
+/// Account::fingerprint_words_match (account.fingerprintWordsMatch) and
+/// fingerprint_word_list (nc.fingerprintWordList) with a position below 1 or
+/// above 32.
 pub(crate) fn fingerprint_position_outside(position: impl std::fmt::Display) -> String {
     format!("position {position} is not one of the fingerprint's 32 words, counted from 1")
 }
@@ -142,6 +143,13 @@ pub(crate) const MEMBER_REMOVES_ITSELF: &str =
 /// (request.completed) when a device of the account declined the request.
 pub(crate) const PAIRING_DECLINED: &str =
     "a device of the account declined the pairing request";
+
+/// `pairingAnswerRefused` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) when the relay refuses the answer with not_allowed, as for
+/// a request this device's challenge did not reach; the new device's completed
+/// rejects with pairingDeclined.
+pub(crate) const PAIRING_ANSWER_REFUSED: &str =
+    "the relay did not take this device's answer, so this device declined the request and added nothing";
 
 /// `subAgentNotPaired` (notAllowed): Account::pair (db.account.pair) with a
 /// sub-agent's invitation, version 3 (NOC-320 Q1).

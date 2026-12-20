@@ -15,9 +15,10 @@ const calls = {
   identity: () => device.identity() ?? null,
   requestPairing: async (identity) => {
     request = await device.requestPairing(identity);
-    return request.words();
   },
+  pairingChallenged: () => request.challenged(),
   pairingCompleted: () => request.completed(),
+  challengePairing: () => device.challengePairing(),
   acceptPairing: (words) => device.acceptPairing(words),
   // Drops the device, which closes its database.
   close: () => {
