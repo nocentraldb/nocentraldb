@@ -354,3 +354,28 @@ fn reading_a_file_that_is_not_local_or_does_not_open_is_refused() {
     let refused = now(space.files().reader(&set)).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::FileDamaged);
 }
+
+#[test]
+fn a_file_of_another_space_is_refused() {
+    let db = open();
+    let here = now(db.spaces().create()).unwrap();
+    let there = now(db.spaces().create()).unwrap();
+    let added = add(&here, &bytes(2_000), FileMeta::new(2_000));
+    let task = now(here.create("tasks", [("original", Value::from(added.clone()))]))
+        .unwrap()
+        .ids[0];
+    let read = original(&here, task).unwrap();
+
+    // Neither the file `add` returned nor the one a read gave is set into
+    // another space: the app moves the object or adds the file there.
+    for file in [added, read.clone()] {
+        let refused = now(there.create("tasks", [("original", Value::from(file))])).unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+    }
+
+    // In its own space a file read back is set again, into another object.
+    let other = now(here.create("tasks", [("original", Value::from(read.clone()))]))
+        .unwrap()
+        .ids[0];
+    assert_eq!(original(&here, other), Some(read));
+}
