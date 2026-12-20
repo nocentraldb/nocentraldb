@@ -451,3 +451,28 @@ fn a_file_no_write_set_before_a_crash_is_deleted_on_the_next_open() {
     assert!(!now(space.files().info(&left)).unwrap().local);
     assert_eq!(now(db.files().local_size()).unwrap(), 0);
 }
+
+#[test]
+fn an_object_that_holds_a_stored_file_is_neither_moved_nor_copied_yet() {
+    let db = open();
+    let space = now(db.spaces().create()).unwrap();
+    let other = now(db.spaces().create()).unwrap();
+    let file = add(&space, &bytes(2_000), FileMeta::new(2_000));
+    let task = now(space.create("tasks", [("original", Value::from(file))]))
+        .unwrap()
+        .ids[0];
+    let read = now(space.get("tasks", task)).unwrap().unwrap();
+
+    let refused = now(space.move_objects(std::slice::from_ref(&read), &other)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
+    assert!(refused.to_string().contains("stored file"), "{refused}");
+    let after = now(space.get("tasks", task)).unwrap().unwrap();
+    assert_eq!(after.moved_to(), None, "nothing was written");
+
+    let copy = nocentraldb::AdHoc {
+        copy: vec![read],
+        ..nocentraldb::AdHoc::default()
+    };
+    let refused = now(db.spaces().create_ad_hoc(copy)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
+}
