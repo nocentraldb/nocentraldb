@@ -486,3 +486,37 @@ fn an_object_that_holds_a_stored_file_is_neither_moved_nor_copied_yet() {
     let refused = now(db.spaces().create_ad_hoc(copy)).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
 }
+
+#[test]
+fn an_add_whose_reader_fails_keeps_nothing_on_disk() {
+    let dir = TempDir::new("failing-reader");
+    let db = now(Db::open(
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key")),
+    ))
+    .unwrap();
+    let space = now(db.spaces().create()).unwrap();
+    /// Gives 100 KiB, then fails.
+    struct Failing(usize);
+    impl Read for Failing {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.0 >= 100 * 1024 {
+                return Err(std::io::Error::other("the disk went away"));
+            }
+            let n = buf.len().min(100 * 1024 - self.0);
+            buf[..n].fill(7);
+            self.0 += n;
+            Ok(n)
+        }
+    }
+    let refused = now(space.files().add(Failing(0), FileMeta::new(1_000_000))).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
+    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+    let held = dir
+        .join("data")
+        .join("nocentraldb.sqlite-files")
+        .join(space.id().to_string());
+    let left = std::fs::read_dir(&held).map_or(0, |entries| entries.count());
+    assert_eq!(left, 0, "no part of the file is left");
+}
