@@ -637,7 +637,10 @@ fn deleting_a_database_deletes_its_stored_files() {
     let data = dir.join("data");
     let key_file = dir.join("member.key");
     {
-        let db = now(Db::open(OpenOptions::new(&lock()).path(&data).key_file(&key_file))).unwrap();
+        let db = now(Db::open(
+            OpenOptions::new(&lock()).path(&data).key_file(&key_file),
+        ))
+        .unwrap();
         let space = now(db.spaces().create()).unwrap();
         let file = add(&space, &bytes(3_000), FileMeta::new(3_000));
         now(space.create("tasks", [("original", Value::from(file))])).unwrap();
@@ -651,5 +654,8 @@ fn deleting_a_database_deletes_its_stored_files() {
         },
     ))
     .unwrap();
-    assert!(!data.exists(), "the store and its lock go with the database");
+    assert!(
+        !data.exists(),
+        "the store and its lock go with the database"
+    );
 }

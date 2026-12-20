@@ -235,13 +235,26 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
             ));
         }
     }
-    for suffix in ["", "-wal", "-shm", "-journal"] {
+    for suffix in ["", "-wal", "-shm", "-journal", "-files.lock"] {
         let mut name = file.clone().into_os_string();
         name.push(suffix);
         remove(
             Path::new(&name),
             crate::texts::part::DATABASE_FILE_UNDELETABLE,
         )?;
+    }
+    // The stored files lie beside the database file, sealed (RFC 0022, "On
+    // a member").
+    let files = ncdb_core::file_store::layout::directory(&file);
+    match std::fs::remove_dir_all(&files) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(keys::io(
+                crate::texts::part::DATABASE_FILE_UNDELETABLE,
+                &error,
+            ));
+        }
     }
     // The directory goes when the SDK's files were all it held.
     let _ = std::fs::remove_dir(dir);
