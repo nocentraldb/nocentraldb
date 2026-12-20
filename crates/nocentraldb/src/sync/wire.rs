@@ -52,7 +52,7 @@ pub(crate) const MAX_PUSH: usize = 32;
 const OVERHEAD: usize = 1024;
 
 /// The error codes RFC 0007 lists ("The errors").
-const CODES: [&str; 22] = [
+const CODES: [&str; 26] = [
     "unsupported_version",
     "unauthenticated",
     "not_member",
@@ -73,6 +73,10 @@ const CODES: [&str; 22] = [
     "bad_cursor",
     "rate_limited",
     "unavailable",
+    "file_missing",
+    "file_too_large",
+    "file_mismatch",
+    "file_quota",
     // RFC 0019, "In the protocol".
     "unknown_mailbox",
     "unknown_request",
