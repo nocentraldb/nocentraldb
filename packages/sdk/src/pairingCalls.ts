@@ -28,19 +28,6 @@ type Added = {
   readonly askAdmins: readonly Id[];
 };
 
-/** Two different positions from 1 to 32, in order, from the platform's secure generator, as the core picks a recovery code's. */
-const pick = (): readonly [number, number] => {
-  const picked: number[] = [];
-  const byte = new Uint8Array(1);
-  while (picked.length < 2) {
-    globalThis.crypto.getRandomValues(byte);
-    const position = ((byte[0] ?? 0) & 0x1f) + 1;
-    if (!picked.includes(position)) picked.push(position);
-  }
-  picked.sort((a, b) => a - b);
-  return Object.freeze(picked) as unknown as readonly [number, number];
-};
-
 /** The calls that answer later, and the results the events bring. */
 const laterOf = (ask: Ask) => {
   const waiting = new Map<number, Waiter>();
@@ -74,10 +61,14 @@ type Shown = {
   request: string;
   kind: "device" | "agent";
   member: string;
-  fingerprint: string;
-  fingerprintWords: string[];
   postedAt: number;
   until: number;
+};
+
+type Pair = readonly [number, number];
+type Challenge = {
+  readonly positions: Pair;
+  readonly words: readonly [string, string];
 };
 
 /** The pairing calls of `db.account`, and the handler of their events; `paired` takes the answer of a completed pairing, with the account's identity and origin. */
@@ -86,23 +77,22 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
   let shown: readonly Shown[] = [];
   const listeners = new Set<(requests: readonly IncomingPairing[]) => void>();
   const incoming = (raw: Shown): IncomingPairing => {
-    const asked = pick();
     const request = raw.request;
     return Object.freeze({
       kind: raw.kind,
       memberId: raw.member,
-      fingerprint: raw.fingerprint,
-      fingerprintWords: Object.freeze([...raw.fingerprintWords]),
       postedAt: new Date(raw.postedAt),
       until: new Date(raw.until),
-      challenge: () => asked,
+      challenge: async () => {
+        const { positions } = (await later.ask("account.challengePairing", {
+          request,
+        })) as unknown as { positions: number[] };
+        return Object.freeze([...positions]) as unknown as Pair;
+      },
       accept: async (answers: readonly [string, string]) =>
         (await later.ask("account.acceptPairing", {
           request,
-          answers: asked.map((position, i) => ({
-            position,
-            word: answers[i],
-          })),
+          answers: [answers[0], answers[1]],
         })) as unknown as Added,
       decline: async () => {
         await later.ask("account.declinePairing", { request });
@@ -141,12 +131,21 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
     }): Promise<PairingRequest> => {
       const posted = (await later.ask("account.requestPairing", {
         identity,
-      })) as unknown as Shown & { request: number };
-      return Object.freeze({
-        fingerprint: posted.fingerprint,
-        fingerprintWords: Object.freeze([...posted.fingerprintWords]),
-        ...held(posted),
-      });
+      })) as unknown as { request: number; until: number };
+      const challenged = later
+        .ask("account.pairingChallenged", { request: posted.request })
+        .then((answer) => {
+          const { positions, words } = answer as unknown as {
+            positions: number[];
+            words: string[];
+          };
+          return Object.freeze({
+            positions: Object.freeze([...positions]),
+            words: Object.freeze([...words]),
+          }) as Challenge;
+        });
+      challenged.catch(() => {});
+      return Object.freeze({ challenged, ...held(posted) });
     },
     waitForPairing: async ({
       identity,

@@ -232,7 +232,7 @@ async fn declined(seen: &mut Declined, count: usize) {
 fn one_entry(laptop: &Db, invitation: &Invitation) {
     let shown = laptop.account().pairing_requests().unwrap().current();
     assert_eq!(shown.len(), 1, "one entry for the request");
-    assert_eq!(shown[0].fingerprint(), invitation.fingerprint());
+    assert_eq!(shown[0].member_id(), invitation.member());
     assert_eq!(laptop.sync().current().error, None, "no error");
 }
 

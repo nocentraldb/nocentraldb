@@ -77,6 +77,12 @@ pub(crate) fn no_such_space(space: impl std::fmt::Display) -> String {
     format!("the copy holds no space {space}")
 }
 
+/// `pairingChallengedAlready` (notAllowed): IncomingPairing::challenge
+/// (request.challenge) for a request this device or another device of the
+/// account challenged before.
+pub(crate) const PAIRING_CHALLENGED_ALREADY: &str =
+    "the request has its two positions already, and they stay as they are";
+
 /// `operationTooLarge` (tooLarge): Space::write (space.write) when one
 /// operation alone does not fit into one change under the relay's change limit.
 pub(crate) fn operation_too_large(name: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display, size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {
@@ -121,6 +127,13 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
 /// the app gave.
 pub(crate) const ANSWER_OF_ANOTHER_ACCOUNT: &str =
     "the pairing answer is of another account than the one this database asked or waits for";
+
+/// `pairingChallengeNotRestored` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) when the invitation or the positions this device kept at
+/// the challenge cannot be read; the new device's completed rejects with
+/// pairingDeclined.
+pub(crate) const PAIRING_CHALLENGE_NOT_RESTORED: &str =
+    "this device could not read what it kept of the request's challenge, so it declined the request";
 
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or

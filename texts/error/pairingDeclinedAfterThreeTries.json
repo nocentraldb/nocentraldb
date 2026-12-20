@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingDeclinedAfterThreeTries",
+  "kind": "error",
+  "code": "pairingDeclined",
+  "text": "the third pair of words did not match the new device's screen, so this device declined the request",
+  "when": "IncomingPairing::accept (request.accept) on the third pair of typed words that does not match; the new device's completed rejects with pairingDeclined."
+}

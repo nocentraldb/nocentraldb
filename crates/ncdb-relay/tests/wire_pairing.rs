@@ -156,7 +156,7 @@ fn the_relay_messages_encode() {
         )
     );
     assert_eq!(
-        wire::pairing_posted(7, RequestId([5; 16]), 1_700_000_600_000),
+        wire::pairing_posted(7, RequestId([5; 16]), 1_700_000_600_000, None),
         message(
             "pairing-posted",
             Some(7),

@@ -82,6 +82,18 @@ pub fn answer(req: u64, id: &[u8], n: Option<u8>) -> Value {
     message("answer-pairing", Some(req), &fields)
 }
 
+/// `challenge-pairing {req, request id, positions}`.
+pub fn challenge(req: u64, id: &[u8], positions: [u64; 2]) -> Value {
+    message(
+        "challenge-pairing",
+        Some(req),
+        &[
+            (3, blob(id)),
+            (4, Value::Array(positions.map(Value::Unsigned).to_vec())),
+        ],
+    )
+}
+
 /// `send-pairing {req, member id, sealed}`.
 pub fn send(req: u64, to: Who, n: u8) -> Value {
     message(

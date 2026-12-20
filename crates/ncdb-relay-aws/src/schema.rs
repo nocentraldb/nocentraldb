@@ -40,6 +40,9 @@ pub(crate) mod attr {
     /// When a stored file's upload began (NOC-852).
     pub(crate) const BEGAN_AT: &str = "began_at";
     pub(crate) const CHANGE: &str = "change";
+    /// The member that challenged a pairing request (RFC 0019, "The
+    /// challenge").
+    pub(crate) const CHALLENGER: &str = "challenger";
     /// When the relay committed a stored file (NOC-852).
     pub(crate) const COMMITTED_AT: &str = "committed_at";
     /// The space a stored file is copied from, on its `files` item until
@@ -80,6 +83,9 @@ pub(crate) mod attr {
     pub(crate) const OPEN: &str = "open";
     pub(crate) const OWNER: &str = "owner";
     pub(crate) const POSITION: &str = "position";
+    /// The two positions of a pairing request's challenge, a list of two
+    /// numbers.
+    pub(crate) const POSITIONS: &str = "positions";
     pub(crate) const POSTED_AT: &str = "posted_at";
     pub(crate) const RECORD: &str = "record";
     pub(crate) const SEALED: &str = "sealed";

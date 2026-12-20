@@ -164,14 +164,24 @@ test(`an app's crate opens, writes, reads through an index, syncs and pairs in $
   await within("the first context syncs", laptop.call("untilSynced"));
 
   // A second context pairs with the first through the relay's mailbox: the
-  // first follows its account's pairing requests, and the person types two
-  // of the words the second context shows into the first.
+  // first follows its account's pairing requests and challenges the second
+  // context's request, the second shows the two words at the positions the
+  // first drew, and the person types them into the first.
   await laptop.call("followPairing");
   const phone = await device();
   await phone.call("open", relayUrl, true);
   assert.equal(await phone.call("identity"), null);
-  const words = await within("the request", requestPairing(phone, identity));
-  assert.equal(words.length, 32);
+  await within("the request", requestPairing(phone, identity));
+  const positions = await within(
+    "the first context challenges",
+    laptop.call("challengePairing"),
+  );
+  assert.equal(positions.length, 2);
+  const words = await within(
+    "the second context shows two words",
+    phone.call("pairingChallenged"),
+  );
+  assert.equal(words.length, 2);
   const added = await within(
     "the first context accepts",
     laptop.call("acceptPairing", words),

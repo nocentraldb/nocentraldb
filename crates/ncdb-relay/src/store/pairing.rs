@@ -14,6 +14,9 @@
 //!   mailbox holds fewer than [`MAILBOX_PLACES`] open ones.
 //! - **A pairing closes once**: an answer, a decline or a withdrawal
 //!   applies only while it is open, in one atomic step.
+//! - **A request is challenged once**: its positions and the member that
+//!   challenged it are set only while it is open and has none, in one
+//!   atomic step, and a challenged request closes only for that member.
 //! - **A lapsed one is gone**: a request or a wait past its until is read
 //!   as absent and counts against no limit, and a sweep deletes it.
 //!
@@ -62,6 +65,28 @@ pub struct NewPairing {
     pub sealed: Option<Vec<u8>>,
 }
 
+/// The challenge of a request (RFC 0019, "The challenge"): the two
+/// positions a device of the account drew, and the member that drew them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Challenge {
+    /// The two positions, different, from 1 to 32, increasing.
+    pub positions: [u8; 2],
+    /// The member that challenged the request.
+    pub member: MemberId,
+}
+
+/// What challenging a request did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Challenged {
+    /// The challenge is stored.
+    Taken,
+    /// The request has a challenge already. Nothing was stored.
+    Already,
+    /// No open request of that id and identity has not lapsed. Nothing was
+    /// stored.
+    NotOpen,
+}
+
 /// Where a request or a wait stands.
 #[derive(Clone, PartialEq, Eq)]
 pub enum PairingState {
@@ -93,6 +118,9 @@ pub struct Pairing {
     pub sealed: Option<Vec<u8>>,
     /// Where it stands.
     pub state: PairingState,
+    /// Its challenge, once a device of the account challenged it; none for
+    /// a wait.
+    pub challenge: Option<Challenge>,
 }
 
 /// How an open request or wait closes.
@@ -175,13 +203,25 @@ pub trait PairingStore: RelayStore {
         now: u64,
     ) -> impl Future<Output = Result<Vec<Pairing>, StoreError>> + Send;
 
-    /// Closes the open request of this id and identity that has not lapsed,
-    /// with an answer or a decline: one atomic step. A decline deletes its
-    /// sealed bytes. Whether it closed it.
+    /// Sets the challenge of the open request of this id and identity that
+    /// has not lapsed, if and only if it has none: one atomic step.
+    fn challenge_request(
+        &self,
+        id: RequestId,
+        identity: [u8; 32],
+        challenge: Challenge,
+        now: u64,
+    ) -> impl Future<Output = Result<Challenged, StoreError>> + Send;
+
+    /// Closes the open request of this id and identity that has not lapsed
+    /// and that no member other than `by` challenged, with an answer or a
+    /// decline: one atomic step. A decline deletes its sealed bytes.
+    /// Whether it closed it.
     fn close_request(
         &self,
         id: RequestId,
         identity: [u8; 32],
+        by: MemberId,
         close: Close,
         now: u64,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send;
@@ -290,6 +330,7 @@ mod debug {
                 .field("wait", &self.wait)
                 .field("sealed_len", &self.sealed.as_ref().map(Vec::len))
                 .field("state", &self.state)
+                .field("challenge", &self.challenge)
                 .finish()
         }
     }

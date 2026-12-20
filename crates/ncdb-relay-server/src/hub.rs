@@ -118,6 +118,22 @@ impl Hub {
         }
     }
 
+    /// Sends `message` to every connection that follows the mailbox of
+    /// `identity` and is not a connection of `member`. Best-effort, as
+    /// `added` is.
+    pub fn to_followers_except(&self, identity: [u8; 32], member: MemberId, message: &[u8]) {
+        let members = self.members.lock().unwrap_or_else(|e| e.into_inner());
+        let followers = self.followers.lock().unwrap_or_else(|e| e.into_inner());
+        let own = members.get(&member);
+        if let Some(connections) = followers.get(&identity) {
+            let others = connections
+                .iter()
+                .filter(|(id, _)| !own.is_some_and(|own| own.contains_key(id)))
+                .map(|(_, out)| out);
+            deliver(others, message);
+        }
+    }
+
     /// Sends `message` to every open connection of `member`. Best-effort,
     /// as `added` is.
     pub fn to_member(&self, member: MemberId, message: &[u8]) {
