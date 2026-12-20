@@ -553,3 +553,65 @@ fn a_second_handle_under_another_spelling_of_the_path_keeps_the_first_one_s_adds
     now(space.create("tasks", [("original", Value::from(pending.clone()))])).unwrap();
     assert_eq!(now(space.files().open(&pending)).unwrap(), FileState::Here);
 }
+
+#[test]
+fn a_file_one_handle_added_stays_for_another_handle_after_the_first_closes() {
+    let dir = TempDir::new("last-handle");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let first = now(Db::open(options())).unwrap();
+    let space_id = now(first.spaces().create()).unwrap().id();
+    let second = now(Db::open(options())).unwrap();
+    let file = {
+        let space = now(first.spaces().get(space_id)).unwrap();
+        add(&space, &bytes(3_000), FileMeta::new(3_000))
+    };
+    drop(first);
+    // The first handle closed; the second one sets the file it added.
+    let space = now(second.spaces().get(space_id)).unwrap();
+    assert_eq!(now(space.files().open(&file)).unwrap(), FileState::Here);
+    now(space.create("tasks", [("original", Value::from(file.clone()))])).unwrap();
+    drop((space, second));
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    assert_eq!(now(space.files().open(&file)).unwrap(), FileState::Here);
+}
+
+#[test]
+fn a_process_that_does_not_get_the_store_s_lock_cleans_nothing_up() {
+    let dir = TempDir::new("other-process");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let (space_id, left) = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let left = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        now(space.create("tasks", [("original", Value::from(left.clone()))])).unwrap();
+        (space.id(), left)
+    };
+    rusqlite::Connection::open(dir.join("data").join("nocentraldb.sqlite"))
+        .unwrap()
+        .execute_batch("UPDATE stored_files SET unset = 1")
+        .unwrap();
+    // Another process holds the database open: it holds the store's lock.
+    let other = std::fs::File::create(dir.join("data").join("nocentraldb.sqlite-files.lock")).unwrap();
+    other.lock_shared().unwrap();
+    {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().get(space_id)).unwrap();
+        assert!(
+            now(space.files().info(&left)).unwrap().local,
+            "a file another process may still set stays"
+        );
+    }
+    other.unlock().unwrap();
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    assert!(!now(space.files().info(&left)).unwrap().local);
+}
