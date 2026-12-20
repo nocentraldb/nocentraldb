@@ -148,14 +148,6 @@ pub enum ErrorCode {
     /// `space.files().add`; nothing is written (RFC 0022, "The inline
     /// file", "On a member"). The message names the limit.
     FileTooLarge,
-    /// A stored file this device does not hold whole, from
-    /// `space.files().reader` (RFC 0022, "What a member sees before the
-    /// bytes arrive").
-    FileNotLocal,
-    /// A stored file whose bytes do not open with its reference, from
-    /// `space.files().reader`; the store keeps them (RFC 0022, "What a
-    /// member sees before the bytes arrive").
-    FileDamaged,
     /// `remove_member` found a newer account key the account space records
     /// and could not take it in time: the app retries on its own after the
     /// next sync, without asking the user (NOC-938).
@@ -176,6 +168,14 @@ pub enum ErrorCode {
     /// message names the path and the entry and says what to do (RFC 0003,
     /// "The member key"; NOC-987).
     KeyStoreAccessDenied,
+    /// A stored file this device does not hold whole, from
+    /// `space.files().reader` (RFC 0022, "What a member sees before the
+    /// bytes arrive").
+    FileNotLocal,
+    /// A stored file whose bytes do not open with its reference, from
+    /// `space.files().reader`; the store keeps them (RFC 0022, "What a
+    /// member sees before the bytes arrive").
+    FileDamaged,
 }
 
 impl Error {
