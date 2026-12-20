@@ -379,3 +379,72 @@ fn a_file_of_another_space_is_refused() {
         .ids[0];
     assert_eq!(original(&here, other), Some(read));
 }
+
+#[test]
+fn a_file_another_handle_set_stays_when_one_handle_closes() {
+    let dir = TempDir::new("two-handles");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let (space_id, set, unset) = {
+        let first = now(Db::open(options())).unwrap();
+        let space = now(first.spaces().create()).unwrap();
+        let set = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        let unset = add(&space, &bytes(4_000), FileMeta::new(4_000));
+        {
+            let second = now(Db::open(options())).unwrap();
+            let theirs = now(second.spaces().get(space.id())).unwrap();
+            // The second handle sets the file the first one added.
+            now(theirs.create("tasks", [("original", Value::from(set.clone()))])).unwrap();
+        }
+        (space.id(), set, unset)
+    };
+    let again = now(Db::open(options())).unwrap();
+    let space = now(again.spaces().get(space_id)).unwrap();
+    assert_eq!(now(space.files().open(&set)).unwrap(), FileState::Here);
+    assert!(!now(space.files().info(&unset)).unwrap().local);
+}
+
+#[test]
+fn a_second_handle_closing_keeps_the_files_the_first_one_adds() {
+    let dir = TempDir::new("two-handles-adding");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let first = now(Db::open(options())).unwrap();
+    let space = now(first.spaces().create()).unwrap();
+    let pending = add(&space, &bytes(3_000), FileMeta::new(3_000));
+    drop(now(Db::open(options())).unwrap());
+    // The first handle may still set it.
+    assert_eq!(now(space.files().open(&pending)).unwrap(), FileState::Here);
+    now(space.create("tasks", [("original", Value::from(pending.clone()))])).unwrap();
+    assert_eq!(now(space.files().open(&pending)).unwrap(), FileState::Here);
+}
+
+#[test]
+fn a_file_no_write_set_before_a_crash_is_deleted_on_the_next_open() {
+    let dir = TempDir::new("crash");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let (space_id, unset) = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let unset = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        let id = space.id();
+        // The app is killed: nothing runs when the database would close.
+        std::mem::forget(space);
+        std::mem::forget(db);
+        (id, unset)
+    };
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    assert!(!now(space.files().info(&unset)).unwrap().local);
+    assert_eq!(now(db.files().local_size()).unwrap(), 0);
+}
