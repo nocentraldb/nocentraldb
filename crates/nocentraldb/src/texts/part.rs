@@ -240,6 +240,12 @@ pub(crate) const ERASURE_REQUEST_PREFIX: &str =
 pub(crate) const ERASURE_TEXT_TOO_SHORT: &str =
     "it is too short";
 
+/// `storedFilesUnlockable`: What failed, in ioFailed: the lock beside the
+/// database file that tells processes the database's stored files are in use
+/// could not be taken.
+pub(crate) const STORED_FILES_UNLOCKABLE: &str =
+    "the lock of the database's stored files cannot be taken";
+
 /// `kindList`: What the read asked for, in fieldDoesNotHold: the elements of a
 /// set or of many links.
 pub(crate) const KIND_LIST: &str =

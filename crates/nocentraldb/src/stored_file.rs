@@ -8,6 +8,9 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod store_lock;
+
 use std::fmt;
 use std::io::{self, Cursor, Read};
 
@@ -325,10 +328,9 @@ struct Registered {
     handles: usize,
     /// The files its handles added.
     added: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
-    /// The shared lock on `<database file>-files.lock` that tells another
-    /// process the database is open here; released when the last handle
-    /// closes.
-    _lock: Option<std::fs::File>,
+    /// The store's lock, held shared to tell another process the database
+    /// is open here; released when the last handle closes.
+    _lock: store_lock::StoreLock,
 }
 
 /// The stores open in this process, by the database file under its
@@ -336,29 +338,6 @@ struct Registered {
 #[cfg(not(target_arch = "wasm32"))]
 static OPEN: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Registered>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// The lock of the store of `database`, and whether this process may clean
-/// up: it may when no other process holds the lock, and then holds it
-/// shared like every other process that opens the database.
-#[cfg(not(target_arch = "wasm32"))]
-fn file_lock(database: &std::path::Path) -> (Option<std::fs::File>, bool) {
-    let mut name = database.as_os_str().to_owned();
-    name.push("-files.lock");
-    let Ok(file) = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(std::path::PathBuf::from(name))
-    else {
-        return (None, false);
-    };
-    let alone = file.try_lock().is_ok();
-    if alone {
-        let _ = file.unlock();
-    }
-    let _ = file.try_lock_shared();
-    (Some(file), alone)
-}
 
 /// The store of the database at `database`: in `<database file>-files`
 /// natively, in memory for a database in memory, and none in a browser,
@@ -395,8 +374,11 @@ pub(crate) fn open_store(
                 FileStore::join(storage, registered.downloads.clone())
             }
             None => {
-                let (file_lock, alone) = file_lock(database);
-                let store = match alone {
+                let locking = |error: std::io::Error| {
+                    crate::keys::io(crate::texts::part::STORED_FILES_UNLOCKABLE, &error)
+                };
+                let mut store_lock = store_lock::StoreLock::take(database).map_err(locking)?;
+                let store = match store_lock.alone() {
                     true => {
                         let mut store = FileStore::new(storage, view).map_err(failed)?;
                         for (space, id) in
@@ -408,13 +390,14 @@ pub(crate) fn open_store(
                     }
                     false => FileStore::join(storage, Default::default()),
                 };
+                store_lock.share().map_err(locking)?;
                 open.insert(
                     database.to_owned(),
                     Registered {
                         downloads: store.downloads(),
                         handles: 1,
                         added: Default::default(),
-                        _lock: file_lock,
+                        _lock: store_lock,
                     },
                 );
                 store
