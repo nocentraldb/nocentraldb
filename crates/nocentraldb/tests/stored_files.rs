@@ -195,10 +195,7 @@ fn info_gives_the_size_whether_it_is_local_and_when_it_was_last_opened() {
 
     read_all(&space, &file);
     let opened = now(space.files().info(&file)).unwrap().last_opened;
-    assert!(
-        opened.is_some(),
-        "reading the file notes when it was opened"
-    );
+    assert!(opened.is_some(), "reading the file notes when it was opened");
 }
 
 #[test]
@@ -268,4 +265,43 @@ fn a_file_s_debug_output_shows_neither_its_name_nor_its_key() {
     let file = add(&space, b"abc", FileMeta::new(3).name("secret-plan.pdf"));
     let debug = format!("{file:?}");
     assert!(!debug.contains("secret-plan"), "{debug}");
+}
+
+#[test]
+fn a_file_no_write_sets_is_deleted_when_the_database_closes() {
+    let dir = TempDir::new("unset-files");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let (space_id, unset, task) = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let unset = add(&space, &bytes(3_000), FileMeta::new(3_000).name("draft.jpg"));
+        let set = add(&space, &bytes(4_000), FileMeta::new(4_000).name("final.jpg"));
+        let task = now(space.create("tasks", [("original", Value::from(set))]))
+            .unwrap()
+            .ids[0];
+        // Until the database closes, the app may still set it.
+        assert_eq!(now(space.files().open(&unset)).unwrap(), FileState::Here);
+        (space.id(), unset, task)
+    };
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    assert!(!now(space.files().info(&unset)).unwrap().local);
+    let set = original(&space, task).unwrap();
+    assert_eq!(now(space.files().open(&set)).unwrap(), FileState::Here);
+    let one = now(space.files().info(&set)).unwrap();
+    assert!(one.local);
+    assert_eq!(
+        dir.join("data")
+            .join("nocentraldb.sqlite-files")
+            .join(space_id.to_string())
+            .read_dir()
+            .unwrap()
+            .count(),
+        1,
+        "only the file a write set stays on disk"
+    );
 }
