@@ -264,6 +264,11 @@ impl Value {
     /// The value as a change carries it (RFC 0004, "Value rules per
     /// kind"): an object id as its 16 bytes. A list, an addition or a
     /// removal is no single value, nor is a clear.
+    /// Whether this is a stored file.
+    pub(crate) fn is_stored_file(&self) -> bool {
+        matches!(self.0, Repr::StoredFile(_))
+    }
+
     /// Whether this is [`Value::clear`]: in a query, a field fixed to unset.
     pub(crate) fn is_clear(&self) -> bool {
         matches!(self.0, Repr::Clear)

@@ -116,8 +116,9 @@ impl Spaces<'_> {
     /// (NOC-676 C). Personal fields and plugin fields are not copied.
     ///
     /// A source this database does not hold is `NotFound`; a deleted one,
-    /// or one named twice, `InvalidValue`; `personal` or `local`,
-    /// `NotAllowed`. A refused call creates nothing.
+    /// or one named twice, `InvalidValue`; `personal` or `local`, and,
+    /// until NOC-954, a source that holds a stored file, `NotAllowed`. A
+    /// refused call creates nothing.
     pub async fn create_ad_hoc(&self, options: AdHoc) -> Result<AdHocCreated, Error> {
         if options.personal {
             return Err(Error::new(
@@ -241,6 +242,13 @@ fn sources(inner: &Inner, copy: &[Object]) -> Result<Vec<Source>, Error> {
                 return Err(Error::new(
                     ErrorCode::InvalidValue,
                     crate::texts::error::ad_hoc_source_deleted(id),
+                ));
+            }
+            // The relay's copy of a stored file comes with NOC-954.
+            if crate::moving::holds_stored_file(&read) {
+                return Err(Error::new(
+                    ErrorCode::NotAllowed,
+                    crate::texts::error::move_stored_file_later(id),
                 ));
             }
             Ok(Source {

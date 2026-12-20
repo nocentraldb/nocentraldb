@@ -98,6 +98,14 @@ pub(crate) const PAIRING_REQUEST_OPEN: &str =
 pub(crate) const RECOVERY_ONTO_WAITING_WITH_SPACES: &str =
     "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database";
 
+/// `moveStoredFileLater` (notAllowed): Space::move_objects (space.move) and
+/// Spaces::create_ad_hoc, when an object holds a stored file: the relay's copy
+/// of the file comes with NOC-954 (RFC 0022, "Moving and copying an object";
+/// pm, 2026-12-20, NOC-853).
+pub(crate) fn move_stored_file_later(id: impl std::fmt::Display) -> String {
+    format!("the object {id} holds a stored file, and an object with stored files cannot be moved or copied to another space yet")
+}
+
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
 /// (space.moves.carryOver) when an edit given is one the SDK reads as
 /// Edit::Other.

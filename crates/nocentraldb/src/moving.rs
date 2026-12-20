@@ -65,8 +65,9 @@ impl Space {
     /// (`InvalidValue`); an object this copy does not hold (`NotFound`); a
     /// member that may not write in either space (`NotAllowed`,
     /// `NotMember`); a destination of another model
-    /// (`SpaceOfAnotherModel`); and, until NOC-477, an object that holds
-    /// a personal value, or a set plugin field (`NotAllowed`).
+    /// (`SpaceOfAnotherModel`); until NOC-477, an object that holds a
+    /// personal value, or a set plugin field (`NotAllowed`); and, until
+    /// NOC-954, an object that holds a stored file (`NotAllowed`).
     pub async fn move_objects(
         &self,
         objects: &[Object],
@@ -328,9 +329,25 @@ fn sources(inner: &Inner, space: CoreSpaceId, objects: &[Object]) -> Result<Vec<
                     crate::texts::error::move_personal_later(id),
                 ));
             }
+            // The relay's copy of a stored file comes with NOC-954 (RFC
+            // 0022, "Moving and copying an object"; pm, 2026-12-20).
+            if holds_stored_file(&read) {
+                return Err(Error::new(
+                    ErrorCode::NotAllowed,
+                    crate::texts::error::move_stored_file_later(id),
+                ));
+            }
             Ok(read)
         })
         .collect()
+}
+
+/// Whether `object` holds a stored file.
+pub(crate) fn holds_stored_file(object: &Object) -> bool {
+    object
+        .fields()
+        .iter()
+        .any(|(_, value)| value.as_ref().is_some_and(Value::is_stored_file))
 }
 
 /// What the new space's create of one object is written with.

@@ -45,7 +45,7 @@ pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
 /// stored file read from, or added to, another space than the one it writes
 /// (pm, 2026-12-20, NOC-853).
 pub(crate) const STORED_FILE_OF_ANOTHER_SPACE: &str =
-    "the write sets a stored file of another space, whose store holds it; move the object, or add the file to this space with space.files().add";
+    "the write sets a stored file that another space's store, or another member's database, holds; add the file here with space.files().add";
 
 /// `pairingNotChallenged` (notAllowed): IncomingPairing::accept
 /// (request.accept) before challenge() resolved for the request on this device.

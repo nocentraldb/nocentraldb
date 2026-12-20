@@ -2,6 +2,6 @@
   "id": "error.storedFileOfAnotherSpace",
   "kind": "error",
   "code": "invalidValue",
-  "text": "the write sets a stored file of another space, whose store holds it; move the object, or add the file to this space with space.files().add",
+  "text": "the write sets a stored file that another space's store, or another member's database, holds; add the file here with space.files().add",
   "when": "A write (space.write) that sets a stored file read from, or added to, another space than the one it writes (pm, 2026-12-20, NOC-853)."
 }
