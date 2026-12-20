@@ -261,9 +261,6 @@ impl From<Data> for Value {
 }
 
 impl Value {
-    /// The value as a change carries it (RFC 0004, "Value rules per
-    /// kind"): an object id as its 16 bytes. A list, an addition or a
-    /// removal is no single value, nor is a clear.
     /// Whether this is a stored file.
     pub(crate) fn is_stored_file(&self) -> bool {
         matches!(self.0, Repr::StoredFile(_))
@@ -274,6 +271,9 @@ impl Value {
         matches!(self.0, Repr::Clear)
     }
 
+    /// The value as a change carries it (RFC 0004, "Value rules per
+    /// kind"): an object id as its 16 bytes. A list, an addition or a
+    /// removal is no single value, nor is a clear.
     pub(crate) fn to_cbor(&self) -> Option<cbor::Value> {
         Some(match &self.0 {
             Repr::Text(text) => cbor::Value::Text(text.clone()),

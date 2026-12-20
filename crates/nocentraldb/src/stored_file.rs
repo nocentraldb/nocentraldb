@@ -4,7 +4,7 @@
 //! natively in `<database file>-files`, and that a field refers to by a
 //! reference in the log. [`SpaceFiles::add`] seals one into the store and
 //! returns a [`File`] to set in a write; a read gives it back as a [`File`],
-//! whose key the app never sees; [`SpaceFiles::open`] answers its
+//! whose key the SDK keeps to itself; [`SpaceFiles::open`] answers its
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
@@ -31,9 +31,8 @@ const READ: usize = 64 * 1024;
 /// A stored file, as a read gives it and a write sets it: its id, its
 /// name if it has one, its media type and its size. Made by
 /// [`SpaceFiles::add`] or read with `get::<File>`, never built by the app.
-/// It carries the file's key for the SDK, which the app cannot read, and
-/// its `Debug` output names only the id and the size: the name and the
-/// media type can say as much as the file.
+/// It carries the file's key for the SDK, which no getter gives, and its
+/// `Debug` output names only the id and the size.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct File {
@@ -157,17 +156,13 @@ impl Holder {
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileMeta {
-    /// The file's length in bytes.
-    pub size: u64,
-    /// The file's name, if any; an empty name is none.
-    pub name: Option<String>,
-    /// The file's media type; `"application/octet-stream"` when none.
-    pub media_type: Option<String>,
+    size: u64,
+    name: Option<String>,
+    media_type: Option<String>,
 }
 
 impl fmt::Debug for FileMeta {
-    /// Names only the size: the name and the media type can say as much as
-    /// the file.
+    /// Names only the size.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FileMeta")
             .field("size", &self.size)
@@ -528,8 +523,8 @@ impl SpaceFiles<'_> {
                 Err(error) => {
                     let mut inner = lock(self.space.inner());
                     if let Ok((store, _)) = store(&mut inner) {
-                        // What a failure leaves holds only ciphertext, and
-                        // the next first open removes it.
+                        // A file abort leaves behind goes on the next first
+                        // open.
                         let _ = add.abort(store);
                     }
                     return Err(Error::new(
