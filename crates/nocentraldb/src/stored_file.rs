@@ -441,6 +441,7 @@ impl Drop for Inner {
         let Inner {
             files, view, added, ..
         } = self;
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut gone = std::mem::take(&mut added.files);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(at) = added.at.take() {
