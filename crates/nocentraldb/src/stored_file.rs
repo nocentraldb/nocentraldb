@@ -368,11 +368,7 @@ impl Drop for Inner {
         } = self;
         if let Some(files) = files {
             for (space, id) in std::mem::take(&mut added.files) {
-                let unset = view
-                    .stored_file(space, id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|record| record.unset);
+                let unset = view.stored_file_unset(space, id).unwrap_or(false);
                 if unset {
                     // A file a failure leaves behind holds only ciphertext.
                     let _ = files.remove(view, space, id);

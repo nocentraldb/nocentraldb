@@ -346,20 +346,14 @@ fn a_file_added_is_recorded_unset_and_one_downloaded_is_not() {
     let mut add = store.add(SPACE, content.len() as u64).unwrap();
     add.push(&mut store, &content).unwrap();
     let (id, _) = add.finish(&mut store, &mut view).unwrap();
-    let record = view.stored_file(SPACE, id).unwrap().unwrap();
-    assert!(record.unset && !record.committed);
+    assert!(view.stored_file_unset(SPACE, id).unwrap());
+    assert!(!view.stored_file(SPACE, id).unwrap().unwrap().committed);
 
     let (_, sealed, reference) = sealed(CHUNK + 5);
     let mut download = store.download(SPACE, &reference).unwrap();
     download.push(&mut store, &sealed.bytes).unwrap();
     download.finish(&mut store, &mut view).unwrap();
-    assert!(
-        !view
-            .stored_file(SPACE, reference.id)
-            .unwrap()
-            .unwrap()
-            .unset
-    );
+    assert!(!view.stored_file_unset(SPACE, reference.id).unwrap());
 }
 
 #[test]
