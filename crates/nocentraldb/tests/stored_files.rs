@@ -316,3 +316,41 @@ fn a_file_no_write_sets_is_deleted_when_the_database_closes() {
         "only the file a write set stays on disk"
     );
 }
+
+#[test]
+fn reading_a_file_that_is_not_local_or_does_not_open_is_refused() {
+    let dir = TempDir::new("unreadable-files");
+    let options = || {
+        OpenOptions::new(&lock())
+            .path(dir.join("data"))
+            .key_file(dir.join("member.key"))
+    };
+    let (space_id, unset, task) = {
+        let db = now(Db::open(options())).unwrap();
+        let space = now(db.spaces().create()).unwrap();
+        let unset = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        let set = add(&space, &bytes(3_000), FileMeta::new(3_000));
+        let task = now(space.create("tasks", [("original", Value::from(set))]))
+            .unwrap()
+            .ids[0];
+        (space.id(), unset, task)
+    };
+    let db = now(Db::open(options())).unwrap();
+    let space = now(db.spaces().get(space_id)).unwrap();
+    let refused = now(space.files().reader(&unset)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FileNotLocal);
+
+    // One byte of the sealed file flipped on disk.
+    let set = original(&space, task).unwrap();
+    let path = dir
+        .join("data")
+        .join("nocentraldb.sqlite-files")
+        .join(space_id.to_string())
+        .join(&set.id);
+    let mut sealed = std::fs::read(&path).unwrap();
+    let middle = sealed.len() / 2;
+    sealed[middle] ^= 1;
+    std::fs::write(&path, sealed).unwrap();
+    let refused = now(space.files().reader(&set)).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FileDamaged);
+}
