@@ -1,8 +1,9 @@
 //! The new device's side of a request without a scan (RFC 0019, "A request
 //! without a scan", steps 1 to 3 and 7; "In the SDK"): it fetches and
 //! checks the account's mailbox record, seals its invitation to the
-//! mailbox key and posts it, shows its fingerprint, and completes the
-//! pairing with the answer that comes back.
+//! mailbox key and posts it, shows only its two fingerprint words at the
+//! positions a device of the account drew, and completes the pairing with
+//! the answer that comes back.
 
 use ncdb_core::mailbox::{self as core, MailboxRecord};
 
@@ -15,9 +16,10 @@ use crate::pairing::Account;
 use crate::sync::wire::Answer;
 
 /// A pairing request this database posted through the relay, from
-/// [`Account::request_pairing`]. The app shows its fingerprint, as digits
-/// and as words, for the person to type two of the words into a device of
-/// the account and compare the rest.
+/// [`Account::request_pairing`]. Once a device of the account challenged
+/// it, the app shows the two words of [`PairingRequest::challenged`], and
+/// nothing else of the fingerprint, for the person to type them into that
+/// device.
 pub struct PairingRequest {
     pending: Pending,
     until: Timestamp,
@@ -27,9 +29,30 @@ pub struct PairingRequest {
 impl std::fmt::Debug for PairingRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PairingRequest")
-            .field("fingerprint", &self.fingerprint)
             .field("until", &self.until)
             .finish_non_exhaustive()
+    }
+}
+
+/// The challenge of a [`PairingRequest`]: the two positions a device of the
+/// account drew, counted from 1 and in increasing order, and this
+/// database's fingerprint words at them, the only words the app shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairingChallenge {
+    positions: [usize; 2],
+    words: [&'static str; 2],
+}
+
+impl PairingChallenge {
+    /// The two positions, counted from 1, in increasing order.
+    pub fn positions(&self) -> [usize; 2] {
+        self.positions
+    }
+
+    /// This database's fingerprint words at the two positions, in their
+    /// order, written with the list's own capitals.
+    pub fn words(&self) -> [&'static str; 2] {
+        self.words
     }
 }
 
@@ -91,19 +114,18 @@ impl Account<'_> {
 }
 
 impl PairingRequest {
-    /// The fingerprint of this database's invitation, as
-    /// [`Invitation::fingerprint`] gives it: its member's own while it waits
-    /// to be paired, its old account's when the pairing links an account.
-    /// It shows as 60 digits.
-    pub fn fingerprint(&self) -> Fingerprint {
-        self.fingerprint
-    }
-
-    /// The same fingerprint as its 32 words, which the app shows in eight
-    /// blocks of four, and two of which the person types into the device of
-    /// the account.
-    pub fn fingerprint_words(&self) -> [&'static str; 32] {
-        self.fingerprint.words()
+    /// Waits until a device of the account challenged the request, and
+    /// gives the two positions it drew with this database's fingerprint
+    /// words at them, which the app shows. It resolves the same way when
+    /// the database asks the relay after a reconnect. A request that closes
+    /// unchallenged fails as [`PairingRequest::completed`] does.
+    pub async fn challenged(&self) -> Result<PairingChallenge, Error> {
+        let positions = self.pending.challenged().await?.map(usize::from);
+        let words = self.fingerprint.words();
+        Ok(PairingChallenge {
+            positions,
+            words: positions.map(|position| words[position - 1]),
+        })
     }
 
     /// When the request lapses, by the relay's clock: 10 minutes after the

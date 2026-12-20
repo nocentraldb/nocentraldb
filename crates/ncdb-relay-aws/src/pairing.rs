@@ -7,7 +7,8 @@
 //!   from each id in hex to its until, and a `version` that every write of
 //!   it raises.
 //! - `p` and the 16-byte request id: a request or a wait, with `member`,
-//!   `posted_at`, `until`, `wait`, `sealed`, `state` and `answer`.
+//!   `posted_at`, `until`, `wait`, `sealed`, `state` and `answer`, and once
+//!   a device challenged the request, `positions` and `challenger`.
 //!
 //! Two more kinds of item find a pairing by what the relay knows of it,
 //! each under a partition key of its own length or sort key:
@@ -22,7 +23,10 @@
 //! on the condition that its version is the one read when it counted fewer
 //! than eight; the pairing; and its id. Closing one updates the pairing on
 //! the condition that it is open, and in the same transaction takes it out
-//! of the mailbox and deletes the member's item. A transaction a conflict
+//! of the mailbox and deletes the member's item; a challenged request
+//! closes only on the condition that its challenger closes it. A
+//! challenge updates the request on the condition that it is open and has
+//! none (`challenge.rs`). A transaction a conflict
 //! or a stale read cancelled goes again after it reads anew.
 //!
 //! Each of these items carries a `ttl` a second past its until, so
@@ -44,8 +48,10 @@ use crate::Aws;
 use crate::item::{self, ATTEMPTS, Item, b, failed, get_b, get_bool, get_id, get_n, n, ttl};
 use crate::schema::attr;
 
+mod challenge;
 mod sweep;
 
+pub use challenge::challenge_request;
 pub use sweep::{sweep, sweep_mailbox};
 
 /// The table's name in store errors.
@@ -114,6 +120,7 @@ fn pairing(item: &Item) -> Result<Pairing, StoreError> {
             .then(|| get_b(item, TABLE, attr::SEALED))
             .transpose()?,
         state,
+        challenge: challenge::of(item)?,
     })
 }
 
@@ -464,17 +471,29 @@ fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], Store
 }
 
 /// Closes the open `pairing` with `close`, on the condition that it is
-/// still open and has not lapsed: whether it closed it.
-async fn close(aws: &Aws, pairing: &Pairing, close: &Close, now: u64) -> Result<bool, StoreError> {
+/// still open, has not lapsed and no member other than `by` challenged it:
+/// whether it closed it.
+async fn close(
+    aws: &Aws,
+    pairing: &Pairing,
+    by: MemberId,
+    close: &Close,
+    now: u64,
+) -> Result<bool, StoreError> {
     let update = Update::builder()
         .table_name(&aws.names.pairing)
         .key(attr::IDENTITY, b(&pairing.identity))
         .key(attr::ITEM, b(&pairing_key(pairing.id)))
-        .condition_expression("#state = :open AND #until > :now")
+        .condition_expression(
+            "#state = :open AND #until > :now \
+             AND (attribute_not_exists(#challenger) OR #challenger = :by)",
+        )
         .expression_attribute_names("#state", attr::STATE)
         .expression_attribute_names("#until", attr::UNTIL)
+        .expression_attribute_names("#challenger", attr::CHALLENGER)
         .expression_attribute_values(":open", n(OPEN))
-        .expression_attribute_values(":now", n(now));
+        .expression_attribute_values(":now", n(now))
+        .expression_attribute_values(":by", b(&by.0));
     // A decline deletes the sealed request at once (RFC 0019, "How long a
     // request lives"); the item stays until it lapses, so that its poster
     // still learns it was declined.
@@ -513,12 +532,13 @@ pub async fn close_request(
     aws: &Aws,
     id: RequestId,
     identity: [u8; 32],
+    by: MemberId,
     how: Close,
     now: u64,
 ) -> Result<bool, StoreError> {
     match stored(aws, &identity, id).await? {
         Some(p) if !p.wait && p.state == PairingState::Open && p.until > now => {
-            close(aws, &p, &how, now).await
+            close(aws, &p, by, &how, now).await
         }
         _ => Ok(false),
     }
@@ -539,7 +559,7 @@ pub async fn answer_wait(
         Some(p)
             if p.wait && p.member == member && p.state == PairingState::Open && p.until > now =>
         {
-            Ok(close(aws, &p, &Close::Answer(sealed), now)
+            Ok(close(aws, &p, member, &Close::Answer(sealed), now)
                 .await?
                 .then_some(id))
         }

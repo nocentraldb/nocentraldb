@@ -4,7 +4,7 @@
 
 use ncdb_core::membership::{MemberKind, Role as CoreRole};
 
-use crate::db::{Db, Inner};
+use crate::db::Inner;
 use crate::error::{Error, ErrorCode};
 use crate::id::SpaceId;
 use crate::members::{Invitation, Role};
@@ -67,13 +67,12 @@ pub(crate) fn spaces_to_join(inner: &Inner) -> Result<Plan, Error> {
 /// certificate of the account that signed `certified`, of its kind, as
 /// [`missing`] counts a space as done; `AlreadyMember` when it is a
 /// member under another certificate.
-pub(crate) fn done(db: &Db, space: SpaceId, certified: &Invitation) -> Result<bool, Error> {
+pub(crate) fn done(inner: &Inner, space: SpaceId, certified: &Invitation) -> Result<bool, Error> {
     let certificate = certified
         .certificate()
         .expect("pairing certifies the member");
-    let inner = db.lock();
     let left = missing(
-        &inner,
+        inner,
         vec![(space, true)],
         &certified.key,
         certificate.account_key,

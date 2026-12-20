@@ -7,8 +7,10 @@
 //! "error": {"code": text, "message": text}}`.
 //!
 //! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
-//!   "until": ms, "fingerprint": text, "fingerprintWords": [text]}`, where
-//!   `request` is the handle of the next two calls.
+//!   "until": ms}`, where `request` is the handle of the next three calls.
+//! - `account.pairingChallenged` `{"request": n}`, later `{"positions": [n;
+//!   2], "words": [text; 2]}`, once a device of the account challenged the
+//!   request.
 //! - `account.waitForPairing` `{"identity": text}`, later `{"request": n,
 //!   "until": ms}`: the one-scan way's wait (NOC-733), with a handle of the
 //!   same kind as a request's.
@@ -20,20 +22,20 @@
 //!   text}`, on a device of the account, later `{"added": [{"space": id,
 //!   "notice": notice}], "askAdmins": [id]}`, as `account.acceptPairing`.
 //! - `account.followPairingRequests` `{}` answers the open requests, `[{"request":
-//!   id, "kind": "device" | "agent", "member": id, "fingerprint": text,
-//!   "fingerprintWords": [text], "postedAt": ms, "until": ms}]`, with the
+//!   id, "kind": "device" | "agent", "member": id, "postedAt": ms,
+//!   "until": ms}]`, with the
 //!   request id as 32 hexadecimal digits and the requesting member's id as
 //!   64 (NOC-983), and from then on the event
 //!   `{"event": "pairingRequests", "requests": [...]}` whenever they
 //!   change. The device follows the mailbox until
 //!   `account.unfollowPairingRequests` `{}`, which answers `null`, or the
 //!   database closes.
-//! - `account.acceptPairing` `{"request": id, "answers": [{"position": n,
-//!   "word": text}; 2]}`, later `{"added": [{"space": id, "notice":
-//!   notice}], "askAdmins": [id]}`; `account.declinePairing` `{"request":
-//!   id}`, later `null`.
-//!
-//! The TypeScript SDK picks the two positions it asks for.
+//! - `account.challengePairing` `{"request": id}`, later `{"positions": [n;
+//!   2]}`, the positions the core drew and sent.
+//! - `account.acceptPairing` `{"request": id, "answers": [text; 2]}`, the
+//!   words in the order the new device shows them, later `{"added":
+//!   [{"space": id, "notice": notice}], "askAdmins": [id]}`;
+//!   `account.declinePairing` `{"request": id}`, later `null`.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -45,15 +47,17 @@ use ncdb_core::cbor::{self, Value};
 
 use super::account::{identity, origin, space_ids, spaces_with_notices};
 use super::members::notice_of;
-use super::{Failed, entries, get, invalid, text, words};
+use super::{Failed, entries, get, invalid, text};
 use crate::db::Db;
 use crate::mailbox::{self, Following, IncomingPairing, PairingRequest, PairingWait};
 use crate::pairing::PairKind;
 use crate::sync::Watch;
 
 /// The calls of this module.
-pub(super) const CALLS: [&str; 9] = [
+pub(super) const CALLS: [&str; 11] = [
     "account.requestPairing",
+    "account.pairingChallenged",
+    "account.challengePairing",
     "account.waitForPairing",
     "account.pairThroughRelay",
     "account.pairingCompleted",
@@ -83,6 +87,18 @@ enum Held {
 }
 
 impl Held {
+    /// The positions and the words of a request's challenge; a wait has
+    /// none, and is answered `notAllowed`.
+    async fn challenged(&self) -> Result<crate::PairingChallenge, crate::Error> {
+        match self {
+            Held::Request(request) => request.challenged().await,
+            Held::Wait(_) => Err(crate::Error::new(
+                crate::ErrorCode::NotAllowed,
+                crate::texts::error::PAIRING_NOT_CHALLENGED,
+            )),
+        }
+    }
+
     async fn completed(&self) -> Result<Vec<crate::members::Notice>, crate::Error> {
         match self {
             Held::Request(request) => request.completed().await,
@@ -218,11 +234,6 @@ fn request_value(request: &IncomingPairing) -> Value {
         ("request", Value::Text(hex(&request.id()))),
         ("kind", Value::Text(kind.into())),
         ("member", Value::Text(request.member_id().to_string())),
-        (
-            "fingerprint",
-            Value::Text(request.fingerprint().to_string()),
-        ),
-        ("fingerprintWords", words(&request.fingerprint())),
         ("postedAt", millis(request.posted_at())),
         ("until", millis(request.until())),
     ])
@@ -255,28 +266,20 @@ fn handle(pairing: &Pairing, args: &Value) -> Result<Arc<Held>, Failed> {
     guard(&pairing.requests).get(n).cloned().ok_or_else(missing)
 }
 
-/// The two answers of `account.acceptPairing`, each at its position.
-fn answers(args: &Value) -> Result<[(usize, String); 2], Failed> {
+/// The two words of `account.acceptPairing`, in their order.
+fn answers(args: &Value) -> Result<[String; 2], Failed> {
     let wrong = || invalid(crate::texts::bridge::PAIRING_ANSWERS);
-    let given = match get(args, "answers") {
-        Some(Value::Array(given)) if given.len() == 2 => given,
-        _ => return Err(wrong()),
-    };
-    let one = |answer: &Value| -> Result<(usize, String), Failed> {
-        let position = match get(answer, "position") {
-            Some(Value::Unsigned(n)) if (1..=32).contains(n) => *n as usize,
-            _ => return Err(wrong()),
-        };
-        match get(answer, "word") {
-            Some(Value::Text(word)) => Ok((position, word.clone())),
+    match get(args, "answers") {
+        Some(Value::Array(given)) => match given.as_slice() {
+            [Value::Text(first), Value::Text(second)] => Ok([first.clone(), second.clone()]),
             _ => Err(wrong()),
-        }
-    };
-    let answers = [one(&given[0])?, one(&given[1])?];
-    if answers[0].0 == answers[1].0 {
-        return Err(wrong());
+        },
+        _ => Err(wrong()),
     }
-    Ok(answers)
+}
+
+fn positions(positions: [usize; 2]) -> Value {
+    Value::Array(positions.map(|p| Value::Unsigned(p as u64)).to_vec())
 }
 
 /// Answers one call of [`CALLS`].
@@ -288,14 +291,11 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let requests = pairing.requests.clone();
             Ok(pairing.start(move |n| async move {
                 let request = db.account().request_pairing(&identity).await?;
-                let fingerprint = request.fingerprint();
                 let until = request.until().as_millis().max(0) as u64;
                 guard(&requests).insert(n, Arc::new(Held::Request(request)));
                 Ok(entries([
                     ("request", Value::Unsigned(n)),
                     ("until", Value::Unsigned(until)),
-                    ("fingerprint", Value::Text(fingerprint.to_string())),
-                    ("fingerprintWords", words(&fingerprint)),
                 ]))
             }))
         }
@@ -321,6 +321,25 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
                     ("added", spaces_with_notices(paired.added)),
                     ("askAdmins", space_ids(&paired.ask_admins)),
                 ]))
+            }))
+        }
+        "account.pairingChallenged" => {
+            let request = handle(pairing, args)?;
+            Ok(pairing.start(move |_| async move {
+                let challenge = request.challenged().await?;
+                let words = challenge.words().map(|word| Value::Text(word.into()));
+                Ok(entries([
+                    ("positions", positions(challenge.positions())),
+                    ("words", Value::Array(words.to_vec())),
+                ]))
+            }))
+        }
+        "account.challengePairing" => {
+            let id = request_id(args)?;
+            Ok(pairing.start(move |_| async move {
+                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let drawn = request.challenge().await?;
+                Ok(entries([("positions", positions(drawn))]))
             }))
         }
         "account.pairingCompleted" => {
@@ -360,14 +379,9 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let id = request_id(args)?;
             let answers = answers(args)?;
             Ok(pairing.start(move |_| async move {
-                let positions = [answers[0].0, answers[1].0];
-                let request =
-                    IncomingPairing::find(&db.inner, id, positions).ok_or_else(expired)?;
+                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
                 let paired = request
-                    .accept_at([
-                        (answers[0].0, answers[0].1.as_str()),
-                        (answers[1].0, answers[1].1.as_str()),
-                    ])
+                    .accept([answers[0].as_str(), answers[1].as_str()])
                     .await?;
                 Ok(entries([
                     ("added", spaces_with_notices(paired.added)),
@@ -378,7 +392,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         _ => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id, [1, 2]).ok_or_else(expired)?;
+                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
                 request.decline().await?;
                 Ok(Value::Null)
             }))

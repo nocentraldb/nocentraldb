@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingChallengedAlready",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "the request has its two positions already, and they stay as they are",
+  "when": "IncomingPairing::challenge (request.challenge) for a request this device or another device of the account challenged before."
+}

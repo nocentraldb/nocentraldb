@@ -125,6 +125,14 @@ async fn without_a_scan_the_request_reaches_every_follower_and_closes_for_all() 
     assert_eq!(kind(&replayed), "pairing-request");
     assert_eq!(bytes(field(&replayed, 3)), id);
 
+    // An answer needs the phone's challenge, which closes the request for
+    // the laptop.
+    assert_ok(
+        &ask_past(&mut phone, &challenge(5, &id, [3, 17]), &id).await,
+        5,
+    );
+    assert_eq!(kind(&new.recv().await), "pairing-challenge");
+    assert_closed(&recv_past(&mut laptop, &id).await, &id, "challenged");
     assert_ok(
         &ask_past(&mut phone, &answer(2, &id, Some(9)), &id).await,
         2,

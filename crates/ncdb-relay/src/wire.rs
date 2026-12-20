@@ -14,8 +14,8 @@ pub use file::{
     FileRequest, Part, file_commit, file_copy, file_fetch, file_upload_parts, file_upload_stored,
 };
 pub use pairing::{
-    Closed, PairingRequest, mailbox, pairing_answer, pairing_closed, pairing_posted,
-    pairing_request,
+    Closed, PairingRequest, mailbox, pairing_answer, pairing_challenge, pairing_closed,
+    pairing_posted, pairing_request,
 };
 
 use crate::store::{Entry, Epoch, PersonKeyId, PersonKeyRecord, Position};

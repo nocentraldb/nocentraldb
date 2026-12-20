@@ -149,16 +149,19 @@ fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
     let (mut on_laptop, mut on_phone) = (Vec::new(), Vec::new());
     let request = posted(&mut phone, &identity, &mut on_phone);
     assert!(matches!(field(&request, "until"), Some(Value::Unsigned(_))));
+    assert_eq!(field(&request, "fingerprint"), None, "no fingerprint");
+    assert_eq!(field(&request, "fingerprintWords"), None);
     let invitation = ok(&mut phone, "invitation", map(&[]));
-    assert_eq!(
-        field(&request, "fingerprint"),
-        field(&invitation, "fingerprint")
-    );
-    let phone_words = words(&request);
+    let handle = field(&request, "request").unwrap().clone();
     let completed = ok(
         &mut phone,
         "account.pairingCompleted",
-        map(&[("request", field(&request, "request").unwrap().clone())]),
+        map(&[("request", handle.clone())]),
+    );
+    let challenged = ok(
+        &mut phone,
+        "account.pairingChallenged",
+        map(&[("request", handle)]),
     );
 
     let shown = listed(&laptop, 1, &mut on_laptop);
@@ -168,24 +171,43 @@ fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
         field(&invitation, "member"),
         "the phone's own member id"
     );
-    assert_eq!(words(&shown[0]), phone_words);
+    assert_eq!(field(&shown[0], "fingerprint"), None, "no fingerprint");
+    assert_eq!(field(&shown[0], "fingerprintWords"), None);
     assert!(matches!(
         field(&shown[0], "postedAt"),
         Some(Value::Unsigned(_))
     ));
     let id = field(&shown[0], "request").unwrap().clone();
-    let answers = |first: &str, second: &str| {
-        Value::Array(vec![
-            map(&[("position", Value::Unsigned(3)), ("word", text(first))]),
-            map(&[("position", Value::Unsigned(17)), ("word", text(second))]),
-        ])
+    let drawn = ok(
+        &mut laptop,
+        "account.challengePairing",
+        map(&[("request", id.clone())]),
+    );
+    let drawn = later(&laptop, &drawn, &mut on_laptop).unwrap();
+    let challenged = later(&phone, &challenged, &mut on_phone).unwrap();
+    assert_eq!(field(&challenged, "positions"), field(&drawn, "positions"));
+    let all = words(&invitation);
+    let Some(Value::Array(positions)) = field(&drawn, "positions") else {
+        panic!("positions");
     };
+    let shown_words: Vec<String> = positions
+        .iter()
+        .map(|p| match p {
+            Value::Unsigned(p) => all[*p as usize - 1].clone(),
+            _ => panic!("a position"),
+        })
+        .collect();
+    assert_eq!(
+        field(&challenged, "words"),
+        Some(&Value::Array(shown_words.iter().map(|w| text(w)).collect()))
+    );
+    let answers = |first: &str, second: &str| Value::Array(vec![text(first), text(second)]);
     let wrong = ok(
         &mut laptop,
         "account.acceptPairing",
         map(&[
             ("request", id.clone()),
-            ("answers", answers("wrong", &phone_words[16])),
+            ("answers", answers("wrong", &shown_words[1])),
         ]),
     );
     assert_eq!(
@@ -199,7 +221,7 @@ fn a_phone_pairs_through_the_bridge_once_two_of_its_words_are_typed() {
             ("request", id),
             (
                 "answers",
-                answers(&phone_words[2].to_uppercase(), &phone_words[16]),
+                answers(&shown_words[0].to_uppercase(), &shown_words[1]),
             ),
         ]),
     );

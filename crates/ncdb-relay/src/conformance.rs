@@ -34,12 +34,14 @@ use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 
 mod admission;
+mod challenge;
 pub mod files;
 mod guest;
 mod large;
 pub mod pairing;
 mod statement;
 pub use admission::*;
+pub use challenge::*;
 pub use files::*;
 pub use guest::*;
 pub use large::*;

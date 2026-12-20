@@ -66,6 +66,10 @@ export const notAComputedField = (collection: unknown, key: unknown): string =>
 export const notAnInlineFile = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes an inline file: an object of bytes, a Uint8Array, and name and type, each a text that may be left out`;
 
+/** `fingerprintPositionOutside` (invalidValue): nc.fingerprintWordList with a position that is not a whole number from 1 to 32. */
+export const fingerprintPositionOutside = (position: unknown): string =>
+  `position ${position} is not one of the fingerprint's 32 words, counted from 1`;
+
 /** `notATimestamp` (invalidValue): A write of an nc.timestamp() field given anything but such a Date, a string or a number included. */
 export const notATimestamp = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a valid Date from the year 1 to 9999`;
