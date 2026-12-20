@@ -111,6 +111,26 @@ pub(crate) struct Inner {
     /// `<database file>-files` natively, in memory for a database in
     /// memory; `None` in a browser, until its store is built (NOC-853).
     pub(crate) files: Option<crate::stored_file::Store>,
+    /// The stored files `space.files().add` sealed on this open that no
+    /// write set yet: they are deleted when the database closes (RFC 0022,
+    /// "Writing").
+    pub(crate) unset_files: BTreeSet<(CoreSpaceId, ncdb_core::sealed_file::FileId)>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let Inner {
+            files,
+            view,
+            unset_files,
+            ..
+        } = self;
+        let Some(files) = files else { return };
+        for (space, id) in std::mem::take(unset_files) {
+            // A file a failure leaves behind holds only ciphertext.
+            let _ = files.remove(view, space, id);
+        }
+    }
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -577,6 +597,7 @@ impl Db {
             agent: Default::default(),
             held,
             files,
+            unset_files: BTreeSet::new(),
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

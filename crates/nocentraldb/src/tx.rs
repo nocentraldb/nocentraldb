@@ -216,6 +216,21 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
+    /// The stored files the transaction sets (RFC 0022, "Writing").
+    pub(crate) fn stored_files(&self) -> Vec<ncdb_core::sealed_file::FileId> {
+        self.records
+            .iter()
+            .flat_map(|record| match record {
+                Record::Create(_, _, values, _) | Record::Update(_, _, values) => values.as_slice(),
+                _ => &[],
+            })
+            .filter_map(|(_, value)| match &value.0 {
+                Repr::StoredFile(file) => Some(file.file_id()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Whether the transaction records an agent's anchored edit of a
     /// rich-text field (RFC 0013, "An agent: anchored edits").
     #[cfg(ncdb_rich_text)]

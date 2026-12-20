@@ -83,6 +83,11 @@ impl File {
         }
     }
 
+    /// The file id.
+    pub(crate) fn file_id(&self) -> FileId {
+        self.file_id
+    }
+
     /// The file's reference, as a set carries it (RFC 0022, "How a field
     /// refers to a stored file").
     pub(crate) fn reference(&self) -> FileReference {
@@ -264,7 +269,7 @@ impl SpaceFiles<'_> {
     /// relay. The file must be `meta.size` bytes long: more or fewer is
     /// `InvalidValue`, and nothing is kept. A file above 1 GiB is
     /// `FileTooLarge` before a byte is read. A file that no write sets
-    /// stays in the store until it is set or the store drops it.
+    /// is deleted when the database closes.
     pub async fn add(&self, mut reader: impl Read, meta: FileMeta) -> Result<File, Error> {
         if meta.size > LARGEST {
             return Err(Error::new(
@@ -300,6 +305,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
+        inner.unset_files.insert((space, id));
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());

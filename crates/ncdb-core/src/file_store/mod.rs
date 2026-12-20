@@ -378,6 +378,20 @@ impl<S: Storage> FileStore<S> {
         Ok(())
     }
 
+    /// Removes the stored file `id` of `space` from the store, and then its
+    /// row from `view`: a store that opens drops a row whose file is gone,
+    /// so no failure between the two leaves a file without its row.
+    pub fn remove(
+        &mut self,
+        view: &mut View,
+        space: SpaceId,
+        id: FileId,
+    ) -> Result<(), StoreError> {
+        self.storage.remove(&layout::file(space, id))?;
+        view.forget_stored_file(space, id)?;
+        Ok(())
+    }
+
     /// The SHA-256 of each part of 8 MiB of the sealed file, in order, as
     /// the relay's presigned URLs fix them (RFC 0022, "At the relay").
     pub fn part_hashes(&self, space: SpaceId, id: FileId) -> Result<Vec<[u8; 32]>, StoreError> {

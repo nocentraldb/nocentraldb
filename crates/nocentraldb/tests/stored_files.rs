@@ -195,7 +195,10 @@ fn info_gives_the_size_whether_it_is_local_and_when_it_was_last_opened() {
 
     read_all(&space, &file);
     let opened = now(space.files().info(&file)).unwrap().last_opened;
-    assert!(opened.is_some(), "reading the file notes when it was opened");
+    assert!(
+        opened.is_some(),
+        "reading the file notes when it was opened"
+    );
 }
 
 #[test]
@@ -278,8 +281,16 @@ fn a_file_no_write_sets_is_deleted_when_the_database_closes() {
     let (space_id, unset, task) = {
         let db = now(Db::open(options())).unwrap();
         let space = now(db.spaces().create()).unwrap();
-        let unset = add(&space, &bytes(3_000), FileMeta::new(3_000).name("draft.jpg"));
-        let set = add(&space, &bytes(4_000), FileMeta::new(4_000).name("final.jpg"));
+        let unset = add(
+            &space,
+            &bytes(3_000),
+            FileMeta::new(3_000).name("draft.jpg"),
+        );
+        let set = add(
+            &space,
+            &bytes(4_000),
+            FileMeta::new(4_000).name("final.jpg"),
+        );
         let task = now(space.create("tasks", [("original", Value::from(set))]))
             .unwrap()
             .ids[0];

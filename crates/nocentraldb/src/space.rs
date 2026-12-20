@@ -377,8 +377,25 @@ pub(crate) fn write_change(
     write_made(inner, space, tx, writer, allowed)
 }
 
-/// [`write_change`] once its values are made.
+/// [`write_change`] once its values are made. A write that goes through
+/// keeps the stored files it sets past the database's close.
 fn write_made(
+    inner: &mut Inner,
+    space: CoreSpaceId,
+    tx: Transaction<'_>,
+    writer: WriterModel,
+    allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+) -> Result<Written, Error> {
+    let files = tx.stored_files();
+    let written = write_values(inner, space, tx, writer, allowed)?;
+    for id in files {
+        inner.unset_files.remove(&(space, id));
+    }
+    Ok(written)
+}
+
+/// [`write_made`] without the stored files.
+fn write_values(
     inner: &mut Inner,
     space: CoreSpaceId,
     tx: Transaction<'_>,
