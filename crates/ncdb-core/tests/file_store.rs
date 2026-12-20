@@ -353,7 +353,13 @@ fn a_file_added_is_recorded_unset_and_one_downloaded_is_not() {
     let mut download = store.download(SPACE, &reference).unwrap();
     download.push(&mut store, &sealed.bytes).unwrap();
     download.finish(&mut store, &mut view).unwrap();
-    assert!(!view.stored_file(SPACE, reference.id).unwrap().unwrap().unset);
+    assert!(
+        !view
+            .stored_file(SPACE, reference.id)
+            .unwrap()
+            .unwrap()
+            .unset
+    );
 }
 
 #[test]
