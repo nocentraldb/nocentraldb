@@ -52,3 +52,16 @@ async fn an_upload_that_goes_through_later_clears_upload_failed() {
     assert_eq!(relay.puts(), 2);
     assert_eq!(relay.connections(), 1, "the member reconnected");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_after_a_refused_upload_doubles_though_stored_files_go_up_before_each_push() {
+    let relay = FakeRelay::start(Trouble::RefuseUploads(usize::MAX)).await;
+    let db = open(ME, &relay.url()).await;
+    write_large(&db).await;
+    eventually("S3 refused the upload", || relay.puts() >= 1).await;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    // 100 ms, 200 ms, 400 ms, 800 ms, 1.6 s: five tries in 3 s, not one
+    // every 100 ms.
+    let puts = relay.puts();
+    assert!(puts <= 8, "{puts} tries in 3 s: the wait does not double");
+}
