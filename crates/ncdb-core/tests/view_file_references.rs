@@ -183,7 +183,7 @@ fn a_clear_a_new_value_and_a_deletion_leave_the_reference_no_longer_live_and_a_r
 
     // A new value: the old file is no longer referred to, but keeps its
     // writer.
-    let replaced = change(1, 1, vec![set(T, reference(FileId([4; 32])))]);
+    let replaced = change(FOUNDER, 4, vec![set(T, reference(FileId([4; 32])))]);
     view.receive(&replaced, &mut control).unwrap();
     assert_eq!(
         referenced(&view),
@@ -193,15 +193,15 @@ fn a_clear_a_new_value_and_a_deletion_leave_the_reference_no_longer_live_and_a_r
         view.file_author(SPACE, FILE).unwrap(),
         Some(member(FOUNDER))
     );
-    let cleared = change(FOUNDER, 4, vec![set(T, Value::Null)]);
+    let cleared = change(FOUNDER, 5, vec![set(T, Value::Null)]);
     view.receive(&cleared, &mut control).unwrap();
     assert_eq!(
         view.file_author(SPACE, FileId([4; 32])).unwrap(),
-        Some(member(1))
+        Some(member(FOUNDER))
     );
     let deleted = change(
         FOUNDER,
-        5,
+        6,
         vec![field_op::delete(U, TASK, &write(Value::Bool(true)))],
     );
     view.receive(&deleted, &mut control).unwrap();
@@ -214,7 +214,7 @@ fn a_clear_a_new_value_and_a_deletion_leave_the_reference_no_longer_live_and_a_r
     // A restore makes the reference live again.
     let restored = change(
         FOUNDER,
-        6,
+        7,
         vec![field_op::delete(U, TASK, &write(Value::Bool(false)))],
     );
     view.receive(&restored, &mut control).unwrap();

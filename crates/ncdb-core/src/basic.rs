@@ -395,6 +395,11 @@ impl State {
         self.writes.entry(op.id).or_insert_with(|| op.clone());
     }
 
+    /// Every write received, live or replaced, in operation id order.
+    pub fn writes(&self) -> impl Iterator<Item = &Write> {
+        self.writes.values()
+    }
+
     /// The canonical CBOR (RFC 0002's profile) of every write received, in
     /// operation id order: `[[id, author, stamp, value, [replaced id…]]…]`,
     /// with an id as `[change id, position]`. The bytes of the local view,

@@ -1,15 +1,21 @@
 //! The stored files the objects refer to (RFC 0006, "Where the view
 //! lives"; pm, 2026-12-21, NOC-853).
 //!
-//! The table `file_references` holds one row for each field of a live
-//! object whose winning value is a stored file's reference: `space_id`,
+//! The table `file_references` holds one row for each field of an object
+//! and each stored file a write of that field referred to: `space_id`,
 //! `collection`, `object_id`, `field`, `file_id`, `author`, the member
-//! whose change wrote the winning value, and `folded`, the local position
-//! of that change in `log`, the order in which this device folded it. A
-//! personal field counts with the value this member reads, opened with its
-//! person key; one whose key the view does not hold has no row. A clear,
-//! a value that is no reference, and the object's deletion or move remove
-//! the row; a restore adds it again, as the fold does.
+//! whose write of the file arrived first in this device's log, `folded`,
+//! that write's change's local position in `log`, the order in which its
+//! changes arrived on this device, and `live`, 1 while the field's winning
+//! value refers to the file in a live object. A personal field counts with
+//! the values this member reads, opened with their person keys; a value
+//! whose key the view does not hold gives no row. A new value, a clear,
+//! the object's deletion and its move leave the row with `live` 0, so a
+//! file keeps its writer; a restore makes it live again, as the fold does.
+//! The merge state keeps every write, live or replaced, so the rows are a
+//! function of the log, with one exception: the old space keeps no state
+//! of a moved object's fields (RFC 0016), so its rows there, no longer
+//! live, stay until the table is filled anew, which leaves them out.
 //!
 //! Derive keeps it: after each change, for the objects the change touched;
 //! after a refold, a rebuild or a migration, for every object; and when
@@ -27,16 +33,18 @@
 //! refolded by another model, or missing, as in a view from before the
 //! table, fills the table anew.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::derive::Cached;
 use super::fold::{NO_KEYS, PersonKeys};
 use super::model::{Field, Model};
 use super::schema::{hex, meta, states_in};
 use super::state::{self, ObjectState};
 use super::{Error, View};
 use crate::basic::{BasicValue, Kind};
+use crate::cbor::Value;
 use crate::field::FieldType;
 use crate::file_reference::FileReference;
 use crate::ids::{MemberId, ObjectId, SpaceId};
@@ -100,8 +108,9 @@ pub(super) fn refresh(
     touched: &BTreeSet<(String, ObjectId)>,
     keys: &PersonKeys,
 ) -> Result<(), Error> {
+    let cached = Cached::new(conn);
     for (collection, object) in touched {
-        refresh_object(conn, model, keys, space, collection, *object)?;
+        refresh_object(&cached, model, keys, space, collection, *object)?;
     }
     Ok(())
 }
@@ -110,9 +119,10 @@ pub(super) fn refresh(
 /// records how far it was kept.
 pub(super) fn fill_all(conn: &Connection, model: &Model) -> Result<(), Error> {
     conn.execute("DELETE FROM file_references", [])?;
+    let cached = Cached::new(conn);
     for collection in model.collections.keys() {
         for (space, object) in objects_with(conn, model, collection, None)? {
-            refresh_object(conn, model, &NO_KEYS, space, collection, object)?;
+            refresh_object(&cached, model, &NO_KEYS, space, collection, object)?;
         }
     }
     mark(conn)?;
@@ -139,8 +149,9 @@ pub(super) fn fill_personal(
         if !personal {
             continue;
         }
+        let cached = Cached::new(conn);
         for (space, object) in objects_with(conn, model, collection, Some(space))? {
-            refresh_object(conn, model, keys, space, collection, object)?;
+            refresh_object(&cached, model, keys, space, collection, object)?;
         }
     }
     Ok(())
@@ -201,114 +212,134 @@ fn objects_with(
     Ok(objects)
 }
 
+/// The stored file `value` refers to: opened with its person key for a
+/// personal field, as this member reads it.
+fn file_of(value: &Value, personal: Option<&PersonKeys>, place: Place<'_>) -> Option<FileId> {
+    let Some(keys) = personal else {
+        return FileReference::from_value(value).ok().map(|r| r.id);
+    };
+    let sealed = Sealed::from_value(value)?;
+    let key = keys.get(&sealed.person_key)?;
+    let place = Place {
+        person_key: sealed.person_key,
+        ..place
+    };
+    let opened = personal::open(key, &place, &sealed.bytes).ok()?;
+    FileReference::from_value(&opened).ok().map(|r| r.id)
+}
+
 /// Keeps the rows of `object` of `collection` in `space`.
 fn refresh_object(
-    conn: &Connection,
+    conn: &Cached<'_>,
     model: &Model,
     keys: &PersonKeys,
     space: SpaceId,
     collection: &str,
     object: ObjectId,
 ) -> Result<(), Error> {
-    conn.execute(
-        "DELETE FROM file_references WHERE space_id = ?1 AND object_id = ?2",
-        params![space.0, object.0],
-    )?;
     let fields = stored_fields(model, collection);
     if fields.is_empty() {
         return Ok(());
     }
     let known: Option<Vec<u8>> = conn
-        .query_row(
-            "SELECT state FROM objects WHERE space_id = ?1 AND object_id = ?2",
-            params![space.0, object.0],
-            |row| row.get(0),
-        )
+        .prepare("SELECT state FROM objects WHERE space_id = ?1 AND object_id = ?2")?
+        .query_row(params![space.0, object.0], |row| row.get(0))
         .optional()?;
     let state_of = match known {
         Some(bytes) => ObjectState::read(&bytes)?.object(),
         None => Object::default(),
     };
-    if state_of.is_deleted() || state_of.moved_to().is_some() {
+    if state_of.moved_to().is_some() {
+        // The old space keeps no state of a moved object's fields (RFC
+        // 0016): its rows stay, no longer live, until a refill.
+        conn.prepare(
+            "UPDATE file_references SET live = 0
+             WHERE space_id = ?1 AND collection = ?2 AND object_id = ?3",
+        )?
+        .execute(params![space.0, collection, object.0])?;
         return Ok(());
     }
+    conn.prepare(
+        "DELETE FROM file_references
+         WHERE space_id = ?1 AND collection = ?2 AND object_id = ?3",
+    )?
+    .execute(params![space.0, collection, object.0])?;
+    let live = !state_of.is_deleted();
+    let states = format!(
+        "SELECT state FROM {} WHERE space_id = ?1 AND object_id = ?2 AND field = ?3",
+        states_in("", collection)
+    );
     for (name, field_type) in fields {
         let bytes: Option<Vec<u8>> = conn
-            .query_row(
-                &format!(
-                    "SELECT state FROM {} WHERE space_id = ?1 AND object_id = ?2 AND field = ?3",
-                    states_in("", collection)
-                ),
-                params![space.0, object.0, name],
-                |row| row.get(0),
-            )
+            .prepare(&states)?
+            .query_row(params![space.0, object.0, name], |row| row.get(0))
             .optional()?;
         let Some(bytes) = bytes else { continue };
-        let Some(winner) = field_type.read(&state::basic(&bytes)?).value else {
-            continue;
+        let state = state::basic(&bytes)?;
+        let personal = model.person(collection, name).is_some();
+        // The field's place; the sealed value names its person key.
+        let file = |value: &Value| {
+            let place = Place {
+                space,
+                object,
+                person_key: [0; 16],
+                collection,
+                field: name,
+            };
+            file_of(value, personal.then_some(keys), place)
         };
-        let value = match model.person(collection, name) {
-            // The value this member reads: opened with its person key.
-            Some(_) => {
-                let Some(sealed) = Sealed::from_value(&winner.value) else {
-                    continue;
-                };
-                let Some(key) = keys.get(&sealed.person_key) else {
-                    continue;
-                };
-                let place = Place {
-                    space,
-                    object,
-                    person_key: sealed.person_key,
-                    collection,
-                    field: name,
-                };
-                match personal::open(key, &place, &sealed.bytes) {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                }
+        let winning = field_type
+            .read(&state)
+            .value
+            .filter(|winner| winner.known || personal)
+            .and_then(|winner| file(&winner.value));
+        // Of each file, the write that arrived first.
+        let mut first: BTreeMap<FileId, (i64, MemberId)> = BTreeMap::new();
+        for write in state.writes() {
+            let Some(id) = file(&write.value) else {
+                continue;
+            };
+            let folded: i64 = conn
+                .prepare("SELECT local_position FROM log WHERE space_id = ?1 AND change_id = ?2")?
+                .query_row(params![space.0, write.id.change.0], |row| row.get(0))
+                .optional()?
+                .unwrap_or(i64::MAX);
+            let earlier = first.get(&id).is_none_or(|(at, _)| folded < *at);
+            if earlier {
+                first.insert(id, (folded, write.author));
             }
-            None if winner.known => winner.value.clone(),
-            None => continue,
-        };
-        let Ok(reference) = FileReference::from_value(&value) else {
-            continue;
-        };
-        let folded: Option<i64> = conn
-            .query_row(
-                "SELECT local_position FROM log WHERE space_id = ?1 AND change_id = ?2",
-                params![space.0, winner.id.change.0],
-                |row| row.get(0),
-            )
-            .optional()?;
-        conn.execute(
-            "INSERT INTO file_references
-             (space_id, collection, object_id, field, file_id, author, folded)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+        }
+        for (id, (folded, author)) in first {
+            conn.prepare(
+                "INSERT INTO file_references
+                 (space_id, collection, object_id, field, file_id, author, folded, live)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?
+            .execute(params![
                 space.0,
                 collection,
                 object.0,
                 name,
-                reference.id.0,
-                winner.author.0,
-                folded.unwrap_or(i64::MAX)
-            ],
-        )?;
+                id.0,
+                author.0,
+                folded,
+                live && winning == Some(id)
+            ])?;
+        }
     }
     Ok(())
 }
 
 impl View {
-    /// The member whose reference to the file `id` of `space` this device
-    /// folded first, among the live references: the member who wrote the
-    /// file into the space, unless that reference went.
+    /// The member who wrote the file `id` into `space`: of the references
+    /// to it, live ones first, the one that arrived first in this device's
+    /// log. `None` for a file no write in the view referred to.
     pub fn file_author(&self, space: SpaceId, id: FileId) -> Result<Option<MemberId>, Error> {
         let author: Option<Vec<u8>> = self
             .conn
             .query_row(
                 "SELECT author FROM file_references WHERE space_id = ?1 AND file_id = ?2
-                 ORDER BY folded, object_id, field LIMIT 1",
+                 ORDER BY live DESC, folded, collection, object_id, field LIMIT 1",
                 params![space.0, id.0],
                 |row| row.get(0),
             )
@@ -321,14 +352,27 @@ impl View {
     /// Every live reference to a stored file this device does not hold, in
     /// the order of space, collection, object and field.
     pub fn referenced_files_not_held(&self) -> Result<Vec<ReferencedFile>, Error> {
+        self.referenced_not_held(None)
+    }
+
+    /// [`View::referenced_files_not_held`] in `space` alone.
+    pub fn referenced_files_not_held_in(
+        &self,
+        space: SpaceId,
+    ) -> Result<Vec<ReferencedFile>, Error> {
+        self.referenced_not_held(Some(space))
+    }
+
+    fn referenced_not_held(&self, space: Option<SpaceId>) -> Result<Vec<ReferencedFile>, Error> {
         let mut select = self.conn.prepare(
             "SELECT r.space_id, r.collection, r.object_id, r.field, r.file_id
              FROM file_references r
-             WHERE NOT EXISTS (SELECT 1 FROM stored_files s
-                               WHERE s.space_id = r.space_id AND s.file_id = r.file_id)
+             WHERE r.live = 1 AND (?1 IS NULL OR r.space_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM stored_files s
+                             WHERE s.space_id = r.space_id AND s.file_id = r.file_id)
              ORDER BY r.space_id, r.collection, r.object_id, r.field",
         )?;
-        let rows = select.query_map([], |row| {
+        let rows = select.query_map(params![space.map(|space| space.0)], |row| {
             Ok((
                 row.get::<_, Vec<u8>>(0)?,
                 row.get::<_, String>(1)?,
