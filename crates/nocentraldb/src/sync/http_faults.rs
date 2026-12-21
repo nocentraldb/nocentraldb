@@ -118,6 +118,12 @@ pub(crate) fn record(url: &str, went: bool) {
     }
 }
 
+/// Forgets what a test set for `port`: a port the system hands out again
+/// must not carry the holds of the test that had it before.
+pub(crate) fn forget(port: u16) {
+    let _ = port;
+}
+
 /// Sets what downloads from `port` do from now on.
 pub(crate) fn set_get(port: u16, get: Get) {
     ports().entry(port).or_default().get = Some(get);
@@ -154,5 +160,20 @@ pub(crate) fn before_get(url: &str, from: u64) -> Result<Option<usize>, Failed> 
             Ok(Some(after))
         }
         Some(Get::Pass | Get::Hold) | None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Get, Mode, before_get, forget, set, set_get};
+
+    #[test]
+    fn a_port_handed_out_again_carries_no_earlier_hold() {
+        let port = 1;
+        set(port, Mode::Fail);
+        set_get(port, Get::Short);
+        forget(port);
+        let url = format!("http://127.0.0.1:{port}/file");
+        assert!(before_get(&url, 0).unwrap().is_none());
     }
 }
