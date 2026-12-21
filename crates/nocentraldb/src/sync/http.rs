@@ -79,7 +79,14 @@ pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
 /// 0007, "How stored files go to S3").
 pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
-    put_with(url, part, Some(checksum)).await
+    #[cfg(test)]
+    if let Some(failed) = super::http_faults::before(url).await {
+        return failed;
+    }
+    let went = put_with(url, part, Some(checksum)).await;
+    #[cfg(test)]
+    super::http_faults::record(url, went.is_ok());
+    went
 }
 
 async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {

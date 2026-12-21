@@ -47,6 +47,9 @@ mod http;
 #[cfg(target_arch = "wasm32")]
 #[path = "http_browser.rs"]
 mod http;
+// A test's hold on the parts of stored files the SDK puts (NOC-853).
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod http_faults;
 mod large;
 mod look_again;
 mod merge;
