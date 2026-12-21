@@ -400,3 +400,28 @@ fn a_store_that_joins_another_cleans_nothing_and_shares_its_downloads() {
     drop(running);
     assert!(second.download(SPACE, &reference).is_ok());
 }
+
+#[test]
+fn a_part_another_process_wrote_to_as_well_is_never_named_the_file() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let (_, sealed, reference) = sealed(2 * CHUNK + 9);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes).unwrap();
+    // Another process appended to the same `.part` meanwhile.
+    use ncdb_core::file_store::Storage as _;
+    store
+        .storage_mut()
+        .append(&layout::part(SPACE, reference.id), b"more")
+        .unwrap();
+
+    let refused = download.finish(&mut store, &mut view).unwrap_err();
+    assert!(
+        matches!(refused, StoreError::Damaged(Damaged::Size)),
+        "{refused:?}"
+    );
+    assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Absent);
+    assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
+}
