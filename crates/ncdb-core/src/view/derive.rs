@@ -31,13 +31,13 @@ use crate::reference::{self, MAX_TRACES, Status, Target};
 /// The statements of one pass of Derive, each prepared once: a change
 /// that names a target many rows name, or a fill of every row, runs the
 /// same few statements many times.
-struct Cached<'c> {
+pub(super) struct Cached<'c> {
     conn: &'c Connection,
     statements: RefCell<BTreeMap<String, Statement<'c>>>,
 }
 
 impl<'c> Cached<'c> {
-    fn new(conn: &'c Connection) -> Cached<'c> {
+    pub(super) fn new(conn: &'c Connection) -> Cached<'c> {
         Cached {
             conn,
             statements: RefCell::new(BTreeMap::new()),
@@ -46,7 +46,7 @@ impl<'c> Cached<'c> {
 
     /// The statement of `sql`, prepared on its first use. It is held only
     /// while one call runs it.
-    fn prepare(&self, sql: &str) -> Result<RefMut<'_, Statement<'c>>, Error> {
+    pub(super) fn prepare(&self, sql: &str) -> Result<RefMut<'_, Statement<'c>>, Error> {
         let mut statements = self.statements.borrow_mut();
         if !statements.contains_key(sql) {
             let statement = self.conn.prepare(sql)?;
