@@ -56,6 +56,11 @@ pub(crate) type Store = FileStore<AnyStorage>;
 #[derive(Default)]
 pub(crate) struct Added {
     files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    /// The files whose bytes did not open, with the member whose change
+    /// carried each, for a database in memory; a database on disk keeps
+    /// them with its registration, for every handle of this process.
+    damaged:
+        std::collections::BTreeMap<(ncdb_core::ids::SpaceId, FileId), ncdb_core::ids::MemberId>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     at: Option<std::path::PathBuf>,
 }
@@ -73,6 +78,48 @@ impl Added {
         }
         self.files.insert((space, id));
     }
+
+    /// The database file whose store this is, for a database on disk.
+    pub(crate) fn database(&self) -> Option<std::path::PathBuf> {
+        self.at.clone()
+    }
+
+    /// The member whose change carried the file `key`, when its bytes did
+    /// not open in this process.
+    pub(crate) fn damaged_author(
+        &self,
+        key: (ncdb_core::ids::SpaceId, FileId),
+    ) -> Option<ncdb_core::ids::MemberId> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = &self.at {
+            let open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(registered) = open.get(at) {
+                return registered.damaged.get(&key).copied();
+            }
+        }
+        self.damaged.get(&key).copied()
+    }
+
+    /// Runs `f` on the files of this process that did not open: those of
+    /// the registration, or this handle's for a database in memory.
+    pub(crate) fn damaged<R>(
+        &mut self,
+        f: impl FnOnce(
+            &mut std::collections::BTreeMap<
+                (ncdb_core::ids::SpaceId, FileId),
+                ncdb_core::ids::MemberId,
+            >,
+        ) -> R,
+    ) -> R {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = &self.at {
+            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(registered) = open.get_mut(at) {
+                return f(&mut registered.damaged);
+            }
+        }
+        f(&mut self.damaged)
+    }
 }
 
 /// One database's store as this process holds it.
@@ -84,6 +131,10 @@ struct Registered {
     handles: usize,
     /// The files its handles added.
     added: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    /// The files whose bytes did not open, for every handle, until the
+    /// next `keep`; a new process forgets them.
+    damaged:
+        std::collections::BTreeMap<(ncdb_core::ids::SpaceId, FileId), ncdb_core::ids::MemberId>,
     /// The store's lock, held shared to tell another process the database
     /// is open here; released when the last handle closes.
     _lock: store_lock::StoreLock,
@@ -153,6 +204,7 @@ pub(crate) fn open_store(
                         downloads: store.downloads(),
                         handles: 1,
                         added: Default::default(),
+                        damaged: Default::default(),
                         _lock: store_lock,
                     },
                 );
@@ -161,6 +213,7 @@ pub(crate) fn open_store(
         };
         let added = Added {
             files: Default::default(),
+            damaged: Default::default(),
             at: Some(database.to_owned()),
         };
         Ok((Some(store), added))

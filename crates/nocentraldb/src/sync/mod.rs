@@ -86,6 +86,7 @@ pub(crate) use person_keys::put as put_person_keys;
 pub(crate) use person_keys::put_one as put_person_key;
 pub(crate) use person_keys::restore as restore_person_keys;
 pub(crate) use run::start;
+pub(crate) use run::{FIRST as FIRST_WAIT, LONGEST as LONGEST_WAIT};
 pub(crate) use status::{Notify, Same, follow};
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) use status::{Watch, watch};

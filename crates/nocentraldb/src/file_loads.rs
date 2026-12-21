@@ -13,11 +13,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
 use std::pin::Pin;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use futures_core::Stream;
 use ncdb_core::file_download::Download;
 use ncdb_core::file_store::Local;
-use ncdb_core::ids::{MemberId as CoreMemberId, SpaceId as CoreSpaceId};
+use ncdb_core::ids::SpaceId as CoreSpaceId;
 use ncdb_core::sealed_file::FileId;
 use tokio::sync::oneshot;
 
@@ -26,6 +27,7 @@ use crate::error::{Error, ErrorCode};
 use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::stored_file::{Added, DbFiles, File, FileState, SpaceFiles};
+use crate::sync::time::Instant;
 
 /// How many load events the database keeps for the followers of
 /// `db.files().subscribe()` that have not read them yet.
@@ -51,14 +53,16 @@ pub(crate) struct Loads {
     pub(crate) wanted: BTreeMap<Key, Wanted>,
     /// The URLs `save` waits for.
     pub(crate) urls: Vec<UrlWanted>,
-    /// The downloads running: the sealed bytes so far and the sealed size.
+    /// The downloads running beside the session.
+    pub(crate) running: BTreeSet<Key>,
+    /// The downloads running: the file's bytes so far and its size.
     pub(crate) fetching: BTreeMap<Key, (u64, u64)>,
-    /// The files the relay answered `file_missing` for: they read
-    /// `waiting` until the space's next changes arrive.
+    /// The files that read `waiting`: the relay did not hold them, or
+    /// their load failed on the way.
     pub(crate) missing: BTreeSet<Key>,
-    /// The files whose bytes did not open with their reference, with the
-    /// member whose change carried the reference.
-    pub(crate) damaged: BTreeMap<Key, CoreMemberId>,
+    /// When each file whose load did not finish is tried again, and the
+    /// wait that led there.
+    retry: BTreeMap<Key, (Instant, Duration)>,
     events: VecDeque<FileEvent>,
     /// The number of the first event `events` holds.
     first: u64,
@@ -97,9 +101,10 @@ impl Loads {
             quota: BTreeSet::new(),
             wanted: BTreeMap::new(),
             urls: Vec::new(),
+            running: BTreeSet::new(),
             fetching: BTreeMap::new(),
             missing: BTreeSet::new(),
-            damaged: BTreeMap::new(),
+            retry: BTreeMap::new(),
             events: VecDeque::new(),
             first: 0,
         }
@@ -112,64 +117,137 @@ impl Loads {
 
     /// Ends the load of `file` of `space`: every `keep` that waits for it
     /// receives `result`, and the followers its new state.
-    pub(crate) fn finish(
+    fn finish(
         &mut self,
         space: CoreSpaceId,
         file: &File,
         result: Result<(), Failure>,
-        state: Option<FileState>,
+        state: FileState,
     ) {
         let key = (space, file.file_id());
         self.fetching.remove(&key);
+        self.retry.remove(&key);
         if let Some(wanted) = self.wanted.remove(&key) {
             for waiter in wanted.waiters {
                 let _ = waiter.send(result.clone());
             }
         }
-        if let Some(state) = state {
-            self.events.push_back(FileEvent {
-                space: SpaceId(space),
-                file: file.clone(),
-                state,
-            });
-            if self.events.len() > EVENTS {
-                self.events.pop_front();
-                self.first += 1;
-            }
+        self.event(space, file, state);
+    }
+
+    fn event(&mut self, space: CoreSpaceId, file: &File, state: FileState) {
+        self.events.push_back(FileEvent {
+            space: SpaceId(space),
+            file: file.clone(),
+            state,
+        });
+        if self.events.len() > EVENTS {
+            self.events.pop_front();
+            self.first += 1;
         }
     }
 
-    /// The file `file` of `space` does not open: it reads damaged, naming
-    /// the member whose change carried its reference, or this member when
-    /// the read gave none.
-    pub(crate) fn damaged(
-        &mut self,
-        space: CoreSpaceId,
-        file: &File,
-        me: CoreMemberId,
-    ) -> FileState {
-        let author = file.author().unwrap_or(me);
-        self.damaged.insert((space, file.file_id()), author);
-        FileState::Damaged {
-            author: crate::MemberId(author),
+    /// The file `file` of `space` is local.
+    pub(crate) fn loaded(&mut self, space: CoreSpaceId, file: &File) {
+        self.missing.remove(&(space, file.file_id()));
+        self.finish(space, file, Ok(()), FileState::Here);
+    }
+
+    /// The load of `file` of `space` failed for good: each `keep` receives
+    /// `failure`.
+    pub(crate) fn refused(&mut self, space: CoreSpaceId, file: &File, failure: Failure) {
+        let key = (space, file.file_id());
+        let state = match self.missing.contains(&key) {
+            true => FileState::Waiting,
+            false => FileState::Remote,
+        };
+        self.finish(space, file, Err(failure), state);
+    }
+
+    /// The load of `file` of `space` did not finish: it is tried again
+    /// after a wait that doubles. A file that `waits` reads `Waiting` till
+    /// then; one another handle or process loads is looked at again soon.
+    pub(crate) fn later(&mut self, space: CoreSpaceId, file: &File, waits: bool) {
+        let key = (space, file.file_id());
+        self.fetching.remove(&key);
+        let longest = match waits {
+            true => crate::sync::LONGEST_WAIT,
+            false => Duration::from_secs(2),
+        };
+        let wait = self
+            .retry
+            .get(&key)
+            .map_or(crate::sync::FIRST_WAIT, |(_, wait)| {
+                (*wait * 2).min(longest)
+            });
+        self.retry.insert(key, (Instant::now() + wait, wait));
+        if waits && self.missing.insert(key) {
+            self.event(space, file, FileState::Waiting);
         }
+    }
+
+    /// The bytes of `file` of `space` do not open: it reads damaged in
+    /// every handle of this process until the next `keep`, naming the
+    /// member whose change carried its reference. A file that names none
+    /// is an error of the SDK, never another name.
+    pub(crate) fn damaged(&mut self, space: CoreSpaceId, file: &File, message: String) {
+        let key = (space, file.file_id());
+        let Some(author) = file.author() else {
+            let failure = (
+                ErrorCode::StorageFailed,
+                crate::texts::error::STORED_FILE_NO_WRITER.to_owned(),
+            );
+            return self.refused(space, file, failure);
+        };
+        self.added.damaged(|damaged| damaged.insert(key, author));
+        let state = FileState::Damaged {
+            author: crate::MemberId(author),
+        };
+        self.finish(space, file, Err((ErrorCode::FileDamaged, message)), state);
+    }
+
+    /// A new connection: every file that waits is asked for again now.
+    pub(crate) fn reconnected(&mut self) {
+        self.retry.clear();
+    }
+
+    /// The files `keep` waits for whose wait ended, as many as may start
+    /// beside those `running` within `at_once`.
+    pub(crate) fn due(&self, now: Instant, at_once: usize) -> Vec<(CoreSpaceId, File)> {
+        self.wanted
+            .iter()
+            .filter(|(key, _)| !self.running.contains(key))
+            .filter(|(key, _)| self.retry.get(key).is_none_or(|(at, _)| *at <= now))
+            .take(at_once.saturating_sub(self.running.len()))
+            .map(|((space, _), wanted)| (*space, wanted.file.clone()))
+            .collect()
+    }
+
+    /// When the next file that waits is tried again.
+    pub(crate) fn next_due(&self) -> Option<Instant> {
+        self.retry
+            .iter()
+            .filter(|(key, _)| self.wanted.contains_key(key))
+            .map(|(_, (at, _))| *at)
+            .min()
     }
 }
 
 /// The state of `file` of `space` on this member.
 pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState {
     let key = (space, file.file_id());
-    if let Some(author) = inner.loads.damaged.get(&key) {
-        return FileState::Damaged {
-            author: crate::MemberId(*author),
-        };
-    }
     let local = inner
         .files
         .as_ref()
         .and_then(|store| store.local(space, file.file_id()).ok());
+    // A file that is whole here is whole.
     if local == Some(Local::Here) {
         return FileState::Here;
+    }
+    if let Some(author) = inner.loads.added.damaged_author(key) {
+        return FileState::Damaged {
+            author: crate::MemberId(author),
+        };
     }
     if let Some((received, _)) = inner.loads.fetching.get(&key) {
         return FileState::Fetching {
@@ -222,6 +300,18 @@ fn relay(inner: &Inner) -> Result<(), Error> {
     }
 }
 
+/// `Unavailable` while the relay cannot be reached: `save` of a file that
+/// is not local downloads it now (RFC 0009, "Files").
+fn connected(inner: &Inner) -> Result<(), Error> {
+    match inner.sync.as_ref().map(|sync| sync.connection) {
+        Some(crate::sync::Connection::Connected) => Ok(()),
+        _ => Err(Error::new(
+            ErrorCode::Unavailable,
+            crate::texts::error::STORED_FILE_OFFLINE,
+        )),
+    }
+}
+
 fn not_written(error: std::io::Error) -> Error {
     Error::new(
         ErrorCode::StorageFailed,
@@ -232,9 +322,11 @@ fn not_written(error: std::io::Error) -> Error {
 impl SpaceFiles<'_> {
     /// Loads the file if this device does not hold it, and resolves once
     /// it is local; the SDK never deletes it on its own then. While the
-    /// relay does not hold the file it reads `Waiting`, and `keep` waits
-    /// on; offline it waits for the connection. A file whose bytes do not
-    /// open with its reference is `FileDamaged`, and a database opened
+    /// relay does not hold the file, or its load fails on the way, it reads
+    /// `Waiting`, and `keep` waits on; offline it waits for the
+    /// connection. A file whose bytes do not open with its reference is
+    /// `FileDamaged`, and reads `Damaged` in every handle of this process
+    /// until the next `keep`; a new process forgets it. A database opened
     /// without a relay answers `Unavailable` for a file it does not hold.
     pub async fn keep(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
@@ -247,7 +339,7 @@ impl SpaceFiles<'_> {
             relay(&inner)?;
             let (sender, receiver) = oneshot::channel();
             let key = (space, file.file_id());
-            inner.loads.damaged.remove(&key);
+            inner.loads.added.damaged(|damaged| damaged.remove(&key));
             inner
                 .loads
                 .wanted
@@ -298,8 +390,10 @@ impl SpaceFiles<'_> {
     /// Writes the file's bytes to `sink`, checked chunk by chunk, without
     /// keeping them: from the store when the file is local, otherwise
     /// downloaded from the relay, as an export that reads many files in
-    /// turn needs. A chunk that does not open stops it with
-    /// `FileDamaged`, after `sink` took the chunks before.
+    /// turn needs; while the relay cannot be reached that is
+    /// `Unavailable`. A chunk that does not open stops it with
+    /// `FileDamaged`, and a download that breaks with `Unavailable`; either
+    /// way `sink` may hold the chunks before.
     pub async fn save(&self, file: &File, mut sink: impl Write) -> Result<(), Error> {
         let space = self.space.id().0;
         let local = {
@@ -320,6 +414,7 @@ impl SpaceFiles<'_> {
         let wait = {
             let mut inner = lock(self.space.inner());
             relay(&inner)?;
+            connected(&inner)?;
             let (sender, receiver) = oneshot::channel();
             inner.loads.urls.push(UrlWanted {
                 space,
@@ -365,7 +460,7 @@ impl SpaceFiles<'_> {
         if got.is_err() {
             return Err(Error::new(
                 ErrorCode::Unavailable,
-                crate::texts::error::stored_file_refused("download"),
+                crate::texts::error::STORED_FILE_DOWNLOAD_BROKE,
             ));
         }
         download.finish().map_err(damaged)?;

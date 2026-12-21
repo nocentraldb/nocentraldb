@@ -204,6 +204,12 @@ pub(crate) const STATEMENT_DOES_NOT_VERIFY: &str =
 pub(crate) const UNKNOWN_MAILBOX: &str =
     "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes";
 
+/// `storedFileNoWriter` (storageFailed): space.files().keep, when a file's
+/// bytes do not open and the file the app passed names no writer, which every
+/// file a read or space.files().add gives does (pm, 2026-12-21, NOC-853).
+pub(crate) const STORED_FILE_NO_WRITER: &str =
+    "the stored file does not open, and the SDK does not know whose change carried it; read the field again and keep the file it gives";
+
 /// `recoveryWordWrong` (invalidValue): RecoveryCode::confirm (code.confirm)
 /// when a word typed back is not the code's word at its position; it names the
 /// position, never a word.

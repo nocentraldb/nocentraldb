@@ -194,11 +194,12 @@ pub(crate) const DEVICE_REMOVED_FROM_ACCOUNT: &str =
 pub(crate) const CERTIFICATE_UNDER_REPLACED_KEY: &str =
     "the invitation's certificate is under an account key its account replaced";
 
-/// `storedFileRefused` (unavailable): space.files().keep or space.files().save,
-/// when the relay refuses the file's fetch with another code than file_missing
-/// or file_mismatch (RFC 0007, "Stored files").
+/// `storedFileRefused` (unavailable | notMember): space.files().keep or
+/// space.files().save, when the relay answers the file's fetch with a code:
+/// unavailable for most, notMember when this member left the space (RFC 0007,
+/// "Stored files").
 pub(crate) fn stored_file_refused(code: impl std::fmt::Display) -> String {
-    format!("the relay refused to serve the stored file: {code}")
+    format!("the relay did not serve the stored file: {code}")
 }
 
 /// `cursorOfAnotherQuery` (cursorOfAnotherModel): A query continued with a

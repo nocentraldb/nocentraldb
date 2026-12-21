@@ -1,16 +1,16 @@
-//! Reading a local stored file without holding the database (RFC 0022,
-//! "What a member sees before the bytes arrive"; NOC-853): the reader
-//! takes the database's lock only to read the next sealed chunk from the
-//! store, and checks and decrypts each chunk outside it, so a large file
-//! holds neither the lock nor its whole plaintext in memory.
+//! Reading a local stored file (RFC 0022, "What a member sees before the
+//! bytes arrive"; pm, 2026-12-21, NOC-853): the reader reads the file
+//! chunk by chunk, checks each chunk before it hands out its bytes, and
+//! holds the database only to read each chunk from the store.
 
-use std::collections::VecDeque;
+use std::io::Cursor;
+use std::sync::Weak;
 
 use ncdb_core::file_download::Download;
 use ncdb_core::file_store::layout;
 
 use super::*;
-use crate::handle::Shared;
+use crate::handle::{Open, Shared};
 
 /// How many sealed bytes the reader takes from the store at a time.
 const CHUNK: usize = 64 * 1024;
@@ -18,15 +18,17 @@ const CHUNK: usize = 64 * 1024;
 /// The bytes of a local stored file, from [`SpaceFiles::reader`], checked
 /// chunk by chunk as they are read. A chunk that does not open with the
 /// file's reference fails the read with [`io::ErrorKind::InvalidData`]; the
-/// first chunk is checked before the reader is returned.
+/// first chunk is checked before the reader is returned. The reader does
+/// not keep the database open: once its last [`Db`] is dropped, the next
+/// read fails with [`io::ErrorKind::NotConnected`].
 pub struct FileReader {
-    shared: Shared,
+    db: Weak<Open>,
     name: String,
     /// The next sealed byte to read, and the sealed size.
     offset: u64,
     sealed: u64,
     download: Option<Download>,
-    ready: VecDeque<u8>,
+    ready: Cursor<Zeroizing<Vec<u8>>>,
 }
 
 impl fmt::Debug for FileReader {
@@ -35,15 +37,6 @@ impl fmt::Debug for FileReader {
             .field("offset", &self.offset)
             .field("sealed", &self.sealed)
             .finish_non_exhaustive()
-    }
-}
-
-impl Drop for FileReader {
-    fn drop(&mut self) {
-        // What was decrypted and not read goes.
-        let (front, back) = self.ready.as_mut_slices();
-        zeroize::Zeroize::zeroize(front);
-        zeroize::Zeroize::zeroize(back);
     }
 }
 
@@ -60,12 +53,12 @@ impl FileReader {
         let download = Download::new(&reference.key, reference.id, reference.size)
             .map_err(|damaged| store_error(StoreError::Damaged(damaged)))?;
         let mut reader = FileReader {
-            shared,
+            db: std::sync::Arc::downgrade(&shared),
             name: layout::file(space, file.file_id),
             offset: 0,
             sealed,
             download: Some(download),
-            ready: VecDeque::new(),
+            ready: Cursor::new(Zeroizing::new(Vec::new())),
         };
         reader.fill().map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData => Error::new(ErrorCode::FileDamaged, error.to_string()),
@@ -77,7 +70,7 @@ impl FileReader {
     /// Reads and checks sealed bytes until a chunk is released or the file
     /// ends.
     fn fill(&mut self) -> io::Result<()> {
-        while self.ready.is_empty() {
+        while self.ready.position() >= self.ready.get_ref().len() as u64 {
             let Some(download) = self.download.as_mut() else {
                 return Ok(());
             };
@@ -90,7 +83,11 @@ impl FileReader {
                 .min(CHUNK);
             let mut sealed = vec![0; want];
             let read = {
-                let inner = lock(&self.shared);
+                let shared = self
+                    .db
+                    .upgrade()
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotConnected))?;
+                let inner = lock(&shared);
                 let store = inner
                     .files
                     .as_ref()
@@ -104,7 +101,7 @@ impl FileReader {
             let verified = download
                 .push(&sealed[..read])
                 .map_err(|stopped| damaged(stopped.damaged))?;
-            self.ready.extend(verified.file.iter());
+            self.ready = Cursor::new(verified.file);
         }
         Ok(())
     }
@@ -118,10 +115,6 @@ fn damaged(damaged: ncdb_core::sealed_file::Damaged) -> io::Error {
 impl Read for FileReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.fill()?;
-        let n = buf.len().min(self.ready.len());
-        for (to, from) in buf.iter_mut().zip(self.ready.drain(..n)) {
-            *to = from;
-        }
-        Ok(n)
+        self.ready.read(buf)
     }
 }

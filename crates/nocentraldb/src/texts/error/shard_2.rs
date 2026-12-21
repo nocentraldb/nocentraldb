@@ -3,6 +3,11 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `storedFileOffline` (unavailable): space.files().save of a file that is not
+/// local while the database is not connected to its relay (RFC 0009, "Files").
+pub(crate) const STORED_FILE_OFFLINE: &str =
+    "the relay cannot be reached, and saving a stored file this device does not hold downloads it now";
+
 /// `versionOfAnotherSpace` (invalidValue): Space::compare given a version that
 /// another space gave.
 pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl std::fmt::Display) -> String {
@@ -95,6 +100,11 @@ pub(crate) const PAIRING_CHALLENGED_ALREADY: &str =
 pub(crate) fn operation_too_large(name: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display, size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {
     format!("the field {name} of the object {id} of {collection} takes {size} bytes in its change, more than one change can carry under the relay's limit of {limit} bytes")
 }
+
+/// `storedFileDownloadBroke` (unavailable): space.files().save of a file that
+/// is not local, when its download fails on the way (RFC 0009, "Files").
+pub(crate) const STORED_FILE_DOWNLOAD_BROKE: &str =
+    "the download of the stored file broke off; the sink may hold its first bytes";
 
 /// `invitationWaitsToBePaired` (invalidCertificate): Members::add (members.add)
 /// with the invitation of a database waiting to be paired, which has no

@@ -96,7 +96,7 @@ pub(crate) async fn get_from(
     url: &str,
     from: u64,
     total: u64,
-    sink: &mut dyn FnMut(&[u8]) -> bool,
+    sink: &mut impl FnMut(&[u8]) -> bool,
 ) -> Result<(), Failed> {
     let want = total.checked_sub(from).ok_or(Failed::Size)?;
     let range = format!("bytes={from}-");

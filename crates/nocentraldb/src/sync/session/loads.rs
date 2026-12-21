@@ -1,29 +1,44 @@
 //! Stored files on the way down (RFC 0022, "Loading on demand"; RFC 0007,
 //! "Stored files"; NOC-853): the session serves the loads `keep` and
 //! `save` wait for (`crate::file_loads`). For `save` it asks `file-fetch`
-//! for a URL and hands it over; for `keep` it downloads the sealed bytes
-//! into the store, from the first chunk of a `.part` that did not verify
-//! on, so a broken download resumes. A file the relay does not hold reads
-//! `waiting` until the space's next changes arrive; one whose bytes do not
-//! open reads `damaged`. A download that breaks off ends the connection,
-//! and the next one resumes it.
+//! for a URL and hands it over. For `keep` it first takes the download
+//! over, in the store and with the download's lock across processes, then
+//! asks `file-fetch` for a URL, and downloads the sealed bytes into the
+//! store beside the session, at most [`AT_ONCE`] files at a time, so
+//! pushes, live messages and pings go on meanwhile. A download resumes from
+//! the first chunk of a `.part` that did not verify on.
+//!
+//! What becomes of a load that does not finish (pm, 2026-12-21, NOC-853):
+//! a file the relay does not hold, a URL that answers another status or
+//! another length, and a size the relay gives that the reference does not
+//! seal to read `waiting`, and the file is tried again after a wait of its
+//! own; a short break of the network resumes within the download, and only
+//! after a few breaks does the file wait as well. A chunk that does not
+//! open makes the file `damaged`. Every load that ends is reported.
 
-use ncdb_core::file_store::StoreError;
+use std::sync::{Mutex, Weak};
+use std::time::Duration;
+
+use ncdb_core::file_store::{StoreDownload, StoreError};
 use ncdb_core::ids::SpaceId;
-use ncdb_core::sealed_file::FileId;
+use ncdb_core::sealed_file::{CHUNK, CHUNK_OVERHEAD, FileId, HEADER_LEN, Layout};
 
+use super::super::http::Failed;
+use super::super::time;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
-use super::{End, Session, lost, with};
+use super::{End, Session, with};
+use crate::db::Inner;
 use crate::error::ErrorCode;
 use crate::file_loads::Failure;
-use crate::stored_file::{File, FileState};
+use crate::stored_file::File;
 
-/// The relay's code for a file its store does not hold (RFC 0007, "The
-/// errors").
-const FILE_MISSING: &str = "file_missing";
-/// The relay's code for parts that do not match the file.
-const FILE_MISMATCH: &str = "file_mismatch";
+/// How many files download at once.
+const AT_ONCE: usize = 2;
+
+/// How many breaks of the network a download resumes from before the file
+/// waits.
+const BREAKS: u32 = 3;
 
 /// What `file-fetch` gave.
 enum Fetched {
@@ -33,48 +48,44 @@ enum Fetched {
     Refused(Failure),
 }
 
-fn damaged(message: String) -> Failure {
-    (ErrorCode::FileDamaged, message)
-}
-
-/// Ends the load of `file` of `space` as damaged, naming the member whose
-/// change carried its reference.
-fn fail_damaged(inner: &mut crate::db::Inner, space: SpaceId, file: &File, message: String) {
-    let me = inner.member.key().id();
-    let state = inner.loads.damaged(space, file, me);
-    inner
-        .loads
-        .finish(space, file, Err(damaged(message)), Some(state));
+/// What a download got from the store when it began.
+enum Begun {
+    Download(Box<StoreDownload>, Option<crate::stored_file::PartLock>),
+    Here,
+    Running,
+    Failed(StoreError),
 }
 
 impl<T: Transport> Session<'_, T> {
-    /// Serves every load that waits.
+    /// Serves every load that waits: the URLs `save` asks for, and the
+    /// files `keep` waits for whose wait ended, as many as may run.
     pub(super) async fn load_files(&mut self) -> Result<(), End> {
+        if !self.files.loads_seen {
+            // A new connection asks again for every file that waits.
+            self.files.loads_seen = true;
+            with(self.db, |inner| inner.loads.reconnected())?;
+        }
         let urls = with(self.db, |inner| std::mem::take(&mut inner.loads.urls))?;
         for wanted in urls {
             let answer = match self.fetch(wanted.space, wanted.id).await? {
                 Fetched::Url(url, size) => Ok((url, size)),
-                Fetched::Missing | Fetched::Refused(_) => Err((
+                Fetched::Missing => Err((
                     ErrorCode::Unavailable,
-                    crate::texts::error::stored_file_refused(FILE_MISSING),
+                    crate::texts::error::stored_file_refused("file_missing"),
                 )),
-                Fetched::Mismatch => Err(damaged(FILE_MISMATCH.to_owned())),
+                Fetched::Mismatch => Err((
+                    ErrorCode::FileDamaged,
+                    crate::texts::error::stored_file_refused("file_mismatch"),
+                )),
+                Fetched::Refused(failure) => Err(failure),
             };
             let _ = wanted.reply.send(answer);
         }
-        let wanted: Vec<(SpaceId, File)> = with(self.db, |inner| {
-            let loads = &inner.loads;
-            loads
-                .wanted
-                .iter()
-                .filter(|(key, _)| {
-                    !loads.missing.contains(key) && !loads.fetching.contains_key(key)
-                })
-                .map(|((space, _), wanted)| (*space, wanted.file.clone()))
-                .collect()
+        let due = with(self.db, |inner| {
+            inner.loads.due(time::Instant::now(), AT_ONCE)
         })?;
-        for (space, file) in wanted {
-            self.load(space, &file).await?;
+        for (space, file) in due {
+            self.load(space, file).await?;
         }
         Ok(())
     }
@@ -85,8 +96,8 @@ impl<T: Transport> Session<'_, T> {
         self.send(wire::file_fetch(req, space, id.0)).await?;
         Ok(match self.ask(req).await? {
             Answer::FileFetch { url, size, .. } => Fetched::Url(url, size),
-            Answer::Error { code, .. } if code == FILE_MISSING => Fetched::Missing,
-            Answer::Error { code, .. } if code == FILE_MISMATCH => Fetched::Mismatch,
+            Answer::Error { code, .. } if code == "file_missing" => Fetched::Missing,
+            Answer::Error { code, .. } if code == "file_mismatch" => Fetched::Mismatch,
             Answer::Error { code, .. } => {
                 let code_of = match code.as_str() {
                     "not_member" | "removed_member" => ErrorCode::NotMember,
@@ -104,67 +115,137 @@ impl<T: Transport> Session<'_, T> {
         })
     }
 
-    /// Downloads `file` of `space` into the store.
-    async fn load(&mut self, space: SpaceId, file: &File) -> Result<(), End> {
-        let key = (space, file.file_id());
+    /// Takes the download of `file` of `space` over, asks for its URL and
+    /// starts it beside the session.
+    async fn load(&mut self, space: SpaceId, file: File) -> Result<(), End> {
+        let (download, lock) = match with(self.db, |inner| begin(inner, space, &file))? {
+            Begun::Download(download, lock) => (download, lock),
+            Begun::Here => {
+                return with(self.db, |inner| inner.loads.loaded(space, &file));
+            }
+            // Another handle or process loads it: this one looks again
+            // shortly.
+            Begun::Running => {
+                return with(self.db, |inner| inner.loads.later(space, &file, false));
+            }
+            Begun::Failed(error) => {
+                return with(self.db, |inner| failed(inner, space, &file, error));
+            }
+        };
         let (url, size) = match self.fetch(space, file.file_id()).await? {
             Fetched::Url(url, size) => (url, size),
             Fetched::Missing => {
-                return with(self.db, |inner| {
-                    inner.loads.missing.insert(key);
-                });
+                return with(self.db, |inner| inner.loads.later(space, &file, true));
             }
             Fetched::Mismatch => {
                 return with(self.db, |inner| {
-                    fail_damaged(inner, space, file, FILE_MISMATCH.to_owned())
+                    damaged(inner, space, &file, "file_mismatch".to_owned())
                 });
             }
             Fetched::Refused(failure) => {
-                return with(self.db, |inner| {
-                    inner.loads.finish(space, file, Err(failure), None)
-                });
+                return with(self.db, |inner| inner.loads.refused(space, &file, failure));
             }
         };
-        let reference = file.reference();
-        let begun = with(self.db, |inner| {
-            let store = inner.files.as_mut()?;
-            Some(store.download(space, &reference))
-        })?;
-        let mut download = match begun {
-            Some(Ok(download)) => download,
-            Some(Err(StoreError::Here)) => {
-                return with(self.db, |inner| {
-                    inner
-                        .loads
-                        .finish(space, file, Ok(()), Some(FileState::Here));
-                });
-            }
-            Some(Err(StoreError::Running)) | None => return Ok(()),
-            Some(Err(error @ StoreError::Damaged(_))) => {
-                return with(self.db, |inner| {
-                    fail_damaged(inner, space, file, error.to_string())
-                });
-            }
-            Some(Err(error)) => {
-                let failure = (ErrorCode::StorageFailed, error.to_string());
-                return with(self.db, |inner| {
-                    inner.loads.finish(space, file, Err(failure), None)
-                });
-            }
-        };
-        let from = download.resume_from();
+        // A size the reference does not seal to is the relay's error: the
+        // file waits, and the `.part` stays.
+        let sealed = Layout::of(file.size()).map(|layout| layout.sealed_size());
+        if sealed != Some(size) {
+            return with(self.db, |inner| inner.loads.later(space, &file, true));
+        }
+        let db = self.db.clone();
         with(self.db, |inner| {
-            inner.loads.fetching.insert(key, (from, size));
+            inner.loads.running.insert((space, file.file_id()))
         })?;
+        spawn(download_file(db, space, file, url, size, *download, lock));
+        Ok(())
+    }
+}
+
+/// Takes the download of `file` of `space` over: in the store, and with
+/// the download's lock where the store lies on disk.
+fn begin(inner: &mut Inner, space: SpaceId, file: &File) -> Begun {
+    let lock = match inner.loads.added.database() {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(database) => {
+            match crate::stored_file::PartLock::take(&database, space, file.file_id()) {
+                Ok(Some(lock)) => Some(lock),
+                Ok(None) => return Begun::Running,
+                Err(error) => return Begun::Failed(StoreError::Io(error)),
+            }
+        }
+        _ => None,
+    };
+    let Some(store) = inner.files.as_mut() else {
+        return Begun::Failed(StoreError::NotLocal);
+    };
+    match store.download(space, &file.reference()) {
+        Ok(download) => Begun::Download(Box::new(download), lock),
+        Err(StoreError::Here) => Begun::Here,
+        Err(StoreError::Running) => Begun::Running,
+        Err(error) => Begun::Failed(error),
+    }
+}
+
+/// The file's bytes before `sealed` bytes of its sealed form: those of the
+/// chunks wholly before it.
+fn plain(file: &File, sealed: u64) -> u64 {
+    let chunks = sealed.saturating_sub(HEADER_LEN as u64) / (CHUNK + CHUNK_OVERHEAD) as u64;
+    (chunks * CHUNK as u64).min(file.size())
+}
+
+/// Ends the load of `file` of `space` on `error` from the store.
+fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
+    match error {
+        StoreError::Damaged(_) => damaged(inner, space, file, error.to_string()),
+        error => {
+            let failure = (ErrorCode::StorageFailed, error.to_string());
+            inner.loads.refused(space, file, failure);
+        }
+    }
+}
+
+/// Ends the load of `file` of `space` as damaged, naming the member whose
+/// change carried its reference.
+fn damaged(inner: &mut Inner, space: SpaceId, file: &File, message: String) {
+    inner.loads.damaged(space, file, message);
+}
+
+/// Downloads `file` of `space` from `url` into the store, beside the
+/// session, holding `lock` until it ends.
+async fn download_file(
+    db: Weak<Mutex<Inner>>,
+    space: SpaceId,
+    file: File,
+    url: String,
+    size: u64,
+    mut download: StoreDownload,
+    lock: Option<crate::stored_file::PartLock>,
+) {
+    let _lock = lock;
+    let key = (space, file.file_id());
+    // The download's place among those running goes with it, however it
+    // ends.
+    let _running = Running(db.clone(), key);
+    let mut breaks = 0;
+    loop {
+        let from = download.resume_from();
+        let set = with(&db, |inner| {
+            inner
+                .loads
+                .fetching
+                .insert(key, (plain(&file, from), file.size()));
+        });
+        if set.is_err() {
+            return;
+        }
         let mut failure: Option<StoreError> = None;
-        let mut dropped = false;
-        let db = self.db;
-        let got = super::super::http::get_from(&url, from, size, &mut |bytes| {
-            let pushed = with(db, |inner| {
+        let mut gone = false;
+        let got = super::super::get_file(&url, from, size, &mut |bytes| {
+            let pushed = with(&db, |inner| {
                 let store = inner.files.as_mut().ok_or(StoreError::NotLocal)?;
-                download.push(store, bytes)?;
+                let plain = download.push(store, bytes)?;
                 if let Some((received, _)) = inner.loads.fetching.get_mut(&key) {
-                    *received += bytes.len() as u64;
+                    *received = (*received + plain.len() as u64).min(file.size());
                 }
                 Ok::<(), StoreError>(())
             });
@@ -175,41 +256,90 @@ impl<T: Transport> Session<'_, T> {
                     false
                 }
                 Err(_) => {
-                    dropped = true;
+                    gone = true;
                     false
                 }
             }
         })
         .await;
-        if dropped {
-            return Err(End::Dropped);
+        if gone {
+            return;
         }
-        let finished = match failure {
-            Some(error) => Err(error),
-            None if got.is_err() => {
-                with(self.db, |inner| {
-                    inner.loads.fetching.remove(&key);
-                })?;
-                return Err(lost());
-            }
-            None => with(self.db, |inner| {
-                let crate::db::Inner { files, view, .. } = inner;
+        let ended = match (failure, got) {
+            (Some(error), _) => Err(error),
+            (None, Ok(())) => with(&db, |inner| {
+                let Inner { files, view, .. } = inner;
                 let store = files.as_mut().ok_or(StoreError::NotLocal)?;
                 download.finish(store, view)
-            })?,
+            })
+            .unwrap_or(Err(StoreError::NotLocal)),
+            // A short break resumes within the download, from the chunks
+            // that verified.
+            (None, Err(Failed::Network)) if breaks < BREAKS => {
+                breaks += 1;
+                drop(download);
+                time::sleep(Duration::from_millis(100 << breaks)).await;
+                match with(&db, |inner| begin_again(inner, space, &file)) {
+                    Ok(Some(again)) => {
+                        download = again;
+                        continue;
+                    }
+                    _ => {
+                        let _ = with(&db, |inner| inner.loads.later(space, &file, true));
+                        return;
+                    }
+                }
+            }
+            // Another status, another length, or breaks that go on: the
+            // file waits, and is tried again after a wait of its own.
+            (None, Err(_)) => {
+                let _ = with(&db, |inner| inner.loads.later(space, &file, true));
+                return;
+            }
         };
-        with(self.db, |inner| match finished {
-            Ok(()) => inner
-                .loads
-                .finish(space, file, Ok(()), Some(FileState::Here)),
-            Err(error @ StoreError::Damaged(_)) => {
-                fail_damaged(inner, space, file, error.to_string())
-            }
-            Err(error) => {
-                inner.loads.fetching.remove(&key);
-                let failure = (ErrorCode::StorageFailed, error.to_string());
-                inner.loads.finish(space, file, Err(failure), None);
-            }
-        })
+        let _ = with(&db, |inner| match ended {
+            Ok(()) => inner.loads.loaded(space, &file),
+            Err(error) => failed(inner, space, &file, error),
+        });
+        return;
     }
+}
+
+/// The download of `file` of `space` again, after a break, from what its
+/// `.part` holds.
+fn begin_again(inner: &mut Inner, space: SpaceId, file: &File) -> Option<StoreDownload> {
+    inner
+        .files
+        .as_mut()?
+        .download(space, &file.reference())
+        .ok()
+}
+
+/// A running download's place: it leaves with the download and wakes the
+/// session, which starts the next.
+struct Running(Weak<Mutex<Inner>>, (SpaceId, FileId));
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Also while syncing pauses, which `with` refuses.
+        let Some(inner) = self.0.upgrade() else {
+            return;
+        };
+        let mut inner = crate::db::lock(&inner);
+        inner.loads.running.remove(&self.1);
+        inner.loads.fetching.remove(&self.1);
+        super::super::wake(&inner);
+    }
+}
+
+/// Runs `future` beside the session.
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn(future: impl std::future::Future<Output = ()> + Send + 'static) {
+    tokio::spawn(future);
+}
+
+/// Runs `future` beside the session.
+#[cfg(target_arch = "wasm32")]
+fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(future);
 }
