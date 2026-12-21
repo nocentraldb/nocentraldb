@@ -132,6 +132,11 @@ pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
 }
 
+/// `storedFileClosed` (unavailable): space.files().keep or space.files().save,
+/// when the database closes while it waits (RFC 0022, "On a member").
+pub(crate) const STORED_FILE_CLOSED: &str =
+    "the database closed before the stored file was loaded";
+
 /// `storedFileUnreadable` (invalidValue): space.files().add, when the app's
 /// reader fails while the file is sealed (RFC 0022, "On a member").
 pub(crate) fn stored_file_unreadable(error: impl std::fmt::Display) -> String {
@@ -198,6 +203,12 @@ pub(crate) const STATEMENT_DOES_NOT_VERIFY: &str =
 /// serve the account.
 pub(crate) const UNKNOWN_MAILBOX: &str =
     "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes";
+
+/// `storedFileNoWriter` (storageFailed): space.files().keep, when a file's
+/// bytes do not open and the file the app passed names no writer, which every
+/// file a read or space.files().add gives does (pm, 2026-12-21, NOC-853).
+pub(crate) const STORED_FILE_NO_WRITER: &str =
+    "the stored file does not open, and the SDK does not know whose change carried it; read the field again and keep the file it gives";
 
 /// `recoveryWordWrong` (invalidValue): RecoveryCode::confirm (code.confirm)
 /// when a word typed back is not the code's word at its position; it names the
@@ -307,4 +318,10 @@ pub(crate) const EQUALITY_PREFIX: &str =
 /// only the difference (Carsten, 2026-11-27, NOC-560; NOC-581).
 pub(crate) fn move_rich_text_back_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
     format!("the object {id} has a written rich-text field {name}, and the space it moves to already holds the object, so its document cannot be moved there yet")
+}
+
+/// `storedFileNotWritten` (storageFailed): space.files().save, when the app's
+/// writer fails (RFC 0022, "Large files in a browser").
+pub(crate) fn stored_file_not_written(error: impl std::fmt::Display) -> String {
+    format!("writing the stored file to its sink failed: {error}")
 }

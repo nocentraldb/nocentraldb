@@ -8,11 +8,30 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+mod reader;
+mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
 
+pub use reader::FileReader;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use store::AnyStorage;
+pub(crate) use store::{Added, Store, open_store};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use store_lock::PartLock;
+/// No download lock in a browser, whose store comes with B1.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct PartLock;
+
+#[cfg(target_arch = "wasm32")]
+impl PartLock {
+    pub(crate) fn remove(self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 use std::fmt;
-use std::io::{self, Cursor, Read};
+use std::io::{self, Read};
 
 use data_encoding::HEXLOWER;
 use ncdb_core::file_reference::{DEFAULT_MEDIA_TYPE, FileReference};
@@ -49,6 +68,11 @@ pub struct File {
     /// The store that holds the file: the space and the database `add`
     /// sealed it into, or that a read gave it from.
     holder: Holder,
+    /// The member whose change carried the reference, as the read gave it
+    /// from the winning write, or this member for a file it added; what
+    /// `damaged` names (RFC 0022, "What a member sees before the bytes
+    /// arrive").
+    author: Option<ncdb_core::ids::MemberId>,
 }
 
 impl PartialEq for File {
@@ -102,7 +126,19 @@ impl File {
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
             holder,
+            author: None,
         }
+    }
+
+    /// The file, as the member `author`'s change carried it.
+    pub(crate) fn by(mut self, author: ncdb_core::ids::MemberId) -> File {
+        self.author = Some(author);
+        self
+    }
+
+    /// The member whose change carried the reference, when known.
+    pub(crate) fn author(&self) -> Option<ncdb_core::ids::MemberId> {
+        self.author
     }
 
     /// The store that holds the file.
@@ -238,209 +274,6 @@ pub struct FileInfo {
     pub last_opened: Option<Timestamp>,
 }
 
-/// The bytes of a local stored file, from [`SpaceFiles::reader`], checked
-/// whole before the first byte is read.
-#[derive(Debug)]
-pub struct FileReader(Cursor<Zeroizing<Vec<u8>>>);
-
-impl Read for FileReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-
-/// The storage of the member's stored files: a directory natively, memory
-/// for a database in memory.
-pub(crate) struct AnyStorage(Box<dyn Storage + Send>);
-
-impl AnyStorage {
-    pub(crate) fn memory() -> AnyStorage {
-        AnyStorage(Box::new(MemoryStorage::default()))
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn directory(database: &std::path::Path) -> AnyStorage {
-        let root = ncdb_core::file_store::layout::directory(database);
-        AnyStorage(Box::new(ncdb_core::file_store::DirectoryStorage::new(root)))
-    }
-}
-
-impl Storage for AnyStorage {
-    fn size(&self, name: &str) -> io::Result<Option<u64>> {
-        self.0.size(name)
-    }
-    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(name, offset, buf)
-    }
-    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.append(name, bytes)
-    }
-    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
-        self.0.truncate(name, len)
-    }
-    fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
-        self.0.rename(from, to)
-    }
-    fn remove(&mut self, name: &str) -> io::Result<()> {
-        self.0.remove(name)
-    }
-    fn list(&self) -> io::Result<Vec<String>> {
-        self.0.list()
-    }
-}
-
-/// The member's store of stored files.
-pub(crate) type Store = FileStore<AnyStorage>;
-
-/// Where the stored files `space.files().add` sealed on one handle are
-/// kept until the database closes: with the database's registration in
-/// this process, so that the last handle to close deletes those that no
-/// write of any handle set (RFC 0022, "Writing"; pm, 2026-12-20, NOC-853),
-/// or, for a database in memory, with the handle itself.
-#[derive(Default)]
-pub(crate) struct Added {
-    files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    at: Option<std::path::PathBuf>,
-}
-
-impl Added {
-    /// Notes that this handle added the file `id` of `space`.
-    pub(crate) fn insert(&mut self, space: ncdb_core::ids::SpaceId, id: FileId) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(at) = &self.at {
-            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(registered) = open.get_mut(at) {
-                registered.added.insert((space, id));
-                return;
-            }
-        }
-        self.files.insert((space, id));
-    }
-}
-
-/// One database's store as this process holds it.
-#[cfg(not(target_arch = "wasm32"))]
-struct Registered {
-    /// The downloads its handles share.
-    downloads: ncdb_core::file_store::Downloads,
-    /// How many handles hold it.
-    handles: usize,
-    /// The files its handles added.
-    added: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
-    /// The store's lock, held shared to tell another process the database
-    /// is open here; released when the last handle closes.
-    _lock: store_lock::StoreLock,
-}
-
-/// The stores open in this process, by the database file under its
-/// canonical directory.
-#[cfg(not(target_arch = "wasm32"))]
-static OPEN: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Registered>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// The store of the database at `database`: in `<database file>-files`
-/// natively, in memory for a database in memory, and none in a browser,
-/// until its store is built (NOC-853, B1). The first handle of a database
-/// in this process, when no other process holds it open, removes what a
-/// crash left: files being added, and files no write set; any other handle
-/// joins the store and cleans nothing.
-pub(crate) fn open_store(
-    database: Option<&std::path::Path>,
-    held: Option<&crate::delete::Held>,
-    view: &mut ncdb_core::view::View,
-) -> Result<(Option<Store>, Added), Error> {
-    let failed = |error: StoreError| Error::new(ErrorCode::StorageFailed, error.to_string());
-    let Some(database) = database else {
-        let store = FileStore::new(AnyStorage::memory(), view).map_err(failed)?;
-        return Ok((Some(store), Added::default()));
-    };
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (database, held);
-        Ok((None, Added::default()))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        // The store registers under the directory as `delete::hold` holds
-        // it, canonical, whatever the app's spelling of the path.
-        let canonical = held.map(|held| held.path().join(crate::db::DATABASE_FILE));
-        let database = canonical.as_deref().unwrap_or(database);
-        let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let storage = AnyStorage::directory(database);
-        let store = match open.get_mut(database) {
-            Some(registered) => {
-                registered.handles += 1;
-                FileStore::join(storage, registered.downloads.clone())
-            }
-            None => {
-                let locking = |error: std::io::Error| {
-                    crate::keys::io(crate::texts::part::STORED_FILES_UNLOCKABLE, &error)
-                };
-                let mut store_lock = store_lock::StoreLock::take(database).map_err(locking)?;
-                let store = match store_lock.alone() {
-                    true => {
-                        let mut store = FileStore::new(storage, view).map_err(failed)?;
-                        for (space, id) in
-                            view.unset_stored_files().map_err(crate::error::storage)?
-                        {
-                            store.remove(view, space, id).map_err(failed)?;
-                        }
-                        store
-                    }
-                    false => FileStore::join(storage, Default::default()),
-                };
-                store_lock.share().map_err(locking)?;
-                open.insert(
-                    database.to_owned(),
-                    Registered {
-                        downloads: store.downloads(),
-                        handles: 1,
-                        added: Default::default(),
-                        _lock: store_lock,
-                    },
-                );
-                store
-            }
-        };
-        let added = Added {
-            files: Default::default(),
-            at: Some(database.to_owned()),
-        };
-        Ok((Some(store), added))
-    }
-}
-
-impl Drop for Inner {
-    /// Leaves the store's registration; the last handle of a database, or
-    /// a database in memory, deletes the stored files added on it that no
-    /// write set.
-    fn drop(&mut self) {
-        let Inner {
-            files, view, added, ..
-        } = self;
-        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-        let mut gone = std::mem::take(&mut added.files);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(at) = added.at.take() {
-            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(registered) = open.get_mut(&at) {
-                registered.handles -= 1;
-                if registered.handles == 0 {
-                    gone.extend(std::mem::take(&mut registered.added));
-                    open.remove(&at);
-                }
-            }
-        }
-        let Some(files) = files else { return };
-        for (space, id) in gone {
-            if view.stored_file_unset(space, id).unwrap_or(false) {
-                let _ = files.remove(view, space, id);
-            }
-        }
-    }
-}
-
 /// `InvalidValue` for a file another space's store, or another member's
 /// database, holds, as a write refuses it.
 fn held_here(inner: &Inner, space: ncdb_core::ids::SpaceId, file: &File) -> Result<(), Error> {
@@ -460,6 +293,36 @@ pub(crate) fn waiting(
     space: ncdb_core::ids::SpaceId,
 ) -> Result<Vec<FileId>, ncdb_core::view::Error> {
     inner.view.stored_files_to_upload(space)
+}
+
+/// `InvalidValue` for a file another space's store holds, and
+/// `StorageUnavailable` where the member has no store yet.
+pub(crate) fn held_here_with_store(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    file: &File,
+) -> Result<(), Error> {
+    held_here(inner, space, file)?;
+    store(inner).map(|_| ())
+}
+
+/// Deletes the local copy of the file `id` of `space`.
+pub(crate) fn remove(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    id: FileId,
+) -> Result<(), Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let database = inner.loads.added.database();
+    let (store, view) = store(inner)?;
+    store.remove(view, space, id).map_err(store_error)?;
+    // A lock file a download left goes too, unless a download holds it.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(database) = database {
+        PartLock::clear(&database, space, id)
+            .map_err(|error| store_error(StoreError::Io(error)))?;
+    }
+    Ok(())
 }
 
 /// The error a store's failure gives the app.
@@ -550,7 +413,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.added.insert(space, id);
+        inner.loads.added.insert(space, id);
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
@@ -563,21 +426,16 @@ impl SpaceFiles<'_> {
                 name: meta.name,
             },
             Holder::of(&inner, space),
-        ))
+        )
+        .by(inner.member.key().id()))
     }
 
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
+        let space = self.space.id().0;
         let mut inner = lock(self.space.inner());
-        held_here(&inner, self.space.id().0, file)?;
-        let (store, _) = store(&mut inner)?;
-        let local = store
-            .local(self.space.id().0, file.file_id)
-            .map_err(store_error)?;
-        Ok(match local {
-            Local::Here => FileState::Here,
-            Local::Partial(_) | Local::Absent => FileState::Remote,
-        })
+        held_here_with_store(&mut inner, space, file)?;
+        Ok(crate::file_loads::state(&inner, space, file))
     }
 
     /// The bytes of a local file, checked whole against its reference, and
@@ -585,27 +443,24 @@ impl SpaceFiles<'_> {
     /// `FileNotLocal`; one whose bytes do not open with its reference is
     /// `FileDamaged`.
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
-        let mut inner = lock(self.space.inner());
-        held_here(&inner, self.space.id().0, file)?;
-        let (store, view) = store(&mut inner)?;
         let space = self.space.id().0;
-        if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
-            return Err(store_error(StoreError::NotLocal));
-        }
-        let reference = file.reference();
-        let mut bytes = Zeroizing::new(Vec::with_capacity(
-            usize::try_from(reference.size).unwrap_or(0),
-        ));
-        store
-            .open(
-                view,
-                space,
-                &reference,
-                crate::clock::now_millis(),
-                |chunk| bytes.extend_from_slice(chunk),
-            )
-            .map_err(store_error)?;
-        Ok(FileReader(Cursor::new(bytes)))
+        let sealed = {
+            let mut inner = lock(self.space.inner());
+            held_here(&inner, space, file)?;
+            let (store, view) = store(&mut inner)?;
+            if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
+                return Err(store_error(StoreError::NotLocal));
+            }
+            let sealed = view
+                .stored_file(space, file.file_id)
+                .map_err(crate::error::storage)?
+                .ok_or_else(|| store_error(StoreError::NotLocal))?
+                .sealed_size;
+            view.note_stored_file_opened(space, file.file_id, crate::clock::now_millis())
+                .map_err(crate::error::storage)?;
+            sealed
+        };
+        FileReader::new(self.space.inner().clone(), space, file, sealed)
     }
 
     /// The file's size, whether this device holds it whole, and when this

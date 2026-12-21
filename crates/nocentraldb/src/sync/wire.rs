@@ -11,7 +11,7 @@ use ncdb_core::ids::SpaceId;
 mod files;
 pub(crate) mod pairing;
 
-pub(crate) use files::{file_commit, file_upload};
+pub(crate) use files::{file_commit, file_fetch, file_upload};
 
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
@@ -370,10 +370,7 @@ pub(crate) enum Answer {
     /// and its sealed size.
     FileFetch {
         req: u64,
-        // Read by the loading of stored files (NOC-853, A2b).
-        #[allow(dead_code)]
         url: String,
-        #[allow(dead_code)]
         size: u64,
     },
     /// The answer to `file-commit`: the store holds the file.

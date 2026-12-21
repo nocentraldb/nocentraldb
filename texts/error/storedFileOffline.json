@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileOffline",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the relay cannot be reached, and saving a stored file this device does not hold downloads it now",
+  "when": "space.files().save of a file that is not local while the database is not connected to its relay (RFC 0009, \"Files\")."
+}

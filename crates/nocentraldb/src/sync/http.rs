@@ -63,7 +63,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let (status, length, mut stream, mut body) = exchange("GET", url, &[], None, None).await?;
+        let (status, length, mut stream, mut body) = exchange("GET", url, &[], "", None).await?;
         if status != 200 {
             return Err(Failed::Status(status));
         }
@@ -84,7 +84,14 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
-    put_with(url, body, None).await
+    timed(async {
+        let (status, ..) = exchange("PUT", url, body, "", None).await?;
+        match status {
+            200..=299 => Ok(()),
+            status => Err(Failed::Status(status)),
+        }
+    })
+    .await
 }
 
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
@@ -96,7 +103,9 @@ pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(
         return failed;
     }
     let went = async {
-        let (status, ..) = exchange("PUT", url, part, Some(checksum), Some(IDLE)).await?;
+        // A checksum is base64, which holds no line break.
+        let header = format!("x-amz-checksum-sha256: {checksum}\r\n");
+        let (status, ..) = exchange("PUT", url, part, &header, Some(IDLE)).await?;
         match status {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -108,15 +117,61 @@ pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(
     went
 }
 
-async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
-    timed(async {
-        let (status, ..) = exchange("PUT", url, body, checksum, None).await?;
-        match status {
-            200..=299 => Ok(()),
-            status => Err(Failed::Status(status)),
+/// `GET url` of a stored file of `total` sealed bytes, from byte `from` on,
+/// with a `Range` header when `from` is not 0: `sink` takes the body piece
+/// by piece, and stops the download when it answers `false`. The body must
+/// be the `total - from` bytes the range names (RFC 0022, "At the relay").
+/// As a part's upload, it may take as long as bytes move.
+pub(crate) async fn get_from(
+    url: &str,
+    from: u64,
+    total: u64,
+    sink: &mut impl FnMut(&[u8]) -> bool,
+) -> Result<(), Failed> {
+    let want = total.checked_sub(from).ok_or(Failed::Size)?;
+    #[cfg(test)]
+    let budget = super::http_faults::before_get(url, from)?;
+    let range = match from {
+        0 => String::new(),
+        from => format!("Range: bytes={from}-\r\n"),
+    };
+    let (status, length, mut stream, body) = exchange("GET", url, &[], &range, Some(IDLE)).await?;
+    match (status, from) {
+        (200, 0) | (206, _) => {}
+        (status, _) => return Err(Failed::Status(status)),
+    }
+    if length != Some(want) || body.len() as u64 > want {
+        return Err(Failed::Size);
+    }
+    let mut got = body.len() as u64;
+    if !body.is_empty() && !sink(&body) {
+        return Err(Failed::Malformed);
+    }
+    let mut buf = vec![0; STEP];
+    while got < want {
+        #[cfg(test)]
+        if budget.is_some_and(|budget| got >= budget as u64) {
+            return Err(Failed::Network);
         }
-    })
-    .await
+        let room = usize::try_from(want - got)
+            .unwrap_or(usize::MAX)
+            .min(buf.len());
+        let read = step(Some(IDLE), async {
+            stream
+                .read(&mut buf[..room])
+                .await
+                .map_err(|_| Failed::Network)
+        })
+        .await?;
+        if read == 0 {
+            return Err(Failed::Network);
+        }
+        got += read as u64;
+        if !sink(&buf[..read]) {
+            return Err(Failed::Malformed);
+        }
+    }
+    Ok(())
 }
 
 async fn timed<T>(
@@ -212,12 +267,12 @@ async fn exchange(
     method: &str,
     url: &str,
     body: &[u8],
-    checksum: Option<&str>,
+    extra: &str,
     idle: Option<Duration>,
 ) -> Result<(u16, Option<u64>, Box<dyn Stream>, Vec<u8>), Failed> {
     let target = split(url)?;
     let mut stream = step(idle, connect(&target)).await?;
-    let head = head(method, &target, body.len(), checksum);
+    let head = head(method, &target, body.len(), extra);
     step(idle, async {
         stream
             .write_all(head.as_bytes())
@@ -272,13 +327,9 @@ async fn step<T>(
 /// The head of a request for `target` with a body of `length` bytes. Its
 /// `Host` is the authority as the URL names it, without a default port the
 /// URL leaves out: a presigned S3 URL signs it that way (NOC-348).
-fn head(method: &str, target: &Target<'_>, length: usize, checksum: Option<&str>) -> String {
-    // A checksum is base64, which holds no line break (`sync::files`).
-    let checksum = checksum.map_or(String::new(), |checksum| {
-        format!("x-amz-checksum-sha256: {checksum}\r\n")
-    });
+fn head(method: &str, target: &Target<'_>, length: usize, extra: &str) -> String {
     format!(
-        "{method} {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n{checksum}Connection: close\r\n\r\n",
+        "{method} {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n{extra}Connection: close\r\n\r\n",
         target.path, target.named,
     )
 }
@@ -417,7 +468,7 @@ mod tests {
 
     /// The `Host` header of a request for `url`.
     fn host(url: &str) -> String {
-        let head = head("PUT", &split(url).unwrap(), 3, None);
+        let head = head("PUT", &split(url).unwrap(), 3, "");
         let line = head
             .split("\r\n")
             .find(|l| l.starts_with("Host: "))

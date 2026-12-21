@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileNeedsRelay",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "loading a stored file needs a relay, and this database syncs with none",
+  "when": "space.files().keep or space.files().save of a file this device does not hold, on a database opened without a relay (RFC 0022, \"On a member\")."
+}

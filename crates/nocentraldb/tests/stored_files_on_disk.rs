@@ -106,3 +106,34 @@ fn a_database_opened_while_another_process_cleans_up_holds_the_store_s_lock() {
         "closed, it holds the lock no more"
     );
 }
+
+#[test]
+fn a_later_chunk_that_does_not_open_fails_the_read_after_the_reader_opened() {
+    use std::io::Read;
+    let dir = TempDir::new("later-chunk");
+    let data = dir.join("data");
+    let key_file = dir.join("member.key");
+    let db = now(Db::open(
+        OpenOptions::new(&lock()).path(&data).key_file(&key_file),
+    ))
+    .unwrap();
+    let space = now(db.spaces().create()).unwrap();
+    let file = now(space
+        .files()
+        .add(Cursor::new(vec![9u8; 300_000]), FileMeta::new(300_000)))
+    .unwrap();
+    let path = data
+        .join("nocentraldb.sqlite-files")
+        .join(space.id().to_string())
+        .join(file.id());
+    let mut sealed = std::fs::read(&path).unwrap();
+    // A byte in the third chunk, well after the first.
+    sealed[200_000] ^= 1;
+    std::fs::write(&path, sealed).unwrap();
+
+    let mut reader = now(space.files().reader(&file)).unwrap();
+    let mut read = Vec::new();
+    let failed = reader.read_to_end(&mut read).unwrap_err();
+    assert_eq!(failed.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!read.is_empty(), "the chunks before it were read");
+}

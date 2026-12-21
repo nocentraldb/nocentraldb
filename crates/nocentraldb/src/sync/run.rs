@@ -29,11 +29,11 @@ use crate::relay::Relay;
 use crate::texts::part::RELAY_URL_FAILED;
 
 /// The first wait before a reconnect.
-pub(super) const FIRST: Duration = Duration::from_millis(100);
+pub(crate) const FIRST: Duration = Duration::from_millis(100);
 
 /// The longest wait between two attempts of a native agent or the MCP
 /// host: a few minutes (RFC 0007, "Island mode").
-pub(super) const LONGEST: Duration = Duration::from_secs(120);
+pub(crate) const LONGEST: Duration = Duration::from_secs(120);
 
 /// The longest wait between two attempts in a browser and for a page of a
 /// Tauri app (Carsten, 2026-12-02, NOC-757).

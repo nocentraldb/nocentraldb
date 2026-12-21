@@ -62,6 +62,8 @@ pub(super) struct FileUploads {
     given_up: BTreeSet<(SpaceId, FileId)>,
     at_once: usize,
     pub(super) retries: Retries,
+    /// Whether this session served the loads of stored files once.
+    pub(super) loads_seen: bool,
 }
 
 impl Default for FileUploads {
@@ -71,6 +73,7 @@ impl Default for FileUploads {
             given_up: BTreeSet::new(),
             at_once: AT_ONCE,
             retries: Retries::default(),
+            loads_seen: false,
         }
     }
 }
@@ -295,8 +298,8 @@ impl<T: Transport> Session<'_, T> {
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
         with(self.db, |inner| match quota {
-            true => inner.file_quota.insert(space),
-            false => inner.file_quota.remove(&space),
+            true => inner.loads.quota.insert(space),
+            false => inner.loads.quota.remove(&space),
         })?;
         self.files.retries.cleared(space);
         Ok(Files::Ready)
@@ -316,10 +319,17 @@ impl<T: Transport> Session<'_, T> {
         due
     }
 
-    /// When the next wait after a refused upload ends.
+    /// When the next wait after a refused upload ends, or the next stored
+    /// file whose load did not finish is tried again.
     pub(super) fn uploads_next(&self) -> Option<Instant> {
         let files = self.files.retries.next();
-        self.uploads.next().into_iter().chain(files).min()
+        let loads = with(self.db, |inner| inner.loads.next_due()).ok().flatten();
+        self.uploads
+            .next()
+            .into_iter()
+            .chain(files)
+            .chain(loads)
+            .min()
     }
 
     /// A failure on the way: the space pushes nothing now and tries again

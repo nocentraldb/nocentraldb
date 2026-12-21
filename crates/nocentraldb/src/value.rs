@@ -321,6 +321,15 @@ impl Value {
         Some(Value(repr))
     }
 
+    /// The value, as the member `author`'s change wrote it: a stored file
+    /// keeps its writer, which its `damaged` state names.
+    pub(crate) fn by(self, author: ncdb_core::ids::MemberId) -> Value {
+        match self.0 {
+            Repr::StoredFile(file) => Value(Repr::StoredFile(Box::new(file.by(author)))),
+            other => Value(other),
+        }
+    }
+
     /// The value a basic field of `kind` holds: a day or a point in time
     /// for those kinds (RFC 0005, "Days and points in time"), otherwise as
     /// [`Value::from_cbor`] reads it. `None` for a value the SDK cannot read

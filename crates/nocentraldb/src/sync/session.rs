@@ -21,6 +21,7 @@ use crate::db::{Inner, lock};
 pub(super) mod admission;
 mod files;
 mod join;
+mod loads;
 mod mailbox;
 mod person_keys;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -310,6 +311,8 @@ impl<T: Transport> Session<'_, T> {
             for space in self.uploads_due() {
                 self.push(space).await?;
             }
+            // The stored files `keep` and `save` wait for (RFC 0022).
+            self.load_files().await?;
             // A person key the log names but the member does not hold, as
             // after an entry that announced a new person, is fetched again
             // (RFC 0009, "How a personal field reads": the object reads
@@ -622,8 +625,13 @@ impl<T: Transport> Session<'_, T> {
     }
 
     fn entries(&mut self, space: SpaceId, entries: Vec<wire::Entry>) -> Result<(), End> {
-        let gap =
-            with(self.db, |inner| apply::entries(inner, space, entries))?.map_err(|_| lost())?;
+        // New changes may name files the relay did not hold: they are asked
+        // for again.
+        let gap = with(self.db, |inner| {
+            inner.loads.asked_again(space);
+            apply::entries(inner, space, entries)
+        })?
+        .map_err(|_| lost())?;
         if gap {
             self.gaps.insert(space);
         }

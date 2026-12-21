@@ -111,11 +111,9 @@ pub(crate) struct Inner {
     /// `<database file>-files` natively, in memory for a database in
     /// memory; `None` in a browser, until its store is built (NOC-853).
     pub(crate) files: Option<crate::stored_file::Store>,
-    /// The stored files `space.files().add` sealed on this handle, and
-    /// where its store is registered (`crate::stored_file::Added`).
-    pub(crate) added: crate::stored_file::Added,
-    /// Spaces whose last file upload the relay refused for the quota.
-    pub(crate) file_quota: BTreeSet<CoreSpaceId>,
+    /// The files `add` sealed on this handle, the quota, and the loads of
+    /// stored files and what waits for them (`crate::file_loads`).
+    pub(crate) loads: crate::file_loads::Loads,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -573,8 +571,7 @@ impl Db {
             agent: Default::default(),
             held,
             files,
-            added,
-            file_quota: BTreeSet::new(),
+            loads: crate::file_loads::Loads::new(added),
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
