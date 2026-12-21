@@ -185,6 +185,26 @@ impl View {
         self.files_where("committed = 0")
     }
 
+    /// The stored files of `space` to upload: a write set them, and the
+    /// relay has not committed them (RFC 0022, "Writing"; NOC-853).
+    pub fn stored_files_to_upload(&self, space: SpaceId) -> Result<Vec<FileId>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT file_id FROM stored_files
+             WHERE space_id = ?1 AND committed = 0 AND unset = 0
+             ORDER BY file_id",
+        )?;
+        let rows =
+            statement.query_map(params![space.0.to_vec()], |row| row.get::<_, Vec<u8>>(0))?;
+        let mut files = Vec::new();
+        for row in rows {
+            let id = row?
+                .try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_STORED_FILE))?;
+            files.push(FileId(id));
+        }
+        Ok(files)
+    }
+
     /// The stored files whose row meets `condition`, by space and file id.
     fn files_where(&self, condition: &str) -> Result<Vec<(SpaceId, FileId)>, Error> {
         let mut statement = self.conn.prepare(&format!(
