@@ -60,3 +60,7 @@ pub(crate) fn file_commit(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
         vec![Value::Bytes(space.0.to_vec()), Value::Bytes(id.to_vec())],
     )
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "files_tests.rs"]
+mod tests;
