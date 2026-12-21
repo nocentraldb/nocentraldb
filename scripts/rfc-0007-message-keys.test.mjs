@@ -57,6 +57,16 @@ const MESSAGES = [
   ["ok", "relay → member", "2 req"],
   ["upload", "member → relay", "2 req, 3 space, 4 size"],
   ["upload", "relay → member", "2 req, 3 id, 4 url"],
+  // NOC-853: the requests of stored files, folded into the main table
+  // (RFC 0022, "At the relay").
+  ["file-upload", "member → relay", "2 req, 3 space, 4 id, 5 size, 6 hashes"],
+  ["file-upload", "relay → member", "2 req, 3 parts, 4 stored"],
+  ["file-commit", "member → relay", "2 req, 3 space, 4 id"],
+  ["file-commit", "relay → member", "2 req"],
+  ["file-fetch", "member → relay", "2 req, 3 space, 4 id"],
+  ["file-fetch", "relay → member", "2 req, 3 url, 4 size"],
+  ["file-copy", "member → relay", "2 req, 3 from, 4 to, 5 id"],
+  ["file-copy", "relay → member", "2 req"],
   // NOC-501: the space-key backups an account keeps at the relay (RFC 0010).
   ["put-backup", "member → relay", "2 req, 3 backup"],
   ["delete-backup", "member → relay", "2 req, 3 space"],
@@ -79,6 +89,7 @@ const NESTED = [
     "record",
     "1 person-key id, 2 generation, 3 writer member id, 4 wrapped, 5 signature",
   ],
+  ["part", "1 n, 2 url"],
 ];
 
 test("RFC 0007 lists the keys of every message, by NOC-98's rule", () => {
