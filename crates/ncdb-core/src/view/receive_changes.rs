@@ -260,8 +260,6 @@ fn append(
     work.add(fold.work());
     let touched = fold.finish()?;
     let appended = appended.map_err(Error::Receive)?;
-    // The stored files the touched objects refer to.
-    super::file_references::refresh(tx, model, space, &touched, keys)?;
     if let Appended::New(_) = appended {
         log_table::insert(tx, log, id, written_at)?;
         super::file_references::mark(tx)?;
@@ -277,6 +275,9 @@ fn append(
             }
         }
     }
+    // The stored files the touched objects refer to, once the change has
+    // its local position in `log`, which orders their references.
+    super::file_references::refresh(tx, model, space, &touched, keys)?;
     // Derive (RFC 0006, "One change", step 4): the through columns the
     // change moves, in its own space and in others.
     let mut derived = derive::derive(tx, model, space, &touched)?;
