@@ -14,7 +14,7 @@ mod store;
 mod store_lock;
 
 pub use reader::FileReader;
-pub(crate) use store::{Added, Store, open_store};
+pub(crate) use store::{Added, AnyStorage, Store, open_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use store_lock::PartLock;
 /// No download lock in a browser, whose store comes with B1.

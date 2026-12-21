@@ -286,6 +286,10 @@ pub(crate) struct SyncState {
     /// a delay it sets holds exactly (NOC-284).
     #[cfg(test)]
     pub(crate) merge_exact: bool,
+    /// How many times the relay welcomed a session, which a test counts
+    /// to see that the connection stayed.
+    #[cfg(test)]
+    pub(crate) welcomes: u64,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -349,6 +353,8 @@ impl SyncState {
             merge_delay: MERGE_DELAY,
             #[cfg(test)]
             merge_exact: false,
+            #[cfg(test)]
+            welcomes: 0,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,

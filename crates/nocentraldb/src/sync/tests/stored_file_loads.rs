@@ -15,6 +15,7 @@ use futures_util::StreamExt;
 use super::super::http_faults::{self, Get};
 use super::stored_files::{A, B, add, bytes, lock, parts_relay, received, share};
 use super::support::*;
+use crate::keys::{Keys, Secrets};
 use crate::value::Value;
 use crate::{Db, ErrorCode, File, FileState};
 
@@ -22,8 +23,31 @@ use crate::{Db, ErrorCode, File, FileState};
 /// B; once B received the task, both databases, A's space, B's copy of
 /// the file and A's own.
 async fn received_file(relay: &LocalRelay, len: usize) -> (Db, Db, crate::Space, File, File) {
-    let a = open_with(A, &relay.url(), &lock()).await;
     let b = open_with(B, &relay.url(), &lock()).await;
+    received_file_by(relay, len, b).await
+}
+
+/// B's database in `dir`, its store of stored files on disk.
+async fn open_on_disk(relay: &LocalRelay, dir: &TempDir) -> Db {
+    let key_file = dir.0.join("member.key");
+    if !key_file.exists() {
+        let keys = Keys::of_account(Secrets::new([B; 32], [B ^ 0x80; 32]), account());
+        std::fs::write(&key_file, keys.encode()).unwrap();
+    }
+    let options = crate::OpenOptions::new(&lock())
+        .path(dir.0.join("data"))
+        .key_file(key_file)
+        .relay(&relay.url());
+    Db::open(options).await.expect("the test lock opens")
+}
+
+/// [`received_file`] with B's database `b`.
+async fn received_file_by(
+    relay: &LocalRelay,
+    len: usize,
+    b: Db,
+) -> (Db, Db, crate::Space, File, File) {
+    let a = open_with(A, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
     share(&a, &b, &space).await;
     let mine = add(&space, len);
@@ -228,6 +252,7 @@ async fn a_download_answered_404_waits_and_tries_again_later_without_reconnectin
     let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
     let theirs = now(b.spaces().get(space.id())).unwrap();
     downloads(&relay, Get::Status(404));
+    let connections = welcomes(&b);
     let keep = keep_in_background(&theirs, &file);
     eventually("the file reads waiting", || {
         now(theirs.files().open(&file)).unwrap() == FileState::Waiting
@@ -239,10 +264,7 @@ async fn a_download_answered_404_waits_and_tries_again_later_without_reconnectin
         (2..=7).contains(&tries),
         "{tries} tries in 3 s: the wait doubles"
     );
-    assert_eq!(
-        b.sync().current().connection,
-        crate::sync::Connection::Connected
-    );
+    assert_eq!(welcomes(&b), connections, "the session never reconnected");
     assert!(!keep.is_finished());
 
     downloads(&relay, Get::Pass);
@@ -337,6 +359,24 @@ async fn save_of_a_file_that_is_not_local_is_unavailable_without_a_connection() 
     assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
 }
 
+/// How many times B's session was welcomed by the relay.
+fn welcomes(b: &Db) -> u64 {
+    crate::db::lock(&b.inner).sync.as_ref().unwrap().welcomes
+}
+
+/// Waits until B's next try of `file` of `space` lies more than `ahead`
+/// away: B just asked for it, after a wait that grew past `ahead`.
+async fn after_a_long_wait(b: &Db, space: crate::SpaceId, file: &File, ahead: Duration) {
+    let key = (space.0, file.file_id());
+    eventually("the wait grows", || {
+        crate::db::lock(&b.inner)
+            .loads
+            .next_try(key)
+            .is_some_and(|at| at.saturating_duration_since(std::time::Instant::now()) > ahead)
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_waits_is_asked_for_again_on_a_new_connection() {
     let relay = parts_relay().await;
@@ -344,19 +384,84 @@ async fn a_file_that_waits_is_asked_for_again_on_a_new_connection() {
     let theirs = now(b.spaces().get(space.id())).unwrap();
     downloads(&relay, Get::Status(404));
     let keep = keep_in_background(&theirs, &file);
-    eventually("the file reads waiting", || {
-        now(theirs.files().open(&file)).unwrap() == FileState::Waiting
-    })
-    .await;
-    // Long enough for the wait to grow past the time a reconnect takes.
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(8)).await;
     downloads(&relay, Get::Pass);
-    let before = gets(&relay).len();
     relay.proxy.cut();
     relay.proxy.restore();
-    within("keep after the reconnect", keep)
+    tokio::time::timeout(Duration::from_secs(6), keep)
         .await
+        .expect("keep resolves well before the next try")
         .unwrap()
         .unwrap();
-    assert!(gets(&relay).len() > before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_waits_is_asked_for_again_once_new_changes_arrive() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    // The relay does not hold the file for a while.
+    let relay_db = rusqlite::Connection::open(relay.dir.database()).unwrap();
+    relay_db
+        .execute_batch("CREATE TABLE held AS SELECT * FROM files; DELETE FROM files")
+        .unwrap();
+    let keep = keep_in_background(&theirs, &file);
+    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(5)).await;
+    assert_eq!(now(theirs.files().open(&file)).unwrap(), FileState::Waiting);
+
+    relay_db
+        .execute_batch("INSERT INTO files SELECT * FROM held")
+        .unwrap();
+    now(space.create("tasks", [("title", Value::from("a new change"))])).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), keep)
+        .await
+        .expect("keep resolves well before the next try")
+        .unwrap()
+        .unwrap();
+}
+
+/// The `.part.lock` files in the store of B's database `b`.
+fn part_locks(b: &Db) -> Vec<std::path::PathBuf> {
+    let database = crate::db::lock(&b.inner).loads.added.database().unwrap();
+    let files = ncdb_core::file_store::layout::directory(&database);
+    let mut locks = Vec::new();
+    for space in std::fs::read_dir(files).into_iter().flatten() {
+        for entry in std::fs::read_dir(space.unwrap().path()).unwrap() {
+            let path = entry.unwrap().path();
+            if path.to_string_lossy().ends_with(".part.lock") {
+                locks.push(path);
+            }
+        }
+    }
+    locks
+}
+
+/// Leaves a `.part.lock` for `file` of `space` in B's store, as a
+/// download that ended without its clean-up does.
+fn leave_a_part_lock(b: &Db, space: crate::SpaceId, file: &File) {
+    let database = crate::db::lock(&b.inner).loads.added.database().unwrap();
+    let lock = crate::stored_file::PartLock::take(&database, space.0, file.file_id()).unwrap();
+    drop(lock.unwrap());
+    assert_eq!(part_locks(b).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_s_lock_file_goes_with_the_download_release_and_the_store_s_clean_up() {
+    let relay = parts_relay().await;
+    let dir = TempDir::new();
+    let b = open_on_disk(&relay, &dir).await;
+    let (_a, b, space, file, _) = received_file_by(&relay, 100_000, b).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    within("keep", theirs.files().keep(&file)).await.unwrap();
+    assert_eq!(part_locks(&b), Vec::<std::path::PathBuf>::new());
+
+    leave_a_part_lock(&b, space.id(), &file);
+    now(theirs.files().release(&file)).unwrap();
+    assert_eq!(part_locks(&b), Vec::<std::path::PathBuf>::new());
+
+    leave_a_part_lock(&b, space.id(), &file);
+    drop(theirs);
+    drop(b);
+    let b = open_on_disk(&relay, &dir).await;
+    assert_eq!(part_locks(&b), Vec::<std::path::PathBuf>::new());
 }

@@ -343,3 +343,7 @@ fn spawn(future: impl std::future::Future<Output = ()> + Send + 'static) {
 fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
     wasm_bindgen_futures::spawn_local(future);
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "loads_tests.rs"]
+mod tests;

@@ -91,6 +91,10 @@ pub(super) fn welcome(
     epoch: [u8; 16],
     spaces: &[SpaceId],
 ) -> Result<(), ViewError> {
+    #[cfg(test)]
+    {
+        sync(inner).welcomes += 1;
+    }
     let known = sync(inner).epoch;
     if known != Some(epoch) {
         inner.view.forget_relay_positions()?;

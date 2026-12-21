@@ -223,6 +223,12 @@ impl Loads {
             .collect()
     }
 
+    /// When the file `key` is tried again, which a test looks at.
+    #[cfg(test)]
+    pub(crate) fn next_try(&self, key: Key) -> Option<Instant> {
+        self.retry.get(&key).map(|(at, _)| *at)
+    }
+
     /// When the next file that waits is tried again.
     pub(crate) fn next_due(&self) -> Option<Instant> {
         self.retry
