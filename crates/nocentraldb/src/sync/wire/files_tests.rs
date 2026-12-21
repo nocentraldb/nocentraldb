@@ -99,3 +99,29 @@ fn the_four_codes_of_stored_files_read_as_the_relay_sent_them() {
         }
     }
 }
+
+#[test]
+fn the_relay_reads_the_fetch_a_member_sends_and_the_member_reads_its_url_and_size() {
+    assert_eq!(
+        read(file_fetch(10, SPACE, ID)),
+        FileRequest::Fetch {
+            req: 10,
+            space: SPACE,
+            id: FileId(ID),
+        }
+    );
+    match decode(&relay::file_fetch(
+        11,
+        "https://files.example/f",
+        17 * 1024 * 1024,
+    ))
+    .unwrap()
+    {
+        Answer::FileFetch { req, url, size } => {
+            assert_eq!(req, 11);
+            assert_eq!(url, "https://files.example/f");
+            assert_eq!(size, 17 * 1024 * 1024);
+        }
+        _ => panic!("not a file-fetch answer"),
+    }
+}
