@@ -16,11 +16,11 @@ use crate::members::{AddMember, Role};
 use crate::value::Value;
 use crate::{Db, File, FileMeta, ObjectId};
 
-const A: Who = 1;
-const B: Who = 2;
+pub(super) const A: Who = 1;
+pub(super) const B: Who = 2;
 
 /// The test model with `tasks.original`, a stored file.
-fn lock() -> String {
+pub(super) fn lock() -> String {
     let lock = LOCK.replacen(
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
@@ -32,11 +32,11 @@ fn lock() -> String {
 }
 
 /// `len` bytes that differ from chunk to chunk.
-fn bytes(len: usize) -> Vec<u8> {
+pub(super) fn bytes(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
 }
 
-fn add(space: &crate::Space, len: usize) -> File {
+pub(super) fn add(space: &crate::Space, len: usize) -> File {
     now(space.files().add(
         Cursor::new(bytes(len)),
         FileMeta::new(len as u64).media_type("image/jpeg"),
@@ -45,7 +45,7 @@ fn add(space: &crate::Space, len: usize) -> File {
 }
 
 /// Whether the relay's store holds `file` of `space` committed.
-async fn committed(relay: &LocalRelay, space: crate::SpaceId, file: &File) -> bool {
+pub(super) async fn committed(relay: &LocalRelay, space: crate::SpaceId, file: &File) -> bool {
     let store = SqliteStore::open(&relay.dir.database()).expect("the relay's database opens");
     let mut id = [0; 32];
     data_encoding::HEXLOWER
@@ -58,14 +58,14 @@ async fn committed(relay: &LocalRelay, space: crate::SpaceId, file: &File) -> bo
         .is_some()
 }
 
-fn received(b: &Db, space: crate::SpaceId, task: ObjectId) -> bool {
+pub(super) fn received(b: &Db, space: crate::SpaceId, task: ObjectId) -> bool {
     let Ok(space) = now(b.spaces().get(space)) else {
         return false;
     };
     now(space.get("tasks", task)).unwrap().is_some()
 }
 
-async fn share(a: &Db, b: &Db, space: &crate::Space) {
+pub(super) async fn share(a: &Db, b: &Db, space: &crate::Space) {
     let writer = AddMember {
         role: Role::Writer,
         fingerprint: None,
@@ -142,7 +142,7 @@ async fn a_file_no_write_sets_never_goes_up() {
 /// The relay server, also when NCDB_TEST_RELAY=lambda: the Lambda
 /// harness serves parts on a port of its own, which a test's hold on the
 /// parts cannot name.
-async fn parts_relay() -> LocalRelay {
+pub(super) async fn parts_relay() -> LocalRelay {
     LocalRelay::server(None).await
 }
 
