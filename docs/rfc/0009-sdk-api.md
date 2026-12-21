@@ -777,8 +777,8 @@ const sync = db.sync.current();
 
 const status = project.status.current();
 // { role, initialSyncComplete, behind, gaps, parked, rejected, refused, lostGrants,
-//   equivocations, exposed, waitingForKey, provisionalErasures, onlyMember,
-//   filesWaiting, fileQuota }
+//   equivocations, exposed, waitingForKey, provisionalErasures, filesWaiting,
+//   fileQuota, onlyMember }
 
 const stop = db.sync.subscribe((sync) => showConnection(sync));
 await db.sync.pause();

@@ -2,7 +2,7 @@
 // recommendation) as RFC 0009 records it (NOC-195): the Rust names of the
 // per-space status. `space.status()` returns a `SpaceStatusReport` with
 // `current()` and `subscribe()`; `current()` gives a `SpaceStatus` with the
-// thirteen values of "Sync and status" in snake case and their types; the
+// fifteen values of "Sync and status" in snake case and their types; the
 // reasons, the refused changes and the provisional erasures are their own
 // types (the waiting shreds left with the owner's NOC-224: a shred is final
 // when accepted; the provisional erasures came with NOC-230); and the
@@ -40,7 +40,7 @@ test("Sync and status points to the Rust names of the space status", () => {
   assert.match(sync, /`SpaceStatus`/);
 });
 
-test("the Rust SDK names the space status report and its thirteen values with their types", () => {
+test("the Rust SDK names the space status report and its fifteen values with their types", () => {
   const text = bullet("- **The space status.**");
   for (const pattern of [
     /`space\.status\(\)` returns a `SpaceStatusReport`/,
@@ -68,7 +68,10 @@ test("the Rust SDK names the space status report and its thirteen values with th
     /`NoticeCode::ErasurePending`/,
     // NOC-494: RFC 0010's warning that losing this device loses the space.
     /`only_member: bool`/,
-    /thirteen values/,
+    // NOC-853: the stored files that wait for an upload (RFC 0022, NOC-1013).
+    /`files_waiting: u64`/,
+    /`file_quota: bool`/,
+    /fifteen values/,
     /another model/,
   ]) {
     assert.match(
