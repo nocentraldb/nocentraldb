@@ -208,6 +208,21 @@ fn a_file_two_fields_refer_to_is_named_after_the_reference_folded_first() {
 }
 
 #[test]
+fn the_reference_folded_first_names_the_file_whatever_its_object_s_id() {
+    let db = MemDb::new();
+    let (mut view, mut control) = opened(&db);
+    // The first reference sits on the object with the larger id.
+    let first = change(FOUNDER, 3, vec![create(U), set(U, reference(FILE))]);
+    view.receive(&first, &mut control).unwrap();
+    let second = change(1, 1, vec![create(T), set(T, reference(FILE))]);
+    view.receive(&second, &mut control).unwrap();
+    assert_eq!(
+        view.file_author(SPACE, FILE).unwrap(),
+        Some(member(FOUNDER))
+    );
+}
+
+#[test]
 fn a_view_from_before_the_table_gains_its_references_on_open() {
     let db = MemDb::new();
     let keep = db.connect();
