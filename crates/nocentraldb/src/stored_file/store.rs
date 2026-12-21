@@ -1,0 +1,198 @@
+//! The member's store of stored files as the database holds it (RFC 0022,
+//! "On a member"; NOC-853): the storage, natively a directory and memory
+//! for a database in memory; the registration its handles share in this
+//! process; the store's lock; and what the last handle cleans up.
+
+use super::*;
+
+/// The storage of the member's stored files: a directory natively, memory
+/// for a database in memory.
+pub(crate) struct AnyStorage(Box<dyn Storage + Send>);
+
+impl AnyStorage {
+    pub(crate) fn memory() -> AnyStorage {
+        AnyStorage(Box::new(MemoryStorage::default()))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn directory(database: &std::path::Path) -> AnyStorage {
+        let root = ncdb_core::file_store::layout::directory(database);
+        AnyStorage(Box::new(ncdb_core::file_store::DirectoryStorage::new(root)))
+    }
+}
+
+impl Storage for AnyStorage {
+    fn size(&self, name: &str) -> io::Result<Option<u64>> {
+        self.0.size(name)
+    }
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(name, offset, buf)
+    }
+    fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0.append(name, bytes)
+    }
+    fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
+        self.0.truncate(name, len)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
+        self.0.rename(from, to)
+    }
+    fn remove(&mut self, name: &str) -> io::Result<()> {
+        self.0.remove(name)
+    }
+    fn list(&self) -> io::Result<Vec<String>> {
+        self.0.list()
+    }
+}
+
+/// The member's store of stored files.
+pub(crate) type Store = FileStore<AnyStorage>;
+
+/// Where the stored files `space.files().add` sealed on one handle are
+/// kept until the database closes: with the database's registration in
+/// this process, so that the last handle to close deletes those that no
+/// write of any handle set (RFC 0022, "Writing"; pm, 2026-12-20, NOC-853),
+/// or, for a database in memory, with the handle itself.
+#[derive(Default)]
+pub(crate) struct Added {
+    files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    at: Option<std::path::PathBuf>,
+}
+
+impl Added {
+    /// Notes that this handle added the file `id` of `space`.
+    pub(crate) fn insert(&mut self, space: ncdb_core::ids::SpaceId, id: FileId) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = &self.at {
+            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(registered) = open.get_mut(at) {
+                registered.added.insert((space, id));
+                return;
+            }
+        }
+        self.files.insert((space, id));
+    }
+}
+
+/// One database's store as this process holds it.
+#[cfg(not(target_arch = "wasm32"))]
+struct Registered {
+    /// The downloads its handles share.
+    downloads: ncdb_core::file_store::Downloads,
+    /// How many handles hold it.
+    handles: usize,
+    /// The files its handles added.
+    added: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
+    /// The store's lock, held shared to tell another process the database
+    /// is open here; released when the last handle closes.
+    _lock: store_lock::StoreLock,
+}
+
+/// The stores open in this process, by the database file under its
+/// canonical directory.
+#[cfg(not(target_arch = "wasm32"))]
+static OPEN: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Registered>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The store of the database at `database`: in `<database file>-files`
+/// natively, in memory for a database in memory, and none in a browser,
+/// until its store is built (NOC-853, B1). The first handle of a database
+/// in this process, when no other process holds it open, removes what a
+/// crash left: files being added, and files no write set; any other handle
+/// joins the store and cleans nothing.
+pub(crate) fn open_store(
+    database: Option<&std::path::Path>,
+    held: Option<&crate::delete::Held>,
+    view: &mut ncdb_core::view::View,
+) -> Result<(Option<Store>, Added), Error> {
+    let failed = |error: StoreError| Error::new(ErrorCode::StorageFailed, error.to_string());
+    let Some(database) = database else {
+        let store = FileStore::new(AnyStorage::memory(), view).map_err(failed)?;
+        return Ok((Some(store), Added::default()));
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (database, held);
+        Ok((None, Added::default()))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // The store registers under the directory as `delete::hold` holds
+        // it, canonical, whatever the app's spelling of the path.
+        let canonical = held.map(|held| held.path().join(crate::db::DATABASE_FILE));
+        let database = canonical.as_deref().unwrap_or(database);
+        let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let storage = AnyStorage::directory(database);
+        let store = match open.get_mut(database) {
+            Some(registered) => {
+                registered.handles += 1;
+                FileStore::join(storage, registered.downloads.clone())
+            }
+            None => {
+                let locking = |error: std::io::Error| {
+                    crate::keys::io(crate::texts::part::STORED_FILES_UNLOCKABLE, &error)
+                };
+                let mut store_lock = store_lock::StoreLock::take(database).map_err(locking)?;
+                let store = match store_lock.alone() {
+                    true => {
+                        let mut store = FileStore::new(storage, view).map_err(failed)?;
+                        for (space, id) in
+                            view.unset_stored_files().map_err(crate::error::storage)?
+                        {
+                            store.remove(view, space, id).map_err(failed)?;
+                        }
+                        store
+                    }
+                    false => FileStore::join(storage, Default::default()),
+                };
+                store_lock.share().map_err(locking)?;
+                open.insert(
+                    database.to_owned(),
+                    Registered {
+                        downloads: store.downloads(),
+                        handles: 1,
+                        added: Default::default(),
+                        _lock: store_lock,
+                    },
+                );
+                store
+            }
+        };
+        let added = Added {
+            files: Default::default(),
+            at: Some(database.to_owned()),
+        };
+        Ok((Some(store), added))
+    }
+}
+
+impl Drop for Inner {
+    /// Leaves the store's registration; the last handle of a database, or
+    /// a database in memory, deletes the stored files added on it that no
+    /// write set.
+    fn drop(&mut self) {
+        let Inner {
+            files, view, added, ..
+        } = self;
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut gone = std::mem::take(&mut added.files);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(at) = added.at.take() {
+            let mut open = OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(registered) = open.get_mut(&at) {
+                registered.handles -= 1;
+                if registered.handles == 0 {
+                    gone.extend(std::mem::take(&mut registered.added));
+                    open.remove(&at);
+                }
+            }
+        }
+        let Some(files) = files else { return };
+        for (space, id) in gone {
+            if view.stored_file_unset(space, id).unwrap_or(false) {
+                let _ = files.remove(view, space, id);
+            }
+        }
+    }
+}
