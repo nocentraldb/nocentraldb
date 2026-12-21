@@ -18,6 +18,7 @@ use crate::date::{Date, Timestamp};
 use crate::error::{Error, ErrorCode};
 use crate::id::{ObjectId, SpaceId};
 use crate::inline_file::InlineFile;
+use crate::stored_file::File;
 
 /// A value to write into a field, or one read from it.
 #[derive(Clone, PartialEq)]
@@ -35,6 +36,9 @@ pub(crate) enum Repr {
     Timestamp(Timestamp),
     /// An inline file (RFC 0022, "The inline file").
     InlineFile(InlineFile),
+    /// A stored file (RFC 0022, "How a field refers to a stored file"),
+    /// boxed so that every other value stays as small as before.
+    StoredFile(Box<File>),
     Id(ObjectId),
     /// A reference: the target's space id and object id (RFC 0004,
     /// "References").
@@ -184,6 +188,12 @@ impl From<Timestamp> for Value {
     }
 }
 
+impl From<File> for Value {
+    fn from(file: File) -> Value {
+        Value(Repr::StoredFile(Box::new(file)))
+    }
+}
+
 impl From<InlineFile> for Value {
     fn from(file: InlineFile) -> Value {
         Value(Repr::InlineFile(file))
@@ -232,6 +242,7 @@ read_as!(bool, crate::texts::part::KIND_BOOLEAN, Repr::Boolean(b) => *b);
 read_as!(Date, crate::texts::part::KIND_DATE, Repr::Date(day) => *day);
 read_as!(Timestamp, crate::texts::part::KIND_TIMESTAMP, Repr::Timestamp(point) => *point);
 read_as!(InlineFile, crate::texts::part::KIND_INLINE_FILE, Repr::InlineFile(file) => file.clone());
+read_as!(File, crate::texts::part::KIND_STORED_FILE, Repr::StoredFile(file) => (**file).clone());
 read_as!(ObjectId, crate::texts::part::KIND_OBJECT_ID, Repr::Id(id) => *id);
 read_as!(Reference, crate::texts::part::KIND_REFERENCE, Repr::Ref(reference) => *reference);
 // A set that holds an option the lock does not list reads, as a list,
@@ -250,14 +261,19 @@ impl From<Data> for Value {
 }
 
 impl Value {
-    /// The value as a change carries it (RFC 0004, "Value rules per
-    /// kind"): an object id as its 16 bytes. A list, an addition or a
-    /// removal is no single value, nor is a clear.
+    /// Whether this is a stored file.
+    pub(crate) fn is_stored_file(&self) -> bool {
+        matches!(self.0, Repr::StoredFile(_))
+    }
+
     /// Whether this is [`Value::clear`]: in a query, a field fixed to unset.
     pub(crate) fn is_clear(&self) -> bool {
         matches!(self.0, Repr::Clear)
     }
 
+    /// The value as a change carries it (RFC 0004, "Value rules per
+    /// kind"): an object id as its 16 bytes. A list, an addition or a
+    /// removal is no single value, nor is a clear.
     pub(crate) fn to_cbor(&self) -> Option<cbor::Value> {
         Some(match &self.0 {
             Repr::Text(text) => cbor::Value::Text(text.clone()),
@@ -268,6 +284,7 @@ impl Value {
             Repr::Date(day) => integer(day.days()),
             Repr::Timestamp(point) => integer(point.as_millis()),
             Repr::InlineFile(file) => file.to_cbor(),
+            Repr::StoredFile(file) => file.reference().to_value(),
             Repr::Id(id) => ncdb_core::link::value(id.0),
             Repr::Ref(reference) => ncdb_core::reference::value(Target {
                 space: reference.space.0,
@@ -308,7 +325,11 @@ impl Value {
     /// for those kinds (RFC 0005, "Days and points in time"), otherwise as
     /// [`Value::from_cbor`] reads it. `None` for a value the SDK cannot read
     /// as one: the field reads unset.
-    pub(crate) fn from_basic(kind: &Kind, value: &cbor::Value) -> Option<Value> {
+    pub(crate) fn from_basic(
+        kind: &Kind,
+        value: &cbor::Value,
+        holder: crate::stored_file::Holder,
+    ) -> Option<Value> {
         let n = || match Value::from_cbor(value, false)?.0 {
             Repr::Integer(n) => Some(n),
             _ => None,
@@ -317,6 +338,9 @@ impl Value {
             Kind::Date => Date::from_days(n()?).map(Value::from),
             Kind::Timestamp => Timestamp::from_millis(n()?).ok().map(Value::from),
             Kind::InlineFile => InlineFile::from_cbor(value).map(Value::from),
+            Kind::StoredFile => ncdb_core::file_reference::FileReference::from_value(value)
+                .ok()
+                .map(|reference| Value::from(File::from_reference(reference, holder))),
             _ => Value::from_cbor(value, false),
         }
     }
@@ -331,6 +355,8 @@ impl Value {
             (Repr::Date(_) | Repr::Timestamp(_), _) | (_, Kind::Date | Kind::Timestamp) => false,
             (Repr::InlineFile(_), Kind::InlineFile) => true,
             (Repr::InlineFile(_), _) | (_, Kind::InlineFile) => false,
+            (Repr::StoredFile(_), Kind::StoredFile) => true,
+            (Repr::StoredFile(_), _) | (_, Kind::StoredFile) => false,
             _ => true,
         }
     }

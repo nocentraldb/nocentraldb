@@ -105,6 +105,7 @@ mod personal;
 mod query;
 mod references;
 mod relay;
+mod stored_file;
 // What the TypeScript SDK's rich-text editor binding asks through the
 // bridge (NOC-461), and the rich-text update a move or an ad-hoc copy
 // writes (NOC-539), built only with the compiler cfg `ncdb_rich_text`.
@@ -153,6 +154,7 @@ pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 #[cfg(target_arch = "wasm32")]
 pub use delete::{delete_browser_database, delete_browser_database_with};
 pub use inline_file::InlineFile;
+pub use stored_file::{DbFiles, File, FileInfo, FileMeta, FileReader, FileState, SpaceFiles};
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.

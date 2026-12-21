@@ -1,0 +1,6 @@
+{
+  "id": "part.kindStoredFile",
+  "kind": "part",
+  "text": "a stored file",
+  "when": "What the read asked for, in fieldDoesNotHold: a stored file (File)."
+}

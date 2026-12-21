@@ -1,0 +1,56 @@
+//! The lock of a database's store of stored files,
+//! `<database file>-files.lock` (RFC 0022, "On a member"; NOC-853): every
+//! process that holds the database open holds it shared, and a process
+//! cleans up what a crash left only while it holds the lock exclusively.
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The lock of one database's store, as this process holds it.
+pub(crate) struct StoreLock {
+    file: File,
+    alone: bool,
+}
+
+impl StoreLock {
+    /// Takes the lock of the store of `database`: exclusively when no
+    /// other process holds it, and then [`alone`](Self::alone) says this
+    /// process may clean up; shared otherwise, waiting while another
+    /// process cleans up. A lock that cannot be taken fails, so that no
+    /// process holds the database open without the lock.
+    pub(crate) fn take(database: &Path) -> io::Result<StoreLock> {
+        let mut name = database.as_os_str().to_owned();
+        name.push("-files.lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(PathBuf::from(name))?;
+        let alone = match file.try_lock() {
+            Ok(()) => true,
+            Err(TryLockError::WouldBlock) => {
+                file.lock_shared()?;
+                false
+            }
+            Err(TryLockError::Error(error)) => return Err(error),
+        };
+        Ok(StoreLock { file, alone })
+    }
+
+    /// Whether this process holds the lock exclusively and may clean up.
+    pub(crate) fn alone(&self) -> bool {
+        self.alone
+    }
+
+    /// Ends the clean-up: holds the lock shared, like every other process
+    /// that opens the database, waiting while another process cleans up.
+    pub(crate) fn share(&mut self) -> io::Result<()> {
+        if self.alone {
+            self.file.unlock()?;
+            self.file.lock_shared()?;
+            self.alone = false;
+        }
+        Ok(())
+    }
+}

@@ -190,7 +190,28 @@ impl Drop for RunningGuard {
     }
 }
 
+/// The downloads running in the stores of one database, which every
+/// store of it shares, so that one download of a file runs at a time
+/// whichever handle of the database asks (NOC-853).
+#[derive(Clone, Default)]
+pub struct Downloads(Running);
+
 impl<S: Storage> FileStore<S> {
+    /// A store over `storage` for another handle of a database whose store
+    /// is open already: it cleans nothing, since that handle may be adding
+    /// a file, and shares that store's `downloads`.
+    pub fn join(storage: S, downloads: Downloads) -> FileStore<S> {
+        FileStore {
+            storage,
+            running: downloads.0,
+        }
+    }
+
+    /// The downloads this store shares with the stores that join it.
+    pub fn downloads(&self) -> Downloads {
+        Downloads(self.running.clone())
+    }
+
     /// A store over `storage`. It removes every file being added that a
     /// crash or a killed app left behind: no write can name one.
     pub fn new(mut storage: S, view: &mut View) -> Result<FileStore<S>, StoreError> {
@@ -378,6 +399,20 @@ impl<S: Storage> FileStore<S> {
         Ok(())
     }
 
+    /// Removes the stored file `id` of `space` from the store, and then its
+    /// row from `view`: a store that opens drops a row whose file is gone,
+    /// so no failure between the two leaves a file without its row.
+    pub fn remove(
+        &mut self,
+        view: &mut View,
+        space: SpaceId,
+        id: FileId,
+    ) -> Result<(), StoreError> {
+        self.storage.remove(&layout::file(space, id))?;
+        view.forget_stored_file(space, id)?;
+        Ok(())
+    }
+
     /// The SHA-256 of each part of 8 MiB of the sealed file, in order, as
     /// the relay's presigned URLs fix them (RFC 0022, "At the relay").
     pub fn part_hashes(&self, space: SpaceId, id: FileId) -> Result<Vec<[u8; 32]>, StoreError> {
@@ -461,6 +496,13 @@ impl StoreAdd {
         }
     }
 
+    /// Gives the add up, as when the app's bytes fail: removes what it
+    /// sealed so far.
+    pub fn abort<S: Storage>(self, store: &mut FileStore<S>) -> Result<(), StoreError> {
+        store.storage.remove(&self.name)?;
+        Ok(())
+    }
+
     /// Ends the add once every byte of the file arrived: records the sealed
     /// file in `view`, not yet committed, then gives it its own name, so the
     /// store never holds a file under its name without its row, and gives
@@ -491,11 +533,21 @@ impl StoreAdd {
             self.space,
             id,
             self.sealed_size,
-            false,
+            Row::Added,
             &self.name,
         )?;
         Ok((id, self.key))
     }
+}
+
+/// How a stored file came into the store, which its row records.
+#[derive(Clone, Copy)]
+enum Row {
+    /// `space.files.add` sealed it on this device: not committed, and
+    /// unset until a write sets it.
+    Added,
+    /// It came from the relay, which holds it committed.
+    Downloaded,
 }
 
 /// Checks that `from` holds `sealed_size` bytes on storage, and removes it as
@@ -510,14 +562,17 @@ fn name_after_row<S: Storage>(
     space: SpaceId,
     id: FileId,
     sealed_size: u64,
-    committed: bool,
+    row: Row,
     from: &str,
 ) -> Result<(), StoreError> {
     if store.storage.size(from)? != Some(sealed_size) {
         store.storage.remove(from)?;
         return Err(Damaged::Size.into());
     }
-    let inserted = view.note_stored_file_as(space, id, sealed_size, committed)?;
+    let inserted = match row {
+        Row::Added => view.note_stored_file_added(space, id, sealed_size)?,
+        Row::Downloaded => view.note_stored_file_as(space, id, sealed_size, true)?,
+    };
     if let Err(error) = store.storage.rename(from, &layout::file(space, id)) {
         if inserted {
             view.forget_stored_file(space, id)?;
@@ -609,6 +664,14 @@ impl StoreDownload {
             store.storage.remove(&part)?;
             return Err(damaged.into());
         }
-        name_after_row(store, view, self.space, self.id, sealed_size, true, &part)
+        name_after_row(
+            store,
+            view,
+            self.space,
+            self.id,
+            sealed_size,
+            Row::Downloaded,
+            &part,
+        )
     }
 }

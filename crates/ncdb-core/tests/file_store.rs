@@ -335,3 +335,68 @@ fn opening_the_store_again_removes_a_leftover_add_and_keeps_a_download() {
         vec![layout::part(SPACE, reference.id)]
     );
 }
+
+#[test]
+fn a_file_added_is_recorded_unset_and_one_downloaded_is_not() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let content = file(CHUNK + 3);
+    let mut add = store.add(SPACE, content.len() as u64).unwrap();
+    add.push(&mut store, &content).unwrap();
+    let (id, _) = add.finish(&mut store, &mut view).unwrap();
+    assert!(view.stored_file_unset(SPACE, id).unwrap());
+    assert!(!view.stored_file(SPACE, id).unwrap().unwrap().committed);
+
+    let (_, sealed, reference) = sealed(CHUNK + 5);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes).unwrap();
+    download.finish(&mut store, &mut view).unwrap();
+    assert!(!view.stored_file_unset(SPACE, reference.id).unwrap());
+}
+
+#[test]
+fn remove_deletes_the_file_and_then_its_row() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let content = file(100);
+    let mut add = store.add(SPACE, 100).unwrap();
+    add.push(&mut store, &content).unwrap();
+    let (id, _) = add.finish(&mut store, &mut view).unwrap();
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+
+    store.remove(&mut view, SPACE, id).unwrap();
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Absent);
+    assert_eq!(view.stored_file(SPACE, id).unwrap(), None);
+    // Removing it again is no error.
+    store.remove(&mut view, SPACE, id).unwrap();
+}
+
+#[test]
+fn a_store_that_joins_another_cleans_nothing_and_shares_its_downloads() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let first = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let mut storage = MemoryStorage::default();
+    let adding = layout::adding(SPACE, [7; 16]);
+    ncdb_core::file_store::Storage::append(&mut storage, &adding, b"sealed so far").unwrap();
+    let mut second = FileStore::join(storage, first.downloads());
+    assert!(
+        second.storage().get(&adding).is_some(),
+        "another handle's add stays"
+    );
+
+    let (_, _, reference) = sealed(CHUNK);
+    let mut first = first;
+    let running = first.download(SPACE, &reference).unwrap();
+    assert!(matches!(
+        second.download(SPACE, &reference),
+        Err(StoreError::Running)
+    ));
+    drop(running);
+    assert!(second.download(SPACE, &reference).is_ok());
+}

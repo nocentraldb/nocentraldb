@@ -107,6 +107,13 @@ pub(crate) struct Inner {
     /// a browser.
     #[allow(dead_code)]
     pub(crate) held: Option<crate::delete::Held>,
+    /// The member's stored files (RFC 0022, "On a member"): in
+    /// `<database file>-files` natively, in memory for a database in
+    /// memory; `None` in a browser, until its store is built (NOC-853).
+    pub(crate) files: Option<crate::stored_file::Store>,
+    /// The stored files `space.files().add` sealed on this handle, and
+    /// where its store is registered (`crate::stored_file::Added`).
+    pub(crate) added: crate::stored_file::Added,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -462,6 +469,7 @@ impl Db {
         // member key drawn for the pairing is dropped, and the key record of
         // the recovered account replaces its record once the open finished.
         // A database that holds an account refuses the code (NOC-267).
+        let database = file.clone();
         let (mut view, keys, save) = match (&code, &keys.account, file) {
             (Some(_), keys::Account::None, Some(file)) if !drawn.get() => {
                 // A device of the account added it to spaces already: the
@@ -528,6 +536,9 @@ impl Db {
             crate::sync::restore_person_keys(&mut view, *space, state).map_err(view_error)?;
         }
         ncdb_core::open_marks::mark("db.shreds_person_keys");
+        let (files, added) =
+            crate::stored_file::open_store(database.as_deref(), held.as_ref(), &mut view)?;
+        ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             view,
             model,
@@ -559,6 +570,8 @@ impl Db {
             #[cfg(ncdb_rich_text)]
             agent: Default::default(),
             held,
+            files,
+            added,
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

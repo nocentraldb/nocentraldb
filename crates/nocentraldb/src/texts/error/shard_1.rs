@@ -98,6 +98,14 @@ pub(crate) const PAIRING_REQUEST_OPEN: &str =
 pub(crate) const RECOVERY_ONTO_WAITING_WITH_SPACES: &str =
     "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database";
 
+/// `moveStoredFileLater` (notAllowed): Space::move_objects (space.move) and
+/// Spaces::create_ad_hoc, when an object holds a stored file: the relay's copy
+/// of the file comes with NOC-954 (RFC 0022, "Moving and copying an object";
+/// pm, 2026-12-20, NOC-853).
+pub(crate) fn move_stored_file_later(id: impl std::fmt::Display) -> String {
+    format!("the object {id} holds a stored file, and an object with stored files cannot be moved or copied to another space yet")
+}
+
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
 /// (space.moves.carryOver) when an edit given is one the SDK reads as
 /// Edit::Other.
@@ -122,6 +130,12 @@ pub(crate) const RECOVERY_ONTO_EXISTING: &str =
 /// otherwise; the core's error follows.
 pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
+}
+
+/// `storedFileUnreadable` (invalidValue): space.files().add, when the app's
+/// reader fails while the file is sealed (RFC 0022, "On a member").
+pub(crate) fn stored_file_unreadable(error: impl std::fmt::Display) -> String {
+    format!("reading the file to add failed: {error}; nothing was kept")
 }
 
 /// `mailboxRecordDoesNotHold` (invalidCertificate): Account::request_pairing
