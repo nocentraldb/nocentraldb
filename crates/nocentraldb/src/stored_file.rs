@@ -239,7 +239,8 @@ pub enum FileState {
     /// The file's bytes do not open with its reference.
     Damaged {
         /// The member who wrote the file into the space: of the
-        /// references to it, the one this device folded first.
+        /// references to it, live ones first, the one that arrived first
+        /// on this device.
         author: crate::members::MemberId,
     },
 }

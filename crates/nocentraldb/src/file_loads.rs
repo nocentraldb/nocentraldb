@@ -70,13 +70,28 @@ pub(crate) struct Loads {
     /// a test counts.
     #[cfg(test)]
     pub(crate) fetched: BTreeMap<Key, u32>,
-    /// Whether the files the spaces refer to are looked at again, under
-    /// [`FilePolicy::All`](crate::FilePolicy::All): on opening, after new
-    /// changes, a new connection or a `release`.
-    pub(crate) look: bool,
+    /// Where the files the spaces refer to are looked at again, under
+    /// [`FilePolicy::All`](crate::FilePolicy::All).
+    pub(crate) look: Look,
+    /// The spaces left out under `FilePolicy::All`: the relay answered
+    /// `not_member` or `removed_member` for one of their files, until it
+    /// answers `added` for the space (pm, 2026-12-21, NOC-853).
+    pub(crate) left_out: BTreeSet<CoreSpaceId>,
+    /// The person keys each space's personal fields opened with when its
+    /// references were last looked at.
+    opened: BTreeMap<CoreSpaceId, BTreeSet<[u8; 16]>>,
     events: VecDeque<FileEvent>,
     /// The number of the first event `events` holds.
     first: u64,
+}
+
+/// Where the files the spaces refer to are looked at again: every space,
+/// on opening and on a new connection, and otherwise the spaces with new
+/// changes, a local write, new person keys or a `release`.
+#[derive(Default)]
+pub(crate) struct Look {
+    pub(crate) all: bool,
+    pub(crate) spaces: BTreeSet<CoreSpaceId>,
 }
 
 /// A file `keep` waits for, and each `keep` that waits.
@@ -119,7 +134,12 @@ impl Loads {
             policy,
             #[cfg(test)]
             fetched: BTreeMap::new(),
-            look: true,
+            look: Look {
+                all: true,
+                spaces: BTreeSet::new(),
+            },
+            left_out: BTreeSet::new(),
+            opened: BTreeMap::new(),
             events: VecDeque::new(),
             first: 0,
         }
@@ -241,37 +261,61 @@ impl Loads {
             self.missing.remove(&key);
             self.retry.remove(&key);
         }
-        self.look = true;
+        self.look.spaces.insert(space);
     }
 
     /// A new connection: every file that waits is asked for again now.
     pub(crate) fn reconnected(&mut self) {
         self.retry.clear();
-        self.look = true;
+        self.look.all = true;
     }
 
-    /// Under [`FilePolicy::All`](crate::FilePolicy::All), when they are to
-    /// be looked at again: each file the spaces refer to that this device
-    /// does not hold, that no load waits for and that did not read damaged,
-    /// becomes a load that nothing waits for.
-    pub(crate) fn want_all(inner: &mut Inner) -> Result<(), Error> {
-        if inner.loads.policy != crate::FilePolicy::All || !inner.loads.look {
-            return Ok(());
+    /// Under [`FilePolicy::All`](crate::FilePolicy::All), where they are
+    /// to be looked at again: each file the spaces refer to that this
+    /// device does not hold, that no load waits for, that did not read
+    /// damaged and whose space is not left out, becomes a load that nothing
+    /// waits for. An object whose field does not read is skipped, and
+    /// tried again at the next look at its space (pm, 2026-12-21).
+    pub(crate) fn want_all(inner: &mut Inner) {
+        if inner.loads.policy != crate::FilePolicy::All {
+            return;
         }
-        inner.loads.look = false;
-        let referenced = inner
-            .view
-            .referenced_files_not_held()
-            .map_err(crate::error::storage)?;
+        // A space whose personal fields opened with other keys.
+        for (space, state) in &inner.spaces {
+            if inner.loads.opened.get(space) != Some(&state.opened) {
+                inner.loads.opened.insert(*space, state.opened.clone());
+                inner.loads.look.spaces.insert(*space);
+            }
+        }
+        let look = std::mem::take(&mut inner.loads.look);
+        let referenced = match look.all {
+            true => inner.view.referenced_files_not_held(),
+            false => look
+                .spaces
+                .iter()
+                .map(|space| inner.view.referenced_files_not_held_in(*space))
+                .collect::<Result<Vec<_>, _>>()
+                .map(|lists| lists.into_iter().flatten().collect()),
+        };
+        let Ok(referenced) = referenced else {
+            // Looked at again with the next pass.
+            inner.loads.look = look;
+            return;
+        };
         for at in referenced {
             let key = (at.space, at.file);
             let known = inner.loads.wanted.contains_key(&key)
+                || inner.loads.left_out.contains(&at.space)
                 || inner.loads.added.damaged_author(key).is_some();
             if known {
                 continue;
             }
-            let object = crate::object::Object::read(inner, at.space, &at.collection, at.object)?;
-            let file = object.and_then(|object| object.get::<File>(&at.field).ok().flatten());
+            let object = crate::object::Object::read(inner, at.space, &at.collection, at.object);
+            let file = object
+                .ok()
+                .flatten()
+                .and_then(|object| object.get::<File>(&at.field).ok().flatten())
+                .filter(|file| file.file_id() == at.file);
             if let Some(file) = file {
                 inner.loads.wanted.insert(
                     key,
@@ -282,19 +326,30 @@ impl Loads {
                 );
             }
         }
-        Ok(())
     }
 
-    /// The files `keep` waits for whose wait ended, as many as may start
-    /// beside those `running` within `at_once`.
+    /// The files to load whose wait ended, as many as may start beside
+    /// those `running` within `at_once`: those a `keep` waits for first.
     pub(crate) fn due(&self, now: Instant, at_once: usize) -> Vec<(CoreSpaceId, File)> {
-        self.wanted
+        let mut due: Vec<_> = self
+            .wanted
             .iter()
             .filter(|(key, _)| !self.running.contains(key))
             .filter(|(key, _)| self.retry.get(key).is_none_or(|(at, _)| *at <= now))
+            .collect();
+        due.sort_by_key(|(_, wanted)| wanted.waiters.is_empty());
+        due.into_iter()
             .take(at_once.saturating_sub(self.running.len()))
             .map(|((space, _), wanted)| (*space, wanted.file.clone()))
             .collect()
+    }
+
+    /// Whether only loads nothing waits for, under `FilePolicy::All`, wait
+    /// for the file `key`.
+    pub(crate) fn background(&self, key: Key) -> bool {
+        self.wanted
+            .get(&key)
+            .is_none_or(|wanted| wanted.waiters.is_empty())
     }
 
     /// When the file `key` is tried again, which a test looks at.
@@ -461,7 +516,7 @@ impl SpaceFiles<'_> {
             Some(_) => {
                 crate::stored_file::remove(&mut inner, space, file.file_id())?;
                 // Under `FilePolicy::All`, it is loaded again.
-                inner.loads.look = true;
+                inner.loads.look.spaces.insert(space);
                 crate::sync::wake(&inner);
                 inner.status.notify();
                 Ok(())

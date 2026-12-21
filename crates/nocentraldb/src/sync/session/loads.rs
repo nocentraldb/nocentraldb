@@ -45,7 +45,8 @@ enum Fetched {
     Url(String, u64),
     Missing,
     Mismatch,
-    Refused(Failure),
+    /// A refusal, with the relay's code.
+    Refused(Failure, String),
 }
 
 /// What a download got from the store when it began.
@@ -77,12 +78,12 @@ impl<T: Transport> Session<'_, T> {
                     ErrorCode::FileDamaged,
                     crate::texts::error::stored_file_refused("file_mismatch"),
                 )),
-                Fetched::Refused(failure) => Err(failure),
+                Fetched::Refused(failure, _) => Err(failure),
             };
             let _ = wanted.reply.send(answer);
         }
         // Under `FilePolicy::All`, every file the spaces refer to.
-        with(self.db, crate::file_loads::Loads::want_all)?.map_err(|_| super::lost())?;
+        with(self.db, crate::file_loads::Loads::want_all)?;
         let due = with(self.db, |inner| {
             inner.loads.due(time::Instant::now(), AT_ONCE)
         })?;
@@ -109,14 +110,18 @@ impl<T: Transport> Session<'_, T> {
                     "not_member" | "removed_member" => ErrorCode::NotMember,
                     _ => ErrorCode::Unavailable,
                 };
-                Fetched::Refused((code_of, crate::texts::error::stored_file_refused(code)))
+                let text = crate::texts::error::stored_file_refused(&code);
+                Fetched::Refused((code_of, text), code)
             }
             answer => {
                 self.answer(space, answer)?;
-                Fetched::Refused((
-                    ErrorCode::Unavailable,
-                    crate::texts::error::stored_file_refused("unknown_error"),
-                ))
+                Fetched::Refused(
+                    (
+                        ErrorCode::Unavailable,
+                        crate::texts::error::stored_file_refused("unknown_error"),
+                    ),
+                    "unknown_error".to_owned(),
+                )
             }
         })
     }
@@ -148,8 +153,10 @@ impl<T: Transport> Session<'_, T> {
                     damaged(inner, space, &file, "file_mismatch".to_owned())
                 });
             }
-            Fetched::Refused(failure) => {
-                return with(self.db, |inner| inner.loads.refused(space, &file, failure));
+            Fetched::Refused(failure, code) => {
+                return with(self.db, |inner| {
+                    refused(inner, space, &file, failure, &code)
+                });
             }
         };
         // A size the reference does not seal to is the relay's error: the
@@ -212,8 +219,27 @@ fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
         StoreError::Damaged(_) => damaged(inner, space, file, error.to_string()),
         error => {
             let failure = (ErrorCode::StorageFailed, error.to_string());
+            refused(inner, space, file, failure, "");
+        }
+    }
+}
+
+/// Ends the load of `file` of `space` on the relay's refusal `code`, or a
+/// failure of the store: each `keep` that waits receives `failure`. A load
+/// nothing waits for, under `FilePolicy::All`, never repeats without end
+/// (pm, 2026-12-21, NOC-853): after `not_member` or `removed_member` its
+/// space is left out until the relay answers `added`; anything else waits
+/// a backoff of its own, as a file that waits does.
+fn refused(inner: &mut Inner, space: SpaceId, file: &File, failure: Failure, code: &str) {
+    if !inner.loads.background((space, file.file_id())) {
+        return inner.loads.refused(space, file, failure);
+    }
+    match code {
+        "not_member" | "removed_member" => {
+            inner.loads.left_out.insert(space);
             inner.loads.refused(space, file, failure);
         }
+        _ => inner.loads.later(space, file, true),
     }
 }
 
