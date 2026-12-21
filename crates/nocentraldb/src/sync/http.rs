@@ -29,6 +29,18 @@ const TRANSFER: Duration = if cfg!(test) {
     Duration::from_secs(5 * 60)
 };
 
+/// The longest a part of a stored file may go without progress: a slow
+/// line keeps going as long as bytes move, however long the whole part
+/// takes (pm, 2026-12-21, NOC-853). The tests shorten it.
+const IDLE: Duration = if cfg!(test) {
+    Duration::from_secs(5)
+} else {
+    Duration::from_secs(30)
+};
+
+/// How many bytes of a part go out between two checks of [`IDLE`].
+const STEP: usize = 64 * 1024;
+
 /// Why a request failed. A failure never carries the URL, which holds a
 /// token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +63,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let (status, length, mut stream, mut body) = exchange("GET", url, &[]).await?;
+        let (status, length, mut stream, mut body) = exchange("GET", url, &[], None, None).await?;
         if status != 200 {
             return Err(Failed::Status(status));
         }
@@ -72,8 +84,33 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
+    put_with(url, body, None).await
+}
+
+/// `PUT url` with a part of a stored file and its SHA-256 in base64 as
+/// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
+/// 0007, "How stored files go to S3").
+pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
+    #[cfg(test)]
+    if let Some(failed) = super::http_faults::before(url).await {
+        return failed;
+    }
+    let went = async {
+        let (status, ..) = exchange("PUT", url, part, Some(checksum), Some(IDLE)).await?;
+        match status {
+            200..=299 => Ok(()),
+            status => Err(Failed::Status(status)),
+        }
+    }
+    .await;
+    #[cfg(test)]
+    super::http_faults::record(url, went.is_ok());
+    went
+}
+
+async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
     timed(async {
-        let (status, ..) = exchange("PUT", url, body).await?;
+        let (status, ..) = exchange("PUT", url, body, checksum, None).await?;
         match status {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -169,19 +206,35 @@ async fn connect(target: &Target<'_>) -> Result<Box<dyn Stream>, Failed> {
 
 /// Sends one request and reads its response head: the status, the
 /// `Content-Length`, the stream, and the bytes of the body already read.
+/// With `idle`, each step that moves no byte for that long fails the
+/// request.
 async fn exchange(
     method: &str,
     url: &str,
     body: &[u8],
+    checksum: Option<&str>,
+    idle: Option<Duration>,
 ) -> Result<(u16, Option<u64>, Box<dyn Stream>, Vec<u8>), Failed> {
     let target = split(url)?;
-    let mut stream = connect(&target).await?;
-    stream
-        .write_all(head(method, &target, body.len()).as_bytes())
-        .await
-        .map_err(|_| Failed::Network)?;
-    stream.write_all(body).await.map_err(|_| Failed::Network)?;
-    stream.flush().await.map_err(|_| Failed::Network)?;
+    let mut stream = step(idle, connect(&target)).await?;
+    let head = head(method, &target, body.len(), checksum);
+    step(idle, async {
+        stream
+            .write_all(head.as_bytes())
+            .await
+            .map_err(|_| Failed::Network)
+    })
+    .await?;
+    for piece in body.chunks(STEP) {
+        step(idle, async {
+            stream.write_all(piece).await.map_err(|_| Failed::Network)
+        })
+        .await?;
+    }
+    step(idle, async {
+        stream.flush().await.map_err(|_| Failed::Network)
+    })
+    .await?;
     let mut buf = Vec::with_capacity(1024);
     let end = loop {
         if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -192,7 +245,7 @@ async fn exchange(
         }
         let mut chunk = [0u8; 1024];
         let want = chunk.len().min(MAX_HEAD + 4 - buf.len());
-        match stream.read(&mut chunk[..want]).await {
+        match step(idle, async { Ok(stream.read(&mut chunk[..want]).await) }).await? {
             Ok(0) | Err(_) => return Err(Failed::Network),
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
@@ -203,12 +256,29 @@ async fn exchange(
     Ok((status, length, stream, rest))
 }
 
+/// `request`, failed as [`Failed::Network`] when `idle` passes first.
+async fn step<T>(
+    idle: Option<Duration>,
+    request: impl std::future::Future<Output = Result<T, Failed>>,
+) -> Result<T, Failed> {
+    match idle {
+        Some(idle) => tokio::time::timeout(idle, request)
+            .await
+            .unwrap_or(Err(Failed::Network)),
+        None => request.await,
+    }
+}
+
 /// The head of a request for `target` with a body of `length` bytes. Its
 /// `Host` is the authority as the URL names it, without a default port the
 /// URL leaves out: a presigned S3 URL signs it that way (NOC-348).
-fn head(method: &str, target: &Target<'_>, length: usize) -> String {
+fn head(method: &str, target: &Target<'_>, length: usize, checksum: Option<&str>) -> String {
+    // A checksum is base64, which holds no line break (`sync::files`).
+    let checksum = checksum.map_or(String::new(), |checksum| {
+        format!("x-amz-checksum-sha256: {checksum}\r\n")
+    });
     format!(
-        "{method} {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n",
+        "{method} {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n{checksum}Connection: close\r\n\r\n",
         target.path, target.named,
     )
 }
@@ -347,7 +417,7 @@ mod tests {
 
     /// The `Host` header of a request for `url`.
     fn host(url: &str) -> String {
-        let head = head("PUT", &split(url).unwrap(), 3);
+        let head = head("PUT", &split(url).unwrap(), 3, None);
         let line = head
             .split("\r\n")
             .find(|l| l.starts_with("Host: "))

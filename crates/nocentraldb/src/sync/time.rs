@@ -35,6 +35,12 @@ pub(crate) async fn timeout<F: Future>(
         .map_err(|_| Elapsed)
 }
 
+/// Lets other tasks run before this one goes on.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn yield_now() {
+    tokio::task::yield_now().await;
+}
+
 /// Waits until `deadline`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn sleep_until(deadline: Instant) {

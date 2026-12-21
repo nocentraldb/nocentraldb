@@ -11,6 +11,8 @@ use ncdb_core::ids::SpaceId;
 mod files;
 pub(crate) mod pairing;
 
+pub(crate) use files::{file_commit, file_upload};
+
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
 
@@ -361,10 +363,7 @@ pub(crate) enum Answer {
     FileUpload {
         req: u64,
         /// Each part's number, from 0, and its URL.
-        // Read by the upload before a push (NOC-853, A2a).
-        #[allow(dead_code)]
         parts: Vec<(u64, String)>,
-        #[allow(dead_code)]
         stored: bool,
     },
     /// The answer to `file-commit`: the store holds the file.

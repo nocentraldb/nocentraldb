@@ -19,6 +19,7 @@ use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
 pub(super) mod admission;
+mod files;
 mod join;
 mod mailbox;
 mod person_keys;
@@ -99,6 +100,8 @@ struct Session<'a, T: Transport> {
     /// The spaces whose upload S3 refused, and when each pushes again
     /// (`upload`).
     uploads: Retries,
+    /// What the upload of stored files keeps in this session (`files`).
+    files: files::FileUploads,
     /// When the answer to the last message sent is due: [`ANSWER`] after
     /// its send began, so a send that cannot complete and an answer that
     /// does not come count against one bound (NOC-737).
@@ -176,6 +179,7 @@ pub(super) async fn session(
         progress: false,
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
+        files: files::FileUploads::default(),
         due: Instant::now(),
         mailbox: mailbox::Mailbox::default(),
         not_admitted: BTreeSet::new(),
@@ -303,7 +307,7 @@ impl<T: Transport> Session<'_, T> {
             for space in again {
                 self.push(space).await?;
             }
-            for space in self.uploads.due(Instant::now()) {
+            for space in self.uploads_due() {
                 self.push(space).await?;
             }
             // A person key the log names but the member does not hold, as
@@ -330,7 +334,7 @@ impl<T: Transport> Session<'_, T> {
                 }
             }
             let refetch = self.refetch.values().map(|(at, _)| *at).min();
-            let uploads = self.uploads.next();
+            let uploads = self.uploads_next();
             let deadline = with(self.db, |inner| {
                 let finalizes = finalize::next(inner, crate::clock::now_millis(), Instant::now());
                 [merge::next(inner), finalizes, refetch, uploads]
@@ -427,15 +431,38 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         }
         // A space whose upload S3 refused waits until it is due again.
-        if self.uploads.waiting(space, Instant::now()) || self.not_admitted.contains(&space) {
+        if self.upload_waits(space) || self.not_admitted.contains(&space) {
             return Ok(());
         }
+        // The push takes the changes the log holds now, and their stored
+        // files go up first (RFC 0022, "Writing"): a change written while
+        // they go up waits for the next push, and its own file.
         let pages::Bounds { mut after, through } =
             with(self.db, |inner| pages::bounds(inner, space))?.map_err(|_| lost())?;
+        let mut no_space = match self.upload_files(space).await? {
+            files::Files::Ready => false,
+            files::Files::NoSpace => true,
+            files::Files::Later => return Ok(()),
+        };
+        let genesis = with(self.db, |inner| {
+            inner
+                .spaces
+                .get(&space)
+                .and_then(|state| state.checks.resolved().genesis())
+        })?;
         'read: loop {
             let page = with(self.db, |inner| pages::next(inner, space, after, through))?
                 .map_err(|_| lost())?;
             for (batch_ids, batch) in page.pushes {
+                // A space the relay does not hold yet: its genesis goes up
+                // alone, then the files, then the changes that name them.
+                if no_space && Some(batch_ids[0]) != genesis {
+                    match self.upload_files(space).await? {
+                        files::Files::Ready => no_space = false,
+                        files::Files::NoSpace => {}
+                        files::Files::Later => return Ok(()),
+                    }
+                }
                 let req = self.req();
                 match &batch[..] {
                     [frame] if !wire::fits_a_push(frame) => {
@@ -494,6 +521,9 @@ impl<T: Transport> Session<'_, T> {
                 break;
             }
             after = page.after;
+        }
+        if no_space {
+            self.upload_files(space).await?;
         }
         self.put_person_keys(space).await
     }

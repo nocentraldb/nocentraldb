@@ -179,3 +179,22 @@ fn a_database_from_before_the_column_gains_it_with_every_file_set() {
     assert!(view.stored_file(SPACE, F).unwrap().unwrap().committed);
     assert!(view.unset_stored_files().unwrap().is_empty());
 }
+
+#[test]
+fn the_files_to_upload_are_those_of_the_space_set_and_not_committed() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    // Set by a write, not committed: it goes up.
+    view.note_stored_file_added(SPACE, F, 1065).unwrap();
+    view.note_stored_file_set(SPACE, F).unwrap();
+    // Added, but no write set it yet.
+    view.note_stored_file_added(SPACE, G, 2000).unwrap();
+    // Another space's file.
+    view.note_stored_file(OTHER, F, 3000).unwrap();
+    assert_eq!(view.stored_files_to_upload(SPACE).unwrap(), vec![F]);
+
+    view.note_stored_file_committed(SPACE, F).unwrap();
+    assert!(view.stored_files_to_upload(SPACE).unwrap().is_empty());
+    assert_eq!(view.stored_files_to_upload(OTHER).unwrap(), vec![F]);
+}

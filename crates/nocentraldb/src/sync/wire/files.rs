@@ -28,8 +28,6 @@ pub(super) fn parts(m: &BTreeMap<Key, Value>) -> Result<Vec<(u64, String)>, Unre
 /// `file-upload {req, space, id, size, hashes}`: begin or resume the
 /// upload of a sealed file of `size` bytes whose parts hash to `hashes`,
 /// part 0 first (RFC 0007, "Stored files").
-// Sent by the upload before a push (NOC-853, A2a).
-#[allow(dead_code)]
 pub(crate) fn file_upload(
     req: u64,
     space: SpaceId,
@@ -55,8 +53,6 @@ pub(crate) fn file_upload(
 }
 
 /// `file-commit {req, space, id}`: finish the upload of a file.
-// Sent by the upload before a push (NOC-853, A2a).
-#[allow(dead_code)]
 pub(crate) fn file_commit(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
     message(
         "file-commit",

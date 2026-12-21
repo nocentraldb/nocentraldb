@@ -453,6 +453,15 @@ fn held_here(inner: &Inner, space: ncdb_core::ids::SpaceId, file: &File) -> Resu
     }
 }
 
+/// The stored files of `space` that a write set and the relay has not
+/// committed: the ones a push uploads first (RFC 0022, "Writing").
+pub(crate) fn waiting(
+    inner: &Inner,
+    space: ncdb_core::ids::SpaceId,
+) -> Result<Vec<FileId>, ncdb_core::view::Error> {
+    inner.view.stored_files_to_upload(space)
+}
+
 /// The error a store's failure gives the app.
 fn store_error(error: StoreError) -> Error {
     let code = match &error {
