@@ -193,6 +193,9 @@ pub(crate) fn open_store(
                         {
                             store.remove(view, space, id).map_err(failed)?;
                         }
+                        // The lock files downloads left: none runs now.
+                        store_lock::PartLock::clear_all(database)
+                            .map_err(|error| failed(StoreError::Io(error)))?;
                         store
                     }
                     false => FileStore::join(storage, Default::default()),

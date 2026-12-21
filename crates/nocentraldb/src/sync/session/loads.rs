@@ -152,11 +152,12 @@ impl<T: Transport> Session<'_, T> {
         if sealed != Some(size) {
             return with(self.db, |inner| inner.loads.later(space, &file, true));
         }
-        let db = self.db.clone();
-        with(self.db, |inner| {
-            inner.loads.running.insert((space, file.file_id()))
-        })?;
-        spawn(download_file(db, space, file, url, size, *download, lock));
+        let key = (space, file.file_id());
+        with(self.db, |inner| inner.loads.running.insert(key))?;
+        // The download's place among those running goes with it, however
+        // it ends, even if it never starts.
+        let running = Running(self.db.clone(), key);
+        spawn(download_file(running, file, url, size, *download, lock));
         Ok(())
     }
 }
@@ -180,7 +181,13 @@ fn begin(inner: &mut Inner, space: SpaceId, file: &File) -> Begun {
     };
     match store.download(space, &file.reference()) {
         Ok(download) => Begun::Download(Box::new(download), lock),
-        Err(StoreError::Here) => Begun::Here,
+        Err(StoreError::Here) => {
+            // The file is whole: its lock file goes, the lock still held.
+            match lock.map(crate::stored_file::PartLock::remove) {
+                Some(Err(error)) => Begun::Failed(StoreError::Io(error)),
+                _ => Begun::Here,
+            }
+        }
         Err(StoreError::Running) => Begun::Running,
         Err(error) => Begun::Failed(error),
     }
@@ -210,22 +217,20 @@ fn damaged(inner: &mut Inner, space: SpaceId, file: &File, message: String) {
     inner.loads.damaged(space, file, message);
 }
 
-/// Downloads `file` of `space` from `url` into the store, beside the
-/// session, holding `lock` until it ends.
+/// Downloads the file of `running` from `url` into the store, beside the
+/// session, holding `lock` until it ends; once the file is whole, the lock
+/// file goes, the lock still held.
 async fn download_file(
-    db: Weak<Mutex<Inner>>,
-    space: SpaceId,
+    running: Running,
     file: File,
     url: String,
     size: u64,
     mut download: StoreDownload,
     lock: Option<crate::stored_file::PartLock>,
 ) {
-    let _lock = lock;
-    let key = (space, file.file_id());
-    // The download's place among those running goes with it, however it
-    // ends.
-    let _running = Running(db.clone(), key);
+    let db = running.0.clone();
+    let key = running.1;
+    let space = key.0;
     let mut breaks = 0;
     loop {
         let from = download.resume_from();
@@ -296,6 +301,10 @@ async fn download_file(
                 let _ = with(&db, |inner| inner.loads.later(space, &file, true));
                 return;
             }
+        };
+        let ended = match (ended, lock) {
+            (Ok(()), Some(lock)) => lock.remove().map_err(StoreError::Io),
+            (ended, _) => ended,
         };
         let _ = with(&db, |inner| match ended {
             Ok(()) => inner.loads.loaded(space, &file),

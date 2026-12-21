@@ -628,7 +628,7 @@ impl<T: Transport> Session<'_, T> {
         // New changes may name files the relay did not hold: they are asked
         // for again.
         let gap = with(self.db, |inner| {
-            inner.loads.missing.retain(|(of, _)| *of != space);
+            inner.loads.asked_again(space);
             apply::entries(inner, space, entries)
         })?
         .map_err(|_| lost())?;

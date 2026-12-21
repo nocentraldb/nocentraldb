@@ -206,6 +206,21 @@ impl Loads {
         self.finish(space, file, Err((ErrorCode::FileDamaged, message)), state);
     }
 
+    /// New changes of `space` arrived, which may name a file the relay did
+    /// not hold: each file of it that waits is asked for again now.
+    pub(crate) fn asked_again(&mut self, space: CoreSpaceId) {
+        let again: Vec<Key> = self
+            .missing
+            .iter()
+            .filter(|(of, _)| *of == space)
+            .copied()
+            .collect();
+        for key in again {
+            self.missing.remove(&key);
+            self.retry.remove(&key);
+        }
+    }
+
     /// A new connection: every file that waits is asked for again now.
     pub(crate) fn reconnected(&mut self) {
         self.retry.clear();

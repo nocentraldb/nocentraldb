@@ -14,12 +14,21 @@ mod store;
 mod store_lock;
 
 pub use reader::FileReader;
-pub(crate) use store::{Added, AnyStorage, Store, open_store};
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use store::AnyStorage;
+pub(crate) use store::{Added, Store, open_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use store_lock::PartLock;
 /// No download lock in a browser, whose store comes with B1.
 #[cfg(target_arch = "wasm32")]
 pub(crate) struct PartLock;
+
+#[cfg(target_arch = "wasm32")]
+impl PartLock {
+    pub(crate) fn remove(self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 use std::fmt;
 use std::io::{self, Read};
@@ -303,8 +312,17 @@ pub(crate) fn remove(
     space: ncdb_core::ids::SpaceId,
     id: FileId,
 ) -> Result<(), Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let database = inner.loads.added.database();
     let (store, view) = store(inner)?;
-    store.remove(view, space, id).map_err(store_error)
+    store.remove(view, space, id).map_err(store_error)?;
+    // A lock file a download left goes too, unless a download holds it.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(database) = database {
+        PartLock::clear(&database, space, id)
+            .map_err(|error| store_error(StoreError::Io(error)))?;
+    }
+    Ok(())
 }
 
 /// The error a store's failure gives the app.
