@@ -616,7 +616,7 @@ file id      = SHA-256("nocentraldb/file-id" || SHA-256(part 0) || SHA-256(part 
 - **The file id** is a hash of the 8 MiB parts' hashes, so the relay can check it from the checksums its object store keeps for each part, without reading the bytes ([RFC 0007, "Stored files"](0007-relay.md#stored-files)). Its input starts with the context string `"nocentraldb/file-id"`, the first part's with the header.
 - **The suite** in the header is RFC 0002's suite id, so a later suite can change the primitives without a new format version.
 
-A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member whose change carried the reference.
+A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member who wrote the file into the space: of the references to it, the one this device folded first (pm, 2026-12-21, NOC-853).
 
 ### Key-chain subkey
 

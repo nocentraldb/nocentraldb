@@ -267,7 +267,7 @@ pub(crate) fn value(field: &Field, row: &Row, name: &str, holder: Holder) -> Opt
     match (field, state) {
         (Field::Basic(basic), FieldState::Basic(state)) => {
             let entry = basic.read(state).value.filter(|entry| entry.known)?;
-            Value::from_basic(&basic.kind, &entry.value, holder).map(|value| value.by(entry.author))
+            Value::from_basic(&basic.kind, &entry.value, holder)
         }
         (Field::Link(link), FieldState::Basic(state)) => {
             let entry = link.read(state).value.filter(|entry| entry.known)?;
@@ -358,10 +358,10 @@ fn personal_value(
     else {
         return Personal::Value(None);
     };
-    let Some((sealed, author)) = basic
+    let Some(sealed) = basic
         .read(written)
         .value
-        .and_then(|entry| Some((Sealed::from_value(&entry.value)?, entry.author)))
+        .and_then(|entry| Sealed::from_value(&entry.value))
     else {
         return Personal::Value(None);
     };
@@ -382,8 +382,7 @@ fn personal_value(
     let value = personal::open(key, &place, &sealed.bytes)
         .ok()
         .filter(|value| basic.kind.allows(value))
-        .and_then(|value| Value::from_basic(&basic.kind, &value, holder))
-        .map(|value| value.by(author));
+        .and_then(|value| Value::from_basic(&basic.kind, &value, holder));
     Personal::Value(value)
 }
 

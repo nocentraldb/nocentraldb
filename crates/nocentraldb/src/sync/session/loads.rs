@@ -81,6 +81,8 @@ impl<T: Transport> Session<'_, T> {
             };
             let _ = wanted.reply.send(answer);
         }
+        // Under `FilePolicy::All`, every file the spaces refer to.
+        with(self.db, crate::file_loads::Loads::want_all)?.map_err(|_| super::lost())?;
         let due = with(self.db, |inner| {
             inner.loads.due(time::Instant::now(), AT_ONCE)
         })?;
@@ -211,10 +213,12 @@ fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
     }
 }
 
-/// Ends the load of `file` of `space` as damaged, naming the member whose
-/// change carried its reference.
+/// Ends the load of `file` of `space` as damaged, naming the member who
+/// wrote it into the space, as the view's references give it (pm,
+/// 2026-12-21, NOC-853).
 fn damaged(inner: &mut Inner, space: SpaceId, file: &File, message: String) {
-    inner.loads.damaged(space, file, message);
+    let author = inner.view.file_author(space, file.file_id()).ok().flatten();
+    inner.loads.damaged(space, file, author, message);
 }
 
 /// Downloads the file of `running` from `url` into the store, beside the
