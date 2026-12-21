@@ -1,0 +1,6 @@
+# 2026-12-21 · NOC-853 · Only a refusal of the file itself lets a change go up without its stored file
+
+- Decided by: pm, 2026-12-21, NOC-853, on #805
+- Why: RFC 0022 has the SDK upload a stored file before the change that names it, and push the change anyway when the relay refuses the file, since a held change would hold every later one ("Pushing when a file waits"). A failure on the way is no refusal: a lost network, a timeout, `unavailable`, `rate_limited` or an expired part URL says nothing about the file, and letting the change go up then would send every member a reference to a file the relay does not hold, though the next attempt would most likely bring it. So only `file_quota`, `file_too_large` and `not_allowed` let the change go up without its file; a failure on the way pushes nothing of the space this time, and the SDK tries again after a wait, asking `file-upload` again for fresh URLs for the parts still missing (RFC 0007, "Stored files").
+- Instead of: treating every failure of an upload as a refusal, which pushes the change without its file on any hiccup; or holding the change on a refusal too, which holds every later change of the space until the owner raises the limit.
+- Topics: rfc-0009, rfc-0022, files
