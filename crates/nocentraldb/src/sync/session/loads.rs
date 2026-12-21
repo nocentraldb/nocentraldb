@@ -155,7 +155,7 @@ impl<T: Transport> Session<'_, T> {
             }
             Fetched::Refused(failure, code) => {
                 return with(self.db, |inner| {
-                    refused(inner, space, &file, failure, &code)
+                    refused(inner, space, &file, failure, Some(&code))
                 });
             }
         };
@@ -219,7 +219,7 @@ fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
         StoreError::Damaged(_) => damaged(inner, space, file, error.to_string()),
         error => {
             let failure = (ErrorCode::StorageFailed, error.to_string());
-            refused(inner, space, file, failure, "");
+            refused(inner, space, file, failure, None);
         }
     }
 }
@@ -230,12 +230,12 @@ fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
 /// (pm, 2026-12-21, NOC-853): after `not_member` or `removed_member` its
 /// space is left out until the relay answers `added`; anything else waits
 /// a backoff of its own, as a file that waits does.
-fn refused(inner: &mut Inner, space: SpaceId, file: &File, failure: Failure, code: &str) {
+fn refused(inner: &mut Inner, space: SpaceId, file: &File, failure: Failure, code: Option<&str>) {
     if !inner.loads.background((space, file.file_id())) {
         return inner.loads.refused(space, file, failure);
     }
     match code {
-        "not_member" | "removed_member" => {
+        Some("not_member" | "removed_member") => {
             inner.loads.left_out.insert(space);
             inner.loads.refused(space, file, failure);
         }
