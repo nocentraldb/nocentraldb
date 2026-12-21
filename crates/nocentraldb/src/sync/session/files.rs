@@ -5,13 +5,17 @@
 //! file it names at once.
 //!
 //! `file-upload` answers a URL for each part the relay does not hold yet,
-//! as many as fit into one message; the session puts those parts and asks
-//! again, so a broken upload resumes from the parts still missing. Then
-//! `file-commit` records the file, and the member's row notes it as
-//! committed. A file the relay refuses, for the quota above all, waits:
-//! the space pushes its changes anyway, its status says so, and the next
-//! push tries the file again. A part whose URL refuses it leaves the file
-//! waiting the same way.
+//! as many as fit into one message; the session puts those parts, a few at
+//! a time, and asks again, so a broken upload resumes from the parts still
+//! missing. Then `file-commit` records the file, and the member's row
+//! notes it as committed. A file the relay refuses, for the quota above
+//! all, waits: the space pushes its changes anyway, its status says so,
+//! and the next push tries the file again. A part whose URL refuses it
+//! leaves the file waiting the same way.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::task::Poll;
 
 use base64::Engine;
 use ncdb_core::ids::SpaceId;
@@ -40,6 +44,10 @@ enum Went {
 
 /// The relay's code for a space it does not hold (RFC 0007, "The errors").
 const UNKNOWN_SPACE: &str = "unknown_space";
+
+/// How many parts of a file go up at once (RFC 0009, "Files": "a few
+/// parts at a time"): at 8 MiB a part, 32 MiB in memory at most.
+const AT_ONCE: usize = 4;
 
 impl<T: Transport> Session<'_, T> {
     /// Uploads and commits every stored file of `space` that waits, before
@@ -86,18 +94,25 @@ impl<T: Transport> Session<'_, T> {
                 Answer::FileUpload { stored: true, .. } => break,
                 Answer::FileUpload { parts, .. } if parts.is_empty() => break,
                 Answer::FileUpload { parts, .. } => {
-                    for (n, url) in parts {
-                        let Some(hash) = usize::try_from(n).ok().and_then(|n| hashes.get(n)) else {
-                            return Ok(Went::Waits { quota: false });
-                        };
-                        let part = with(self.db, |inner| {
-                            inner.files.as_ref()?.read_part(space, id, n).ok()
-                        })?;
-                        let Some(part) = part else {
-                            return Ok(Went::Waits { quota: false });
-                        };
-                        let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
-                        if http::put_part(&url, &part, &checksum).await.is_err() {
+                    for batch in parts.chunks(AT_ONCE) {
+                        let mut puts = Vec::with_capacity(batch.len());
+                        for (n, url) in batch {
+                            let Some(hash) = usize::try_from(*n).ok().and_then(|n| hashes.get(n))
+                            else {
+                                return Ok(Went::Waits { quota: false });
+                            };
+                            let part = with(self.db, |inner| {
+                                inner.files.as_ref()?.read_part(space, id, *n).ok()
+                            })?;
+                            let Some(part) = part else {
+                                return Ok(Went::Waits { quota: false });
+                            };
+                            let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
+                            puts.push(async move {
+                                http::put_part(url, &part, &checksum).await.is_ok()
+                            });
+                        }
+                        if !all_went(puts).await {
                             return Ok(Went::Waits { quota: false });
                         }
                     }
@@ -132,4 +147,31 @@ impl<T: Transport> Session<'_, T> {
             }
         }
     }
+}
+
+/// Whether every put of `puts`, run together, went up.
+async fn all_went<F: Future<Output = bool>>(puts: Vec<F>) -> bool {
+    let mut puts: Vec<Option<Pin<Box<F>>>> =
+        puts.into_iter().map(|put| Some(Box::pin(put))).collect();
+    let mut went = true;
+    std::future::poll_fn(|cx| {
+        let mut pending = false;
+        for slot in &mut puts {
+            if let Some(put) = slot {
+                match put.as_mut().poll(cx) {
+                    Poll::Ready(ok) => {
+                        went &= ok;
+                        *slot = None;
+                    }
+                    Poll::Pending => pending = true,
+                }
+            }
+        }
+        match pending {
+            true => Poll::Pending,
+            false => Poll::Ready(()),
+        }
+    })
+    .await;
+    went
 }
