@@ -83,6 +83,7 @@ export const FORMAT_FILES = [
   "crates/ncdb-relay-aws/src/item.rs",
   "crates/nocentraldb/src/sync/wire.rs",
   "crates/nocentraldb/src/sync/wire/pairing.rs",
+  "crates/nocentraldb/src/sync/wire/files.rs",
   // The texts carried between devices: the invitation, the erasure request
   // and its sign-off.
   "crates/nocentraldb/src/members/invitation.rs",
