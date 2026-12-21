@@ -307,7 +307,9 @@ impl<T: Transport> Session<'_, T> {
             for space in again {
                 self.push(space).await?;
             }
-            for space in self.uploads.due(Instant::now()) {
+            let mut due = self.uploads.due(Instant::now());
+            due.extend(self.files.retries.due(Instant::now()));
+            for space in due {
                 self.push(space).await?;
             }
             // A person key the log names but the member does not hold, as
@@ -334,7 +336,12 @@ impl<T: Transport> Session<'_, T> {
                 }
             }
             let refetch = self.refetch.values().map(|(at, _)| *at).min();
-            let uploads = self.uploads.next();
+            let uploads = self
+                .uploads
+                .next()
+                .into_iter()
+                .chain(self.files.retries.next())
+                .min();
             let deadline = with(self.db, |inner| {
                 let finalizes = finalize::next(inner, crate::clock::now_millis(), Instant::now());
                 [merge::next(inner), finalizes, refetch, uploads]
@@ -431,7 +438,11 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         }
         // A space whose upload S3 refused waits until it is due again.
-        if self.uploads.waiting(space, Instant::now()) || self.not_admitted.contains(&space) {
+        let now = Instant::now();
+        if self.uploads.waiting(space, now)
+            || self.files.retries.waiting(space, now)
+            || self.not_admitted.contains(&space)
+        {
             return Ok(());
         }
         // The push takes the changes the log holds now, and their stored

@@ -46,9 +46,19 @@ impl Retries {
         due
     }
 
-    /// The uploads of `space` went through: it waits no more.
+    /// The stored files of `space` went up: it waits no more.
     pub(super) fn cleared(&mut self, space: SpaceId) {
         self.0.remove(&space);
+    }
+
+    /// `space` waits at least `wait` from now, as the relay asked.
+    pub(super) fn at_least(&mut self, space: SpaceId, wait: Duration) {
+        let at = Instant::now() + wait;
+        if let Some((due, _)) = self.0.get_mut(&space)
+            && due.is_none_or(|due| due < at)
+        {
+            *due = Some(at);
+        }
     }
 
     /// When the next wait ends.
@@ -57,7 +67,8 @@ impl Retries {
     }
 
     /// S3 refused the upload of `space`, or a stored file of it failed on
-    /// the way: it waits twice as long as before.
+    /// the way (`files`, in a map of its own): it waits twice as long as
+    /// before.
     pub(super) fn refused(&mut self, space: SpaceId) {
         let wait = self
             .0

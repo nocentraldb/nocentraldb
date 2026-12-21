@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 use super::super::http::{self, Failed};
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
+use super::upload::Retries;
 use super::{End, Session, lost, with};
 use crate::db::Inner;
 
@@ -52,12 +53,14 @@ const ROUNDS: u32 = 3;
 type Hashes = (u64, Vec<[u8; 32]>);
 
 /// What the upload keeps in a session: each file's part hashes, so a file
-/// is read and hashed once, the files it gave up on, and how many parts go
-/// up at once.
+/// is read and hashed once, the files it gave up on, how many parts go up
+/// at once, and the spaces that wait after a failure on the way, apart
+/// from the large changes' waits.
 pub(super) struct FileUploads {
     hashes: BTreeMap<(SpaceId, FileId), Hashes>,
     given_up: BTreeSet<(SpaceId, FileId)>,
     at_once: usize,
+    pub(super) retries: Retries,
 }
 
 impl Default for FileUploads {
@@ -66,6 +69,7 @@ impl Default for FileUploads {
             hashes: BTreeMap::new(),
             given_up: BTreeSet::new(),
             at_once: AT_ONCE,
+            retries: Retries::default(),
         }
     }
 }
@@ -86,8 +90,8 @@ enum Code {
     /// It refused the file itself, for the quota when `quota`: the file
     /// waits, and the changes go up.
     Refused { quota: bool },
-    /// The relay cannot take the file as it is: it is not tried again in
-    /// this session.
+    /// The file is lost here or to the relay: the changes go up, and it
+    /// is not tried again in this session.
     GiveUp,
     /// The relay does not hold the space.
     NoSpace,
@@ -95,15 +99,24 @@ enum Code {
     Later,
 }
 
+/// What the relay's code means for one file (pm, 2026-12-21, NOC-853).
 fn code(code: &str) -> Code {
     match code {
         "file_quota" => Code::Refused { quota: true },
+        // A refusal of the file itself, a code about the space or the
+        // member, which the push itself then meets, and a relay that
+        // knows no stored files, which must not hold syncing for good.
+        "file_too_large"
+        | "not_allowed"
+        | "unsupported_version"
+        | "unauthenticated"
+        | "not_member"
+        | "removed_member"
+        | "unknown_request" => Code::Refused { quota: false },
+        // Holding the change would hold the space for good.
         "file_mismatch" | "file_missing" => Code::GiveUp,
         "unknown_space" => Code::NoSpace,
-        "unavailable" | "rate_limited" => Code::Later,
-        // `file_too_large`, `not_allowed`, and a code about the space or
-        // the member, which the push itself then meets.
-        _ => Code::Refused { quota: false },
+        _ => Code::Later,
     }
 }
 
@@ -114,7 +127,7 @@ struct Upload {
     hashes: Vec<[u8; 32]>,
     /// The parts that went up in this call.
     up: BTreeSet<u64>,
-    /// Rounds in a row in which a part failed and none went up.
+    /// Rounds in a row in which none of its parts went up.
     stuck: u32,
 }
 
@@ -130,7 +143,15 @@ struct Job {
 struct Put {
     file: usize,
     n: u64,
-    went: Result<(), Failed>,
+    went: Went,
+}
+
+/// Whether a part went up.
+enum Went {
+    Up,
+    Failed(Failed),
+    /// The store no longer holds the part.
+    Gone,
 }
 
 impl<T: Transport> Session<'_, T> {
@@ -176,17 +197,19 @@ impl<T: Transport> Session<'_, T> {
                     Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
                     Answer::FileUpload { parts, .. } => {
                         // A part that went up in this call and is asked
-                        // for again would repeat without end: the file
-                        // waits instead.
+                        // for again, after a takeover of the upload or
+                        // its sweep, would repeat without end: the space
+                        // waits instead, and the file is kept.
                         if parts.iter().any(|(n, _)| upload.up.contains(n)) {
-                            continue;
+                            return Ok(self.later(space, None));
                         }
                         let file = asked.len();
                         for (n, url) in parts {
+                            // A part the file does not have.
                             let Some(hash) =
                                 usize::try_from(n).ok().and_then(|n| upload.hashes.get(n))
                             else {
-                                continue;
+                                return Ok(self.later(space, None));
                             };
                             let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
                             jobs.push(Job {
@@ -198,17 +221,21 @@ impl<T: Transport> Session<'_, T> {
                         }
                         asked.push(upload);
                     }
-                    Answer::Error { code: c, .. } => match code(&c) {
+                    Answer::Error {
+                        code: c,
+                        retry_after,
+                        ..
+                    } => match code(&c) {
                         Code::Refused { quota: q } => quota |= q,
                         Code::GiveUp => {
                             self.files.given_up.insert((space, upload.id));
                         }
                         Code::NoSpace => return Ok(Files::NoSpace),
-                        Code::Later => return Ok(self.later(space)),
+                        Code::Later => return Ok(self.later(space, retry_after)),
                     },
                     answer => {
                         self.answer(space, answer)?;
-                        return Ok(self.later(space));
+                        return Ok(self.later(space, None));
                     }
                 }
             }
@@ -220,56 +247,70 @@ impl<T: Transport> Session<'_, T> {
                         self.files.given_up.insert((space, upload.id));
                     }
                     Some(Code::NoSpace) => return Ok(Files::NoSpace),
-                    Some(Code::Later) => return Ok(self.later(space)),
+                    Some(Code::Later) => return Ok(self.later(space, None)),
                 }
             }
             let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
             let mut failed = BTreeSet::new();
+            let mut went_up = BTreeSet::new();
+            let mut gone = BTreeSet::new();
             for put in puts {
                 match put.went {
-                    Ok(()) => {
+                    Went::Up => {
                         asked[put.file].up.insert(put.n);
+                        went_up.insert(put.file);
                     }
-                    Err(went) => {
+                    Went::Failed(failed_as) => {
                         // A slow line: one part at a time from now on.
-                        if went == Failed::Network {
+                        if failed_as == Failed::Network {
                             self.files.at_once = 1;
                         }
                         failed.insert(put.file);
+                    }
+                    Went::Gone => {
+                        gone.insert(put.file);
                     }
                 }
             }
             uploads = Vec::with_capacity(asked.len());
             for (file, mut upload) in asked.into_iter().enumerate() {
-                if failed.contains(&file) {
+                // A file whose part the store no longer holds is lost
+                // here, as one it no longer holds whole.
+                if gone.contains(&file) {
+                    self.files.given_up.insert((space, upload.id));
+                    continue;
+                }
+                if went_up.contains(&file) {
+                    upload.stuck = 0;
+                } else if failed.contains(&file) {
                     upload.stuck += 1;
                     if upload.stuck >= ROUNDS {
-                        return Ok(self.later(space));
+                        return Ok(self.later(space, None));
                     }
-                } else {
-                    upload.stuck = 0;
                 }
                 uploads.push(upload);
             }
         }
-        let left = with(self.db, |inner| {
-            let left = crate::stored_file::waiting(inner, space).map(|w| w.is_empty());
-            if quota {
-                inner.file_quota.insert(space);
-            } else if matches!(left, Ok(true)) {
-                inner.file_quota.remove(&space);
-            }
-            left
+        // Every file of the space went up, or waits on a refusal: the
+        // quota is reported while a file waits on it.
+        with(self.db, |inner| match quota {
+            true => inner.file_quota.insert(space),
+            false => inner.file_quota.remove(&space),
         })?;
-        left.map_err(|_| lost())?;
-        self.uploads.cleared(space);
+        self.files.retries.cleared(space);
         Ok(Files::Ready)
     }
 
     /// A failure on the way: the space pushes nothing now and tries again
-    /// after a wait.
-    fn later(&mut self, space: SpaceId) -> Files {
-        self.uploads.refused(space);
+    /// after a wait that doubles, and at least the `retry_after` seconds
+    /// the relay asked for (RFC 0007, "The errors").
+    fn later(&mut self, space: SpaceId, retry_after: Option<u64>) -> Files {
+        self.files.retries.refused(space);
+        if let Some(secs) = retry_after {
+            self.files
+                .retries
+                .at_least(space, std::time::Duration::from_secs(secs));
+        }
         Files::Later
     }
 
@@ -360,7 +401,7 @@ async fn put_all(
                     Ok(None) => puts.push(Put {
                         file: job.file,
                         n: job.n,
-                        went: Err(Failed::Size),
+                        went: Went::Gone,
                     }),
                     Err(end) => {
                         ended = Some(end);
@@ -393,7 +434,10 @@ async fn put_all(
 
 /// Puts one part.
 async fn put(job: Job, part: Vec<u8>) -> Put {
-    let went = http::put_part(&job.url, &part, &job.checksum).await;
+    let went = match http::put_part(&job.url, &part, &job.checksum).await {
+        Ok(()) => Went::Up,
+        Err(failed) => Went::Failed(failed),
+    };
     Put {
         file: job.file,
         n: job.n,
@@ -424,7 +468,13 @@ mod tests {
             assert_eq!(code(lost), Code::GiveUp, "{lost}");
         }
         assert_eq!(code("unknown_space"), Code::NoSpace);
-        for held in ["unavailable", "rate_limited", "malformed", "bad_record", "not_a_code"] {
+        for held in [
+            "unavailable",
+            "rate_limited",
+            "malformed",
+            "bad_record",
+            "not_a_code",
+        ] {
             assert_eq!(code(held), Code::Later, "{held}");
         }
     }
