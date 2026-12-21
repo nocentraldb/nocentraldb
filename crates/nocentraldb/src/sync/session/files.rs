@@ -81,6 +81,7 @@ pub(super) enum Files {
 }
 
 /// What the relay's code says about one file.
+#[derive(Debug, PartialEq, Eq)]
 enum Code {
     /// It refused the file itself, for the quota when `quota`: the file
     /// waits, and the changes go up.
@@ -397,5 +398,34 @@ async fn put(job: Job, part: Vec<u8>) -> Put {
         file: job.file,
         n: job.n,
         went,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Code, code};
+
+    #[test]
+    fn a_refusal_of_the_file_lets_the_change_go_up_and_anything_else_holds_the_space() {
+        assert_eq!(code("file_quota"), Code::Refused { quota: true });
+        for refused in [
+            "file_too_large",
+            "not_allowed",
+            "unsupported_version",
+            "unauthenticated",
+            "not_member",
+            "removed_member",
+            // A relay without stored files must not hold syncing for good.
+            "unknown_request",
+        ] {
+            assert_eq!(code(refused), Code::Refused { quota: false }, "{refused}");
+        }
+        for lost in ["file_mismatch", "file_missing"] {
+            assert_eq!(code(lost), Code::GiveUp, "{lost}");
+        }
+        assert_eq!(code("unknown_space"), Code::NoSpace);
+        for held in ["unavailable", "rate_limited", "malformed", "bad_record", "not_a_code"] {
+            assert_eq!(code(held), Code::Later, "{held}");
+        }
     }
 }
