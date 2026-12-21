@@ -139,6 +139,13 @@ async fn a_file_no_write_sets_never_goes_up() {
     assert!(!committed(&relay, space.id(), &unset).await);
 }
 
+/// The relay server, also when NCDB_TEST_RELAY=lambda: the Lambda
+/// harness serves parts on a port of its own, which a test's hold on the
+/// parts cannot name.
+async fn parts_relay() -> LocalRelay {
+    LocalRelay::server(None).await
+}
+
 /// Sets what the parts A puts to `relay` do, at whichever of its ports a
 /// part's URL names.
 fn parts(relay: &LocalRelay, mode: Mode) {
@@ -164,7 +171,7 @@ async fn a_while() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_made_during_an_upload_waits_for_its_own_file() {
-    let relay = LocalRelay::start().await;
+    let relay = parts_relay().await;
     let a = open_with(A, &relay.url(), &lock()).await;
     let b = open_with(B, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
@@ -205,7 +212,7 @@ async fn a_write_made_during_an_upload_waits_for_its_own_file() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_fails_on_the_way_holds_the_push_until_it_goes_up() {
-    let relay = LocalRelay::start().await;
+    let relay = parts_relay().await;
     let a = open_with(A, &relay.url(), &lock()).await;
     let b = open_with(B, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
@@ -235,7 +242,7 @@ async fn a_part_that_fails_on_the_way_holds_the_push_until_it_goes_up() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_part_goes_up_again_under_a_fresh_url_and_only_it() {
-    let relay = LocalRelay::start().await;
+    let relay = parts_relay().await;
     let a = open_with(A, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
     parts(&relay, Mode::FailNext(1));
@@ -260,7 +267,7 @@ async fn a_failed_part_goes_up_again_under_a_fresh_url_and_only_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_of_more_than_twenty_parts_goes_up_whole() {
-    let relay = LocalRelay::start().await;
+    let relay = parts_relay().await;
     let a = open_with(A, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
     parts(&relay, Mode::Pass);
