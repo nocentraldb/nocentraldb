@@ -34,6 +34,7 @@ use ncdb_core::sealed_file::{FileId, PART};
 use sha2::{Digest, Sha256};
 
 use super::super::http::{self, Failed};
+use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
 use super::upload::Retries;
@@ -299,6 +300,26 @@ impl<T: Transport> Session<'_, T> {
         })?;
         self.files.retries.cleared(space);
         Ok(Files::Ready)
+    }
+
+    /// Whether `space` waits after S3 refused the upload of a large change
+    /// or one of its stored files failed on the way.
+    pub(super) fn upload_waits(&self, space: SpaceId) -> bool {
+        let now = Instant::now();
+        self.uploads.waiting(space, now) || self.files.retries.waiting(space, now)
+    }
+
+    /// The spaces whose wait after a refused upload ended; each is due once.
+    pub(super) fn uploads_due(&mut self) -> Vec<SpaceId> {
+        let mut due = self.uploads.due(Instant::now());
+        due.extend(self.files.retries.due(Instant::now()));
+        due
+    }
+
+    /// When the next wait after a refused upload ends.
+    pub(super) fn uploads_next(&self) -> Option<Instant> {
+        let files = self.files.retries.next();
+        self.uploads.next().into_iter().chain(files).min()
     }
 
     /// A failure on the way: the space pushes nothing now and tries again
