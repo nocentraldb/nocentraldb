@@ -53,7 +53,7 @@ pub(crate) const MAX_PUSH: usize = 32;
 const OVERHEAD: usize = 1024;
 
 /// The error codes RFC 0007 lists ("The errors").
-const CODES: [&str; 22] = [
+const CODES: [&str; 26] = [
     "unsupported_version",
     "unauthenticated",
     "not_member",
@@ -74,6 +74,10 @@ const CODES: [&str; 22] = [
     "bad_cursor",
     "rate_limited",
     "unavailable",
+    "file_missing",
+    "file_too_large",
+    "file_mismatch",
+    "file_quota",
     // RFC 0019, "In the protocol".
     "unknown_mailbox",
     "unknown_request",
@@ -351,6 +355,22 @@ pub(crate) enum Answer {
         entries: Vec<Listed>,
         head: u64,
     },
+    /// The answer to `file-upload`: a URL for each part the relay does
+    /// not hold yet, as many as fit into one message, or that its store
+    /// holds the file already (RFC 0007, "Stored files").
+    FileUpload {
+        req: u64,
+        /// Each part's number, from 0, and its URL.
+        // Read by the upload before a push (NOC-853, A2a).
+        #[allow(dead_code)]
+        parts: Vec<(u64, String)>,
+        #[allow(dead_code)]
+        stored: bool,
+    },
+    /// The answer to `file-commit`: the store holds the file.
+    FileCommitted {
+        req: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -447,6 +467,8 @@ impl Answer {
             | Answer::PersonKeys { req, .. }
             | Answer::Keys { req, .. }
             | Answer::Upload { req, .. }
+            | Answer::FileUpload { req, .. }
+            | Answer::FileCommitted { req }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
             Answer::Entries { req, .. }
@@ -576,6 +598,14 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 .iter()
                 .map(record)
                 .collect::<Result<_, _>>()?,
+        },
+        "file-upload" => Answer::FileUpload {
+            req: req.ok_or(Unreadable)?,
+            parts: files::parts(m)?,
+            stored: matches!(m.get(&Key::Unsigned(4)), Some(Value::Bool(true))),
+        },
+        "file-commit" => Answer::FileCommitted {
+            req: req.ok_or(Unreadable)?,
         },
         "upload" => Answer::Upload {
             req: req.ok_or(Unreadable)?,
