@@ -64,8 +64,9 @@ pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
 
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
-/// 0007, "How stored files go to S3").
-#[allow(dead_code)]
+/// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
+/// of an upload's progress, so a part has the whole request's time; after
+/// one that times out, the session puts one part at a time.
 pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
     put_with(url, part, Some(checksum)).await
 }

@@ -277,7 +277,10 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
         missing_person_keys: 0,
         provisional_erasures: Vec::new(),
         only_member: false,
-        files_waiting: crate::stored_file::waiting(inner, space).len() as u64,
+        // A view that cannot be read reads as nothing waiting, as the
+        // refused changes above do.
+        files_waiting: crate::stored_file::waiting(inner, space)
+            .map_or(0, |files| files.len() as u64),
         file_quota: inner.file_quota.contains(&space),
     };
     let Some(state) = inner.spaces.get(&space) else {

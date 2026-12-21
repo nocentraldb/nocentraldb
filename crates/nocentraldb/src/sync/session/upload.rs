@@ -46,13 +46,19 @@ impl Retries {
         due
     }
 
+    /// The uploads of `space` went through: it waits no more.
+    pub(super) fn cleared(&mut self, space: SpaceId) {
+        self.0.remove(&space);
+    }
+
     /// When the next wait ends.
     pub(super) fn next(&self) -> Option<Instant> {
         self.0.values().filter_map(|(at, _)| *at).min()
     }
 
-    /// S3 refused the upload of `space`: it waits twice as long as before.
-    fn refused(&mut self, space: SpaceId) {
+    /// S3 refused the upload of `space`, or a stored file of it failed on
+    /// the way: it waits twice as long as before.
+    pub(super) fn refused(&mut self, space: SpaceId) {
         let wait = self
             .0
             .get(&space)
