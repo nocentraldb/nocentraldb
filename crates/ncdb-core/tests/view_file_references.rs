@@ -145,7 +145,7 @@ fn a_reference_names_its_file_and_its_writer_until_the_device_holds_it() {
 }
 
 #[test]
-fn a_clear_and_a_deletion_remove_the_reference() {
+fn a_clear_and_a_deletion_remove_the_reference_and_a_restore_brings_it_back() {
     let db = MemDb::new();
     let (mut view, mut control) = opened(&db);
     let written = change(
@@ -167,11 +167,20 @@ fn a_clear_and_a_deletion_remove_the_reference() {
     let deleted = change(
         FOUNDER,
         5,
-        vec![field_op::delete(U, TASK, &write(Value::Null))],
+        vec![field_op::delete(U, TASK, &write(Value::Bool(true)))],
     );
     view.receive(&deleted, &mut control).unwrap();
     assert_eq!(referenced(&view), vec![]);
     assert_eq!(view.file_author(SPACE, FileId([3; 32])).unwrap(), None);
+
+    // A restore brings the reference back.
+    let restored = change(
+        FOUNDER,
+        6,
+        vec![field_op::delete(U, TASK, &write(Value::Bool(false)))],
+    );
+    view.receive(&restored, &mut control).unwrap();
+    assert_eq!(referenced(&view), vec![task_file(U, FileId([3; 32]))]);
 }
 
 #[test]

@@ -338,6 +338,8 @@ impl View {
             lift::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
             crate::open_marks::mark("view.lift");
         }
+        // What a core that does not know `file_references` folded.
+        file_references::catch_up(&tx, &serving)?;
         query::check(&tx, &serving.indexes)?;
         crate::open_marks::mark("view.check");
         let logs = log_table::load(&tx)?;

@@ -260,8 +260,11 @@ fn append(
     work.add(fold.work());
     let touched = fold.finish()?;
     let appended = appended.map_err(Error::Receive)?;
+    // The stored files the touched objects refer to.
+    super::file_references::refresh(tx, model, space, &touched, keys)?;
     if let Appended::New(_) = appended {
         log_table::insert(tx, log, id, written_at)?;
+        super::file_references::mark(tx)?;
         // The table keeps the frame now (NOC-452).
         log.release(id);
         if let Some(at) = written_at {

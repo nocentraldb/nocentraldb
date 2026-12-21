@@ -101,8 +101,10 @@ pub(super) fn derive(
 }
 
 /// Fills every through column of the view, as after a rebuild or when a
-/// through index is added: once per target its rows name.
+/// through index is added: once per target its rows name; and the stored
+/// files the objects refer to (`super::file_references`).
 pub(super) fn fill_all(conn: &Connection, model: &Model) -> Result<(), Error> {
+    super::file_references::fill_all(conn, model)?;
     let conn = &Cached::new(conn);
     for through in model.throughs() {
         for target in named(conn, &through, "1")? {
