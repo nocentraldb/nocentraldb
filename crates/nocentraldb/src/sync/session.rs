@@ -19,6 +19,7 @@ use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
 pub(super) mod admission;
+mod files;
 mod join;
 mod mailbox;
 mod person_keys;
@@ -430,6 +431,10 @@ impl<T: Transport> Session<'_, T> {
         if self.uploads.waiting(space, Instant::now()) || self.not_admitted.contains(&space) {
             return Ok(());
         }
+        // The stored files its changes name go up first (RFC 0022,
+        // "Writing"); a space the relay does not hold yet gets them right
+        // after its genesis, below.
+        let no_space = self.upload_files(space).await?;
         let pages::Bounds { mut after, through } =
             with(self.db, |inner| pages::bounds(inner, space))?.map_err(|_| lost())?;
         'read: loop {
@@ -494,6 +499,9 @@ impl<T: Transport> Session<'_, T> {
                 break;
             }
             after = page.after;
+        }
+        if no_space {
+            self.upload_files(space).await?;
         }
         self.put_person_keys(space).await
     }

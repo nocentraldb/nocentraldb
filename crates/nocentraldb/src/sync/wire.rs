@@ -175,6 +175,42 @@ pub(crate) fn push_upload(req: u64, space: SpaceId, id: &[u8]) -> Vec<u8> {
     )
 }
 
+/// `file-upload {req, space, id, size, hashes}`: begin or resume the
+/// upload of a sealed file of `size` bytes whose parts hash to `hashes`,
+/// part 0 first (RFC 0007, "Stored files").
+pub(crate) fn file_upload(
+    req: u64,
+    space: SpaceId,
+    id: [u8; 32],
+    size: u64,
+    hashes: &[[u8; 32]],
+) -> Vec<u8> {
+    message(
+        "file-upload",
+        Some(req),
+        vec![
+            Value::Bytes(space.0.to_vec()),
+            Value::Bytes(id.to_vec()),
+            Value::Unsigned(size),
+            Value::Array(
+                hashes
+                    .iter()
+                    .map(|hash| Value::Bytes(hash.to_vec()))
+                    .collect(),
+            ),
+        ],
+    )
+}
+
+/// `file-commit {req, space, id}`: finish the upload of a file.
+pub(crate) fn file_commit(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
+    message(
+        "file-commit",
+        Some(req),
+        vec![Value::Bytes(space.0.to_vec()), Value::Bytes(id.to_vec())],
+    )
+}
+
 /// `upload {req, space, size}`: an upload URL for a frame of `size` bytes.
 pub(crate) fn upload(req: u64, space: SpaceId, size: usize) -> Vec<u8> {
     message(
@@ -350,6 +386,19 @@ pub(crate) enum Answer {
         entries: Vec<Listed>,
         head: u64,
     },
+    /// The answer to `file-upload`: a URL for each part the relay does
+    /// not hold yet, as many as fit into one message, or that its store
+    /// holds the file already (RFC 0007, "Stored files").
+    FileUpload {
+        req: u64,
+        /// Each part's number, from 0, and its URL.
+        parts: Vec<(u64, String)>,
+        stored: bool,
+    },
+    /// The answer to `file-commit`: the store holds the file.
+    FileCommitted {
+        req: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -446,6 +495,8 @@ impl Answer {
             | Answer::PersonKeys { req, .. }
             | Answer::Keys { req, .. }
             | Answer::Upload { req, .. }
+            | Answer::FileUpload { req, .. }
+            | Answer::FileCommitted { req }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
             Answer::Entries { req, .. }
@@ -575,6 +626,25 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 .iter()
                 .map(record)
                 .collect::<Result<_, _>>()?,
+        },
+        "file-upload" => Answer::FileUpload {
+            req: req.ok_or(Unreadable)?,
+            parts: match m.get(&Key::Unsigned(3)) {
+                Some(parts) => array(parts)?
+                    .iter()
+                    .map(|part| match part {
+                        Value::Map(part) => {
+                            Ok((uint(field(part, 1)?)?, text(field(part, 2)?)?.to_owned()))
+                        }
+                        _ => Err(Unreadable),
+                    })
+                    .collect::<Result<_, _>>()?,
+                None => Vec::new(),
+            },
+            stored: matches!(m.get(&Key::Unsigned(4)), Some(Value::Bool(true))),
+        },
+        "file-commit" => Answer::FileCommitted {
+            req: req.ok_or(Unreadable)?,
         },
         "upload" => Answer::Upload {
             req: req.ok_or(Unreadable)?,

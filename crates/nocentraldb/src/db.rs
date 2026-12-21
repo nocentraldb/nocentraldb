@@ -114,6 +114,8 @@ pub(crate) struct Inner {
     /// The stored files `space.files().add` sealed on this handle, and
     /// where its store is registered (`crate::stored_file::Added`).
     pub(crate) added: crate::stored_file::Added,
+    /// Spaces whose last file upload the relay refused for the quota.
+    pub(crate) file_quota: BTreeSet<CoreSpaceId>,
 }
 
 /// What the database keeps of one space besides its log: the checks,
@@ -572,6 +574,7 @@ impl Db {
             held,
             files,
             added,
+            file_quota: BTreeSet::new(),
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).

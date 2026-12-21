@@ -453,6 +453,22 @@ fn held_here(inner: &Inner, space: ncdb_core::ids::SpaceId, file: &File) -> Resu
     }
 }
 
+/// The stored files of `space` that a write set and the relay has not
+/// committed: the ones a push uploads first (RFC 0022, "Writing").
+pub(crate) fn waiting(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Vec<FileId> {
+    let (Ok(files), Ok(unset)) = (
+        inner.view.uncommitted_stored_files(),
+        inner.view.unset_stored_files(),
+    ) else {
+        return Vec::new();
+    };
+    files
+        .into_iter()
+        .filter(|file| file.0 == space && !unset.contains(file))
+        .map(|(_, id)| id)
+        .collect()
+}
+
 /// The error a store's failure gives the app.
 fn store_error(error: StoreError) -> Error {
     let code = match &error {
