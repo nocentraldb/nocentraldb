@@ -130,6 +130,8 @@ pub(crate) async fn get_from(
 ) -> Result<(), Failed> {
     let want = total.checked_sub(from).ok_or(Failed::Size)?;
     #[cfg(test)]
+    super::http_faults::hold_get(url).await;
+    #[cfg(test)]
     let budget = super::http_faults::before_get(url, from)?;
     let range = match from {
         0 => String::new(),

@@ -33,6 +33,8 @@ pub(crate) enum Get {
     Short,
     /// The next one breaks after this many bytes, then they go through.
     BreakOnce(usize),
+    /// It waits while the mode stays `Hold`, then goes on.
+    Hold,
 }
 
 #[derive(Default)]
@@ -126,6 +128,14 @@ pub(crate) fn gets(port: u16) -> Vec<u64> {
     ports().get(&port).map_or_else(Vec::new, |p| p.gets.clone())
 }
 
+/// Waits while downloads from the port of `url` are held.
+pub(crate) async fn hold_get(url: &str) {
+    let Some(port) = port(url) else { return };
+    while ports().get(&port).and_then(|p| p.get) == Some(Get::Hold) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// What the download from `url`, from byte `from`, does before it is sent:
 /// `Err` with its failure when it fails here, `Ok` with how many bytes it
 /// gives before it breaks, if it does.
@@ -143,6 +153,6 @@ pub(crate) fn before_get(url: &str, from: u64) -> Result<Option<usize>, Failed> 
             entry.get = Some(Get::Pass);
             Ok(Some(after))
         }
-        Some(Get::Pass) | None => Ok(None),
+        Some(Get::Pass | Get::Hold) | None => Ok(None),
     }
 }

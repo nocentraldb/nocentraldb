@@ -7,6 +7,9 @@
 
 use std::time::Duration;
 
+use futures_util::StreamExt;
+
+use super::super::http_faults::{self, Get};
 use super::stored_files::{A, B, add, lock, parts_relay, received, share};
 use super::support::*;
 use crate::value::Value;
@@ -77,6 +80,11 @@ async fn a_database_that_keeps_every_file_loads_a_released_file_again() {
 
     let theirs = now(b.spaces().get(space.id())).unwrap();
     now(theirs.files().release(&file)).unwrap();
+    assert_ne!(
+        now(theirs.files().open(&file)).unwrap(),
+        FileState::Here,
+        "release deletes the copy"
+    );
     until_here(&b, space.id(), &file).await;
 }
 
@@ -130,4 +138,143 @@ async fn a_file_another_member_wrote_into_a_second_field_reads_damaged_naming_it
         now(theirs.files().open(&file)).unwrap(),
         FileState::Damaged { author: a.member() }
     );
+}
+
+/// Sets what downloads from `relay` do, at whichever of its ports a URL
+/// names.
+fn downloads(relay: &LocalRelay, get: Get) {
+    http_faults::set_get(relay.addr.port(), get);
+    http_faults::set_get(relay.proxy.addr.port(), get);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_object_was_deleted_reads_damaged_naming_its_writer() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    let mine = add(&space, 100_000);
+    let task = now(space.create("tasks", [("original", Value::from(mine))]))
+        .unwrap()
+        .ids[0];
+    eventually("B receives the task", || received(&b, space.id(), task)).await;
+    eventually("A's file is committed", || {
+        space.status().current().files_waiting == 0
+    })
+    .await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    let file = now(theirs.get("tasks", task))
+        .unwrap()
+        .unwrap()
+        .get::<File>("original")
+        .unwrap()
+        .unwrap();
+    now(space.delete("tasks", task)).unwrap();
+    eventually("B receives the deletion", || {
+        now(theirs.get("tasks", task))
+            .unwrap()
+            .is_none_or(|object| object.deleted())
+    })
+    .await;
+    rusqlite::Connection::open(relay.dir.database())
+        .unwrap()
+        .execute_batch("UPDATE file_parts SET bytes = zeroblob(length(bytes))")
+        .unwrap();
+
+    let refused = tokio::time::timeout(Duration::from_secs(20), theirs.files().keep(&file))
+        .await
+        .expect("keep ends in time")
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FileDamaged, "{refused}");
+    assert_eq!(
+        now(theirs.files().open(&file)).unwrap(),
+        FileState::Damaged { author: a.member() }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keep_goes_before_the_loads_nothing_waits_for() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_keeping_all(&relay).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    downloads(&relay, Get::Hold);
+    for _ in 0..12 {
+        written(&space, &b, 1_000).await;
+    }
+    let wanted = written(&space, &b, 1_000).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    let keep = {
+        let theirs = theirs.clone();
+        let wanted = wanted.clone();
+        tokio::spawn(async move { theirs.files().keep(&wanted).await })
+    };
+    let key = (space.id().0, wanted.file_id());
+    eventually("keep waits", || {
+        crate::db::lock(&b.inner)
+            .loads
+            .wanted
+            .get(&key)
+            .is_some_and(|w| !w.waiters.is_empty())
+    })
+    .await;
+    let mut loads = b.files().subscribe();
+    downloads(&relay, Get::Pass);
+
+    let mut before = 0;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), loads.next())
+            .await
+            .expect("a load ends in time")
+            .unwrap();
+        if event.file == wanted {
+            break;
+        }
+        before += 1;
+    }
+    // The two that held the downloads, and at most one beside it.
+    assert!(
+        before <= 3,
+        "{before} loads ended before the one keep waits for"
+    );
+    keep.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_space_this_member_was_removed_from_is_left_out_of_loading_every_file() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_keeping_all(&relay).await;
+    let gone = now(a.spaces().create()).unwrap();
+    share(&a, &b, &gone).await;
+    let other = now(a.spaces().create()).unwrap();
+    share(&a, &b, &other).await;
+    // The download waits, so the file is asked for again later.
+    downloads(&relay, Get::Status(404));
+    let file = written(&gone, &b, 1_000).await;
+    let key = (gone.id().0, file.file_id());
+    let theirs = now(b.spaces().get(gone.id())).unwrap();
+    eventually("the file waits", || {
+        now(theirs.files().open(&file)).unwrap() == FileState::Waiting
+    })
+    .await;
+    now(gone.members().remove(b.member())).unwrap();
+    eventually("B's load is refused", || {
+        !crate::db::lock(&b.inner).loads.wanted.contains_key(&key)
+    })
+    .await;
+    let fetched = || crate::db::lock(&b.inner).loads.fetched.get(&key).copied();
+    let before = fetched();
+
+    // New changes in another space make B look at the references again.
+    for title in ["one", "two", "three"] {
+        let task = now(other.create("tasks", [("title", Value::from(title))]))
+            .unwrap()
+            .ids[0];
+        eventually("B receives the task", || received(&b, other.id(), task)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(fetched(), before, "the space is left out");
 }

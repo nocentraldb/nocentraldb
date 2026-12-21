@@ -94,6 +94,10 @@ impl<T: Transport> Session<'_, T> {
 
     /// `file-fetch` of `id` in `space`.
     async fn fetch(&mut self, space: SpaceId, id: FileId) -> Result<Fetched, End> {
+        #[cfg(test)]
+        with(self.db, |inner| {
+            *inner.loads.fetched.entry((space, id)).or_default() += 1;
+        })?;
         let req = self.req();
         self.send(wire::file_fetch(req, space, id.0)).await?;
         Ok(match self.ask(req).await? {

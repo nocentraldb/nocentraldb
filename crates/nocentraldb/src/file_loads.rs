@@ -66,6 +66,10 @@ pub(crate) struct Loads {
     retry: BTreeMap<Key, (Instant, Duration)>,
     /// Which stored files the database keeps.
     pub(crate) policy: crate::FilePolicy,
+    /// How many times the session asked `file-fetch` for each file, which
+    /// a test counts.
+    #[cfg(test)]
+    pub(crate) fetched: BTreeMap<Key, u32>,
     /// Whether the files the spaces refer to are looked at again, under
     /// [`FilePolicy::All`](crate::FilePolicy::All): on opening, after new
     /// changes, a new connection or a `release`.
@@ -113,6 +117,8 @@ impl Loads {
             missing: BTreeSet::new(),
             retry: BTreeMap::new(),
             policy,
+            #[cfg(test)]
+            fetched: BTreeMap::new(),
             look: true,
             events: VecDeque::new(),
             first: 0,
