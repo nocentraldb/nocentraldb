@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 
+use super::super::http_faults::{self, Get};
 use super::stored_files::{A, B, add, bytes, lock, parts_relay, received, share};
 use super::support::*;
 use crate::value::Value;
@@ -196,4 +197,166 @@ async fn a_file_whose_bytes_do_not_open_reads_damaged_naming_the_writer() {
         now(theirs.files().open(&file)).unwrap(),
         FileState::Damaged { author: a.member() }
     );
+}
+
+/// Sets what downloads from `relay` do, at whichever of its ports a URL
+/// names.
+fn downloads(relay: &LocalRelay, get: Get) {
+    http_faults::set_get(relay.addr.port(), get);
+    http_faults::set_get(relay.proxy.addr.port(), get);
+}
+
+/// Where each download from `relay` started.
+fn gets(relay: &LocalRelay) -> Vec<u64> {
+    let mut gets = http_faults::gets(relay.addr.port());
+    gets.extend(http_faults::gets(relay.proxy.addr.port()));
+    gets
+}
+
+fn keep_in_background(
+    space: &crate::Space,
+    file: &File,
+) -> tokio::task::JoinHandle<Result<(), crate::Error>> {
+    let space = space.clone();
+    let file = file.clone();
+    tokio::spawn(async move { space.files().keep(&file).await })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_answered_404_waits_and_tries_again_later_without_reconnecting() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    downloads(&relay, Get::Status(404));
+    let keep = keep_in_background(&theirs, &file);
+    eventually("the file reads waiting", || {
+        now(theirs.files().open(&file)).unwrap() == FileState::Waiting
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let tries = gets(&relay).len();
+    assert!(
+        (2..=7).contains(&tries),
+        "{tries} tries in 3 s: the wait doubles"
+    );
+    assert_eq!(
+        b.sync().current().connection,
+        crate::sync::Connection::Connected
+    );
+    assert!(!keep.is_finished());
+
+    downloads(&relay, Get::Pass);
+    within("keep", keep).await.unwrap().unwrap();
+    assert_eq!(now(theirs.files().open(&file)).unwrap(), FileState::Here);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_of_another_length_waits_without_reconnecting() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    downloads(&relay, Get::Short);
+    let mut loads = b.files().subscribe();
+    let keep = keep_in_background(&theirs, &file);
+    let event = within("the failed load is reported", loads.next())
+        .await
+        .unwrap();
+    assert_eq!(event.state, FileState::Waiting);
+    assert_eq!(
+        b.sync().current().connection,
+        crate::sync::Connection::Connected
+    );
+    keep.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_breaks_resumes_from_the_chunks_that_verified() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 9 * 1024 * 1024).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    downloads(&relay, Get::BreakOnce(1_000_000));
+    let mut states = theirs.files().subscribe(&file);
+    within("keep", theirs.files().keep(&file)).await.unwrap();
+    assert_eq!(read_all(&theirs, &file), bytes(9 * 1024 * 1024));
+    let starts = gets(&relay);
+    assert!(
+        starts.len() >= 2 && starts[0] == 0 && starts[1] > 0,
+        "the second download asks for a range: {starts:?}"
+    );
+    // The bytes so far count the file's bytes, whole chunks of them after
+    // a break.
+    while let Ok(Some(state)) =
+        tokio::time::timeout(Duration::from_millis(100), states.next()).await
+    {
+        if let FileState::Fetching { received, size } = state {
+            assert_eq!(size, file.size());
+            assert!(received <= size);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_chunk_in_the_middle_keeps_the_chunks_before_it() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 300_000).await;
+    rusqlite::Connection::open(relay.dir.database())
+        .unwrap()
+        .execute_batch(
+            "UPDATE file_parts SET bytes = CAST(substr(bytes, 1, 150000) || zeroblob(64) || substr(bytes, 150065) AS BLOB)",
+        )
+        .unwrap();
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    let refused = within("keep", theirs.files().keep(&file))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FileDamaged, "{refused}");
+    let local = {
+        let inner = crate::db::lock(&b.inner);
+        inner
+            .files
+            .as_ref()
+            .unwrap()
+            .local(space.id().0, file.file_id())
+            .unwrap()
+    };
+    assert!(
+        matches!(local, ncdb_core::file_store::Local::Partial(n) if n > 0),
+        "{local:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn save_of_a_file_that_is_not_local_is_unavailable_without_a_connection() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 3_000).await;
+    now(b.sync().pause());
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    let refused = within("save", theirs.files().save(&file, Vec::new()))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_waits_is_asked_for_again_on_a_new_connection() {
+    let relay = parts_relay().await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
+    let theirs = now(b.spaces().get(space.id())).unwrap();
+    downloads(&relay, Get::Status(404));
+    let keep = keep_in_background(&theirs, &file);
+    eventually("the file reads waiting", || {
+        now(theirs.files().open(&file)).unwrap() == FileState::Waiting
+    })
+    .await;
+    // Long enough for the wait to grow past the time a reconnect takes.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    downloads(&relay, Get::Pass);
+    let before = gets(&relay).len();
+    relay.proxy.cut();
+    relay.proxy.restore();
+    within("keep after the reconnect", keep)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(gets(&relay).len() > before);
 }

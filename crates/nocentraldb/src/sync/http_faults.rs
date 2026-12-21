@@ -22,11 +22,26 @@ pub(crate) enum Mode {
     FailNext(usize),
 }
 
+/// What a download from a port does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Get {
+    /// It goes through.
+    Pass,
+    /// It answers this status.
+    Status(u16),
+    /// It answers another length than the range names.
+    Short,
+    /// The next one breaks after this many bytes, then they go through.
+    BreakOnce(usize),
+}
+
 #[derive(Default)]
 struct Port {
     mode: Option<Mode>,
+    get: Option<Get>,
     held: usize,
     puts: Vec<(String, bool)>,
+    gets: Vec<u64>,
 }
 
 static PORTS: Mutex<BTreeMap<u16, Port>> = Mutex::new(BTreeMap::new());
@@ -98,5 +113,36 @@ pub(crate) fn record(url: &str, went: bool) {
             .or_default()
             .puts
             .push((url.to_owned(), went));
+    }
+}
+
+/// Sets what downloads from `port` do from now on.
+pub(crate) fn set_get(port: u16, get: Get) {
+    ports().entry(port).or_default().get = Some(get);
+}
+
+/// Where each download from `port` started, in sealed bytes.
+pub(crate) fn gets(port: u16) -> Vec<u64> {
+    ports().get(&port).map_or_else(Vec::new, |p| p.gets.clone())
+}
+
+/// What the download from `url`, from byte `from`, does before it is sent:
+/// `Err` with its failure when it fails here, `Ok` with how many bytes it
+/// gives before it breaks, if it does.
+pub(crate) fn before_get(url: &str, from: u64) -> Result<Option<usize>, Failed> {
+    let Some(port) = port(url) else {
+        return Ok(None);
+    };
+    let mut ports = ports();
+    let entry = ports.entry(port).or_default();
+    entry.gets.push(from);
+    match entry.get {
+        Some(Get::Status(status)) => Err(Failed::Status(status)),
+        Some(Get::Short) => Err(Failed::Size),
+        Some(Get::BreakOnce(after)) => {
+            entry.get = Some(Get::Pass);
+            Ok(Some(after))
+        }
+        Some(Get::Pass) | None => Ok(None),
     }
 }

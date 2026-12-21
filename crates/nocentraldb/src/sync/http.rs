@@ -129,6 +129,8 @@ pub(crate) async fn get_from(
     sink: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Failed> {
     let want = total.checked_sub(from).ok_or(Failed::Size)?;
+    #[cfg(test)]
+    let budget = super::http_faults::before_get(url, from)?;
     let range = match from {
         0 => String::new(),
         from => format!("Range: bytes={from}-\r\n"),
@@ -147,6 +149,10 @@ pub(crate) async fn get_from(
     }
     let mut buf = vec![0; STEP];
     while got < want {
+        #[cfg(test)]
+        if budget.is_some_and(|budget| got >= budget as u64) {
+            return Err(Failed::Network);
+        }
         let room = usize::try_from(want - got)
             .unwrap_or(usize::MAX)
             .min(buf.len());
