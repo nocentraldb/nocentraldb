@@ -54,3 +54,23 @@ impl StoreLock {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PartLock;
+
+    #[test]
+    fn one_download_of_a_file_at_a_time_across_processes() {
+        let dir = std::env::temp_dir().join(format!("ncdb-part-lock-{}", std::process::id()));
+        let database = dir.join("nocentraldb.sqlite");
+        let space = ncdb_core::ids::SpaceId([0x05; 16]);
+        let id = ncdb_core::sealed_file::FileId([0x1d; 32]);
+        let first = PartLock::take(&database, space, id).unwrap();
+        assert!(first.is_some(), "the first download takes the lock");
+        // Another process, or another store of this one, finds it taken.
+        assert!(PartLock::take(&database, space, id).unwrap().is_none());
+        drop(first);
+        assert!(PartLock::take(&database, space, id).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
