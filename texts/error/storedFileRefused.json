@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileRefused",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the relay refused to serve the stored file: {code}",
+  "when": "space.files().keep or space.files().save, when the relay refuses the file's fetch with another code than file_missing or file_mismatch (RFC 0007, \"Stored files\")."
+}

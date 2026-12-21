@@ -163,6 +163,12 @@ pub(crate) fn io_failed(what: impl std::fmt::Display, error: impl std::fmt::Disp
     format!("{what}: {error}")
 }
 
+/// `storedFileNeedsRelay` (unavailable): space.files().keep or
+/// space.files().save of a file this device does not hold, on a database opened
+/// without a relay (RFC 0022, "On a member").
+pub(crate) const STORED_FILE_NEEDS_RELAY: &str =
+    "loading a stored file needs a relay, and this database syncs with none";
+
 /// `notAnInvitation` (invalidValue): Parsing an invitation from text
 /// (Invitation::from_str; nc.invitation) when the text is not one; the reason
 /// follows.

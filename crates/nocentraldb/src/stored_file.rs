@@ -8,14 +8,16 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
 
+pub use reader::FileReader;
 pub(crate) use store::{Added, Store, open_store};
 
 use std::fmt;
-use std::io::{self, Cursor, Read};
+use std::io::{self, Read};
 
 use data_encoding::HEXLOWER;
 use ncdb_core::file_reference::{DEFAULT_MEDIA_TYPE, FileReference};
@@ -52,6 +54,11 @@ pub struct File {
     /// The store that holds the file: the space and the database `add`
     /// sealed it into, or that a read gave it from.
     holder: Holder,
+    /// The member whose change carried the reference, as the read gave it
+    /// from the winning write, or this member for a file it added; what
+    /// `damaged` names (RFC 0022, "What a member sees before the bytes
+    /// arrive").
+    author: Option<ncdb_core::ids::MemberId>,
 }
 
 impl PartialEq for File {
@@ -105,7 +112,19 @@ impl File {
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
             holder,
+            author: None,
         }
+    }
+
+    /// The file, as the member `author`'s change carried it.
+    pub(crate) fn by(mut self, author: ncdb_core::ids::MemberId) -> File {
+        self.author = Some(author);
+        self
+    }
+
+    /// The member whose change carried the reference, when known.
+    pub(crate) fn author(&self) -> Option<ncdb_core::ids::MemberId> {
+        self.author
     }
 
     /// The store that holds the file.
@@ -241,17 +260,6 @@ pub struct FileInfo {
     pub last_opened: Option<Timestamp>,
 }
 
-/// The bytes of a local stored file, from [`SpaceFiles::reader`], checked
-/// whole before the first byte is read.
-#[derive(Debug)]
-pub struct FileReader(Cursor<Zeroizing<Vec<u8>>>);
-
-impl Read for FileReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-
 /// `InvalidValue` for a file another space's store, or another member's
 /// database, holds, as a write refuses it.
 fn held_here(inner: &Inner, space: ncdb_core::ids::SpaceId, file: &File) -> Result<(), Error> {
@@ -271,6 +279,27 @@ pub(crate) fn waiting(
     space: ncdb_core::ids::SpaceId,
 ) -> Result<Vec<FileId>, ncdb_core::view::Error> {
     inner.view.stored_files_to_upload(space)
+}
+
+/// `InvalidValue` for a file another space's store holds, and
+/// `StorageUnavailable` where the member has no store yet.
+pub(crate) fn held_here_with_store(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    file: &File,
+) -> Result<(), Error> {
+    held_here(inner, space, file)?;
+    store(inner).map(|_| ())
+}
+
+/// Deletes the local copy of the file `id` of `space`.
+pub(crate) fn remove(
+    inner: &mut Inner,
+    space: ncdb_core::ids::SpaceId,
+    id: FileId,
+) -> Result<(), Error> {
+    let (store, view) = store(inner)?;
+    store.remove(view, space, id).map_err(store_error)
 }
 
 /// The error a store's failure gives the app.
@@ -361,7 +390,7 @@ impl SpaceFiles<'_> {
         let mut inner = lock(self.space.inner());
         let (store, view) = store(&mut inner)?;
         let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.added.insert(space, id);
+        inner.loads.added.insert(space, id);
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
@@ -374,21 +403,16 @@ impl SpaceFiles<'_> {
                 name: meta.name,
             },
             Holder::of(&inner, space),
-        ))
+        )
+        .by(inner.member.key().id()))
     }
 
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
+        let space = self.space.id().0;
         let mut inner = lock(self.space.inner());
-        held_here(&inner, self.space.id().0, file)?;
-        let (store, _) = store(&mut inner)?;
-        let local = store
-            .local(self.space.id().0, file.file_id)
-            .map_err(store_error)?;
-        Ok(match local {
-            Local::Here => FileState::Here,
-            Local::Partial(_) | Local::Absent => FileState::Remote,
-        })
+        held_here_with_store(&mut inner, space, file)?;
+        Ok(crate::file_loads::state(&inner, space, file))
     }
 
     /// The bytes of a local file, checked whole against its reference, and
@@ -396,27 +420,24 @@ impl SpaceFiles<'_> {
     /// `FileNotLocal`; one whose bytes do not open with its reference is
     /// `FileDamaged`.
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
-        let mut inner = lock(self.space.inner());
-        held_here(&inner, self.space.id().0, file)?;
-        let (store, view) = store(&mut inner)?;
         let space = self.space.id().0;
-        if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
-            return Err(store_error(StoreError::NotLocal));
-        }
-        let reference = file.reference();
-        let mut bytes = Zeroizing::new(Vec::with_capacity(
-            usize::try_from(reference.size).unwrap_or(0),
-        ));
-        store
-            .open(
-                view,
-                space,
-                &reference,
-                crate::clock::now_millis(),
-                |chunk| bytes.extend_from_slice(chunk),
-            )
-            .map_err(store_error)?;
-        Ok(FileReader(Cursor::new(bytes)))
+        let sealed = {
+            let mut inner = lock(self.space.inner());
+            held_here(&inner, space, file)?;
+            let (store, view) = store(&mut inner)?;
+            if store.local(space, file.file_id).map_err(store_error)? != Local::Here {
+                return Err(store_error(StoreError::NotLocal));
+            }
+            let sealed = view
+                .stored_file(space, file.file_id)
+                .map_err(crate::error::storage)?
+                .ok_or_else(|| store_error(StoreError::NotLocal))?
+                .sealed_size;
+            view.note_stored_file_opened(space, file.file_id, crate::clock::now_millis())
+                .map_err(crate::error::storage)?;
+            sealed
+        };
+        FileReader::new(self.space.inner().clone(), space, file, sealed)
     }
 
     /// The file's size, whether this device holds it whole, and when this

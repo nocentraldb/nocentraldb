@@ -173,8 +173,9 @@ impl Drop for Inner {
     /// write set.
     fn drop(&mut self) {
         let Inner {
-            files, view, added, ..
+            files, view, loads, ..
         } = self;
+        let added = &mut loads.added;
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut gone = std::mem::take(&mut added.files);
         #[cfg(not(target_arch = "wasm32"))]

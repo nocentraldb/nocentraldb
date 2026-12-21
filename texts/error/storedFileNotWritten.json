@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileNotWritten",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "writing the stored file to its sink failed: {error}",
+  "when": "space.files().save, when the app's writer fails (RFC 0022, \"Large files in a browser\")."
+}

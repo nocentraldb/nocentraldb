@@ -295,8 +295,8 @@ impl<T: Transport> Session<'_, T> {
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
         with(self.db, |inner| match quota {
-            true => inner.file_quota.insert(space),
-            false => inner.file_quota.remove(&space),
+            true => inner.loads.quota.insert(space),
+            false => inner.loads.quota.remove(&space),
         })?;
         self.files.retries.cleared(space);
         Ok(Files::Ready)

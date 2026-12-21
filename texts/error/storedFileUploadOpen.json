@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileUploadOpen",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "the relay does not hold this stored file yet, so releasing it would delete its only copy; it can be released once its upload is committed",
+  "when": "space.files().release of a file a write set on this device whose upload the relay has not committed (pm, 2026-12-20, NOC-853)."
+}

@@ -18,15 +18,15 @@ use crate::value::Value;
 use crate::{Db, ErrorCode, File, FileState};
 
 /// A writes a task with a file of `len` bytes into a space it shares with
-/// B; once B received the task, both databases, A's space and B's copy of
-/// the file.
-async fn received_file(relay: &LocalRelay, len: usize) -> (Db, Db, crate::Space, File) {
+/// B; once B received the task, both databases, A's space, B's copy of
+/// the file and A's own.
+async fn received_file(relay: &LocalRelay, len: usize) -> (Db, Db, crate::Space, File, File) {
     let a = open_with(A, &relay.url(), &lock()).await;
     let b = open_with(B, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
     share(&a, &b, &space).await;
-    let file = add(&space, len);
-    let task = now(space.create("tasks", [("original", Value::from(file))]))
+    let mine = add(&space, len);
+    let task = now(space.create("tasks", [("original", Value::from(mine.clone()))]))
         .unwrap()
         .ids[0];
     eventually("B receives the task", || received(&b, space.id(), task)).await;
@@ -40,7 +40,7 @@ async fn received_file(relay: &LocalRelay, len: usize) -> (Db, Db, crate::Space,
         .get::<File>("original")
         .unwrap()
         .unwrap();
-    (a, b, space, theirs)
+    (a, b, space, theirs, mine)
 }
 
 fn read_all(space: &crate::Space, file: &File) -> Vec<u8> {
@@ -61,7 +61,7 @@ async fn within<F: std::future::Future>(what: &str, future: F) -> F::Output {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_keeps_a_file_it_received_and_reads_it() {
     let relay = parts_relay().await;
-    let (_a, b, space, file) = received_file(&relay, 9 * 1024 * 1024).await;
+    let (_a, b, space, file, _) = received_file(&relay, 9 * 1024 * 1024).await;
     let theirs = now(b.spaces().get(space.id())).unwrap();
     assert_eq!(now(theirs.files().open(&file)).unwrap(), FileState::Remote);
     assert!(!now(theirs.files().info(&file)).unwrap().local);
@@ -75,7 +75,7 @@ async fn a_member_keeps_a_file_it_received_and_reads_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn release_deletes_a_kept_copy_and_keep_loads_it_again() {
     let relay = parts_relay().await;
-    let (_a, b, space, file) = received_file(&relay, 100_000).await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
     let theirs = now(b.spaces().get(space.id())).unwrap();
     within("keep", theirs.files().keep(&file)).await.unwrap();
 
@@ -105,7 +105,7 @@ async fn release_refuses_a_file_whose_upload_is_open() {
 #[tokio::test(flavor = "multi_thread")]
 async fn save_writes_a_file_without_keeping_it() {
     let relay = parts_relay().await;
-    let (_a, b, space, file) = received_file(&relay, 200_000).await;
+    let (_a, b, space, file, mine) = received_file(&relay, 200_000).await;
     let theirs = now(b.spaces().get(space.id())).unwrap();
     let mut saved = Vec::new();
     within("save", theirs.files().save(&file, &mut saved))
@@ -117,7 +117,7 @@ async fn save_writes_a_file_without_keeping_it() {
 
     // A local file saves from the store.
     let mut ours = Vec::new();
-    within("save a local file", space.files().save(&file, &mut ours))
+    within("save a local file", space.files().save(&mine, &mut ours))
         .await
         .unwrap();
     assert_eq!(ours, bytes(200_000));
@@ -158,7 +158,7 @@ async fn a_file_the_relay_does_not_hold_reads_waiting_and_keep_waits() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_follows_a_file_s_state_and_every_load() {
     let relay = parts_relay().await;
-    let (_a, b, space, file) = received_file(&relay, 100_000).await;
+    let (_a, b, space, file, _) = received_file(&relay, 100_000).await;
     let theirs = now(b.spaces().get(space.id())).unwrap();
     let mut states = theirs.files().subscribe(&file);
     let mut loads = b.files().subscribe();
@@ -181,7 +181,7 @@ async fn a_member_follows_a_file_s_state_and_every_load() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_whose_bytes_do_not_open_reads_damaged_naming_the_writer() {
     let relay = parts_relay().await;
-    let (a, b, space, file) = received_file(&relay, 100_000).await;
+    let (a, b, space, file, _) = received_file(&relay, 100_000).await;
     rusqlite::Connection::open(relay.dir.database())
         .unwrap()
         .execute_batch("UPDATE file_parts SET bytes = zeroblob(length(bytes))")
