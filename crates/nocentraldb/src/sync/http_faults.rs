@@ -121,7 +121,7 @@ pub(crate) fn record(url: &str, went: bool) {
 /// Forgets what a test set for `port`: a port the system hands out again
 /// must not carry the holds of the test that had it before.
 pub(crate) fn forget(port: u16) {
-    let _ = port;
+    ports().remove(&port);
 }
 
 /// Sets what downloads from `port` do from now on.
