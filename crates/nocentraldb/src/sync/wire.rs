@@ -366,6 +366,16 @@ pub(crate) enum Answer {
         parts: Vec<(u64, String)>,
         stored: bool,
     },
+    /// The answer to `file-fetch`: a URL that serves the committed file,
+    /// and its sealed size.
+    FileFetch {
+        req: u64,
+        // Read by the loading of stored files (NOC-853, A2b).
+        #[allow(dead_code)]
+        url: String,
+        #[allow(dead_code)]
+        size: u64,
+    },
     /// The answer to `file-commit`: the store holds the file.
     FileCommitted {
         req: u64,
@@ -468,6 +478,7 @@ impl Answer {
             | Answer::Upload { req, .. }
             | Answer::FileUpload { req, .. }
             | Answer::FileCommitted { req }
+            | Answer::FileFetch { req, .. }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
             Answer::Entries { req, .. }
@@ -602,6 +613,11 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
             req: req.ok_or(Unreadable)?,
             parts: files::parts(m)?,
             stored: matches!(m.get(&Key::Unsigned(4)), Some(Value::Bool(true))),
+        },
+        "file-fetch" => Answer::FileFetch {
+            req: req.ok_or(Unreadable)?,
+            url: text(field(m, 3)?)?.to_owned(),
+            size: uint(field(m, 4)?)?,
         },
         "file-commit" => Answer::FileCommitted {
             req: req.ok_or(Unreadable)?,

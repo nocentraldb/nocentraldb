@@ -61,6 +61,17 @@ pub(crate) fn file_commit(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
     )
 }
 
+/// `file-fetch {req, space, id}`: a URL that serves a committed file.
+// Sent by the loading of stored files (NOC-853, A2b).
+#[allow(dead_code)]
+pub(crate) fn file_fetch(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
+    message(
+        "file-fetch",
+        Some(req),
+        vec![Value::Bytes(space.0.to_vec()), Value::Bytes(id.to_vec())],
+    )
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "files_tests.rs"]
 mod tests;
