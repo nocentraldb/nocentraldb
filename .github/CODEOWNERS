@@ -84,6 +84,7 @@
 /docs/rfc/vectors/ @cabcookie
 /crates/ncdb-core/src/view/accounts.rs @cabcookie
 /crates/ncdb-core/src/view/ad_hoc.rs @cabcookie
+/crates/ncdb-core/src/view/file_references.rs @cabcookie
 /crates/ncdb-core/src/view/joined.rs @cabcookie
 /crates/ncdb-core/src/view/origin.rs @cabcookie
 /crates/ncdb-core/src/view/pairing_challenges.rs @cabcookie
