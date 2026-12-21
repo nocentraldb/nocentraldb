@@ -22,6 +22,8 @@ pub mod browser;
 mod clear;
 mod columns;
 mod derive;
+mod file_references;
+pub use file_references::ReferencedFile;
 mod fold;
 mod fold_field;
 mod fold_statements;
