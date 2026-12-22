@@ -3174,6 +3174,7 @@ dependencies = [
  "aws-sdk-lambda",
  "aws-sdk-s3",
  "base64 0.22.1",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "ncdb-core",
  "ncdb-relay",

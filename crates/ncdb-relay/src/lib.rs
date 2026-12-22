@@ -41,8 +41,10 @@
 //! answers, its limits and its lifetime. Its backend interface is
 //! [`store::pairing::PairingStore`], apart from [`store::RelayStore`].
 //!
-//! **What this does not do yet.** No restore procedure beyond drawing a
-//! new epoch.
+//! A restore ends with [`Relay::end_restore`] (RFC 0007, "Restores and the
+//! relay epoch"): it re-applies every accepted shred in the restored log
+//! and then draws a new epoch. The relay does not refuse requests by itself
+//! until then; the operator keeps it closed while a restore runs.
 
 mod admission;
 pub mod auth;
@@ -58,6 +60,7 @@ pub mod pairing;
 pub mod record;
 mod relay;
 mod removal;
+mod restore;
 mod shred;
 pub mod sqlite;
 pub mod store;
@@ -71,3 +74,4 @@ pub use file::{
 pub use keys_page::Keys;
 pub use large::{DOWNLOAD_URL_VALID_FOR, Filled, PushFrame, UPLOAD_URL_VALID_FOR};
 pub use relay::{Config, FINALIZE_AFTER, MAX_FRAME, PAGE_BYTES, Pulled, Push, Pushed, Relay};
+pub use restore::EndRestore;

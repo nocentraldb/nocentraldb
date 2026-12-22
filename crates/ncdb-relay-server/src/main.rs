@@ -25,6 +25,14 @@
 //! the address it listens on.
 //! The relay id lives next to the database, in `<path>.relay-id`, and is
 //! drawn on the first start. It prints one line, the address it listens on.
+//!
+//! ```text
+//! ncdb-relay end-restore --database <path>
+//! ```
+//!
+//! ends a restore of the database, while the server is stopped: it
+//! re-applies every accepted shred in the restored log and draws a new
+//! relay epoch (RFC 0007, "Restores and the relay epoch"; `end_restore`).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -35,11 +43,12 @@ use ncdb_relay::Relay;
 use ncdb_relay::sqlite::SqliteStore;
 use ncdb_relay_server::{Server, config};
 
+mod end_restore;
 mod invitation;
 
 const USAGE: &str = "usage: ncdb-relay --database <path> [--listen <address>] [--public-url <url>] \
      [--allow-account <hex>]... [--allow-invitation <ncdb-invite-1:...>]... \
-     [--admission-key <hex>]...";
+     [--admission-key <hex>]...\n       ncdb-relay end-restore --database <path>";
 
 /// Why the command line is refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -123,7 +132,11 @@ fn relay_id(database: &Path) -> Result<[u8; 16], String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let args = match parse(std::env::args().skip(1)) {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some(end_restore::COMMAND) {
+        return end_restore::main(args.skip(1)).await;
+    }
+    let args = match parse(args) {
         Ok(args) => args,
         Err(Refused::Usage) => {
             eprintln!("{USAGE}");

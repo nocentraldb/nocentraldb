@@ -223,7 +223,7 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
   Members keep working on their own copies and sync when the relay is back (RFC 0007, "Island mode"). To lift it, set the limits back with the same command, for example `ThrottlingBurstLimit=5000,ThrottlingRateLimit=10000`.
 - **A failed deploy.** CloudFormation rolls the stack back on its own. The workflow's log says why.
-- **Lost or broken data.** Restore the tables with point-in-time recovery, which keeps 35 days. Follow RFC 0007, "Restores and the relay epoch": a restore ends with a new relay epoch before the relay serves anything.
+- **Lost or broken data.** Restore the tables with point-in-time recovery, which keeps 35 days, as [relay-restore.md](relay-restore.md) describes: close the relay, restore every table in place at one time, check the frames, run `end-restore` until it reports `done`, then open the relay. A restore ends with a new relay epoch before the relay serves anything (RFC 0007, "Restores and the relay epoch").
 - **A revert past the control-only index.** A revert of the change that brought the index `controls` (section 5) removes the index from `ncdb-prod-log`, and the function it deploys appends control changes that carry neither `control_position` nor a control number. Those appends do not raise the spaces' counts either, so a count left from before would be short of the log. **Before the change comes back,** delete the backfill's item and every space's count, so that the backfill numbers every space again:
 
   ```sh
