@@ -152,6 +152,9 @@ pub(super) fn added(inner: &mut Inner, space: SpaceId) -> Result<bool, ViewError
         let state = SpaceState::new(space, inner.member.key());
         inner.spaces.insert(space, state);
     }
+    // Under `FilePolicy::All`, its files are loaded again.
+    inner.loads.left_out.remove(&space);
+    inner.loads.look.spaces.insert(space);
     let sync = sync(inner);
     let restarted = sync.stopped.remove(&space);
     if sync.stopped.is_empty() {

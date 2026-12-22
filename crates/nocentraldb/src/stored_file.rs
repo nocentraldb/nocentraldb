@@ -68,11 +68,6 @@ pub struct File {
     /// The store that holds the file: the space and the database `add`
     /// sealed it into, or that a read gave it from.
     holder: Holder,
-    /// The member whose change carried the reference, as the read gave it
-    /// from the winning write, or this member for a file it added; what
-    /// `damaged` names (RFC 0022, "What a member sees before the bytes
-    /// arrive").
-    author: Option<ncdb_core::ids::MemberId>,
 }
 
 impl PartialEq for File {
@@ -126,19 +121,7 @@ impl File {
             file_id: reference.id,
             reference: Zeroizing::new(reference.encode()),
             holder,
-            author: None,
         }
-    }
-
-    /// The file, as the member `author`'s change carried it.
-    pub(crate) fn by(mut self, author: ncdb_core::ids::MemberId) -> File {
-        self.author = Some(author);
-        self
-    }
-
-    /// The member whose change carried the reference, when known.
-    pub(crate) fn author(&self) -> Option<ncdb_core::ids::MemberId> {
-        self.author
     }
 
     /// The store that holds the file.
@@ -255,7 +238,9 @@ pub enum FileState {
     Waiting,
     /// The file's bytes do not open with its reference.
     Damaged {
-        /// The member whose change carried the reference.
+        /// The member who wrote the file into the space: of the
+        /// references to it, live ones first, the one that arrived first
+        /// on this device.
         author: crate::members::MemberId,
     },
 }
@@ -426,8 +411,7 @@ impl SpaceFiles<'_> {
                 name: meta.name,
             },
             Holder::of(&inner, space),
-        )
-        .by(inner.member.key().id()))
+        ))
     }
 
     /// The file's state on this member, at once and without the network.

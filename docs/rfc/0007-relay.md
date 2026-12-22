@@ -435,7 +435,7 @@ Every error is a CBOR map `{1: "error", 2: req, 3: code, 4: retry after (seconds
 | `unavailable` | The backend failed or timed out. | Retry with backoff. Nothing was appended. |
 | `file_missing` | The space's store holds no committed file under that id ([Stored files](#stored-files)). | A member that holds the file uploads it again; another reads the file as `waiting`. |
 | `file_too_large` | The file's size is above the largest sealed file the relay accepts. | The SDK reports it; its own `space.files.add` refuses such a file first. |
-| `file_mismatch` | The parts do not match the id or the size. | Read the file as `damaged`, naming the member whose change carried the reference. |
+| `file_mismatch` | The parts do not match the id or the size. | Read the file as `damaged`, naming the member who wrote the file into the space. |
 | `file_quota` | A commit or a copy would take the identity's stored file bytes above its limit. | A file the member keeps waits on its writer: report `fileQuota` in the space's status, and upload it again once the relay accepts it. In a browser, a file above the cache limit is refused at `space.files.add` instead, and nothing is kept ([RFC 0009, "Files"](0009-sdk-api.md#files)). |
 
 The requests of the pairing mailbox add two codes ([The pairing mailbox](#the-pairing-mailbox)):

@@ -330,6 +330,8 @@ pub(crate) fn write_change(
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
 ) -> Result<Written, Error> {
+    // Under `FilePolicy::All`, the files the write refers to are looked at.
+    inner.loads.look.spaces.insert(space);
     // An agent's anchored edits become rich-text updates under its leases
     // once the member may write, and a write that fails after that gives
     // the leases up, as the cache holds their edits as written.

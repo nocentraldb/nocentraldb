@@ -277,9 +277,7 @@ fn read_edit(
     };
     match inner.model.field(collection, name) {
         Some(Field::Basic(t)) => match t.decode(operation, origin) {
-            Ok(write) => set(value_of(&write, &|v| {
-                Value::from_basic(&t.kind, v, holder).map(|value| value.by(origin.author))
-            })),
+            Ok(write) => set(value_of(&write, &|v| Value::from_basic(&t.kind, v, holder))),
             Err(_) => Edit::Other,
         },
         Some(Field::Link(t)) => match t.decode(operation, origin) {
@@ -291,7 +289,7 @@ fn read_edit(
             Err(_) => Edit::Other,
         },
         Some(Field::Set(t)) => elements(t.decode(operation, origin), field, |v| {
-            Value::from_basic(&t.kind, v, holder).map(|value| value.by(origin.author))
+            Value::from_basic(&t.kind, v, holder)
         }),
         Some(Field::Links(t)) => elements(t.decode(operation, origin), field, |v| {
             Value::from_cbor(v, true)

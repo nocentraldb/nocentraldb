@@ -56,8 +56,8 @@ pub(crate) type Store = FileStore<AnyStorage>;
 #[derive(Default)]
 pub(crate) struct Added {
     files: std::collections::BTreeSet<(ncdb_core::ids::SpaceId, FileId)>,
-    /// The files whose bytes did not open, with the member whose change
-    /// carried each, for a database in memory; a database on disk keeps
+    /// The files whose bytes did not open, with the member who wrote each
+    /// into its space, for a database in memory; a database on disk keeps
     /// them with its registration, for every handle of this process.
     damaged:
         std::collections::BTreeMap<(ncdb_core::ids::SpaceId, FileId), ncdb_core::ids::MemberId>,
@@ -84,8 +84,8 @@ impl Added {
         self.at.clone()
     }
 
-    /// The member whose change carried the file `key`, when its bytes did
-    /// not open in this process.
+    /// The member who wrote the file `key` into its space, when its bytes
+    /// did not open in this process.
     pub(crate) fn damaged_author(
         &self,
         key: (ncdb_core::ids::SpaceId, FileId),

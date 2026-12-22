@@ -33,6 +33,8 @@ pub(crate) enum Get {
     Short,
     /// The next one breaks after this many bytes, then they go through.
     BreakOnce(usize),
+    /// It waits while the mode stays `Hold`, then goes on.
+    Hold,
 }
 
 #[derive(Default)]
@@ -116,6 +118,12 @@ pub(crate) fn record(url: &str, went: bool) {
     }
 }
 
+/// Forgets what a test set for `port`: a port the system hands out again
+/// must not carry the holds of the test that had it before.
+pub(crate) fn forget(port: u16) {
+    ports().remove(&port);
+}
+
 /// Sets what downloads from `port` do from now on.
 pub(crate) fn set_get(port: u16, get: Get) {
     ports().entry(port).or_default().get = Some(get);
@@ -124,6 +132,14 @@ pub(crate) fn set_get(port: u16, get: Get) {
 /// Where each download from `port` started, in sealed bytes.
 pub(crate) fn gets(port: u16) -> Vec<u64> {
     ports().get(&port).map_or_else(Vec::new, |p| p.gets.clone())
+}
+
+/// Waits while downloads from the port of `url` are held.
+pub(crate) async fn hold_get(url: &str) {
+    let Some(port) = port(url) else { return };
+    while ports().get(&port).and_then(|p| p.get) == Some(Get::Hold) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// What the download from `url`, from byte `from`, does before it is sent:
@@ -143,6 +159,21 @@ pub(crate) fn before_get(url: &str, from: u64) -> Result<Option<usize>, Failed> 
             entry.get = Some(Get::Pass);
             Ok(Some(after))
         }
-        Some(Get::Pass) | None => Ok(None),
+        Some(Get::Pass | Get::Hold) | None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Get, Mode, before_get, forget, set, set_get};
+
+    #[test]
+    fn a_port_handed_out_again_carries_no_earlier_hold() {
+        let port = 1;
+        set(port, Mode::Fail);
+        set_get(port, Get::Short);
+        forget(port);
+        let url = format!("http://127.0.0.1:{port}/file");
+        assert!(before_get(&url, 0).unwrap().is_none());
     }
 }

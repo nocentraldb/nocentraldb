@@ -156,6 +156,7 @@ pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 pub use delete::{delete_browser_database, delete_browser_database_with};
 pub use file_loads::FileEvent;
 pub use inline_file::InlineFile;
+pub use options::FilePolicy;
 pub use stored_file::{DbFiles, File, FileInfo, FileMeta, FileReader, FileState, SpaceFiles};
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,

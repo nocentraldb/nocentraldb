@@ -45,7 +45,8 @@ enum Fetched {
     Url(String, u64),
     Missing,
     Mismatch,
-    Refused(Failure),
+    /// A refusal, with the relay's code.
+    Refused(Failure, String),
 }
 
 /// What a download got from the store when it began.
@@ -77,10 +78,12 @@ impl<T: Transport> Session<'_, T> {
                     ErrorCode::FileDamaged,
                     crate::texts::error::stored_file_refused("file_mismatch"),
                 )),
-                Fetched::Refused(failure) => Err(failure),
+                Fetched::Refused(failure, _) => Err(failure),
             };
             let _ = wanted.reply.send(answer);
         }
+        // Under `FilePolicy::All`, every file the spaces refer to.
+        with(self.db, crate::file_loads::Loads::want_all)?;
         let due = with(self.db, |inner| {
             inner.loads.due(time::Instant::now(), AT_ONCE)
         })?;
@@ -92,6 +95,10 @@ impl<T: Transport> Session<'_, T> {
 
     /// `file-fetch` of `id` in `space`.
     async fn fetch(&mut self, space: SpaceId, id: FileId) -> Result<Fetched, End> {
+        #[cfg(test)]
+        with(self.db, |inner| {
+            *inner.loads.fetched.entry((space, id)).or_default() += 1;
+        })?;
         let req = self.req();
         self.send(wire::file_fetch(req, space, id.0)).await?;
         Ok(match self.ask(req).await? {
@@ -103,14 +110,18 @@ impl<T: Transport> Session<'_, T> {
                     "not_member" | "removed_member" => ErrorCode::NotMember,
                     _ => ErrorCode::Unavailable,
                 };
-                Fetched::Refused((code_of, crate::texts::error::stored_file_refused(code)))
+                let text = crate::texts::error::stored_file_refused(&code);
+                Fetched::Refused((code_of, text), code)
             }
             answer => {
                 self.answer(space, answer)?;
-                Fetched::Refused((
-                    ErrorCode::Unavailable,
-                    crate::texts::error::stored_file_refused("unknown_error"),
-                ))
+                Fetched::Refused(
+                    (
+                        ErrorCode::Unavailable,
+                        crate::texts::error::stored_file_refused("unknown_error"),
+                    ),
+                    "unknown_error".to_owned(),
+                )
             }
         })
     }
@@ -142,8 +153,10 @@ impl<T: Transport> Session<'_, T> {
                     damaged(inner, space, &file, "file_mismatch".to_owned())
                 });
             }
-            Fetched::Refused(failure) => {
-                return with(self.db, |inner| inner.loads.refused(space, &file, failure));
+            Fetched::Refused(failure, code) => {
+                return with(self.db, |inner| {
+                    refused(inner, space, &file, failure, Some(&code))
+                });
             }
         };
         // A size the reference does not seal to is the relay's error: the
@@ -206,15 +219,46 @@ fn failed(inner: &mut Inner, space: SpaceId, file: &File, error: StoreError) {
         StoreError::Damaged(_) => damaged(inner, space, file, error.to_string()),
         error => {
             let failure = (ErrorCode::StorageFailed, error.to_string());
-            inner.loads.refused(space, file, failure);
+            refused(inner, space, file, failure, None);
         }
     }
 }
 
-/// Ends the load of `file` of `space` as damaged, naming the member whose
-/// change carried its reference.
+/// Ends the load of `file` of `space` on the relay's refusal `code`, or a
+/// failure of the store: each `keep` that waits receives `failure`. A load
+/// nothing waits for, under `FilePolicy::All`, never repeats without end
+/// (pm, 2026-12-21, NOC-853): after `not_member` or `removed_member` its
+/// space is left out until the relay answers `added`; anything else waits
+/// a backoff of its own, as a file that waits does.
+fn refused(inner: &mut Inner, space: SpaceId, file: &File, failure: Failure, code: Option<&str>) {
+    if !inner.loads.background((space, file.file_id())) {
+        return inner.loads.refused(space, file, failure);
+    }
+    match code {
+        Some("not_member" | "removed_member") => {
+            inner.loads.left_out.insert(space);
+            inner.loads.refused(space, file, failure);
+        }
+        _ => inner.loads.later(space, file, true),
+    }
+}
+
+/// Ends the load of `file` of `space` as damaged, naming the member who
+/// wrote it into the space, as the view's references give it (pm,
+/// 2026-12-21, NOC-853).
 fn damaged(inner: &mut Inner, space: SpaceId, file: &File, message: String) {
-    inner.loads.damaged(space, file, message);
+    match inner.view.file_author(space, file.file_id()) {
+        Ok(author) => inner.loads.damaged(space, file, author, message),
+        // The view failed: no writer is known, which is no fault of the
+        // file's (pm, 2026-12-22).
+        Err(error) => {
+            let failure = (
+                ErrorCode::StorageFailed,
+                crate::texts::error::view_failed(error),
+            );
+            inner.loads.refused(space, file, failure);
+        }
+    }
 }
 
 /// Downloads the file of `running` from `url` into the store, beside the
