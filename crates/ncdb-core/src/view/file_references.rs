@@ -9,13 +9,13 @@
 //! changes arrived on this device, and `live`, 1 while the field's winning
 //! value refers to the file in a live object. A personal field counts with
 //! the values this member reads, opened with their person keys; a value
-//! whose key the view does not hold gives no row. A new value, a clear,
-//! the object's deletion and its move leave the row with `live` 0, so a
-//! file keeps its writer; a restore makes it live again, as the fold does.
-//! The merge state keeps every write, live or replaced, so the rows are a
-//! function of the log, with one exception: the old space keeps no state
-//! of a moved object's fields (RFC 0016), so its rows there, no longer
-//! live, stay until the table is filled anew, which leaves them out.
+//! whose key the view does not hold gives no row. A new value, a clear
+//! and the object's deletion leave the row with `live` 0, so a file keeps
+//! its writer; a restore makes it live again, as the fold does. The old
+//! space keeps nothing of a moved object's fields, its files' ids included
+//! (RFC 0016; pm, 2026-12-22), so a move removes its rows there. The merge
+//! state keeps every write, live or replaced, so the rows are a function
+//! of the log.
 //!
 //! Derive keeps it: after each change, for the objects the change touched;
 //! after a refold, a rebuild or a migration, for every object; and when
@@ -249,21 +249,16 @@ fn refresh_object(
         Some(bytes) => ObjectState::read(&bytes)?.object(),
         None => Object::default(),
     };
-    if state_of.moved_to().is_some() {
-        // The old space keeps no state of a moved object's fields (RFC
-        // 0016): its rows stay, no longer live, until a refill.
-        conn.prepare(
-            "UPDATE file_references SET live = 0
-             WHERE space_id = ?1 AND collection = ?2 AND object_id = ?3",
-        )?
-        .execute(params![space.0, collection, object.0])?;
-        return Ok(());
-    }
     conn.prepare(
         "DELETE FROM file_references
          WHERE space_id = ?1 AND collection = ?2 AND object_id = ?3",
     )?
     .execute(params![space.0, collection, object.0])?;
+    // The old space keeps nothing of a moved object's fields, its files'
+    // ids included (RFC 0016; pm, 2026-12-22).
+    if state_of.moved_to().is_some() {
+        return Ok(());
+    }
     let live = !state_of.is_deleted();
     let states = format!(
         "SELECT state FROM {} WHERE space_id = ?1 AND object_id = ?2 AND field = ?3",
