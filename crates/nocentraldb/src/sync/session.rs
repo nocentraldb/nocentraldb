@@ -115,6 +115,10 @@ struct Session<'a, T: Transport> {
     /// The spaces whose genesis the relay did not admit on this
     /// connection: nothing more of them goes up until the next (NOC-984).
     not_admitted: BTreeSet<SpaceId>,
+    /// Whether the relay added the member to a space during this round,
+    /// after the round took its list of spaces: the round runs again
+    /// before the session waits (NOC-1021).
+    added: bool,
 }
 
 /// How long after a fetch that left a named person key missing the
@@ -203,6 +207,7 @@ impl<'a, T: Transport> Session<'a, T> {
             due: Instant::now(),
             mailbox: mailbox::Mailbox::default(),
             not_admitted: BTreeSet::new(),
+            added: false,
         }
     }
 
@@ -264,6 +269,7 @@ impl<'a, T: Transport> Session<'a, T> {
         let mut push = false;
         loop {
             self.mailbox().await?;
+            self.added = false;
             let gaps = std::mem::take(&mut self.gaps);
             for space in with(self.db, |inner| apply::spaces(inner))? {
                 if !self.subscribed.contains(&space) {
@@ -353,6 +359,9 @@ impl<'a, T: Transport> Session<'a, T> {
                     .flatten()
                     .min()
             })?;
+            if self.added {
+                continue;
+            }
             tokio::select! {
                 answer = self.recv() => self.live(answer?)?,
                 changed = wake.changed() => match changed {
@@ -607,7 +616,7 @@ impl<'a, T: Transport> Session<'a, T> {
     /// subscribe to are ignored: a relay sends them only by mistake, and
     /// folding them would make that space one the database syncs. A space
     /// the member was added to is synced by [`Session::serve`] next, as a
-    /// space named in `welcome` is.
+    /// space named in `welcome` is, before it waits again.
     fn live(&mut self, answer: Answer) -> Result<(), End> {
         let Some(answer) = self.mailbox_answer(answer)? else {
             return Ok(());
@@ -615,6 +624,7 @@ impl<'a, T: Transport> Session<'a, T> {
         if let Answer::Added { space } = answer {
             if with(self.db, |inner| apply::added(inner, space))?.map_err(|_| lost())? {
                 self.subscribed.remove(&space);
+                self.added = true;
             }
             return Ok(());
         }
