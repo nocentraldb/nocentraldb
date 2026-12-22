@@ -7,7 +7,7 @@ use ncdb_relay::ErrorCode;
 use ncdb_relay::store::FileId;
 use ncdb_relay::wire::{self as relay, FileRequest, Part, Request};
 
-use super::super::{Answer, decode, mapped_code};
+use super::super::{Answer, decode, file_copy, mapped_code};
 use super::*;
 
 const SPACE: SpaceId = SpaceId([0x05; 16]);

@@ -11,6 +11,7 @@ use ncdb_core::ids::SpaceId;
 mod files;
 pub(crate) mod pairing;
 
+#[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use files::{file_commit, file_copy, file_fetch, file_upload};
 
 /// The protocol versions the SDK speaks.
