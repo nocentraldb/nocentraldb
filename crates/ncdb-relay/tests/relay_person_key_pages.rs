@@ -175,7 +175,7 @@ fn the_records_of_erased_keys_are_left_out_of_every_page_and_one_may_end_a_page(
     // The writer shreds every key whose number leaves 1 or 2 by 3, signed
     // off by its own account: provisional shreds, whose records the relay
     // keeps but serves to no member (NOC-962).
-    let erased = |n: u32| n % 3 != 0;
+    let erased = |n: u32| !n.is_multiple_of(3);
     let mut shreds = Vec::new();
     let mut head = last;
     for n in (0..persons).filter(|n| erased(*n)) {
