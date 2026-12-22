@@ -145,14 +145,21 @@ fn a_request_without_a_cursor_gets_the_first_page_and_a_next() {
 
 /// Every page of `space` that `READER` is served, read one after the
 /// other: each page's records, and its `next`.
-fn pages(relay: &Relay<SqliteStore>, space: &Space) -> Vec<(Vec<PersonKeyRecord>, Option<PersonKeyId>)> {
+fn pages(
+    relay: &Relay<SqliteStore>,
+    space: &Space,
+) -> Vec<(Vec<PersonKeyRecord>, Option<PersonKeyId>)> {
     let mut pages = Vec::new();
     let mut after = None;
     loop {
         let page = block_on(relay.person_keys_page(id(READER), space.space, after))
             .expect("the reader reads a page");
         let answer = wire::person_keys(u64::MAX, space.space, &page.records, page.next);
-        assert!(answer.len() <= MAX_MESSAGE, "a page of {} bytes", answer.len());
+        assert!(
+            answer.len() <= MAX_MESSAGE,
+            "a page of {} bytes",
+            answer.len()
+        );
         after = page.next;
         pages.push((page.records, page.next));
         if after.is_none() {
@@ -184,22 +191,34 @@ fn the_records_of_erased_keys_are_left_out_of_every_page_and_one_may_end_a_page(
     for chunk in shreds.chunks(32) {
         let frames = chunk.iter().map(|c| c.bytes().to_vec()).collect();
         let pushed = block_on(relay.push(id(WRITER), space.space, frames)).results;
-        assert!(pushed.iter().all(|p| matches!(p, Pushed::Accepted(_))), "{pushed:?}");
+        assert!(
+            pushed.iter().all(|p| matches!(p, Pushed::Accepted(_))),
+            "{pushed:?}"
+        );
     }
 
     let pages = pages(&relay, &space);
-    let served: Vec<_> = pages.iter().flat_map(|(records, _)| records.clone()).collect();
+    let served: Vec<_> = pages
+        .iter()
+        .flat_map(|(records, _)| records.clone())
+        .collect();
     let kept: Vec<_> = (0..persons)
         .filter(|n| !erased(*n))
         .map(|n| record(&space, n))
         .collect();
-    assert_eq!(served, kept, "the records of kept keys, once each, in id order");
+    assert_eq!(
+        served, kept,
+        "the records of kept keys, once each, in id order"
+    );
     assert!(pages.len() > 1, "{} page", pages.len());
     for window in pages.windows(2) {
         let (records, next) = &window[0];
         let next = next.expect("a page before the last names next");
         let last = records.last().expect("a page holds a record").id;
-        assert!(next >= last, "next is the last record read, at or after the last served");
+        assert!(
+            next >= last,
+            "next is the last record read, at or after the last served"
+        );
         let first_after = window[1].0.first().expect("a record").id;
         assert!(first_after > next, "the next page starts after next");
     }
@@ -210,4 +229,3 @@ fn the_records_of_erased_keys_are_left_out_of_every_page_and_one_may_end_a_page(
         "a page that an erased key's record ends"
     );
 }
-

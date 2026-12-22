@@ -409,14 +409,26 @@ pub trait RelayStore: Send + Sync {
 
     /// At most `limit` of the space's person-key records, in person-key id
     /// order, after `after` or from the first: one page of `person-keys`
-    /// (RFC 0007, "Pages of person-key records"; NOC-1025). Its cost
-    /// follows `limit`, not the persons of the space.
+    /// (RFC 0007, "Pages of person-key records"; NOC-1025). A backend
+    /// overrides it so that its cost follows `limit`, not the persons of
+    /// the space, as SQLite and AWS do; this default reads every record
+    /// through [`RelayStore::person_keys`], so a backend written before
+    /// pages keeps working.
     fn person_keys_after(
         &self,
         space: SpaceId,
         after: Option<PersonKeyId>,
         limit: u32,
-    ) -> impl Future<Output = Result<Vec<PersonKeyRecord>, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<PersonKeyRecord>, StoreError>> + Send {
+        async move {
+            let records = self.person_keys(space).await?;
+            Ok(records
+                .into_iter()
+                .filter(|record| after.is_none_or(|after| record.id > after))
+                .take(limit as usize)
+                .collect())
+        }
+    }
 
     /// The stored records of the person-key ids `ids` in `space`, in
     /// person-key id order, each once: an id without a stored record has
