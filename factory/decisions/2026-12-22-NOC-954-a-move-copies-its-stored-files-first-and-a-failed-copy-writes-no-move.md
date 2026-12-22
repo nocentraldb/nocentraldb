@@ -8,4 +8,4 @@
   4. A device that holds the file whole keeps a copy of its own of the sealed bytes in the new space's store, natively with `std::fs::copy` (a reflink where the file system has one), recorded committed through the same atomic path as an add; no hard link, and the old space's copy stays. A device that does not hold it reads it `remote` in the new space; under `FilePolicy::All` the next pass loads it.
   5. A move back keeps its refusal (`notAllowed`, NOC-581).
 - Instead of: a second change in the new space that waits for the copy; a hard link between the two stores.
-- Topics: rfc-0022, rfc-0016, files
+- Topics: rfc-0022, rfc-0016, rfc-0009, files

@@ -21,6 +21,7 @@
 //! The network stays with the SDK: the store reads and writes only its
 //! storage and the view.
 
+mod copy;
 pub mod layout;
 mod storage;
 
@@ -411,35 +412,6 @@ impl<S: Storage> FileStore<S> {
         self.storage.remove(&layout::file(space, id))?;
         view.forget_stored_file(space, id)?;
         Ok(())
-    }
-
-    /// Copies the stored file `id` of `from`, which the store holds
-    /// whole, into the store of `to`, under a name of its own until the
-    /// copy is whole, and records it committed in `view`: the relay copied
-    /// it first (RFC 0022, "Moving and copying an object"; pm, 2026-12-22,
-    /// NOC-954). The first stays. A file `to` holds whole already is left
-    /// as it is; one `from` does not hold whole is [`StoreError::NotLocal`].
-    pub fn copy(
-        &mut self,
-        view: &mut View,
-        from: SpaceId,
-        to: SpaceId,
-        id: FileId,
-    ) -> Result<(), StoreError> {
-        if self.local(to, id)? == Local::Here {
-            return Ok(());
-        }
-        if self.local(from, id)? != Local::Here {
-            return Err(StoreError::NotLocal);
-        }
-        let source = layout::file(from, id);
-        let size = self.storage.size(&source)?.ok_or(StoreError::NotLocal)?;
-        let name = layout::adding(to, *keys::random::<16>());
-        if let Err(error) = self.storage.copy(&source, &name) {
-            self.storage.remove(&name)?;
-            return Err(error.into());
-        }
-        name_after_row(self, view, to, id, size, Row::Downloaded, &name)
     }
 
     /// The SHA-256 of each part of 8 MiB of the sealed file, in order, as
