@@ -1,7 +1,8 @@
 // The project's own relay on AWS, in eu-central-1, in the account
 // NoCentralDb-Prod: the `Relay` construct (./relay.ts) with its alarms, a
-// budget of 20 USD a month with mails at 50, 80 and 100 percent (NOC-264
-// point 5), and the relay's URL as an output.
+// budget of 30 USD a month with mails at 50, 80 and 100 percent (NOC-264
+// point 5; raised from 20 USD for the alarms of NOC-1007, NOC-1008), and the
+// relay's URL as an output.
 //
 // The construct's id is `Default`, which CDK leaves out of logical ids, so
 // every resource keeps the logical id it had when the stack held them
@@ -47,7 +48,7 @@ export class RelayStack extends Stack {
         budgetName: `ncdb-${props.stage}-relay`,
         budgetType: "COST",
         timeUnit: "MONTHLY",
-        budgetLimit: { amount: 20, unit: "USD" },
+        budgetLimit: { amount: 30, unit: "USD" },
       },
       notificationsWithSubscribers: [50, 80, 100].map((threshold) => ({
         notification: {
