@@ -11,33 +11,88 @@ use ncdb_core::membership::{self, Resolved};
 use crate::Relay;
 use crate::error::ErrorCode;
 use crate::relay::RETRIES;
-use crate::store::{PersonKeyPut, PersonKeyRecord, PutOutcome, RelayStore};
+use crate::store::{PersonKeyId, PersonKeyPut, PersonKeyRecord, PutOutcome, RelayStore};
+use crate::wire::{self, MAX_MESSAGE};
+
+/// The most person-key records read from the store at once.
+const CHUNK: u32 = 128;
+
+/// One answer to `person-keys` (RFC 0007, "Pages of person-key records").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PersonKeys {
+    /// The records the answer carries, in person-key id order.
+    pub records: Vec<PersonKeyRecord>,
+    /// The id of the last record read, to ask again after; none when the
+    /// answer holds the last record of the space.
+    pub next: Option<PersonKeyId>,
+}
 
 impl<S: RelayStore> Relay<S> {
-    /// `person-keys`: the person-key records of `space`, except those of a
-    /// key an accepted shred erases and no accepted take-back restored.
-    /// Once a person's key is shredded, nobody may recognize that person
-    /// again (Carsten, 2026-12-13, NOC-962): the relay keeps the record of
-    /// a provisional shred, but serves it to no member until a take-back.
+    /// Every person-key record of `space` that `person-keys` serves, all
+    /// its pages read one after the other.
     pub async fn person_keys(
         &self,
         reader: MemberId,
         space: SpaceId,
     ) -> Result<Vec<PersonKeyRecord>, ErrorCode> {
+        let mut records = Vec::new();
+        let mut after = None;
+        loop {
+            let page = self.person_keys_page(reader, space, after).await?;
+            records.extend(page.records);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => return Ok(records),
+            }
+        }
+    }
+
+    /// `person-keys`: one page of the person-key records of `space`, in
+    /// person-key id order, after `after` or from the first, as many as fit
+    /// into one message (RFC 0007, "Pages of person-key records";
+    /// NOC-1025). It leaves out the records of a key an accepted shred
+    /// erases and no accepted take-back restored. Once a person's key is
+    /// shredded, nobody may recognize that person again (Carsten,
+    /// 2026-12-13, NOC-962): the relay keeps the record of a provisional
+    /// shred, but serves it to no member until a take-back.
+    pub async fn person_keys_page(
+        &self,
+        reader: MemberId,
+        space: SpaceId,
+        after: Option<PersonKeyId>,
+    ) -> Result<PersonKeys, ErrorCode> {
         self.check_reader(reader, space).await?;
-        let records = self.store().person_keys(space).await?;
         let known = self.known(space).await?;
-        let served = records
-            .into_iter()
-            .filter(|record| {
-                known
+        let mut page = PersonKeys::default();
+        let mut size = wire::person_keys_overhead(space);
+        let mut read = after;
+        'chunks: loop {
+            let chunk = self.store().person_keys_after(space, read, CHUNK).await?;
+            let last = chunk.len() < CHUNK as usize;
+            for record in chunk {
+                let erased = known
                     .resolved
                     .person_key(record.id.0)
-                    .is_none_or(|key| !key.erased())
-            })
-            .collect();
+                    .is_some_and(|key| key.erased());
+                if !erased {
+                    let grown = size + wire::record_size(&record);
+                    if grown > MAX_MESSAGE && !page.records.is_empty() {
+                        page.next = read;
+                        break 'chunks;
+                    }
+                    size = grown;
+                }
+                read = Some(record.id);
+                if !erased {
+                    page.records.push(record);
+                }
+            }
+            if last {
+                break;
+            }
+        }
         self.keep(space, known);
-        Ok(served)
+        Ok(page)
     }
 
     /// `put-person-keys`: stores the records, each replacing the record of

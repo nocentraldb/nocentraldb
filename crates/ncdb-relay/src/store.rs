@@ -407,6 +407,17 @@ pub trait RelayStore: Send + Sync {
         space: SpaceId,
     ) -> impl Future<Output = Result<Vec<PersonKeyRecord>, StoreError>> + Send;
 
+    /// At most `limit` of the space's person-key records, in person-key id
+    /// order, after `after` or from the first: one page of `person-keys`
+    /// (RFC 0007, "Pages of person-key records"; NOC-1025). Its cost
+    /// follows `limit`, not the persons of the space.
+    fn person_keys_after(
+        &self,
+        space: SpaceId,
+        after: Option<PersonKeyId>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<PersonKeyRecord>, StoreError>> + Send;
+
     /// The stored records of the person-key ids `ids` in `space`, in
     /// person-key id order, each once: an id without a stored record has
     /// none. It reads those records alone, so its cost follows `ids`, not

@@ -546,7 +546,10 @@ pub fn person_key_records_are_read_in_pages_after_an_id<B: Backend>(backend: &B)
 
     assert_eq!(page(None, 2), [person_key(1, 1), person_key(3, 1)]);
     assert_eq!(page(Some(3), 2), [person_key(5, 1), person_key(7, 1)]);
-    assert_eq!(page(Some(2), 10), [person_key(3, 1), person_key(5, 1), person_key(7, 1)]);
+    assert_eq!(
+        page(Some(2), 10),
+        [person_key(3, 1), person_key(5, 1), person_key(7, 1)]
+    );
     assert!(page(Some(7), 2).is_empty());
     let other = block_on(backend.connect().person_keys_after(b, None, 10)).unwrap();
     assert_eq!(other, [person_key(2, 1)]);

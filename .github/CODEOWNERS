@@ -70,10 +70,12 @@
 /crates/ncdb-relay/src/wire.rs @cabcookie
 /crates/ncdb-relay/src/wire/file.rs @cabcookie
 /crates/ncdb-relay/src/wire/pairing.rs @cabcookie
+/crates/ncdb-relay/src/wire/person_keys.rs @cabcookie
 /crates/ncdb-relay/src/record.rs @cabcookie
 /crates/ncdb-relay-aws/src/item.rs @cabcookie
 /crates/nocentraldb/src/sync/wire.rs @cabcookie
 /crates/nocentraldb/src/sync/wire/pairing.rs @cabcookie
+/crates/nocentraldb/src/sync/wire/person_keys.rs @cabcookie
 /crates/nocentraldb/src/sync/wire/files.rs @cabcookie
 /crates/nocentraldb/src/members/invitation.rs @cabcookie
 /crates/ncdb-relay-server/src/invitation.rs @cabcookie

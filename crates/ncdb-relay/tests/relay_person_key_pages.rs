@@ -108,7 +108,11 @@ fn the_records_of_a_large_space_come_in_pages_that_each_fit_into_one_message() {
         let page = block_on(relay.person_keys_page(id(READER), space.space, after))
             .expect("the reader reads a page");
         let answer = wire::person_keys(u64::MAX, space.space, &page.records, page.next);
-        assert!(answer.len() <= MAX_MESSAGE, "a page of {} bytes", answer.len());
+        assert!(
+            answer.len() <= MAX_MESSAGE,
+            "a page of {} bytes",
+            answer.len()
+        );
         assert!(!page.records.is_empty(), "a page without records");
         pages += 1;
         read.extend(page.records.iter().cloned());

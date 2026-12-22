@@ -19,7 +19,7 @@ fn message(kind: &str, req: Option<u64>, fields: Vec<(u64, Value)>) -> Vec<u8> {
 }
 
 fn space() -> Value {
-    Value::Bytes(vec![3; 32])
+    Value::Bytes(vec![3; 16])
 }
 
 fn request(fields: Vec<(u64, Value)>) -> Result<Request, Malformed> {
@@ -39,7 +39,7 @@ fn a_request_without_after_asks_for_the_first_page() {
         request(vec![(3, space())]),
         Ok(Request::PersonKeys {
             req: 7,
-            space: SpaceId([3; 32]),
+            space: SpaceId([3; 16]),
             after: None,
         })
     );
@@ -51,7 +51,7 @@ fn a_request_with_after_asks_for_the_page_after_that_person_key_id() {
         request(vec![(3, space()), (4, Value::Bytes(vec![9; 16]))]),
         Ok(Request::PersonKeys {
             req: 7,
-            space: SpaceId([3; 32]),
+            space: SpaceId([3; 16]),
             after: Some(PersonKeyId([9; 16])),
         })
     );
@@ -73,10 +73,18 @@ fn an_after_that_is_no_person_key_id_is_malformed() {
 
 #[test]
 fn an_answer_carries_next_at_key_5_only_when_more_records_follow() {
-    let space = SpaceId([3; 32]);
+    let space = SpaceId([3; 16]);
     let last = fields(&wire::person_keys(7, space, &[], None));
     assert_eq!(last.get(&Key::Unsigned(5)), None);
     assert_eq!(last.get(&Key::Unsigned(4)), Some(&Value::Array(Vec::new())));
-    let more = fields(&wire::person_keys(7, space, &[], Some(PersonKeyId([9; 16]))));
-    assert_eq!(more.get(&Key::Unsigned(5)), Some(&Value::Bytes(vec![9; 16])));
+    let more = fields(&wire::person_keys(
+        7,
+        space,
+        &[],
+        Some(PersonKeyId([9; 16])),
+    ));
+    assert_eq!(
+        more.get(&Key::Unsigned(5)),
+        Some(&Value::Bytes(vec![9; 16]))
+    );
 }
