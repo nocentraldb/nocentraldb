@@ -23,8 +23,11 @@ const MEMBER: Who = 2;
 const PERSONS: usize = 2500;
 /// The persons written in one transaction.
 const BATCH: usize = 100;
-/// How long the relay may take with them all, in a debug build.
-const WAIT: Duration = Duration::from_secs(180);
+/// How long each step may take with them all, in a debug build while
+/// `pnpm gates` runs every other suite beside it: alone the whole test
+/// takes about three minutes, and a member's join took more than three
+/// minutes under that load.
+const WAIT: Duration = Duration::from_secs(600);
 
 async fn within(what: &str, mut done: impl FnMut() -> bool) {
     let start = Instant::now();
