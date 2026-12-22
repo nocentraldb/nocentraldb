@@ -143,12 +143,7 @@ async fn a_file_no_write_sets_never_goes_up() {
 /// harness serves parts on a port of its own, which a test's hold on the
 /// parts cannot name.
 pub(super) async fn parts_relay() -> LocalRelay {
-    let relay = LocalRelay::server(None).await;
-    // A port an earlier test's relay had may come back: what that test set
-    // for its puts and downloads does not hold for this relay.
-    http_faults::forget(relay.addr.port());
-    http_faults::forget(relay.proxy.addr.port());
-    relay
+    LocalRelay::server(None).await
 }
 
 /// Sets what the parts A puts to `relay` do, at whichever of its ports a

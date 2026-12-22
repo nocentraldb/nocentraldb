@@ -247,8 +247,18 @@ fn refused(inner: &mut Inner, space: SpaceId, file: &File, failure: Failure, cod
 /// wrote it into the space, as the view's references give it (pm,
 /// 2026-12-21, NOC-853).
 fn damaged(inner: &mut Inner, space: SpaceId, file: &File, message: String) {
-    let author = inner.view.file_author(space, file.file_id()).ok().flatten();
-    inner.loads.damaged(space, file, author, message);
+    match inner.view.file_author(space, file.file_id()) {
+        Ok(author) => inner.loads.damaged(space, file, author, message),
+        // The view failed: no writer is known, which is no fault of the
+        // file's (pm, 2026-12-22).
+        Err(error) => {
+            let failure = (
+                ErrorCode::StorageFailed,
+                crate::texts::error::view_failed(error),
+            );
+            inner.loads.refused(space, file, failure);
+        }
+    }
 }
 
 /// Downloads the file of `running` from `url` into the store, beside the

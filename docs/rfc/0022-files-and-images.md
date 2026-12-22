@@ -136,7 +136,7 @@ file id      = SHA-256("nocentraldb/file-id" || SHA-256(part 0) || SHA-256(part 
 - **The subkey** follows RFC 0003: no key serves two purposes, and the label is not a prefix of another label. The file key seals nothing else.
 - **The suite** is RFC 0002's suite id, so a later suite can change the primitives without a new format version.
 
-The core opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member who wrote the file into the space: of the references to it, live ones first, the one that arrived first on this device, also when no field refers to it any more (pm, 2026-12-21, NOC-853). Only a file no reference in this device's view ever named reads as an error of the SDK instead.
+The core opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member who wrote the file into the space: of the references to it, live ones first, the one that arrived first on this device, also when no field refers to it any more (pm, 2026-12-21, NOC-853). A file has such a writer as long as a reference to it is folded in this device's view; in the old space after a move, and for the values of a person key that was deleted, none is, and a damaged file fails `keep` with `storedFileNoWriter` instead.
 
 ## How a field refers to a stored file
 

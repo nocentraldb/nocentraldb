@@ -281,6 +281,11 @@ impl Proxy {
     pub async fn start(target: SocketAddr) -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let addr = listener.local_addr().expect("an address");
+        // A port an earlier test's relay had may come back: what that test
+        // set for its puts and downloads, even if it failed before letting
+        // go, does not hold for this relay.
+        crate::sync::http_faults::forget(target.port());
+        crate::sync::http_faults::forget(addr.port());
         let target = Arc::new(Mutex::new(target));
         let up = Arc::new(AtomicBool::new(true));
         let links = Arc::new(Mutex::new(Vec::new()));
