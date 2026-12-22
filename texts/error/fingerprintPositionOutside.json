@@ -3,5 +3,5 @@
   "kind": "error",
   "code": "invalidValue",
   "text": "position {position} is not one of the fingerprint's 32 words, counted from 1",
-  "when": "Account::fingerprint_words_match (account.fingerprintWordsMatch) with a position below 1 or above 32."
+  "when": "Account::fingerprint_words_match (account.fingerprintWordsMatch) and fingerprint_word_list (nc.fingerprintWordList) with a position below 1 or above 32."
 }

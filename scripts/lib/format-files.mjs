@@ -77,11 +77,13 @@ export const FORMAT_FILES = [
   "crates/ncdb-plugin/src/cbor.rs",
   "crates/ncdb-plugin/src/data.rs",
   "crates/ncdb-relay/src/wire.rs",
+  "crates/ncdb-relay/src/wire/file.rs",
   "crates/ncdb-relay/src/wire/pairing.rs",
   "crates/ncdb-relay/src/record.rs",
   "crates/ncdb-relay-aws/src/item.rs",
   "crates/nocentraldb/src/sync/wire.rs",
   "crates/nocentraldb/src/sync/wire/pairing.rs",
+  "crates/nocentraldb/src/sync/wire/files.rs",
   // The texts carried between devices: the invitation, the erasure request
   // and its sign-off.
   "crates/nocentraldb/src/members/invitation.rs",
@@ -106,8 +108,10 @@ export const LINE_RULES = [
     paths: [
       "crates/ncdb-core/src/view/accounts.rs",
       "crates/ncdb-core/src/view/ad_hoc.rs",
+      "crates/ncdb-core/src/view/file_references.rs",
       "crates/ncdb-core/src/view/joined.rs",
       "crates/ncdb-core/src/view/origin.rs",
+      "crates/ncdb-core/src/view/pairing_challenges.rs",
       "crates/ncdb-core/src/view/pending_links.rs",
       "crates/ncdb-core/src/view/pending_moves.rs",
       "crates/ncdb-core/src/view/person_key_records.rs",

@@ -86,6 +86,7 @@ mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod file_loads;
 mod handle;
 mod id;
 mod inline_file;
@@ -105,6 +106,7 @@ mod personal;
 mod query;
 mod references;
 mod relay;
+mod stored_file;
 // What the TypeScript SDK's rich-text editor binding asks through the
 // bridge (NOC-461), and the rich-text update a move or an ad-hoc copy
 // writes (NOC-539), built only with the compiler cfg `ncdb_rich_text`.
@@ -152,7 +154,10 @@ pub use db::{Db, OpenOptions};
 pub use delete::{DeleteDatabase, delete_database, delete_database_with};
 #[cfg(target_arch = "wasm32")]
 pub use delete::{delete_browser_database, delete_browser_database_with};
+pub use file_loads::FileEvent;
 pub use inline_file::InlineFile;
+pub use options::FilePolicy;
+pub use stored_file::{DbFiles, File, FileInfo, FileMeta, FileReader, FileState, SpaceFiles};
 
 // The Rust snippets of docs/getting-started.md, compiled by the doc tests,
 // so the guide cannot drift from the SDK.
@@ -245,7 +250,8 @@ pub use error::{Error, ErrorCode};
 pub use id::{ChangeId, ObjectId, SpaceId};
 pub use list::{SpaceInfo, SpaceModel};
 pub use mailbox::{
-    IncomingPairing, PairedThroughRelay, PairingRequest, PairingRequests, PairingWait,
+    IncomingPairing, PairedThroughRelay, PairingChallenge, PairingRequest, PairingRequests,
+    PairingWait, fingerprint_word_list,
 };
 pub use members::{
     AddMember, Fingerprint, Invitation, MemberId, MemberInfo, MemberKind, Members, Notice,

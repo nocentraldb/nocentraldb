@@ -35,6 +35,14 @@
 //!   scanned, as a device, the answer through the relay
 //!   (`pair_through_relay`, NOC-993); `ok <space>...`, the spaces it added
 //!   the new device to.
+//! - `follow`: follows the account's pairing requests, so that the relay
+//!   serves its mailbox; `ok`.
+//! - `challenge`: waits for the first pairing request and challenges it, so
+//!   that the new device shows its two words (RFC 0019, "The challenge");
+//!   `ok <first> <second>`, the positions.
+//! - `accept <word> <word>`: accepts the challenged request with the two
+//!   words the new device shows, in their order; `ok <space>...`, the spaces
+//!   it added the new device to.
 //!
 //! Built with the compiler cfg `ncdb_rich_text`, as `scripts/sdk-browser/peer.mjs`
 //! builds it, for a lock whose tasks have a rich-text `body` (NOC-591):
@@ -45,14 +53,26 @@
 //! - `markdown <space> <task>`: the task's `body` as Markdown, a JSON string,
 //!   or `null` while nothing was written to it; `ok <json>`.
 
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use nocentraldb::{
-    AddMember, Connection, Db, ErrorCode, Invitation, ObjectId, OpenOptions, PairKind, Reference,
-    Role, Space, SpaceId, Value,
+    AddMember, Connection, Db, ErrorCode, IncomingPairing, Invitation, ObjectId, OpenOptions,
+    PairKind, Reference, Role, Space, SpaceId, Value,
 };
+
+/// The pairing requests this device follows, and the one it challenged.
+#[derive(Default)]
+struct Mailbox {
+    followed: Option<Box<dyn std::any::Any>>,
+    challenged: Option<IncomingPairing>,
+}
+
+thread_local! {
+    static MAILBOX: RefCell<Mailbox> = RefCell::default();
+}
 
 /// How long a command waits for syncing.
 const WAIT: Duration = Duration::from_secs(30);
@@ -311,6 +331,30 @@ fn command(db: &Db, line: &str) -> Result<String, String> {
                     .pair_through_relay(PairKind::Device, &invitation),
             )?
             .map_err(|e| format!("{e}"))?;
+            let added: Vec<String> = paired.added.iter().map(|(s, _)| s.to_string()).collect();
+            Ok(added.join(" "))
+        }
+        ["follow"] => {
+            let account = db.account();
+            let requests = account.pairing_requests().map_err(|e| format!("{e}"))?;
+            let followed: Box<dyn std::any::Any> = Box::new(requests.subscribe());
+            MAILBOX.with(|mailbox| mailbox.borrow_mut().followed = Some(followed));
+            Ok(String::new())
+        }
+        ["challenge"] => {
+            let account = db.account();
+            let requests = account.pairing_requests().map_err(|e| format!("{e}"))?;
+            eventually("a pairing request", || !requests.current().is_empty())?;
+            let request = requests.current().remove(0);
+            let [first, second] = wait(request.challenge())?.map_err(|e| format!("{e}"))?;
+            MAILBOX.with(|mailbox| mailbox.borrow_mut().challenged = Some(request));
+            Ok(format!("{first} {second}"))
+        }
+        ["accept", first, second] => {
+            let request = MAILBOX
+                .with(|mailbox| mailbox.borrow_mut().challenged.take())
+                .ok_or("no challenged request")?;
+            let paired = wait(request.accept([first, second]))?.map_err(|e| format!("{e}"))?;
             let added: Vec<String> = paired.added.iter().map(|(s, _)| s.to_string()).collect();
             Ok(added.join(" "))
         }

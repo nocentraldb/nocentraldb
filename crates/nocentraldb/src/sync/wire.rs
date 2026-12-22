@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use ncdb_core::cbor::{self, Key, Value};
 use ncdb_core::ids::SpaceId;
 
+mod files;
 pub(crate) mod pairing;
+
+pub(crate) use files::{file_commit, file_fetch, file_upload};
 
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
@@ -52,7 +55,7 @@ pub(crate) const MAX_PUSH: usize = 32;
 const OVERHEAD: usize = 1024;
 
 /// The error codes RFC 0007 lists ("The errors").
-const CODES: [&str; 22] = [
+const CODES: [&str; 26] = [
     "unsupported_version",
     "unauthenticated",
     "not_member",
@@ -73,6 +76,10 @@ const CODES: [&str; 22] = [
     "bad_cursor",
     "rate_limited",
     "unavailable",
+    "file_missing",
+    "file_too_large",
+    "file_mismatch",
+    "file_quota",
     // RFC 0019, "In the protocol".
     "unknown_mailbox",
     "unknown_request",
@@ -350,6 +357,26 @@ pub(crate) enum Answer {
         entries: Vec<Listed>,
         head: u64,
     },
+    /// The answer to `file-upload`: a URL for each part the relay does
+    /// not hold yet, as many as fit into one message, or that its store
+    /// holds the file already (RFC 0007, "Stored files").
+    FileUpload {
+        req: u64,
+        /// Each part's number, from 0, and its URL.
+        parts: Vec<(u64, String)>,
+        stored: bool,
+    },
+    /// The answer to `file-fetch`: a URL that serves the committed file,
+    /// and its sealed size.
+    FileFetch {
+        req: u64,
+        url: String,
+        size: u64,
+    },
+    /// The answer to `file-commit`: the store holds the file.
+    FileCommitted {
+        req: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -392,11 +419,21 @@ pub(crate) enum Answer {
         req: u64,
         record: Vec<u8>,
     },
-    /// The relay took a pairing request: its id and when it lapses.
+    /// The relay took a pairing request: its id and when it lapses, and
+    /// once a device of the account challenged it, the two positions.
     PairingPosted {
         req: u64,
         id: [u8; 16],
         until: u64,
+        #[cfg_attr(not(test), allow(dead_code))]
+        positions: Option<[u8; 2]>,
+    },
+    /// The two positions a device of the account drew for this database's
+    /// request, live.
+    #[cfg_attr(not(test), allow(dead_code))]
+    PairingChallenge {
+        id: [u8; 16],
+        positions: [u8; 2],
     },
     /// A pairing request, to a device that follows the mailbox.
     PairingRequest {
@@ -436,6 +473,9 @@ impl Answer {
             | Answer::PersonKeys { req, .. }
             | Answer::Keys { req, .. }
             | Answer::Upload { req, .. }
+            | Answer::FileUpload { req, .. }
+            | Answer::FileCommitted { req }
+            | Answer::FileFetch { req, .. }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
             Answer::Entries { req, .. }
@@ -446,6 +486,7 @@ impl Answer {
             | Answer::Welcome { .. }
             | Answer::Added { .. }
             | Answer::PairingRequest { .. }
+            | Answer::PairingChallenge { .. }
             | Answer::PairingClosed { .. } => None,
         }
     }
@@ -564,6 +605,19 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 .iter()
                 .map(record)
                 .collect::<Result<_, _>>()?,
+        },
+        "file-upload" => Answer::FileUpload {
+            req: req.ok_or(Unreadable)?,
+            parts: files::parts(m)?,
+            stored: matches!(m.get(&Key::Unsigned(4)), Some(Value::Bool(true))),
+        },
+        "file-fetch" => Answer::FileFetch {
+            req: req.ok_or(Unreadable)?,
+            url: text(field(m, 3)?)?.to_owned(),
+            size: uint(field(m, 4)?)?,
+        },
+        "file-commit" => Answer::FileCommitted {
+            req: req.ok_or(Unreadable)?,
         },
         "upload" => Answer::Upload {
             req: req.ok_or(Unreadable)?,

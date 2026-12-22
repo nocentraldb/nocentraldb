@@ -279,6 +279,9 @@ pub(super) fn value_of(field: &Field) -> Value {
             }
             entries(read)
         }
+        // A stored file reads unset in TypeScript until its calls come
+        // there (NOC-853, B1).
+        Repr::StoredFile(_) => Value::Null,
         Repr::Id(id) => Value::Text(id.to_string()),
         Repr::Ref(reference) => entries([
             ("space", Value::Text(reference.space.to_string())),

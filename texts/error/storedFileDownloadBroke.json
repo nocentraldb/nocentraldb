@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileDownloadBroke",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the download of the stored file broke off; the sink may hold its first bytes",
+  "when": "space.files().save of a file that is not local, when its download fails on the way (RFC 0009, \"Files\")."
+}

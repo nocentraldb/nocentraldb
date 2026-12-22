@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileTooLarge",
+  "kind": "error",
+  "code": "fileTooLarge",
+  "text": "a stored file holds at most {limit} bytes (1 GiB); this one holds {size}, so nothing was written",
+  "when": "space.files().add (space.files.add), when the file is larger than 1 GiB, before a byte of it is read (RFC 0022, \"On a member\")."
+}

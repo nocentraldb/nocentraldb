@@ -3173,11 +3173,13 @@ dependencies = [
  "aws-sdk-dynamodb",
  "aws-sdk-lambda",
  "aws-sdk-s3",
+ "base64 0.22.1",
  "ed25519-dalek",
  "getrandom 0.4.3",
  "ncdb-core",
  "ncdb-relay",
  "reqwest",
+ "sha2",
  "tokio",
 ]
 
@@ -3201,7 +3203,9 @@ dependencies = [
  "ncdb-relay-aws",
  "ncdb-relay-lambda",
  "ncdb-relay-server",
+ "reqwest",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
 ]

@@ -107,7 +107,8 @@ pub(super) fn open_personal(
             }
         }
     }
-    Ok(())
+    // A stored file a personal field refers to follows its key.
+    super::file_references::fill_personal(conn, model, space, keys)
 }
 
 /// The column value of a reference's winning write: the target's space id

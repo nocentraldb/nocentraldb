@@ -1,0 +1,6 @@
+{
+  "id": "part.storedFilesUnlockable",
+  "kind": "part",
+  "text": "the lock of the database's stored files cannot be taken",
+  "when": "What failed, in ioFailed: the lock beside the database file that tells processes the database's stored files are in use could not be taken."
+}

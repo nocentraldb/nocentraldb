@@ -3,6 +3,11 @@
 
 //! The messages of [`crate::Error`], by name. Shard 2 of 4.
 
+/// `storedFileOffline` (unavailable): space.files().save of a file that is not
+/// local while the database is not connected to its relay (RFC 0009, "Files").
+pub(crate) const STORED_FILE_OFFLINE: &str =
+    "the relay cannot be reached, and saving a stored file this device does not hold downloads it now";
+
 /// `versionOfAnotherSpace` (invalidValue): Space::compare given a version that
 /// another space gave.
 pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl std::fmt::Display) -> String {
@@ -58,6 +63,13 @@ pub(crate) const DELETE_BROWSER_KEY_FILE: &str =
 pub(crate) const TAKE_BACK_NOT_ALLOWED: &str =
     "only an admin of the performer's account takes an erasure back";
 
+/// `storedFileTooLarge` (fileTooLarge): space.files().add (space.files.add),
+/// when the file is larger than 1 GiB, before a byte of it is read (RFC 0022,
+/// "On a member").
+pub(crate) fn stored_file_too_large(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("a stored file holds at most {limit} bytes (1 GiB); this one holds {size}, so nothing was written")
+}
+
 /// `noSuchField` (notFound): A write that names a field the collection does not
 /// have.
 pub(crate) fn no_such_field(collection: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
@@ -77,11 +89,22 @@ pub(crate) fn no_such_space(space: impl std::fmt::Display) -> String {
     format!("the copy holds no space {space}")
 }
 
+/// `pairingChallengedAlready` (notAllowed): IncomingPairing::challenge
+/// (request.challenge) for a request this device or another device of the
+/// account challenged before.
+pub(crate) const PAIRING_CHALLENGED_ALREADY: &str =
+    "the request has its two positions already, and they stay as they are";
+
 /// `operationTooLarge` (tooLarge): Space::write (space.write) when one
 /// operation alone does not fit into one change under the relay's change limit.
 pub(crate) fn operation_too_large(name: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display, size: impl std::fmt::Display, limit: impl std::fmt::Display) -> String {
     format!("the field {name} of the object {id} of {collection} takes {size} bytes in its change, more than one change can carry under the relay's limit of {limit} bytes")
 }
+
+/// `storedFileDownloadBroke` (unavailable): space.files().save of a file that
+/// is not local, when its download fails on the way (RFC 0009, "Files").
+pub(crate) const STORED_FILE_DOWNLOAD_BROKE: &str =
+    "the download of the stored file broke off; the sink may hold its first bytes";
 
 /// `invitationWaitsToBePaired` (invalidCertificate): Members::add (members.add)
 /// with the invitation of a database waiting to be paired, which has no
@@ -121,6 +144,13 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
 /// the app gave.
 pub(crate) const ANSWER_OF_ANOTHER_ACCOUNT: &str =
     "the pairing answer is of another account than the one this database asked or waits for";
+
+/// `pairingChallengeNotRestored` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) when the invitation or the positions this device kept at
+/// the challenge cannot be read; the new device's completed rejects with
+/// pairingDeclined.
+pub(crate) const PAIRING_CHALLENGE_NOT_RESTORED: &str =
+    "this device could not read what it kept of the request's challenge, so it declined the request";
 
 /// `noLongerMember` (notMember): A membership call or a write by a member that
 /// was removed from the space, or that the relay answered not_member or
@@ -173,6 +203,13 @@ pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
 pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::fmt::Display, collection: impl std::fmt::Display) -> String {
     format!("{field} of the object {id} in {collection} is not on the list of references this space reads through a trace, or the trace leads elsewhere now; list them again")
 }
+
+/// `storedFilesUnavailable` (storageUnavailable): A call of space.files() or
+/// db.files() on a database that has no store for stored files: a browser
+/// database, until the browser's store is built (RFC 0022, "On a member";
+/// NOC-853).
+pub(crate) const STORED_FILES_UNAVAILABLE: &str =
+    "this database keeps no stored files yet";
 
 /// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
 /// that sets an inline file's field (nc.file({ inline: true })), when the file

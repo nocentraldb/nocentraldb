@@ -102,4 +102,9 @@ serde_json = { version = "=1.0.157", default-features = false, features = ["std"
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "time", "io-util", "net"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
+# A plain HTTPS client for the presigned URLs of stored files against the
+# emulator, at the version ncdb-relay-aws's tests pin.
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+# The tests put a stored file's parts under their SHA-256, as a member does.
+sha2 = { version = "=0.11.1", default-features = false }
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }

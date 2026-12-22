@@ -78,6 +78,30 @@ impl LocalRelay {
         }
     }
 
+    /// [`LocalRelay::start`] with the operator's limit of stored file
+    /// bytes per identity, `NCDB_FILE_BYTES` (RFC 0015, "Stored file
+    /// bytes").
+    pub async fn with_file_bytes(file_bytes: u64) -> LocalRelay {
+        let allowed = BTreeSet::from([account().verifying_key().to_bytes()]);
+        let dir = TempDir::new();
+        let store = SqliteStore::open(&dir.database()).expect("the relay's database opens");
+        let mut config = Config::new(allowed.clone());
+        config.max_frame = ncdb_relay_server::MAX_FRAME;
+        config.file_bytes = Some(file_bytes);
+        let server = Server::bind("127.0.0.1:0", Relay::new(store, config), RELAY_ID)
+            .await
+            .expect("the server binds");
+        let addr = server.local_addr().expect("an address");
+        tokio::spawn(server.run());
+        let proxy = Proxy::start(addr).await;
+        LocalRelay {
+            addr,
+            dir,
+            proxy,
+            allowed,
+        }
+    }
+
     /// A relay on which no member may create a space.
     pub async fn closed() -> LocalRelay {
         LocalRelay::with(BTreeSet::new()).await
@@ -257,6 +281,11 @@ impl Proxy {
     pub async fn start(target: SocketAddr) -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let addr = listener.local_addr().expect("an address");
+        // A port an earlier test's relay had may come back: what that test
+        // set for its puts and downloads, even if it failed before letting
+        // go, does not hold for this relay.
+        crate::sync::http_faults::forget(target.port());
+        crate::sync::http_faults::forget(addr.port());
         let target = Arc::new(Mutex::new(target));
         let up = Arc::new(AtomicBool::new(true));
         let links = Arc::new(Mutex::new(Vec::new()));

@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileNoWriter",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the stored file does not open, and the SDK does not know whose change carried it; read the field again and keep the file it gives",
+  "when": "space.files().keep, when a file's bytes do not open and the file the app passed names no writer, which every file a read or space.files().add gives does (pm, 2026-12-21, NOC-853)."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileClosed",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the database closed before the stored file was loaded",
+  "when": "space.files().keep or space.files().save, when the database closes while it waits (RFC 0022, \"On a member\")."
+}

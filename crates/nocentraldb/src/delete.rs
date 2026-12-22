@@ -125,9 +125,9 @@ pub(crate) enum Release {
     WhenIdle,
 }
 
-#[cfg(test)]
 impl Held {
     /// The directory, canonical.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
@@ -195,7 +195,9 @@ pub(crate) fn create_and_hold(dir: &Path) -> Result<Held, Error> {
     let mut open = open();
     std::fs::create_dir_all(dir)
         .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_UNCREATABLE, &error))?;
-    let dir = PathBuf::from(keys::store::user(dir)?);
+    let dir = dir
+        .canonicalize()
+        .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_NOT_FOUND, &error))?;
     *open.entry(dir.clone()).or_default() += 1;
     Ok(Held(dir, Release::Never))
 }
@@ -212,8 +214,9 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
         None => Some(store().map_err(keys::store::unavailable)?),
     };
     let open = open();
-    let user = user(dir)?;
-    closed(&open, Path::new(&user))?;
+    let canonical = canonical(dir)?;
+    closed(&open, &canonical)?;
+    let user = canonical.to_string_lossy().into_owned();
     // An entry the keystore refuses to this build fails here, before any
     // file goes: it holds the only copy of the member key (RFC 0003, "The
     // member key"). The whole record is read because reading it is how the
@@ -235,7 +238,21 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
             ));
         }
     }
-    for suffix in ["", "-wal", "-shm", "-journal"] {
+    // The stored files lie beside the database file, sealed (RFC 0022, "On
+    // a member"). They go first, so that the database stays when they
+    // cannot.
+    let files = ncdb_core::file_store::layout::directory(&file);
+    match std::fs::remove_dir_all(&files) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(keys::io(
+                crate::texts::part::DATABASE_FILE_UNDELETABLE,
+                &error,
+            ));
+        }
+    }
+    for suffix in ["-files.lock", "", "-wal", "-shm", "-journal"] {
         let mut name = file.clone().into_os_string();
         name.push(suffix);
         remove(
@@ -252,12 +269,14 @@ pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result
     }
 }
 
-/// The keystore user of the database in `dir`: its canonical path, or,
-/// when the directory is gone, its parent's canonical path and its name,
-/// where an entry left behind is found.
-fn user(dir: &Path) -> Result<String, Error> {
+/// The canonical path of the database in `dir`, or, when the directory is
+/// gone, its parent's canonical path and its name. Spelled as a string, it
+/// is the keystore user, where an entry left behind is found.
+fn canonical(dir: &Path) -> Result<PathBuf, Error> {
     if dir.exists() {
-        return keys::store::user(dir);
+        return dir
+            .canonicalize()
+            .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_NOT_FOUND, &error));
     }
     let absolute = std::path::absolute(dir)
         .map_err(|error| keys::io(crate::texts::part::DATABASE_DIRECTORY_NOT_FOUND, &error))?;
@@ -268,7 +287,7 @@ fn user(dir: &Path) -> Result<String, Error> {
         },
         _ => absolute,
     };
-    Ok(canonical.to_string_lossy().into_owned())
+    Ok(canonical)
 }
 
 /// Removes the file at `path`, when there is one.

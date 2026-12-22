@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileOfAnotherSpace",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the stored file lies in another space's store, or in another member's database; add the file here with space.files().add",
+  "when": "A write (space.write) that sets a stored file read from, or added to, another space or another member's database, and space.files().open, reader or info of such a file (pm, 2026-12-20, NOC-853)."
+}

@@ -37,7 +37,17 @@ pub(crate) mod attr {
     pub(crate) const AT_POSITION: &str = "at_position";
     pub(crate) const AT_SPACE: &str = "at_space";
     pub(crate) const AUTHOR: &str = "author";
+    /// When a stored file's upload began (NOC-852).
+    pub(crate) const BEGAN_AT: &str = "began_at";
     pub(crate) const CHANGE: &str = "change";
+    /// The member that challenged a pairing request (RFC 0019, "The
+    /// challenge").
+    pub(crate) const CHALLENGER: &str = "challenger";
+    /// When the relay committed a stored file (NOC-852).
+    pub(crate) const COMMITTED_AT: &str = "committed_at";
+    /// The space a stored file is copied from, on its `files` item until
+    /// S3 holds the copy (NOC-852).
+    pub(crate) const COPY_FROM: &str = "copy_from";
     /// The dense number of a control item, 1, 2, 3 … per space (NOC-833
     /// Q1). A `keys` read tells from the numbers it gets whether the index
     /// lags behind the log.
@@ -49,6 +59,9 @@ pub(crate) mod attr {
     /// read knows how many the log holds (NOC-833 Q1).
     pub(crate) const CONTROLS: &str = "controls";
     pub(crate) const CREATED: &str = "created";
+    /// An admission's limit of stored file bytes, from version 2 (RFC 0015,
+    /// "Stored file bytes"); absent when it sets none.
+    pub(crate) const FILE_BYTES: &str = "file_bytes";
     pub(crate) const CURRENT: &str = "current";
     pub(crate) const DONE: &str = "done";
     pub(crate) const EPOCH: &str = "epoch";
@@ -57,6 +70,8 @@ pub(crate) mod attr {
     pub(crate) const FRAME_KEY: &str = "frame_key";
     pub(crate) const GENERATION: &str = "generation";
     pub(crate) const GUEST_SPACE: &str = "guest_space";
+    /// A stored file's parts' SHA-256 hashes, in order (NOC-852).
+    pub(crate) const HASHES: &str = "hashes";
     pub(crate) const HEAD: &str = "head";
     pub(crate) const ID: &str = "id";
     pub(crate) const IDENTITY: &str = "identity";
@@ -68,6 +83,9 @@ pub(crate) mod attr {
     pub(crate) const OPEN: &str = "open";
     pub(crate) const OWNER: &str = "owner";
     pub(crate) const POSITION: &str = "position";
+    /// The two positions of a pairing request's challenge, a list of two
+    /// numbers.
+    pub(crate) const POSITIONS: &str = "positions";
     pub(crate) const POSTED_AT: &str = "posted_at";
     pub(crate) const RECORD: &str = "record";
     pub(crate) const SEALED: &str = "sealed";
@@ -81,6 +99,11 @@ pub(crate) mod attr {
     pub(crate) const STATEMENT: &str = "statement";
     pub(crate) const TTL: &str = "ttl";
     pub(crate) const UNTIL: &str = "until";
+    /// The S3 multipart upload of a stored file's upload, and on its
+    /// `files` item until S3 completed it (NOC-852).
+    pub(crate) const UPLOAD_ID: &str = "upload_id";
+    /// The member that uploaded a stored file (NOC-852).
+    pub(crate) const UPLOADER: &str = "uploader";
     pub(crate) const VERSION: &str = "version";
     pub(crate) const WAIT: &str = "wait";
     pub(crate) const WRAPPED: &str = "wrapped";
@@ -132,6 +155,10 @@ fn tables(names: &Names) -> Vec<(&str, Vec<Key>)> {
         (
             &names.pairing,
             vec![binary(attr::IDENTITY, Hash), binary(attr::ITEM, Range)],
+        ),
+        (
+            &names.files,
+            vec![binary(attr::SPACE, Hash), binary(attr::ID, Range)],
         ),
     ]
 }
@@ -365,10 +392,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_backend_creates_seven_tables_and_no_tokens_table() {
+    fn the_backend_creates_eight_tables_and_no_tokens_table() {
         // NOC-295 A: behind API Gateway the URLs of large changes are
         // presigned S3 URLs, so the backend keeps no tokens (NOC-303).
-        // NOC-731: the pairing mailbox has a table of its own.
+        // NOC-731: the pairing mailbox has a table of its own. NOC-852:
+        // the committed stored files have one too.
         let names = Names::with_prefix("p-");
         let created: Vec<&str> = tables(&names).into_iter().map(|(t, _)| t).collect();
         assert_eq!(
@@ -380,7 +408,8 @@ mod tests {
                 "p-members",
                 "p-person-keys",
                 "p-uploads",
-                "p-pairing"
+                "p-pairing",
+                "p-files"
             ]
         );
     }

@@ -41,6 +41,18 @@ pub(crate) const REMOVE_MEMBER_NEEDS_ACCOUNT_KEY: &str =
 pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
     "the database was folded by another model than the lock's, and holds no lock to check this one against";
 
+/// `storedFileOfAnotherSpace` (invalidValue): A write (space.write) that sets a
+/// stored file read from, or added to, another space or another member's
+/// database, and space.files().open, reader or info of such a file (pm,
+/// 2026-12-20, NOC-853).
+pub(crate) const STORED_FILE_OF_ANOTHER_SPACE: &str =
+    "the stored file lies in another space's store, or in another member's database; add the file here with space.files().add";
+
+/// `pairingNotChallenged` (notAllowed): IncomingPairing::accept
+/// (request.accept) before challenge() resolved for the request on this device.
+pub(crate) const PAIRING_NOT_CHALLENGED: &str =
+    "accept needs the positions of challenge(), which has not resolved for this request yet";
+
 /// `keystoreUnreachable` (keyStoreUnavailable): Opening a database at a path
 /// when no platform keystore is reachable, as on a headless Linux without the
 /// Secret Service; a key file (OpenOptions::key_file) is the way out.
@@ -182,10 +194,24 @@ pub(crate) const DEVICE_REMOVED_FROM_ACCOUNT: &str =
 pub(crate) const CERTIFICATE_UNDER_REPLACED_KEY: &str =
     "the invitation's certificate is under an account key its account replaced";
 
+/// `storedFileRefused` (unavailable | notMember): space.files().keep or
+/// space.files().save, when the relay answers the file's fetch with a code:
+/// unavailable for most, notMember when this member left the space (RFC 0007,
+/// "Stored files").
+pub(crate) fn stored_file_refused(code: impl std::fmt::Display) -> String {
+    format!("the relay did not serve the stored file: {code}")
+}
+
 /// `cursorOfAnotherQuery` (cursorOfAnotherModel): A query continued with a
 /// cursor of another model, index or equality prefix.
 pub(crate) const CURSOR_OF_ANOTHER_QUERY: &str =
     "the cursor belongs to another model, index or equality prefix; start from the first page";
+
+/// `pairingDeclinedAfterThreeTries` (pairingDeclined): IncomingPairing::accept
+/// (request.accept) on the third pair of typed words that does not match; the
+/// new device's completed rejects with pairingDeclined.
+pub(crate) const PAIRING_DECLINED_AFTER_THREE_TRIES: &str =
+    "the third pair of words did not match the new device's screen, so this device declined the request";
 
 /// `erasureRequestOfAnotherMember` (invalidValue): Db::erase with a request
 /// another member made: only its performer erases with it (NOC-325).
@@ -196,6 +222,14 @@ pub(crate) const ERASURE_REQUEST_OF_ANOTHER_MEMBER: &str =
 /// both a key file and in_memory().
 pub(crate) const OPTIONS_KEY_FILE_AND_MEMORY: &str =
     "the options name both a key file and in_memory(); keys in memory need no file";
+
+/// `pairingWordWrong` (invalidValue): IncomingPairing::accept (request.accept)
+/// when a typed word is not the new device's word at the position this device
+/// drew; `which` is "first" or "second", never a word or its position in the
+/// fingerprint.
+pub(crate) fn pairing_word_wrong(which: impl std::fmt::Display) -> String {
+    format!("the {which} word does not match the new device's screen, and the request stays open for a corrected answer")
+}
 
 /// `openOutsideWorker` (invalidValue): nc.open in a browser, when a database at
 /// a name is opened outside a dedicated Web Worker, where OPFS cannot be used.
@@ -277,6 +311,12 @@ pub(crate) const MOVE_INTO_ITS_OWN_SPACE: &str =
 pub(crate) fn no_plugin(name: impl std::fmt::Display, collection: impl std::fmt::Display, type_id: impl std::fmt::Display, rule: impl std::fmt::Display) -> String {
     format!("the field {name} of {collection} has the plugin type {type_id}, rule {rule}, which no plugin given to OpenOptions::plugin implements")
 }
+
+/// `storedFileUploadOpen` (notAllowed): space.files().release of a file a write
+/// set on this device whose upload the relay has not committed (pm, 2026-12-20,
+/// NOC-853).
+pub(crate) const STORED_FILE_UPLOAD_OPEN: &str =
+    "the relay does not hold this stored file yet, so releasing it would delete its only copy; it can be released once its upload is committed";
 
 /// `newerAccountKeyNotTaken` (accountKeyNotTaken): Account::remove_member
 /// (db.account.removeMember) while the account space records an account key

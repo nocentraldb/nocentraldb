@@ -54,6 +54,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
         progress: false,
         refetch: BTreeMap::new(),
         uploads: Retries::default(),
+        files: super::files::FileUploads::default(),
         due: Instant::now(),
         mailbox: super::mailbox::Mailbox::default(),
         not_admitted: Default::default(),

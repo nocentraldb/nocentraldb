@@ -185,6 +185,7 @@ fn an_account_whose_admission_holds_is_served() {
         until: START / 1000 + 60,
         spaces: 1,
         key: [0x0A; 32],
+        file_bytes: None,
     };
     block_on(relay.store().admit(identity(), admitted)).unwrap();
     assert_eq!(

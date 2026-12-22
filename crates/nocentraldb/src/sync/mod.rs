@@ -47,6 +47,9 @@ mod http;
 #[cfg(target_arch = "wasm32")]
 #[path = "http_browser.rs"]
 mod http;
+// A test's hold on the parts of stored files the SDK puts (NOC-853).
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod http_faults;
 mod large;
 mod look_again;
 mod merge;
@@ -75,6 +78,7 @@ use crate::db::{Db, Inner};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use finalize::set_finalize_after;
+pub(crate) use http::get_from as get_file;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use merge::set_merge_delay;
 #[cfg_attr(not(test), allow(unused_imports))]
@@ -82,6 +86,7 @@ pub(crate) use person_keys::put as put_person_keys;
 pub(crate) use person_keys::put_one as put_person_key;
 pub(crate) use person_keys::restore as restore_person_keys;
 pub(crate) use run::start;
+pub(crate) use run::{FIRST as FIRST_WAIT, LONGEST as LONGEST_WAIT};
 pub(crate) use status::{Notify, Same, follow};
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) use status::{Watch, watch};
@@ -281,6 +286,10 @@ pub(crate) struct SyncState {
     /// a delay it sets holds exactly (NOC-284).
     #[cfg(test)]
     pub(crate) merge_exact: bool,
+    /// How many times the relay welcomed a session, which a test counts
+    /// to see that the connection stayed.
+    #[cfg(test)]
+    pub(crate) welcomes: u64,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -344,6 +353,8 @@ impl SyncState {
             merge_delay: MERGE_DELAY,
             #[cfg(test)]
             merge_exact: false,
+            #[cfg(test)]
+            welcomes: 0,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,

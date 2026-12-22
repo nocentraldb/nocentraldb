@@ -18,18 +18,19 @@
 use ncdb_core::ids::MemberId;
 use ncdb_relay::ErrorCode;
 use ncdb_relay::pairing::{PairingError, Posted, Status};
+use ncdb_relay::store::file::FileStore;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::wire::{self, Closed, PairingRequest};
 
-use super::{Call, Handler, Urls};
+use super::{Call, FileUrls, Handler, Urls};
 use crate::connections::{ConnectionApi, Connections};
 
 impl<S, C, A, U> Handler<S, C, A, U>
 where
-    S: PairingStore,
+    S: PairingStore + FileStore,
     C: Connections,
     A: ConnectionApi,
-    U: Urls<S>,
+    U: Urls<S> + FileUrls<S>,
 {
     /// A pairing request of `member` on the event's connection. The
     /// connection stays open whatever the answer.
@@ -52,7 +53,7 @@ where
                 record,
                 ..
             } => match relay.follow_mailbox(member, &certificate, &record).await {
-                Ok(identity) => self.follow(call, identity, req).await,
+                Ok(identity) => self.follow(call, identity, member, req).await,
                 Err(code) => self.fail(call, Some(req), code).await,
             },
             PairingRequest::UnfollowMailbox { .. } => {
@@ -88,7 +89,7 @@ where
                     return;
                 };
                 let live = sealed.clone();
-                let poster = match relay.answer_pairing(following, id, sealed).await {
+                let poster = match relay.answer_pairing(following, member, id, sealed).await {
                     Ok(poster) => poster,
                     Err(code) => return self.fail(call, Some(req), code).await,
                 };
@@ -122,10 +123,32 @@ where
                     Err(code) => self.fail(call, Some(req), code).await,
                 }
             }
+            PairingRequest::ChallengePairing { id, positions, .. } => {
+                let Some(following) = self.following(call, req).await else {
+                    return;
+                };
+                let challenged = relay
+                    .challenge_pairing(following, member, id, positions)
+                    .await;
+                let poster = match challenged {
+                    Ok(poster) => poster,
+                    Err(code) => return self.fail(call, Some(req), code).await,
+                };
+                self.send(call, wire::ok(req)).await;
+                let challenge = wire::pairing_challenge(id, positions);
+                self.to_member(call, poster, challenge).await;
+                if let Some(identity) = following {
+                    let closed = wire::pairing_closed(id, Closed::Challenged);
+                    self.to_followers_except(call, identity, member, closed)
+                        .await;
+                }
+            }
             PairingRequest::PairingStatus { id, .. } => {
                 let status = relay.pairing_status(member, id).await;
                 let answer = status.map(|status| match status {
-                    Status::Open { until } => wire::pairing_posted(req, id, until),
+                    Status::Open { until, positions } => {
+                        wire::pairing_posted(req, id, until, positions)
+                    }
                     Status::Answered(sealed) => {
                         wire::pairing_answer(Some(req), id, sealed.as_deref())
                     }
@@ -169,7 +192,7 @@ where
     ) -> Option<Posted> {
         match posted {
             Ok(posted) => {
-                let answer = wire::pairing_posted(req, posted.id, posted.until);
+                let answer = wire::pairing_posted(req, posted.id, posted.until, None);
                 self.send(call, answer).await;
                 Some(posted)
             }
@@ -182,12 +205,13 @@ where
         }
     }
 
-    /// The event's connection follows the mailbox of `identity` from now
-    /// on, in place of any it followed: it answers `ok`, then each open
-    /// request. It is listed among the followers before it reads them, so
-    /// that it misses no request posted in between; such a request may
-    /// come twice.
-    async fn follow(&self, call: &mut Call<'_>, identity: [u8; 32], req: u64) {
+    /// The event's connection, of `member`, follows the mailbox of
+    /// `identity` from now on, in place of any it followed: it answers
+    /// `ok`, then each open request, a challenged one only when `member`
+    /// challenged it. It is listed among the followers before it reads
+    /// them, so that it misses no request posted in between; such a request
+    /// may come twice.
+    async fn follow(&self, call: &mut Call<'_>, identity: [u8; 32], member: MemberId, req: u64) {
         if self.connections.follow(call.id, identity).await.is_err() {
             return self.fail(call, Some(req), ErrorCode::Unavailable).await;
         }
@@ -198,6 +222,9 @@ where
             let Some(sealed) = pairing.sealed.as_deref() else {
                 continue;
             };
+            if pairing.challenge.is_some_and(|c| c.member != member) {
+                continue;
+            }
             let message = wire::pairing_request(
                 pairing.id,
                 pairing.member,
@@ -240,6 +267,25 @@ where
         };
         for id in followers {
             self.post_to(call, &id, message.clone()).await;
+        }
+    }
+
+    /// Posts `message` to each connection that follows the mailbox of
+    /// `identity` and is not a connection of `member`. Delivery is
+    /// best-effort.
+    async fn to_followers_except(
+        &self,
+        call: &mut Call<'_>,
+        identity: [u8; 32],
+        member: MemberId,
+        message: Vec<u8>,
+    ) {
+        let Ok(followers) = self.connections.followers(identity).await else {
+            return;
+        };
+        let own = self.connections.of_member(member).await.unwrap_or_default();
+        for id in followers.iter().filter(|id| !own.contains(id)) {
+            self.post_to(call, id, message.clone()).await;
         }
     }
 

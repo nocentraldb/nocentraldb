@@ -8,13 +8,6 @@
 pub(crate) const PAIR_NEEDS_ACCOUNT_KEY: &str =
     "this database holds no account key, so it pairs nobody";
 
-/// `fingerprintWordWrong` (invalidValue): IncomingPairing::accept
-/// (request.accept) when a word typed from the new device's screen is not its
-/// fingerprint word at that position; it names the position, never a word.
-pub(crate) fn fingerprint_word_wrong(position: impl std::fmt::Display) -> String {
-    format!("word {position} does not match the new device's fingerprint, and the request stays open for a corrected answer")
-}
-
 /// `noWebCrypto` (keyStoreUnavailable): nc.open in a browser context without
 /// WebCrypto, which wraps the member's keys.
 pub(crate) const NO_WEB_CRYPTO: &str =
@@ -105,6 +98,14 @@ pub(crate) const PAIRING_REQUEST_OPEN: &str =
 pub(crate) const RECOVERY_ONTO_WAITING_WITH_SPACES: &str =
     "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database";
 
+/// `moveStoredFileLater` (notAllowed): Space::move_objects (space.move) and
+/// Spaces::create_ad_hoc, when an object holds a stored file: the relay's copy
+/// of the file comes with NOC-954 (RFC 0022, "Moving and copying an object";
+/// pm, 2026-12-20, NOC-853).
+pub(crate) fn move_stored_file_later(id: impl std::fmt::Display) -> String {
+    format!("the object {id} holds a stored file, and an object with stored files cannot be moved or copied to another space yet")
+}
+
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
 /// (space.moves.carryOver) when an edit given is one the SDK reads as
 /// Edit::Other.
@@ -129,6 +130,17 @@ pub(crate) const RECOVERY_ONTO_EXISTING: &str =
 /// otherwise; the core's error follows.
 pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
+}
+
+/// `storedFileClosed` (unavailable): space.files().keep or space.files().save,
+/// when the database closes while it waits (RFC 0022, "On a member").
+pub(crate) const STORED_FILE_CLOSED: &str =
+    "the database closed before the stored file was loaded";
+
+/// `storedFileUnreadable` (invalidValue): space.files().add, when the app's
+/// reader fails while the file is sealed (RFC 0022, "On a member").
+pub(crate) fn stored_file_unreadable(error: impl std::fmt::Display) -> String {
+    format!("reading the file to add failed: {error}; nothing was kept")
 }
 
 /// `mailboxRecordDoesNotHold` (invalidCertificate): Account::request_pairing
@@ -191,6 +203,12 @@ pub(crate) const STATEMENT_DOES_NOT_VERIFY: &str =
 /// serve the account.
 pub(crate) const UNKNOWN_MAILBOX: &str =
     "the relay holds no pairing mailbox for this account; pair with one scan or with the two codes";
+
+/// `storedFileNoWriter` (storageFailed): space.files().keep, when a file's
+/// bytes do not open and the file the app passed names no writer, which every
+/// file a read or space.files().add gives does (pm, 2026-12-21, NOC-853).
+pub(crate) const STORED_FILE_NO_WRITER: &str =
+    "the stored file does not open, and the SDK does not know whose change carried it; read the field again and keep the file it gives";
 
 /// `recoveryWordWrong` (invalidValue): RecoveryCode::confirm (code.confirm)
 /// when a word typed back is not the code's word at its position; it names the
@@ -300,4 +318,10 @@ pub(crate) const EQUALITY_PREFIX: &str =
 /// only the difference (Carsten, 2026-11-27, NOC-560; NOC-581).
 pub(crate) fn move_rich_text_back_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
     format!("the object {id} has a written rich-text field {name}, and the space it moves to already holds the object, so its document cannot be moved there yet")
+}
+
+/// `storedFileNotWritten` (storageFailed): space.files().save, when the app's
+/// writer fails (RFC 0022, "Large files in a browser").
+pub(crate) fn stored_file_not_written(error: impl std::fmt::Display) -> String {
+    format!("writing the stored file to its sink failed: {error}")
 }

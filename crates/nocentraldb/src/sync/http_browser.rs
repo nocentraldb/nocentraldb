@@ -42,7 +42,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let response = fetch("GET", url, None).await?;
+        let response = fetch("GET", url, None, &[]).await?;
         if response.status() != 200 {
             return Err(Failed::Status(response.status()));
         }
@@ -59,12 +59,61 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
+    put_with(url, body, None).await
+}
+
+/// `PUT url` with a part of a stored file and its SHA-256 in base64 as
+/// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
+/// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
+/// of an upload's progress, so a part has the whole request's time; after
+/// one that times out, the session puts one part at a time.
+pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
+    put_with(url, part, Some(checksum)).await
+}
+
+async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
     timed(async {
         let body = Uint8Array::from(body);
-        let response = fetch("PUT", url, Some(&body)).await?;
+        let headers: &[(&str, &str)] = match checksum {
+            Some(checksum) => &[("x-amz-checksum-sha256", checksum)],
+            None => &[],
+        };
+        let response = fetch("PUT", url, Some(&body), headers).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
+        }
+    })
+    .await
+}
+
+/// `GET url` of a stored file of `total` sealed bytes, from byte `from` on,
+/// with a `Range` header when `from` is not 0: `sink` takes the body, and
+/// stops the download when it answers `false`. The browser reads the body
+/// whole before it hands it on, until the browser's store of stored files
+/// comes (NOC-853, B1).
+pub(crate) async fn get_from(
+    url: &str,
+    from: u64,
+    total: u64,
+    sink: &mut impl FnMut(&[u8]) -> bool,
+) -> Result<(), Failed> {
+    let want = total.checked_sub(from).ok_or(Failed::Size)?;
+    let range = format!("bytes={from}-");
+    let headers: &[(&str, &str)] = match from {
+        0 => &[],
+        _ => &[("Range", &range)],
+    };
+    timed(async {
+        let response = fetch("GET", url, None, headers).await?;
+        match (response.status(), from) {
+            (200, 0) | (206, _) => {}
+            (status, _) => return Err(Failed::Status(status)),
+        }
+        let body = read(&response, want).await?;
+        match sink(&body) {
+            true => Ok(()),
+            false => Err(Failed::Network),
         }
     })
     .await
@@ -80,7 +129,12 @@ async fn timed<T>(
 
 /// `fetch(url)` with `method` and `body`, a redirect refused, through the
 /// global's `fetch`, which a window and a worker both have.
-async fn fetch(method: &str, url: &str, body: Option<&Uint8Array>) -> Result<Response, Failed> {
+async fn fetch(
+    method: &str,
+    url: &str,
+    body: Option<&Uint8Array>,
+    headers: &[(&str, &str)],
+) -> Result<Response, Failed> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(Failed::Unsupported);
     }
@@ -89,6 +143,13 @@ async fn fetch(method: &str, url: &str, body: Option<&Uint8Array>) -> Result<Res
     init.set_redirect(RequestRedirect::Error);
     if let Some(body) = body {
         init.set_body(body);
+    }
+    if !headers.is_empty() {
+        let set = web_sys::Headers::new().map_err(|_| Failed::Unsupported)?;
+        for (name, value) in headers {
+            set.set(name, value).map_err(|_| Failed::Unsupported)?;
+        }
+        init.set_headers(&set);
     }
     let request = Request::new_with_str_and_init(url, &init).map_err(|_| Failed::Unsupported)?;
     let global = js_sys::global();

@@ -1,8 +1,9 @@
 // Pairing without a scan in the TypeScript SDK (RFC 0019, "In the SDK";
 // NOC-732): on the new device `db.account.requestPairing`, a
-// `PairingRequest` with its fingerprint, `until`, `completed` and
+// `PairingRequest` with its `challenged`, `until`, `completed` and
 // `withdraw()`; on the account's device `db.account.pairingRequests()`,
-// whose requests carry `challenge()`, `accept(answers)` and `decline()`.
+// whose requests carry `challenge()`, `accept(answers)` and `decline()`
+// (pairingChallenge.test.ts covers the challenge).
 // What waits for the relay answers `{later: n}` at once and its result
 // follows as a `later` event (crates/nocentraldb/src/bridge/pairing.rs).
 // Against a fake core.
@@ -18,8 +19,6 @@ const model = nc.model({
 const lock = { model: { id: "00112233445566778899aabbccddeeff" } };
 const relay = "ws://127.0.0.1:7700";
 const IDENTITY = "ab".repeat(32);
-const WORDS = Array.from({ length: 32 }, (_, i) => `Word${i + 1}`);
-const FINGERPRINT = "12345 ".repeat(12).trim();
 const UNTIL = 1_800_000_000_000;
 const POSTED = UNTIL - 600_000;
 const REQUEST_ID = "0f".repeat(16);
@@ -39,7 +38,9 @@ const fake = (
   let next = 0;
   const later = new Set([
     "account.requestPairing",
+    "account.pairingChallenged",
     "account.pairingCompleted",
+    "account.challengePairing",
     "account.withdrawPairing",
     "account.acceptPairing",
     "account.declinePairing",
@@ -86,16 +87,11 @@ const fake = (
   return { core, calls, send, finish };
 };
 
-const POSTED_REQUEST = {
-  request: 1,
-  until: UNTIL,
-  fingerprint: FINGERPRINT,
-  fingerprintWords: WORDS,
-};
+const POSTED_REQUEST = { request: 1, until: UNTIL };
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("requestPairing posts the request and gives its fingerprint, words and until", async () => {
+test("requestPairing posts the request and gives its until", async () => {
   const { core, calls, finish } = fake({
     "account.requestPairing": { ok: POSTED_REQUEST },
   });
@@ -105,8 +101,6 @@ test("requestPairing posts the request and gives its fingerprint, words and unti
   finish("account.requestPairing");
   const request = await asked;
   expectTypeOf(request).toEqualTypeOf<PairingRequest>();
-  expect(request.fingerprint).toBe(FINGERPRINT);
-  expect(request.fingerprintWords).toEqual(WORDS);
   expect(request.until).toEqual(new Date(UNTIL));
   expect(calls.find((c) => c.call === "account.requestPairing")?.args).toEqual({
     identity: IDENTITY,
@@ -193,8 +187,6 @@ const SHOWN = {
   request: REQUEST_ID,
   kind: "device",
   member: MEMBER,
-  fingerprint: FINGERPRINT,
-  fingerprintWords: WORDS,
   postedAt: POSTED,
   until: UNTIL,
 };
@@ -216,16 +208,9 @@ test("pairingRequests follows the mailbox while subscribed and shows each reques
   const [first] = shown as [IncomingPairing];
   expect(first.kind).toBe("device");
   expect(first.memberId).toBe(MEMBER);
-  expect(first.fingerprint).toBe(FINGERPRINT);
-  expect(first.fingerprintWords).toEqual(WORDS);
   expect(first.postedAt).toEqual(new Date(POSTED));
   expect(first.until).toEqual(new Date(UNTIL));
   expect(seen.at(-1)).toHaveLength(1);
-  const [a, b] = first.challenge();
-  expect(a).toBeGreaterThanOrEqual(1);
-  expect(b).toBeLessThanOrEqual(32);
-  expect(a).toBeLessThan(b);
-  expect(first.challenge()).toEqual([a, b]);
   stop();
   await tick();
   expect(calls.some((c) => c.call === "account.unfollowPairingRequests")).toBe(
@@ -247,7 +232,7 @@ test("a request the relay sends twice leaves one entry in pairingRequests (NOC-8
   expect(requests.current()).toHaveLength(1);
   expect(seen.at(-1)).toHaveLength(1);
   const [request] = requests.current() as [IncomingPairing];
-  expect(request.fingerprint).toBe(FINGERPRINT);
+  expect(request.memberId).toBe(MEMBER);
   const declined = request.decline();
   await tick();
   finish("account.declinePairing");
@@ -258,9 +243,10 @@ test("a request the relay sends twice leaves one entry in pairingRequests (NOC-8
   stop();
 });
 
-test("accept sends the typed words at their positions and gives what pair gives", async () => {
+test("accept sends the typed words in their order and gives what pair gives", async () => {
   const added = [{ space: "aa".repeat(16), notice: PAIRED }];
   const { core, calls, send, finish } = fake({
+    "account.challengePairing": { ok: { positions: [3, 17] } },
     "account.acceptPairing": { ok: { added, askAdmins: [] } },
     "account.declinePairing": { ok: null },
   });
@@ -269,17 +255,17 @@ test("accept sends the typed words at their positions and gives what pair gives"
   await tick();
   send({ event: "pairingRequests", requests: [SHOWN] });
   const [request] = db.account.pairingRequests().current() as [IncomingPairing];
-  const [a, b] = request.challenge();
-  const accepted = request.accept([`Word${a}`, `Word${b}`]);
+  const challenged = request.challenge();
+  await tick();
+  finish("account.challengePairing");
+  expect(await challenged).toEqual([3, 17]);
+  const accepted = request.accept(["Word3", "Word17"]);
   await tick();
   finish("account.acceptPairing");
   expect(await accepted).toEqual({ added, askAdmins: [] });
   expect(calls.find((c) => c.call === "account.acceptPairing")?.args).toEqual({
     request: REQUEST_ID,
-    answers: [
-      { position: a, word: `Word${a}` },
-      { position: b, word: `Word${b}` },
-    ],
+    answers: ["Word3", "Word17"],
   });
   const declined = request.decline();
   await tick();

@@ -201,6 +201,7 @@ pub(crate) fn fold_all(
     view: &mut View,
     checks: &mut SealChecks,
     changes: Vec<Change>,
+    files: &[ncdb_core::sealed_file::FileId],
 ) -> Result<ChangeId, Error> {
     let space = changes
         .first()
@@ -208,6 +209,12 @@ pub(crate) fn fold_all(
         .header()
         .space;
     let ids: Vec<ChangeId> = changes.iter().map(Change::id).collect();
+    // The stored files the parts set are marked set first: a crash before
+    // the fold keeps a file no change names, and none that one names is
+    // deleted (RFC 0022, "Writing"; pm, 2026-12-20, NOC-853).
+    for id in files {
+        view.note_stored_file_set(space, *id).map_err(storage)?;
+    }
     view.receive_all_own_changes(changes, checks, crate::clock::now_millis())
         .map_err(storage)?;
     crate::status::note_shreds(view, space, checks.resolved()).map_err(storage)?;

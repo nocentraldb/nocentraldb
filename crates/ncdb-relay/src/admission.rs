@@ -3,6 +3,10 @@
 //! clock, and records the identity; a genesis then creates a space under
 //! that admission while it holds.
 //!
+//! An admission of version 2 also carries the identity's limit of stored
+//! file bytes, which `admit` records with the rest (RFC 0015, "Stored file
+//! bytes").
+//!
 //! The order a genesis goes through is the allowlist, then an admission
 //! that holds, then the guest's one space (pm, 2026-11-23, NOC-469). A
 //! later admission replaces the earlier one and keeps its count of spaces
@@ -15,14 +19,21 @@ use crate::relay::Relay;
 use crate::store::{AdmissionRecord, Admitted, Effect, RelayStore};
 
 impl<S: RelayStore> Relay<S> {
-    /// `admit`: records the admission in `bytes` for its identity. Bytes
-    /// that are not an admission's canonical map are `malformed`. An
-    /// admission for another relay than `relay_id`, signed by no key the
-    /// relay configures, or that lapsed by the relay's clock is
+    /// `admit`: records the admission in `bytes` for its identity, of
+    /// either version (RFC 0015, "The admission"). Bytes that are not an
+    /// admission's canonical map are `malformed`, and so is a version 2
+    /// without the key 6 it requires (Carsten, 2026-12-07, NOC-865): a map
+    /// without key 6 that a configured key signed under version 2's
+    /// context. An admission for another relay than `relay_id`, signed by
+    /// no key the relay configures, or that lapsed by the relay's clock is
     /// `not_allowed` (pm, 2026-11-23, NOC-469).
     pub async fn admit(&self, relay_id: &[u8], bytes: &[u8]) -> Result<(), ErrorCode> {
         let admission = Admission::decode(bytes).map_err(|_| ErrorCode::Malformed)?;
         if admission.encode() != bytes {
+            return Err(ErrorCode::Malformed);
+        }
+        let keys = &self.config().admission_keys;
+        if keys.iter().any(|key| admission.signed_as_version_2(key)) {
             return Err(ErrorCode::Malformed);
         }
         if admission.relay_id != relay_id || lapsed(admission.until, self.now()) {
@@ -38,6 +49,7 @@ impl<S: RelayStore> Relay<S> {
             until: admission.until,
             spaces: admission.spaces,
             key: *key,
+            file_bytes: admission.file_bytes,
         };
         self.store().admit(admission.identity, admitted).await?;
         Ok(())
@@ -58,7 +70,7 @@ impl<S: RelayStore> Relay<S> {
     }
 
     /// The relay's clock, in milliseconds since the Unix epoch.
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         (self.config().clock)()
     }
 }

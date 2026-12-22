@@ -22,6 +22,8 @@ pub mod browser;
 mod clear;
 mod columns;
 mod derive;
+mod file_references;
+pub use file_references::ReferencedFile;
 mod fold;
 mod fold_field;
 mod fold_statements;
@@ -36,6 +38,7 @@ mod migrate;
 pub mod model;
 mod on_disk;
 mod origin;
+mod pairing_challenges;
 mod pending_links;
 mod pending_moves;
 mod person_key_records;
@@ -55,6 +58,7 @@ mod rich_text_lease;
 mod schema;
 mod shreds_held;
 mod stored_files;
+pub use pairing_challenges::{AnsweredPairing, PairingChallengeRecord};
 pub use stored_files::StoredFileRecord;
 mod state;
 mod stored_lock;
@@ -334,6 +338,8 @@ impl View {
             lift::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
             crate::open_marks::mark("view.lift");
         }
+        // What a core that does not know `file_references` folded.
+        file_references::catch_up(&tx, &serving)?;
         query::check(&tx, &serving.indexes)?;
         crate::open_marks::mark("view.check");
         let logs = log_table::load(&tx)?;

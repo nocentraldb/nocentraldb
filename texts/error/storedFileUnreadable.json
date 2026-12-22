@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileUnreadable",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "reading the file to add failed: {error}; nothing was kept",
+  "when": "space.files().add, when the app's reader fails while the file is sealed (RFC 0022, \"On a member\")."
+}

@@ -15,7 +15,10 @@
 //! [`token_urls_conformance_suite!`](crate::token_urls_conformance_suite).
 //! A backend that keeps the pairing mailbox of RFC 0019 implements
 //! [`PairingStore`](crate::store::pairing::PairingStore) and also calls
-//! [`pairing_conformance_suite!`](crate::pairing_conformance_suite).
+//! [`pairing_conformance_suite!`](crate::pairing_conformance_suite). A
+//! backend that keeps the spaces' file stores implements
+//! [`FileStore`](crate::store::file::FileStore) and also calls
+//! [`file_conformance_suite!`](crate::file_conformance_suite).
 //!
 //! Each test gets a fresh, empty backend. Tests that run appends at the same
 //! time open one handle per thread with [`Backend::connect`], the way two
@@ -31,12 +34,16 @@ use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 
 mod admission;
+mod challenge;
+pub mod files;
 mod guest;
 mod large;
 pub mod pairing;
 mod restore;
 mod statement;
 pub use admission::*;
+pub use challenge::*;
+pub use files::*;
 pub use guest::*;
 pub use large::*;
 pub use pairing::*;
@@ -119,6 +126,7 @@ macro_rules! conformance_suite {
             an_account_records_one_guest_space,
             the_highest_statement_number_is_kept_per_identity,
             an_admission_is_recorded_and_replaced_with_its_count_kept,
+            a_version_2_admission_sets_the_file_limit_and_a_version_1_keeps_it,
             an_admitted_space_holds_only_below_spaces,
             concurrent_admitted_spaces_do_not_exceed_spaces,
         );

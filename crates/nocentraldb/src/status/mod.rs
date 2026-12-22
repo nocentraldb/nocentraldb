@@ -123,6 +123,15 @@ pub struct SpaceStatus {
     /// space adds a second member: another device, another person or an
     /// agent. `false` once this member was removed.
     pub only_member: bool,
+    /// How many stored files a write set in the space that the relay has
+    /// not committed yet: they go up before the changes that name them,
+    /// and other members read them as `waiting` until then (RFC 0022,
+    /// "Pushing when a file waits"). `0` without a stored file to upload.
+    pub files_waiting: u64,
+    /// Whether the relay refused the space's last file upload for the
+    /// quota, `file_quota` (RFC 0015, "Stored file bytes"): the file waits,
+    /// and goes up once the relay accepts it.
+    pub file_quota: bool,
 }
 
 /// A provisional erasure of a space with one account (RFC 0009, "Sync and
@@ -268,6 +277,11 @@ fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
         missing_person_keys: 0,
         provisional_erasures: Vec::new(),
         only_member: false,
+        // A view that cannot be read reads as nothing waiting, as the
+        // refused changes above do.
+        files_waiting: crate::stored_file::waiting(inner, space)
+            .map_or(0, |files| files.len() as u64),
+        file_quota: inner.loads.quota.contains(&space),
     };
     let Some(state) = inner.spaces.get(&space) else {
         return status;

@@ -22,13 +22,24 @@
 //!   account key statement number seen for it as `statement` (RFC 0015,
 //!   "The account's identity"). An item under the identity and the byte
 //!   `a` holds its admission as `until`, `spaces`, `admission_key` and
-//!   `created` (RFC 0015, "How the relay takes it").
+//!   `created` (RFC 0015, "How the relay takes it"), and, from an
+//!   admission of version 2, `file_bytes`. A space's item counts its stored
+//!   bytes as `file_bytes`, and an item under the identity and the byte `f`
+//!   ([`usage_key`]) counts the stored bytes of the spaces the identity
+//!   created, as `file_bytes` (RFC 0015, "Stored file bytes").
 //! - `members`: PK `space`, SK `member`; `current`, `state`, and a global
 //!   secondary index `by_member` on `member`, sorted by `space`.
 //! - `person_keys`: PK `space`, SK `id`; `generation`, `writer`, `wrapped`,
 //!   `signature`.
 //! - `uploads`: PK `id`; `space`, `member`, `size`, `expires_at`. Its
-//!   frame goes straight into S3 under [`upload_key`].
+//!   frame goes straight into S3 under [`upload_key`]. An upload of a
+//!   stored file is an item under [`file_upload_key`], with `space`,
+//!   `member`, `size`, `hashes` (each part's SHA-256 hash, in order, one
+//!   byte string), `began_at`, the S3 multipart upload's `upload_id`, and
+//!   `ttl`, 7 days after it began.
+//! - `files`: PK `space`, SK `id`; `size`, `uploader`, `committed_at`: a
+//!   committed stored file, whose object is in S3 under [`file_key`]
+//!   (RFC 0007, "Stored files").
 //! - `pairing`: PK `identity`, SK `item`, with the TTL attribute `ttl`: an
 //!   account's pairing mailbox (RFC 0019, "In the backend"), laid out in
 //!   `src/pairing.rs`.
@@ -57,10 +68,11 @@ use std::sync::atomic::AtomicBool;
 
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 use ncdb_relay::store::pairing::{
-    Close, Lapsed, NewPairing, Opened, Pairing, PairingStore, RequestId, StoredRecord,
+    Challenge, Challenged, Close, Lapsed, NewPairing, Opened, Pairing, PairingStore, RequestId,
+    StoredRecord,
 };
 use ncdb_relay::store::{
-    AdmissionRecord, Admitted, AppendOutcome, Effect, Entry, Epoch, MemberRecord, NewEntry,
+    AdmissionRecord, Admitted, AppendOutcome, Effect, Entry, Epoch, FileId, MemberRecord, NewEntry,
     PersonKeyId, PersonKeyPut, PersonKeyRecord, Position, PutOutcome, RelayStore, StoreError,
     Upload, UploadId,
 };
@@ -72,6 +84,7 @@ pub use sweep::{PASS_EVERY, SweepBudget, SweepOutcome, SweepRun};
 mod admission;
 mod append;
 mod controls;
+mod files;
 mod item;
 mod keys;
 mod pairing;
@@ -113,6 +126,29 @@ pub fn upload_key(id: UploadId) -> String {
     format!("uploads/{}", item::hex(&id.0))
 }
 
+/// The S3 key of a committed stored file: `files/<space id>/<file id>`, in
+/// lowercase hex (RFC 0007, "How stored files go to S3").
+pub fn file_key(space: SpaceId, id: FileId) -> String {
+    format!("files/{}/{}", item::hex(&space.0), item::hex(&id.0))
+}
+
+/// The key of a file upload's item in `uploads`: the space id and the file
+/// id, 48 bytes, which no 16-byte upload id of a large change can be.
+pub fn file_upload_key(space: SpaceId, id: FileId) -> Vec<u8> {
+    let mut key = space.0.to_vec();
+    key.extend(id.0);
+    key
+}
+
+/// The key of an identity's item of stored bytes in `spaces`: its 32 bytes
+/// and the byte `f`, 33 bytes, which no space id, guest item, reserved
+/// item, statement item (`s`) or admission item (`a`) can be.
+pub fn usage_key(identity: [u8; 32]) -> Vec<u8> {
+    let mut key = identity.to_vec();
+    key.push(b'f');
+    key
+}
+
 /// The names of the backend's tables and bucket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Names {
@@ -130,14 +166,16 @@ pub struct Names {
     pub uploads: String,
     /// The accounts' pairing mailboxes.
     pub pairing: String,
-    /// The bucket of frames above 8 KiB and of uploads.
+    /// The committed files of the spaces' file stores.
+    pub files: String,
+    /// The bucket of frames above 8 KiB, of uploads and of stored files.
     pub bucket: String,
 }
 
 impl Names {
     /// The tables `<prefix>log`, `<prefix>changes`, `<prefix>spaces`,
-    /// `<prefix>members`, `<prefix>person-keys`, `<prefix>uploads` and
-    /// `<prefix>pairing`, and
+    /// `<prefix>members`, `<prefix>person-keys`, `<prefix>uploads`,
+    /// `<prefix>pairing` and `<prefix>files`, and
     /// the bucket `<prefix>frames`. There is no tokens table: the backend
     /// serves no URLs of its own (NOC-295, NOC-303).
     pub fn with_prefix(prefix: &str) -> Names {
@@ -150,6 +188,7 @@ impl Names {
             person_keys: name("person-keys"),
             uploads: name("uploads"),
             pairing: name("pairing"),
+            files: name("files"),
             bucket: name("frames"),
         }
     }
@@ -535,16 +574,29 @@ impl PairingStore for AwsStore {
         self.run(move |aws| async move { pairing::open_requests(&aws, identity, now).await })
     }
 
+    fn challenge_request(
+        &self,
+        id: RequestId,
+        identity: [u8; 32],
+        challenge: Challenge,
+        now: u64,
+    ) -> impl Future<Output = Result<Challenged, StoreError>> + Send {
+        self.run(move |aws| async move {
+            pairing::challenge_request(&aws, id, identity, challenge, now).await
+        })
+    }
+
     fn close_request(
         &self,
         id: RequestId,
         identity: [u8; 32],
+        by: MemberId,
         close: Close,
         now: u64,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send {
-        self.run(
-            move |aws| async move { pairing::close_request(&aws, id, identity, close, now).await },
-        )
+        self.run(move |aws| async move {
+            pairing::close_request(&aws, id, identity, by, close, now).await
+        })
     }
 
     fn answer_wait(

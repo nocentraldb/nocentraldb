@@ -72,9 +72,9 @@ pub(crate) const NOT_AN_INLINE_FILE: &str =
 
 /// `bridgePairingAnswers` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: account.acceptPairing (request.accept) given answers that
-/// are not two words at two different positions from 1 to 32.
+/// are not two words.
 pub(crate) const PAIRING_ANSWERS: &str =
-    "accepting a pairing request takes two of its fingerprint words, at two different positions from 1 to 32";
+    "accepting a pairing request takes the two words the new device shows, in their order";
 
 /// `bridgeNoSuchBinding` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a richText.write, richText.pull or richText.close of a

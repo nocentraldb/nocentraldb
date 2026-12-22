@@ -6,7 +6,7 @@ Which keys NoCentralDB uses, who holds them, and which audited primitives use th
 
 **Status.** Decided, 2026-11-10.
 
-**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication. Not built: the keystores of iOS and Android; the space-key backup's derivation and hybrid seal; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves. The file key and the sealed file of a stored file ([The file key](#the-file-key)) are not built yet.
+**At 0.1.** Partly built. Built: the member key and its key record, in the keystores of macOS, Windows and Linux, in a key file and in the browser's IndexedDB; key envelopes, the key chain and rotation; person keys, shreds and the account sign-off; accounts, the recovery key and pairing; invitations; the relay's authentication; in the core, the file key and the sealed file of a stored file ([The file key](#the-file-key)), sealed and checked chunk by chunk, which the SDKs do not use yet. Not built: the keystores of iOS and Android; the space-key backup's derivation and hybrid seal; local ad-hoc spaces and personal fields in ad-hoc copies; `db.workOrders.erase`, since the Rust SDK erases with `Db::erase` until work orders exist; the notices for moving data between spaces and for invitations; and the hybrid post-quantum suite, which this RFC only reserves.
 
 **How to give feedback.** Reply in this RFC's discussion, [RFC 0003: Keys and cryptography](https://github.com/nocentraldb/nocentraldb/discussions/126), one topic per reply, or open a pull request against this file to change its text. [Giving feedback](README.md#giving-feedback) says how, and what happens to your point.
 
@@ -616,7 +616,7 @@ file id      = SHA-256("nocentraldb/file-id" || SHA-256(part 0) || SHA-256(part 
 - **The file id** is a hash of the 8 MiB parts' hashes, so the relay can check it from the checksums its object store keeps for each part, without reading the bytes ([RFC 0007, "Stored files"](0007-relay.md#stored-files)). Its input starts with the context string `"nocentraldb/file-id"`, the first part's with the header.
 - **The suite** in the header is RFC 0002's suite id, so a later suite can change the primitives without a new format version.
 
-A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member whose change carried the reference.
+A member opens a chunk only after its tag verifies, and reports a stored file whose id, chunks or tags fail as `damaged`, naming the member who wrote the file into the space: of the references to it, live ones first, the one that arrived first on this device, also when no field refers to it any more (pm, 2026-12-21, NOC-853).
 
 ### Key-chain subkey
 

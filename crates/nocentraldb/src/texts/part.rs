@@ -240,6 +240,12 @@ pub(crate) const ERASURE_REQUEST_PREFIX: &str =
 pub(crate) const ERASURE_TEXT_TOO_SHORT: &str =
     "it is too short";
 
+/// `storedFilesUnlockable`: What failed, in ioFailed: the lock beside the
+/// database file that tells processes the database's stored files are in use
+/// could not be taken.
+pub(crate) const STORED_FILES_UNLOCKABLE: &str =
+    "the lock of the database's stored files cannot be taken";
+
 /// `kindList`: What the read asked for, in fieldDoesNotHold: the elements of a
 /// set or of many links.
 pub(crate) const KIND_LIST: &str =
@@ -292,6 +298,11 @@ pub(crate) const KIND_REFERENCE: &str =
 /// be read.
 pub(crate) const INDEXED_DB_UNREADABLE: &str =
     "IndexedDB cannot be read";
+
+/// `kindStoredFile`: What the read asked for, in fieldDoesNotHold: a stored
+/// file (File).
+pub(crate) const KIND_STORED_FILE: &str =
+    "a stored file";
 
 /// `erasureTextBase64`: Why a text is not an erasure request or a set of
 /// sign-offs: what follows its prefix is not unpadded base64url.

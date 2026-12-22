@@ -42,6 +42,22 @@ pub struct OpenOptions {
     /// Tauri app, through the bridge: its reconnects wait at most 5 s
     /// (Carsten, 2026-12-02, NOC-757).
     pub(crate) page: bool,
+    /// Which stored files the database keeps (RFC 0022, "On a member").
+    pub(crate) files: FilePolicy,
+}
+
+/// Which stored files a database keeps (RFC 0022, "On a member";
+/// NOC-1013), from [`OpenOptions::files`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilePolicy {
+    /// Only the files this device wrote and those
+    /// [`keep`](crate::SpaceFiles::keep) asked for.
+    #[default]
+    OnDemand,
+    /// Every stored file its spaces refer to, for a device that should
+    /// hold a full copy, such as an agent on a server.
+    All,
 }
 
 impl OpenOptions {
@@ -68,14 +84,26 @@ impl OpenOptions {
             #[cfg(target_arch = "wasm32")]
             browser: None,
             admission: None,
+            files: FilePolicy::OnDemand,
         }
+    }
+
+    /// Which stored files the database keeps: by default only those this
+    /// device wrote and those [`keep`](crate::SpaceFiles::keep) asked for;
+    /// with [`FilePolicy::All`], every stored file its spaces refer to,
+    /// loaded beside the sync as the references arrive (RFC 0022, "On a
+    /// member").
+    pub fn files(mut self, policy: FilePolicy) -> OpenOptions {
+        self.files = policy;
+        self
     }
 
     /// The app's function that fetches an admission from its backend
     /// (RFC 0015, "In the SDK"): it gets the account's identity, the
     /// recovery key in hexadecimal that
     /// [`Account::identity`](crate::Account::identity) gives, and answers
-    /// the admission's text, `ncdb-admit-1:...`, which the backend signed
+    /// the admission's text, `ncdb-admit-1:...` or `ncdb-admit-2:...`,
+    /// which the backend signed
     /// after it authenticated its user. When the relay refuses a new space
     /// with `not_allowed`, the SDK calls it, presents the answer to the
     /// relay, and pushes the space again, once. When that fails, the space

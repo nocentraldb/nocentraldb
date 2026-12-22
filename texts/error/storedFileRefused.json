@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileRefused",
+  "kind": "error",
+  "code": "unavailable | notMember",
+  "text": "the relay did not serve the stored file: {code}",
+  "when": "space.files().keep or space.files().save, when the relay answers the file's fetch with a code: unavailable for most, notMember when this member left the space (RFC 0007, \"Stored files\")."
+}

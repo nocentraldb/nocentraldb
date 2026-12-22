@@ -1,9 +1,12 @@
-//! The SQLite backend passes the one backend test suite of RFC 0007.
+//! The SQLite backend passes the one backend test suite of RFC 0007, with
+//! the rules of large changes, the pairing mailbox and the file stores.
 
 use std::path::PathBuf;
 
-use ncdb_relay::conformance::Backend;
+use ncdb_core::ids::SpaceId;
+use ncdb_relay::conformance::{Backend, FileBackend, put_through_token};
 use ncdb_relay::sqlite::SqliteStore;
+use ncdb_relay::store::FileId;
 
 /// A relay database in its own temporary directory, removed on drop.
 struct Sqlite {
@@ -15,6 +18,12 @@ impl Backend for Sqlite {
 
     fn connect(&self) -> SqliteStore {
         SqliteStore::open(&self.dir.join("relay.sqlite")).expect("the database opens")
+    }
+}
+
+impl FileBackend for Sqlite {
+    fn put_part(&self, store: &SqliteStore, space: SpaceId, id: FileId, n: u64, bytes: Vec<u8>) {
+        put_through_token(store, space, id, n, bytes);
     }
 }
 
@@ -36,3 +45,4 @@ fn fresh() -> Sqlite {
 ncdb_relay::conformance_suite!(fresh);
 ncdb_relay::token_urls_conformance_suite!(fresh);
 ncdb_relay::pairing_conformance_suite!(fresh);
+ncdb_relay::file_conformance_suite!(fresh);

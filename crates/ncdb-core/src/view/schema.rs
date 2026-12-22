@@ -98,14 +98,38 @@ CREATE TABLE IF NOT EXISTS person_key_records (
     waiting INTEGER NOT NULL,
     PRIMARY KEY (space_id, person_key_id, generation, writer)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS pairing_challenges (
+    request_id BLOB PRIMARY KEY,
+    sealed BLOB NOT NULL,
+    invitation BLOB NOT NULL,
+    posted_at INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    first INTEGER NOT NULL,
+    second INTEGER NOT NULL,
+    wrong_answers INTEGER NOT NULL DEFAULT 0,
+    answered_at INTEGER
+) STRICT;
 CREATE TABLE IF NOT EXISTS stored_files (
     space_id BLOB NOT NULL,
     file_id BLOB NOT NULL,
     sealed_size INTEGER NOT NULL,
     committed INTEGER NOT NULL DEFAULT 0,
     last_opened INTEGER,
+    unset INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (space_id, file_id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS file_references (
+    space_id BLOB NOT NULL,
+    collection TEXT NOT NULL,
+    object_id BLOB NOT NULL,
+    field TEXT NOT NULL,
+    file_id BLOB NOT NULL,
+    author BLOB NOT NULL,
+    folded INTEGER NOT NULL,
+    live INTEGER NOT NULL,
+    PRIMARY KEY (space_id, collection, object_id, field, file_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS file_references_file ON file_references (space_id, file_id, live, folded);
 CREATE TABLE IF NOT EXISTS objects (
     space_id BLOB NOT NULL,
     object_id BLOB NOT NULL,
@@ -125,6 +149,24 @@ fn add_written_at(conn: &Connection) -> Result<(), Error> {
     )?;
     if !has {
         conn.execute_batch("ALTER TABLE log ADD COLUMN written_at INTEGER;")?;
+    }
+    Ok(())
+}
+
+/// Adds `unset` to the `stored_files` of a database from before it
+/// (NOC-853): additive, so its rows read 0, every file it holds came from
+/// the relay or a write set it, and a core that does not know the column
+/// ignores it.
+fn add_unset(conn: &Connection) -> Result<(), Error> {
+    let has: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('stored_files') WHERE name = 'unset')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has {
+        conn.execute_batch(
+            "ALTER TABLE stored_files ADD COLUMN unset INTEGER NOT NULL DEFAULT 0;",
+        )?;
     }
     Ok(())
 }
@@ -266,6 +308,7 @@ pub(super) fn open(
 ) -> Result<Fit, Error> {
     conn.execute_batch(FIXED)?;
     add_written_at(conn)?;
+    add_unset(conn)?;
     let hash = hex(&model.hash());
     match meta(conn, "format")? {
         None => {

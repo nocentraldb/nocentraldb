@@ -166,7 +166,7 @@ pub(crate) fn create_space_with(
     // Both are stored or neither is; the state is the space's only once
     // they are (NOC-813).
     let mut state = SpaceState::new(space, member);
-    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own])?;
+    crate::split::fold_all(&mut inner.view, &mut state.checks, vec![genesis, own], &[])?;
     inner.spaces.insert(space, state);
     crate::sync::wake(inner);
     Ok(space)
@@ -330,6 +330,8 @@ pub(crate) fn write_change(
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
 ) -> Result<Written, Error> {
+    // Under `FilePolicy::All`, the files the write refers to are looked at.
+    inner.loads.look.spaces.insert(space);
     // An agent's anchored edits become rich-text updates under its leases
     // once the member may write, and a write that fails after that gives
     // the leases up, as the cache holds their edits as written.
@@ -377,13 +379,39 @@ pub(crate) fn write_change(
     write_made(inner, space, tx, writer, allowed)
 }
 
-/// [`write_change`] once its values are made.
+/// [`write_change`] once its values are made. A write that goes through
+/// keeps the stored files it sets past the database's close.
 fn write_made(
     inner: &mut Inner,
     space: CoreSpaceId,
     tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+) -> Result<Written, Error> {
+    let files = tx.stored_files();
+    // A file another space's store holds would leave a reference without
+    // its file: the app moves the object or adds the file again (pm,
+    // 2026-12-20, NOC-853).
+    let here = crate::stored_file::Holder::of(inner, space);
+    if files.iter().any(|(_, held)| *held != here) {
+        return Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::STORED_FILE_OF_ANOTHER_SPACE,
+        ));
+    }
+    let files: Vec<_> = files.into_iter().map(|(id, _)| id).collect();
+    write_values(inner, space, tx, writer, allowed, &files)
+}
+
+/// [`write_made`] once its stored files are checked: `files`, which the
+/// fold of its parts marks as set.
+fn write_values(
+    inner: &mut Inner,
+    space: CoreSpaceId,
+    tx: Transaction<'_>,
+    writer: WriterModel,
+    allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+    files: &[ncdb_core::sealed_file::FileId],
 ) -> Result<Written, Error> {
     let member = inner.member.key();
     let no_keys = std::collections::BTreeMap::new();
@@ -474,7 +502,12 @@ fn write_made(
     })?;
     // What other folds of the space touched before is not this write's.
     view.take_touched(space);
-    let id = ChangeId(crate::split::fold_all(view, &mut state.checks, changes)?);
+    let id = ChangeId(crate::split::fold_all(
+        view,
+        &mut state.checks,
+        changes,
+        files,
+    )?);
     let objects = view.take_touched(space);
     crate::personal::refresh(view, space, state).map_err(storage)?;
     touched(

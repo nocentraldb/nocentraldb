@@ -216,7 +216,17 @@ fn rows(
             }
             let values = fields
                 .iter()
-                .map(|(field, kind)| (field.clone(), crate::object::value(kind, &row, field)))
+                .map(|(field, kind)| {
+                    (
+                        field.clone(),
+                        crate::object::value(
+                            kind,
+                            &row,
+                            field,
+                            crate::stored_file::Holder::of(inner, space),
+                        ),
+                    )
+                })
                 .collect();
             rows.push((object, values));
         }

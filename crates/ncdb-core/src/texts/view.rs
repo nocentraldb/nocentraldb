@@ -160,6 +160,12 @@ pub(crate) fn view_invalid_equality(index: impl std::fmt::Display) -> String {
 pub(crate) const UNREADABLE_PERSON_KEY_RECORD: &str =
     "person-key record";
 
+/// `unreadablePairingChallenge`: In core.viewCorrupt, as `what`, when the
+/// database holds a challenged pairing request's time, position or count of
+/// wrong answers out of range, or a request id of another length.
+pub(crate) const UNREADABLE_PAIRING_CHALLENGE: &str =
+    "pairing challenge record";
+
 /// `unreadableRelayEpoch`: In core.viewCorrupt, as `what`, when the database
 /// holds a relay epoch it cannot read.
 pub(crate) const UNREADABLE_RELAY_EPOCH: &str =

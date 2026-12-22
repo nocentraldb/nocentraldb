@@ -19,7 +19,10 @@
 //!   `https://<api id>.execute-api.<region>.amazonaws.com/<stage>`;
 //! - `NCDB_KEEP_CONNECTIONS_DAYS`: how many days the relay keeps a
 //!   connection's records after it ends, a whole number, at least 1 (RFC
-//!   0007, "What the relay sees"; NOC-532); missing, it keeps none.
+//!   0007, "What the relay sees"; NOC-532); missing, it keeps none;
+//! - `NCDB_FILE_BYTES`: the operator's limit of stored file bytes per
+//!   identity whose admission names none, in bytes (RFC 0015, "Stored file
+//!   bytes"); missing, there is none.
 //!
 //! A missing or malformed variable is refused by its name; its value never
 //! appears in the error.
@@ -27,6 +30,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use ncdb_relay::Config;
 use ncdb_relay_aws::Names;
 
 /// The function's settings.
@@ -47,6 +51,9 @@ pub struct Settings {
     /// How many days the relay keeps a connection's records after it ends;
     /// `None` keeps none.
     pub keep_connections_days: Option<u32>,
+    /// The operator's limit of stored file bytes per identity whose
+    /// admission names none; `None` sets none.
+    pub file_bytes: Option<u64>,
 }
 
 /// A variable that is missing or malformed.
@@ -122,6 +129,15 @@ impl Settings {
                     .ok_or(Refused("NCDB_KEEP_CONNECTIONS_DAYS"))?,
             ),
         };
+        let file_bytes = match var("NCDB_FILE_BYTES") {
+            None => None,
+            Some(bytes) => Some(
+                bytes
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|_| Refused("NCDB_FILE_BYTES"))?,
+            ),
+        };
         Ok(Settings {
             relay_id,
             allowed_accounts,
@@ -130,7 +146,21 @@ impl Settings {
             connections,
             connections_url,
             keep_connections_days,
+            file_bytes,
         })
+    }
+}
+
+impl Settings {
+    /// The relay core's configuration that these settings give: the
+    /// allowed accounts, the admission keys, the largest frame and the
+    /// operator's file limit.
+    pub fn config(&self) -> Config {
+        let mut config = Config::new(self.allowed_accounts.clone());
+        config.admission_keys = self.admission_keys.clone();
+        config.max_frame = ncdb_relay::MAX_FRAME;
+        config.file_bytes = self.file_bytes;
+        config
     }
 }
 
@@ -205,6 +235,24 @@ mod tests {
         let refused = Settings::from_vars(vars(&pairs)).unwrap_err();
         assert_eq!(refused, Refused("NCDB_ADMISSION_KEYS"));
         assert!(!refused.to_string().contains("not-a-key"));
+    }
+
+    /// RFC 0015, "Stored file bytes": the operator's limit for an identity
+    /// whose admission names none, in bytes; missing, there is none.
+    #[test]
+    fn the_operators_file_limit_reads_back_and_by_default_is_none() {
+        let settings = Settings::from_vars(vars(&FULL)).unwrap();
+        assert_eq!(settings.file_bytes, None);
+        let mut pairs = FULL.to_vec();
+        pairs.push(("NCDB_FILE_BYTES", "10737418240"));
+        let settings = Settings::from_vars(vars(&pairs)).unwrap();
+        assert_eq!(settings.file_bytes, Some(10 << 30));
+        for bad in ["-1", "1.5", "ten", ""] {
+            let mut pairs = FULL.to_vec();
+            pairs.push(("NCDB_FILE_BYTES", bad));
+            let refused = Settings::from_vars(vars(&pairs)).unwrap_err();
+            assert_eq!(refused, Refused("NCDB_FILE_BYTES"));
+        }
     }
 
     #[test]

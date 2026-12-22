@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFilesUnavailable",
+  "kind": "error",
+  "code": "storageUnavailable",
+  "text": "this database keeps no stored files yet",
+  "when": "A call of space.files() or db.files() on a database that has no store for stored files: a browser database, until the browser's store is built (RFC 0022, \"On a member\"; NOC-853)."
+}

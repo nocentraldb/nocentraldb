@@ -5,8 +5,14 @@
 //! credentials in the environment.
 
 use aws_config::SdkConfig;
-use ncdb_relay::conformance::Backend;
-use ncdb_relay_aws::{AwsStore, Names, schema};
+use aws_sdk_s3::primitives::ByteStream;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use ncdb_core::ids::SpaceId;
+use ncdb_relay::conformance::{Backend, FileBackend, block_on};
+use ncdb_relay::store::FileId;
+use ncdb_relay_aws::{AwsStore, Names, file_key, schema};
+use sha2::{Digest, Sha256};
 use tokio::runtime::Runtime;
 
 #[allow(dead_code)]
@@ -43,6 +49,30 @@ impl Backend for Aws {
             self.names.clone(),
             self.runtime.handle().clone(),
         )
+    }
+}
+
+/// A part goes into the upload's S3 multipart upload under its SHA-256
+/// checksum, as a member's presigned URL puts it.
+impl FileBackend for Aws {
+    fn put_part(&self, store: &AwsStore, space: SpaceId, id: FileId, n: u64, bytes: Vec<u8>) {
+        let upload_id = block_on(store.file_upload_id(space, id))
+            .expect("the store answers")
+            .expect("an upload is recorded");
+        let checksum = STANDARD.encode(Sha256::digest(&bytes));
+        let put = self
+            .s3()
+            .upload_part()
+            .bucket(&self.names.bucket)
+            .key(file_key(space, id))
+            .upload_id(upload_id)
+            .part_number(i32::try_from(n + 1).expect("a part number"))
+            .content_length(bytes.len() as i64)
+            .checksum_sha256(checksum)
+            .body(ByteStream::from(bytes));
+        self.runtime
+            .block_on(put.send())
+            .expect("S3 takes the part");
     }
 }
 

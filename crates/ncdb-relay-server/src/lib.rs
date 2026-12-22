@@ -40,6 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ncdb_relay::store::TokenUrls;
+use ncdb_relay::store::file::FileTokenUrls;
 use ncdb_relay::store::pairing::PairingStore;
 use ncdb_relay::{Config, Relay};
 use tokio::net::{TcpListener, ToSocketAddrs, lookup_host};
@@ -121,7 +122,7 @@ pub struct Server<S> {
     sweep_every: Duration,
 }
 
-impl<S: TokenUrls + PairingStore + 'static> Server<S> {
+impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Server<S> {
     /// A server on `addr` over the relay core `relay`, whose deployment has
     /// the stable id `relay_id`.
     ///

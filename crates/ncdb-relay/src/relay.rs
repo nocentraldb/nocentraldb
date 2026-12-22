@@ -58,6 +58,10 @@ pub struct Config {
     pub admission_keys: BTreeSet<[u8; 32]>,
     /// The largest frame the relay accepts.
     pub max_frame: usize,
+    /// The operator's limit of stored file bytes per identity, for an
+    /// identity whose admission names none (RFC 0015, "Stored file bytes";
+    /// `NCDB_FILE_BYTES`). None: no limit.
+    pub file_bytes: Option<u64>,
     /// The relay's clock, in milliseconds since the Unix epoch.
     pub clock: fn() -> u64,
 }
@@ -69,6 +73,7 @@ impl Config {
             allowed_accounts,
             admission_keys: BTreeSet::new(),
             max_frame: MAX_FRAME,
+            file_bytes: None,
             clock: now,
         }
     }
@@ -78,7 +83,7 @@ impl Config {
 /// account's identity"): the recovery key its account key statement names,
 /// which survives a recovery and a lost device; the account key for an
 /// account without a statement.
-fn identity(certificate: &Certificate) -> [u8; 32] {
+pub(crate) fn identity(certificate: &Certificate) -> [u8; 32] {
     certificate
         .statement
         .as_ref()
@@ -598,7 +603,7 @@ impl<S: RelayStore> Relay<S> {
 /// The control body of a change: malformed when it is not one, not
 /// understood (an entry type or key this relay does not know) when it
 /// cannot check it.
-fn control_body(change: &Change) -> Result<ControlBody, ErrorCode> {
+pub(crate) fn control_body(change: &Change) -> Result<ControlBody, ErrorCode> {
     if change.header().kind != Kind::CONTROL {
         return Err(ErrorCode::UnknownSpace);
     }

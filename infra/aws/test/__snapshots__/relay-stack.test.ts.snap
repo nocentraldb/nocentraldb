@@ -328,6 +328,46 @@ exports[`the template matches its committed snapshot 1`] = `
       "UpdateReplacePolicy": "Retain",
       "DeletionPolicy": "Retain"
     },
+    "Tablefiles501C2015": {
+      "Type": "AWS::DynamoDB::GlobalTable",
+      "Properties": {
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "space",
+            "AttributeType": "B"
+          },
+          {
+            "AttributeName": "id",
+            "AttributeType": "B"
+          }
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "space",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "id",
+            "KeyType": "RANGE"
+          }
+        ],
+        "Replicas": [
+          {
+            "PointInTimeRecoverySpecification": {
+              "PointInTimeRecoveryEnabled": true,
+              "RecoveryPeriodInDays": 35
+            },
+            "Region": {
+              "Ref": "AWS::Region"
+            }
+          }
+        ],
+        "TableName": "ncdb-prod-files"
+      },
+      "UpdateReplacePolicy": "Retain",
+      "DeletionPolicy": "Retain"
+    },
     "TableconnectionsB7057ED1": {
       "Type": "AWS::DynamoDB::GlobalTable",
       "Properties": {
@@ -473,6 +513,13 @@ exports[`the template matches its committed snapshot 1`] = `
             {
               "ExpirationInDays": 1,
               "Prefix": "uploads/",
+              "Status": "Enabled"
+            },
+            {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7
+              },
+              "Prefix": "files/",
               "Status": "Enabled"
             }
           ]
@@ -828,6 +875,12 @@ exports[`the template matches its committed snapshot 1`] = `
                 {
                   "Fn::GetAtt": [
                     "TableconnectionsB7057ED1",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::GetAtt": [
+                    "Tablefiles501C2015",
                     "Arn"
                   ]
                 },
