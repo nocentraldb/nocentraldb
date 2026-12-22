@@ -3,7 +3,7 @@
 //! after `welcome` read the member's spaces and before the connection is
 //! stored as the member's, where that push looks for the member's
 //! connections to send `added`. The member still learns of the space on
-//! that connection.
+//! that connection, in `welcome`.
 
 #[path = "../../ncdb-relay-server/tests/support/mod.rs"]
 mod support;
@@ -230,11 +230,12 @@ async fn a_member_added_while_its_connection_opens_learns_of_the_space() {
     let posts = handler.api().to(id);
     let welcome = &posts[1];
     assert_eq!(kind(welcome), "welcome", "{welcome:?}");
+    // This covers an add that lands before the connection is stored as the
+    // member's: the read after the store holds it. It does not cover an add
+    // after the store, whose push sends `added`, nor that `added` reaching
+    // the member before `welcome`.
     let listed = array(field(welcome, 5))
         .iter()
         .any(|listed| bytes(listed) == target.0);
-    let added = posts[2..]
-        .iter()
-        .any(|post| kind(post) == "added" && bytes(field(post, 3)) == target.0);
-    assert!(listed || added, "the member learns of the space: {posts:?}");
+    assert!(listed, "`welcome` names the space: {posts:?}");
 }

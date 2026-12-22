@@ -1,8 +1,8 @@
 //! A member added to a space while its connection opens (NOC-1022): the
 //! relay read the member's spaces for `welcome` before the add, and the
 //! connection was not yet listed for `added` when the add's push looked
-//! for it. The member still learns of the space on that connection, in
-//! `welcome` or through `added`.
+//! for it. The member still learns of the space on that connection,
+//! through `added`.
 
 use std::time::Duration;
 
@@ -37,10 +37,9 @@ async fn a_member_added_while_its_connection_opens_learns_of_the_space() {
     assert_eq!(results, [accepted(2)]);
     hold.release();
 
-    let (mut member, welcome) = joining.await.expect("the member connects");
-    if welcome.spaces.contains(&space.space.0.to_vec()) {
-        return;
-    }
+    // `welcome` comes from the read before the add, so the space comes as
+    // `added`.
+    let (mut member, _) = joining.await.expect("the member connects");
     let next = tokio::time::timeout(Duration::from_secs(2), member.recv())
         .await
         .expect("the member learns of the space");

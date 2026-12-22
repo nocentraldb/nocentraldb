@@ -338,9 +338,12 @@ where
     }
 
     /// The connection acts as `member` from now on. It is stored as the
-    /// member's before the member's spaces are read: a push that adds the
-    /// member after the read finds the connection and sends `added`, and
-    /// one that added it before is in the read (RFC 0007, "Subscribe").
+    /// member's before the member's spaces are read, so a push that adds
+    /// the member is in the read or finds the connection to send `added`
+    /// (RFC 0007, "Subscribe"). That `added` can reach the member before
+    /// `welcome`, when the push posts it between the store and the post of
+    /// `welcome`; the SDK then connects again and gets the space in the
+    /// next `welcome`.
     async fn welcome(&self, call: &mut Call<'_>, connection: Connection, member: MemberId) {
         call.line.member = Some(member);
         let stage = Stage::Member(member);
