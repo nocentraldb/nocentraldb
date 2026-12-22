@@ -398,7 +398,8 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
                 let page =
                     blocking(async move { relay.person_keys_page(member, space, after).await })
                         .await;
-                let answer = page.map(|page| wire::person_keys(req, space, &page.records, page.next));
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(req, answer).await
             }
             Request::PutPersonKeys {
