@@ -49,8 +49,15 @@ use tokio::sync::Semaphore;
 use connection::Shared;
 use hub::Hub;
 
+// The crate's own tests use the server's test client, which names the
+// crate.
+#[cfg(test)]
+extern crate self as ncdb_relay_server;
+
 mod accept;
 mod connection;
+#[cfg(test)]
+mod hold;
 mod http;
 mod hub;
 pub mod local;
@@ -58,6 +65,8 @@ mod page;
 mod pairing;
 mod prefixed;
 mod subscription;
+#[cfg(test)]
+mod welcome_tests;
 
 pub use ncdb_relay::wire;
 pub use ncdb_relay::wire::{MAX_INLINE, MAX_MESSAGE, MAX_PUSH, VERSIONS};

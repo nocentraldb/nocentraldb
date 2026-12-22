@@ -442,6 +442,8 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
         let Ok((epoch, spaces)) = read else {
             return self.refuse(None, ErrorCode::Unavailable).await;
         };
+        #[cfg(test)]
+        crate::hold::at_read(member).await;
         let spaces: Vec<[u8; 16]> = spaces.iter().map(|s| s.0).collect();
         self.handshake = None;
         self.send(wire::welcome(&member.0, &epoch.0, &spaces)).await;
