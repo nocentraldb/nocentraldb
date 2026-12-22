@@ -3861,7 +3861,7 @@ exports[`the template matches its committed snapshot 1`] = `
       "Properties": {
         "Budget": {
           "BudgetLimit": {
-            "Amount": 20,
+            "Amount": 30,
             "Unit": "USD"
           },
           "BudgetName": "ncdb-prod-relay",
