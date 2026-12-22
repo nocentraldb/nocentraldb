@@ -413,6 +413,18 @@ impl<S: Storage> FileStore<S> {
         Ok(())
     }
 
+    /// Copies the stored file `id` of `from` into the store of `to`.
+    pub fn copy(
+        &mut self,
+        view: &mut View,
+        from: SpaceId,
+        to: SpaceId,
+        id: FileId,
+    ) -> Result<(), StoreError> {
+        let _ = (view, from, to, id);
+        Err(StoreError::NotLocal)
+    }
+
     /// The SHA-256 of each part of 8 MiB of the sealed file, in order, as
     /// the relay's presigned URLs fix them (RFC 0022, "At the relay").
     pub fn part_hashes(&self, space: SpaceId, id: FileId) -> Result<Vec<[u8; 32]>, StoreError> {

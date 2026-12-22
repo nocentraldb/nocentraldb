@@ -425,3 +425,44 @@ fn a_part_another_process_wrote_to_as_well_is_never_named_the_file() {
     assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Absent);
     assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
 }
+
+#[test]
+fn a_copy_into_another_space_is_whole_there_committed_and_leaves_the_first() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let to = SpaceId([0x52; 16]);
+    let file = file(2 * CHUNK + 7);
+    let (id, _) = add(&mut store, &mut view, &file, CHUNK).unwrap();
+
+    store.copy(&mut view, SPACE, to, id).unwrap();
+    assert_eq!(store.local(to, id).unwrap(), Local::Here);
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+    let record = view.stored_file(to, id).unwrap().unwrap();
+    assert!(record.committed, "the relay holds the copy");
+    assert_eq!(
+        store.storage().get(&layout::file(to, id)),
+        store.storage().get(&layout::file(SPACE, id))
+    );
+    assert!(
+        store
+            .storage()
+            .names()
+            .iter()
+            .all(|name| !layout::is_adding(name))
+    );
+    // A second copy changes nothing.
+    store.copy(&mut view, SPACE, to, id).unwrap();
+}
+
+#[test]
+fn a_copy_of_a_file_the_store_does_not_hold_is_not_local() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let (_, sealed, _) = sealed(1_000);
+    let copied = store.copy(&mut view, SPACE, SpaceId([0x52; 16]), sealed.id);
+    assert!(matches!(copied, Err(StoreError::NotLocal)), "{copied:?}");
+}
