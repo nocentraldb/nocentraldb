@@ -18,7 +18,8 @@ use super::super::super::transport::Transport;
 use super::super::super::wire::{self, Answer};
 use super::super::{End, Session, with};
 use crate::error::ErrorCode;
-use crate::file_loads::{CopyWanted, Failure};
+use crate::file_copies::CopyWanted;
+use crate::file_loads::Failure;
 
 /// How many times a copy that fails on the way is asked again.
 const AGAIN: u32 = 3;

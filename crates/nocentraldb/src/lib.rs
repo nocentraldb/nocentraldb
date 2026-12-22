@@ -86,6 +86,7 @@ mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod file_copies;
 mod file_loads;
 mod handle;
 mod id;

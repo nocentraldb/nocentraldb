@@ -412,7 +412,7 @@ async fn copy_files(old: &Space, objects: &[Object], destination: &Space) -> Res
         let mut waits = Vec::with_capacity(files.len());
         for id in files {
             let (reply, wait) = tokio::sync::oneshot::channel();
-            inner.loads.copies.push(crate::file_loads::CopyWanted {
+            inner.loads.copies.push(crate::file_copies::CopyWanted {
                 from,
                 to,
                 id,
