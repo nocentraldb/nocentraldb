@@ -58,6 +58,8 @@ mod pause;
 pub(crate) mod person_keys;
 #[cfg(test)]
 mod person_keys_tests;
+#[cfg(test)]
+mod person_keys_wire_tests;
 mod run;
 mod session;
 mod status;

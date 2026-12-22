@@ -82,7 +82,7 @@ impl<T: Transport> Session<'_, T> {
         })?;
         if named {
             let req = self.req();
-            self.send(wire::person_keys(req, space)).await?;
+            self.send(wire::person_keys(req, space, None)).await?;
             match self.ask(req).await? {
                 Answer::PersonKeys { records, .. } => {
                     with(self.db, |inner| {
