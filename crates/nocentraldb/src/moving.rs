@@ -10,6 +10,14 @@
 //! A plugin's read is no value its write takes, so an object with a set
 //! plugin field is refused with `NotAllowed` too, until a plugin can carry
 //! its state (NOC-475).
+//!
+//! An object that holds a stored file moves with it (RFC 0022, "Moving and
+//! copying an object"; pm, 2026-12-22, NOC-954): before anything is
+//! written, the relay copies each file from the old space's store into the
+//! new space's (`sync::session::copies`), and a copy it refuses, or a
+//! relay out of reach, ends the move unwritten. A device that holds a file
+//! whole copies it into the new space's store too, where it reads `here`;
+//! one that does not reads it `remote` there.
 
 use std::collections::BTreeSet;
 
@@ -17,6 +25,7 @@ use ncdb_core::change::WriterModel;
 use ncdb_core::field::FieldType;
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::membership::Role;
+use ncdb_core::sealed_file::FileId;
 use ncdb_core::view::{Field, FieldState};
 
 use crate::db::{Inner, lock};
@@ -65,14 +74,23 @@ impl Space {
     /// (`InvalidValue`); an object this copy does not hold (`NotFound`); a
     /// member that may not write in either space (`NotAllowed`,
     /// `NotMember`); a destination of another model
-    /// (`SpaceOfAnotherModel`); until NOC-477, an object that holds a
-    /// personal value, or a set plugin field (`NotAllowed`); and, until
-    /// NOC-954, an object that holds a stored file (`NotAllowed`).
+    /// (`SpaceOfAnotherModel`); and, until NOC-477, an object that holds a
+    /// personal value, or a set plugin field (`NotAllowed`).
+    ///
+    /// The relay first copies each stored file the objects hold into the
+    /// new space's store, uploading one whose upload is open first, and a
+    /// device that holds a file keeps a copy of its own there. Refused,
+    /// with nothing written but the copies done so far, which a move again
+    /// asks for again: a copy the relay refuses for the new space's quota
+    /// (`FileQuota`) or because the member may not read the one space or
+    /// write the other (`NotAllowed`), and a relay out of reach, or a copy
+    /// that keeps failing on the way (`Unavailable`).
     pub async fn move_objects(
         &self,
         objects: &[Object],
         destination: &Space,
     ) -> Result<Moved, Error> {
+        copy_files(self, objects, destination).await?;
         self.move_objects_in_steps(objects, destination, true)
     }
 
@@ -125,6 +143,12 @@ impl Space {
             let id = crate::edge::moved_id(&model, object, &moved, (old.0, new.0));
             ids.push(ObjectId(id));
             let mut carried = carried(&inner, object, &moved, (old, new))?;
+            // The relay copied each stored file into the new space's store.
+            let holder = crate::stored_file::Holder::of(&inner, new.0);
+            carried.values = std::mem::take(&mut carried.values)
+                .into_iter()
+                .map(|(name, value)| (name, value.held_by(holder)))
+                .collect();
             cleared_links += carried.cleared_links;
             #[cfg(ncdb_rich_text)]
             for (name, document) in std::mem::take(&mut carried.documents) {
@@ -167,6 +191,8 @@ impl Space {
             }
             conflicts.extend(conflicted(&inner, old.0, object, ObjectId(id))?);
         }
+        let files: BTreeSet<FileId> = sources.iter().flat_map(stored_files).collect();
+        copy_here(&mut inner, old.0, new.0, &files)?;
         let pending: Vec<(String, CoreObjectId)> = sources
             .iter()
             .map(|object| (object.collection().to_owned(), object.id().0))
@@ -329,17 +355,110 @@ fn sources(inner: &Inner, space: CoreSpaceId, objects: &[Object]) -> Result<Vec<
                     crate::texts::error::move_personal_later(id),
                 ));
             }
-            // The relay's copy of a stored file comes with NOC-954 (RFC
-            // 0022, "Moving and copying an object"; pm, 2026-12-20).
-            if holds_stored_file(&read) {
-                return Err(Error::new(
-                    ErrorCode::NotAllowed,
-                    crate::texts::error::move_stored_file_later(id),
-                ));
-            }
             Ok(read)
         })
         .collect()
+}
+
+/// The stored files `object` holds.
+fn stored_files(object: &Object) -> Vec<FileId> {
+    object
+        .fields()
+        .values()
+        .flatten()
+        .filter_map(|value| crate::File::try_from(value).ok())
+        .map(|file| file.file_id())
+        .collect()
+}
+
+/// Has the relay copy each stored file the `objects` of `old` hold into
+/// the store of `destination`, and waits for every copy (RFC 0022,
+/// "Moving and copying an object"; pm, 2026-12-22, NOC-954). Objects the
+/// move itself refuses, and a move into the same space, ask for no copy.
+async fn copy_files(old: &Space, objects: &[Object], destination: &Space) -> Result<(), Error> {
+    let (from, to) = (old.id().0, destination.id().0);
+    if from == to {
+        return Ok(());
+    }
+    let waits = {
+        let mut inner = lock(old.inner());
+        let files: BTreeSet<FileId> = objects
+            .iter()
+            .filter_map(|object| {
+                Object::read(&inner, from, object.collection(), object.id().0)
+                    .ok()
+                    .flatten()
+            })
+            .flat_map(|read| stored_files(&read))
+            .collect();
+        if files.is_empty() {
+            return Ok(());
+        }
+        match inner.sync.as_ref().map(|sync| sync.connection) {
+            Some(crate::sync::Connection::Connected) => {}
+            Some(_) => {
+                return Err(Error::new(
+                    ErrorCode::Unavailable,
+                    crate::texts::error::STORED_FILE_OFFLINE,
+                ));
+            }
+            None => {
+                return Err(Error::new(
+                    ErrorCode::Unavailable,
+                    crate::texts::error::STORED_FILE_NEEDS_RELAY,
+                ));
+            }
+        }
+        let mut waits = Vec::with_capacity(files.len());
+        for id in files {
+            let (reply, wait) = tokio::sync::oneshot::channel();
+            inner.loads.copies.push(crate::file_loads::CopyWanted {
+                from,
+                to,
+                id,
+                reply,
+            });
+            waits.push(wait);
+        }
+        crate::sync::wake(&inner);
+        waits
+    };
+    for wait in waits {
+        match wait.await {
+            Ok(Ok(())) => {}
+            Ok(Err((code, message))) => return Err(Error::new(code, message)),
+            Err(_) => {
+                return Err(Error::new(
+                    ErrorCode::Unavailable,
+                    crate::texts::error::STORED_FILE_CLOSED,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Copies each of `files` this device holds whole from the store of `old`
+/// into that of `new`, where the relay holds it committed (pm, 2026-12-22,
+/// NOC-954); a file it does not hold reads `remote` there.
+fn copy_here(
+    inner: &mut Inner,
+    old: CoreSpaceId,
+    new: CoreSpaceId,
+    files: &BTreeSet<FileId>,
+) -> Result<(), Error> {
+    let Inner {
+        files: store, view, ..
+    } = inner;
+    let Some(store) = store else { return Ok(()) };
+    for id in files {
+        if store.local(old, *id).ok() == Some(ncdb_core::file_store::Local::Here) {
+            store
+                .copy(view, old, new, *id)
+                .map_err(crate::stored_file::store_error)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether `object` holds a stored file.

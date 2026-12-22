@@ -72,7 +72,6 @@ pub(crate) fn file_fetch(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
 
 /// `file-copy {req, from, to, id}`: copy the committed file `id` of
 /// `from`'s store into `to`'s (RFC 0007, "Stored files").
-#[allow(dead_code)]
 pub(crate) fn file_copy(req: u64, from: SpaceId, to: SpaceId, id: [u8; 32]) -> Vec<u8> {
     message(
         "file-copy",

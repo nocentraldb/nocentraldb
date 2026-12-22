@@ -11,7 +11,7 @@ use ncdb_core::ids::SpaceId;
 mod files;
 pub(crate) mod pairing;
 
-pub(crate) use files::{file_commit, file_fetch, file_upload};
+pub(crate) use files::{file_commit, file_copy, file_fetch, file_upload};
 
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
@@ -379,7 +379,6 @@ pub(crate) enum Answer {
     },
     /// The answer to `file-copy`: the store of the space `to` holds the
     /// file.
-    #[allow(dead_code)]
     FileCopied {
         req: u64,
     },
