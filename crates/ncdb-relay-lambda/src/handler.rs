@@ -419,7 +419,8 @@ where
             }
             Request::PersonKeys { req, space, after } => {
                 let page = relay.person_keys_page(member, space, after).await;
-                let answer = page.map(|page| wire::person_keys(req, space, &page.records, page.next));
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(call, req, answer).await
             }
             Request::PutPersonKeys {

@@ -168,3 +168,4 @@
 /crates/nocentraldb/src/sync/session.rs @cabcookie
 /crates/nocentraldb/src/sync/session/person_keys.rs @cabcookie
 /crates/nocentraldb/src/sync/wire.rs @cabcookie
+/crates/nocentraldb/src/sync/wire/person_keys.rs @cabcookie

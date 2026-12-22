@@ -374,6 +374,8 @@ pub(crate) enum Answer {
     PersonKeys {
         req: u64,
         records: Vec<Record>,
+        // The session reads it once it fetches every page (NOC-1025).
+        #[cfg_attr(not(test), allow(dead_code))]
         next: Option<[u8; 16]>,
     },
     /// The account's mailbox record, the canonical bytes of its map (RFC
