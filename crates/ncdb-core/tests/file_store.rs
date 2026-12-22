@@ -14,7 +14,7 @@ mod view_support;
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use ncdb_core::file_reference::FileReference;
-use ncdb_core::file_store::{FileStore, Local, MemoryStorage, StoreError, layout};
+use ncdb_core::file_store::{FileStore, Local, MemoryStorage, Storage, StoreError, layout};
 use ncdb_core::ids::SpaceId;
 use ncdb_core::keys::FileKey;
 use ncdb_core::sealed_file::{self, Damaged, Sealed};
@@ -230,8 +230,8 @@ fn an_upload_reads_its_parts_from_the_store_and_they_hash_to_the_id() {
 }
 
 /// Adds `file` to `store` in pieces of `piece` bytes.
-fn add(
-    store: &mut FileStore<MemoryStorage>,
+fn add<S: Storage>(
+    store: &mut FileStore<S>,
     view: &mut View,
     file: &[u8],
     piece: usize,
@@ -424,4 +424,93 @@ fn a_part_another_process_wrote_to_as_well_is_never_named_the_file() {
     );
     assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Absent);
     assert_eq!(view.stored_file(SPACE, reference.id).unwrap(), None);
+}
+
+#[test]
+fn a_copy_into_another_space_is_whole_there_committed_and_leaves_the_first() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let to = SpaceId([0x52; 16]);
+    let file = file(2 * CHUNK + 7);
+    let (id, _) = add(&mut store, &mut view, &file, CHUNK).unwrap();
+
+    store.copy(&mut view, SPACE, to, id).unwrap();
+    assert_eq!(store.local(to, id).unwrap(), Local::Here);
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+    let record = view.stored_file(to, id).unwrap().unwrap();
+    assert!(record.committed, "the relay holds the copy");
+    assert_eq!(
+        store.storage().get(&layout::file(to, id)),
+        store.storage().get(&layout::file(SPACE, id))
+    );
+    assert!(
+        store
+            .storage()
+            .names()
+            .iter()
+            .all(|name| !layout::is_adding(name))
+    );
+    // A second copy changes nothing.
+    store.copy(&mut view, SPACE, to, id).unwrap();
+}
+
+#[test]
+fn a_copy_of_a_file_the_store_does_not_hold_is_not_local() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let (_, sealed, _) = sealed(1_000);
+    let copied = store.copy(&mut view, SPACE, SpaceId([0x52; 16]), sealed.id);
+    assert!(matches!(copied, Err(StoreError::NotLocal)), "{copied:?}");
+}
+
+/// A store that reads at most 1000 bytes at a time, short of the buffer
+/// and of the end, as a storage may.
+#[derive(Default)]
+struct Short(MemoryStorage);
+
+impl Storage for Short {
+    fn size(&self, name: &str) -> std::io::Result<Option<u64>> {
+        self.0.size(name)
+    }
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        let len = buf.len().min(1_000);
+        self.0.read(name, offset, &mut buf[..len])
+    }
+    fn append(&mut self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.append(name, bytes)
+    }
+    fn truncate(&mut self, name: &str, len: u64) -> std::io::Result<()> {
+        self.0.truncate(name, len)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> std::io::Result<()> {
+        self.0.rename(from, to)
+    }
+    fn remove(&mut self, name: &str) -> std::io::Result<()> {
+        self.0.remove(name)
+    }
+    fn list(&self) -> std::io::Result<Vec<String>> {
+        self.0.list()
+    }
+}
+
+#[test]
+fn a_copy_reads_on_after_a_short_read_until_its_file_ends() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(Short::default(), &mut view).unwrap();
+    let to = SpaceId([0x52; 16]);
+    let file = file(2 * CHUNK + 7);
+    let (id, _) = add(&mut store, &mut view, &file, CHUNK).unwrap();
+
+    store.copy(&mut view, SPACE, to, id).unwrap();
+    assert_eq!(
+        store.storage().0.get(&layout::file(to, id)),
+        store.storage().0.get(&layout::file(SPACE, id))
+    );
+    assert_eq!(store.local(to, id).unwrap(), Local::Here);
 }

@@ -181,6 +181,10 @@ pub enum ErrorCode {
     /// opened without a relay or closed while it waited (RFC 0009,
     /// "Errors").
     Unavailable,
+    /// The relay refused a stored file for the quota of the space that was
+    /// to take it: the copy a move of an object asks for (RFC 0022, "Cost
+    /// and quota", "Moving and copying an object").
+    FileQuota,
 }
 
 impl Error {

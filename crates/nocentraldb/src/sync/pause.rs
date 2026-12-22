@@ -23,6 +23,7 @@ impl SyncReport<'_> {
         sync.pause.send_replace(true);
         sync.connection = Connection::Paused;
         sync.live.clear();
+        crate::file_copies::end_all(&mut inner);
         inner.status.notify();
     }
 

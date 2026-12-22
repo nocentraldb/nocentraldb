@@ -64,6 +64,8 @@ mod pairing_syncing;
 mod pause;
 mod stored_file_all;
 mod stored_file_loads;
+mod stored_file_move_copy;
+mod stored_file_move_refusals;
 mod stored_file_moves;
 mod stored_files;
 // The editor binding (NOC-461), built only with the compiler cfg

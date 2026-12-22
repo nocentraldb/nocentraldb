@@ -21,6 +21,7 @@
 //! The network stays with the SDK: the store reads and writes only its
 //! storage and the view.
 
+mod copy;
 pub mod layout;
 mod storage;
 

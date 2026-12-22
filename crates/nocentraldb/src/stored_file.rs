@@ -129,6 +129,13 @@ impl File {
         self.holder
     }
 
+    /// The file as the store `holder` holds it: after a move copied it
+    /// there (NOC-954).
+    pub(crate) fn held_by(mut self, holder: Holder) -> File {
+        self.holder = holder;
+        self
+    }
+
     /// The file id.
     pub(crate) fn file_id(&self) -> FileId {
         self.file_id
@@ -311,7 +318,7 @@ pub(crate) fn remove(
 }
 
 /// The error a store's failure gives the app.
-fn store_error(error: StoreError) -> Error {
+pub(crate) fn store_error(error: StoreError) -> Error {
     let code = match &error {
         StoreError::TooLarge => ErrorCode::FileTooLarge,
         StoreError::Length => ErrorCode::InvalidValue,

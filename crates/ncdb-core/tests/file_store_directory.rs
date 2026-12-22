@@ -84,3 +84,25 @@ fn a_leftover_add_in_the_directory_is_removed_on_the_next_open() {
     assert_eq!(std::fs::read_dir(&space_dir).unwrap().count(), 0);
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+#[test]
+fn a_copy_into_another_space_lies_beside_the_first_on_disk() {
+    let db = TempDb::new("file-store-copy");
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let directory = layout::directory(&db.0);
+    let _ = std::fs::remove_dir_all(&directory);
+    let file: Vec<u8> = (0..100_000).map(|i| (i % 251) as u8).collect();
+    let mut store = FileStore::new(DirectoryStorage::new(directory.clone()), &mut view).unwrap();
+    let mut adding = store.add(SPACE, file.len() as u64).unwrap();
+    adding.push(&mut store, &file).unwrap();
+    let (id, _) = adding.finish(&mut store, &mut view).unwrap();
+    let to = SpaceId([0x52; 16]);
+
+    store.copy(&mut view, SPACE, to, id).unwrap();
+    assert_eq!(
+        std::fs::read(directory.join(layout::file(to, id))).unwrap(),
+        std::fs::read(directory.join(layout::file(SPACE, id))).unwrap()
+    );
+    assert!(view.stored_file(to, id).unwrap().unwrap().committed);
+    std::fs::remove_dir_all(&directory).unwrap();
+}

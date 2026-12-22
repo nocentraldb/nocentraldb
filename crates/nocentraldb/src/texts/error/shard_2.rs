@@ -27,6 +27,14 @@ pub(crate) fn rich_text_version_of_another_field(field: impl std::fmt::Display, 
 pub(crate) const CERTIFICATE_DOES_NOT_HOLD: &str =
     "the invitation's certificate does not hold";
 
+/// `moveFilesOffline` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file while the database is not connected to its
+/// relay: the relay copies each file into the new space's store before the move
+/// is written (RFC 0022, "Moving and copying an object"; pm, 2026-12-22,
+/// NOC-954).
+pub(crate) const MOVE_FILES_OFFLINE: &str =
+    "the relay cannot be reached, and a move of an object that holds a stored file has the relay copy the file first";
+
 /// `lockInvalid` (modelRefused): Opening, when the lock breaks the rules RFC
 /// 0005 gives a lock: the lock's refusals follow, one core.refusal* text after
 /// another, or a core.viewInvalid* text.
@@ -223,6 +231,12 @@ pub(crate) fn file_too_large(limit: impl std::fmt::Display, size: impl std::fmt:
 pub(crate) fn no_such_collection(collection: impl std::fmt::Display) -> String {
     format!("the model has no collection {collection}")
 }
+
+/// `moveFilesNeedRelay` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file in a database opened without a relay (RFC
+/// 0022, "Moving and copying an object"; pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_NEED_RELAY: &str =
+    "this database syncs with no relay, and a move of an object that holds a stored file has the relay copy the file first";
 
 /// `deviceRemovesItself` (invalidValue): Account::remove_member
 /// (db.account.removeMember) when the member to remove is this device.

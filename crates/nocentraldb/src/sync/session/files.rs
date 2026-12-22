@@ -59,9 +59,15 @@ type Hashes = (u64, Vec<[u8; 32]>);
 /// from the large changes' waits.
 pub(super) struct FileUploads {
     hashes: BTreeMap<(SpaceId, FileId), Hashes>,
-    given_up: BTreeSet<(SpaceId, FileId)>,
+    pub(super) given_up: BTreeSet<(SpaceId, FileId)>,
+    /// The code of each file the relay refused in the last upload of its
+    /// space, which a move waiting for its copy ends with (NOC-954).
+    pub(super) refused: BTreeMap<(SpaceId, FileId), String>,
     at_once: usize,
     pub(super) retries: Retries,
+    /// The copies a move waits for that failed on the way, by their two
+    /// spaces and file (NOC-954).
+    pub(super) copies: Retries<(SpaceId, SpaceId, FileId)>,
     /// Whether this session served the loads of stored files once.
     pub(super) loads_seen: bool,
 }
@@ -71,8 +77,10 @@ impl Default for FileUploads {
         FileUploads {
             hashes: BTreeMap::new(),
             given_up: BTreeSet::new(),
+            refused: BTreeMap::new(),
             at_once: AT_ONCE,
             retries: Retries::default(),
+            copies: Retries::default(),
             loads_seen: false,
         }
     }
@@ -169,6 +177,7 @@ impl<T: Transport> Session<'_, T> {
             .copied()
             .filter(|id| !self.files.given_up.contains(&(space, *id)))
             .collect();
+        self.files.refused.retain(|(at, _), _| *at != space);
         let mut uploads = Vec::with_capacity(files.len());
         for id in files {
             match self.hashes(space, id).await? {
@@ -230,7 +239,10 @@ impl<T: Transport> Session<'_, T> {
                         retry_after,
                         ..
                     } => match code(&c) {
-                        Code::Refused { quota: q } => quota |= q,
+                        Code::Refused { quota: q } => {
+                            quota |= q;
+                            self.files.refused.insert((space, upload.id), c);
+                        }
                         Code::GiveUp => {
                             self.files.given_up.insert((space, upload.id));
                         }
@@ -322,7 +334,12 @@ impl<T: Transport> Session<'_, T> {
     /// When the next wait after a refused upload ends, or the next stored
     /// file whose load did not finish is tried again.
     pub(super) fn uploads_next(&self) -> Option<Instant> {
-        let files = self.files.retries.next();
+        let files = self
+            .files
+            .retries
+            .next()
+            .into_iter()
+            .chain(self.files.copies.next());
         let loads = with(self.db, |inner| inner.loads.next_due()).ok().flatten();
         self.uploads
             .next()
@@ -359,7 +376,13 @@ impl<T: Transport> Session<'_, T> {
                 self.files.hashes.remove(&(space, id));
                 Ok(None)
             }
-            Answer::Error { code: c, .. } => Ok(Some(code(&c))),
+            Answer::Error { code: c, .. } => {
+                let code = code(&c);
+                if let Code::Refused { .. } = code {
+                    self.files.refused.insert((space, id), c);
+                }
+                Ok(Some(code))
+            }
             answer => {
                 self.answer(space, answer)?;
                 Ok(Some(Code::Later))
