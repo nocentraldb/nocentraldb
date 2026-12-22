@@ -18,6 +18,8 @@ use super::wire::{self, Answer};
 use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod added_during_ask;
 pub(super) mod admission;
 mod files;
 mod io;
