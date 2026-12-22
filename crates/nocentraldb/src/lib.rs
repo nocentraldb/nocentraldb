@@ -99,6 +99,7 @@ mod members;
 mod move_back;
 mod moves;
 mod moving;
+mod moving_files;
 mod next;
 mod object;
 mod options;

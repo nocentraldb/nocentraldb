@@ -31,7 +31,9 @@ impl<S: Storage> FileStore<S> {
         let size = self.storage.size(&source)?.ok_or(StoreError::NotLocal)?;
         let name = layout::adding(to, *keys::random::<16>());
         if let Err(error) = self.storage.copy(&source, &name) {
-            self.storage.remove(&name)?;
+            // A name left behind is swept when the store opens; the copy's
+            // own error is what the caller hears.
+            let _ = self.storage.remove(&name);
             return Err(error.into());
         }
         name_after_row(self, view, to, id, size, Row::Downloaded, &name)

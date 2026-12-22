@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesConnectionEnded",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the connection to the relay ended before it copied the stored files of the move",
+  "when": "Space::move_objects (space.move), when the connection to the relay ends, or syncing pauses, while the move waits for the relay to copy its stored files; nothing of the move is written (pm, 2026-12-22, NOC-954)."
+}

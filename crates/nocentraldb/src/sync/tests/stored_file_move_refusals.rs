@@ -73,6 +73,13 @@ fn copy_test<R>(db: &Db, f: impl FnOnce(&mut crate::file_copies::CopyTest) -> R)
     f(&mut crate::db::lock(&db.inner).loads.copy_test)
 }
 
+/// Lets the copies a move waits for go, and wakes the session.
+fn release(db: &Db) {
+    let mut inner = crate::db::lock(&db.inner);
+    inner.loads.copy_test.hold = false;
+    crate::sync::wake(&inner);
+}
+
 async fn queued(db: &Db) {
     eventually("the move waits for a copy", || {
         !crate::db::lock(&db.inner).loads.copies.is_empty()
@@ -109,6 +116,10 @@ async fn a_move_back_of_an_object_with_a_stored_file_is_refused_before_any_copy(
     let refused = ended(move_now(&new, &old, &[task])).await.unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
     assert_eq!(copy_test(&a, |test| test.asked), asked, "no copy was asked");
+    let back = now(new.get("tasks", task)).unwrap().unwrap();
+    assert!(back.moved_to().is_none(), "the new space holds no trace");
+    let trace = now(old.get("tasks", task)).unwrap().unwrap();
+    assert!(trace.moved_to().is_some(), "the old space holds its trace");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -123,7 +134,7 @@ async fn a_file_set_while_the_copies_run_is_copied_before_the_move_is_written() 
     queued(&a).await;
     let second = add(&old, 4_000);
     now(old.update("tasks", task, [("original", Value::from(second.clone()))])).unwrap();
-    copy_test(&a, |test| test.hold = false);
+    release(&a);
 
     let id = ended(moving).await.unwrap().ids[0];
     let file = now(new.get("tasks", id))
@@ -162,6 +173,7 @@ async fn a_reader_offline_is_refused_for_the_role_before_the_relay() {
     let theirs = now(b.spaces().get(old.id())).unwrap();
     let refused = ended(move_now(&theirs, &new, &[task])).await.unwrap_err();
     assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
+    nothing_written(&theirs, &new, task);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -227,7 +239,7 @@ async fn a_dropped_move_asks_for_no_copy() {
     queued(&a).await;
     moving.abort();
     let _ = moving.await;
-    copy_test(&a, |test| test.hold = false);
+    release(&a);
     tokio::time::sleep(Duration::from_secs(1)).await;
 
     assert_eq!(copy_test(&a, |test| test.asked), 0);

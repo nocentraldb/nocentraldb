@@ -1,0 +1,7 @@
+{
+  "id": "error.moveStoredFileBackLater",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "the object {id} has a written stored-file field {name}, and the space it moves to already holds the object, so it cannot be moved there yet",
+  "when": "Space::move_objects (space.move) when an object with a written stored-file field moves into a space whose copy already holds the object, such as a move back; refused before any copy, until a move back writes only the difference (pm, 2026-12-22, NOC-954; NOC-581)."
+}

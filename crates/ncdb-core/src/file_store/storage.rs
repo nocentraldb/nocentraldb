@@ -26,19 +26,20 @@ pub trait Storage {
     fn remove(&mut self, name: &str) -> io::Result<()>;
     /// Every name it holds.
     fn list(&self) -> io::Result<Vec<String>>;
-    /// Writes the bytes of `from` under `to`, which does not exist yet.
+    /// Writes the bytes of `from` under `to`, which does not exist yet,
+    /// reading on until a read gives none: a read may stop short of the
+    /// buffer before `from` ends.
     fn copy(&mut self, from: &str, to: &str) -> io::Result<()> {
         let mut buf = vec![0; 1 << 20];
         let mut offset = 0;
+        // `to` exists even when `from` is empty.
+        self.append(to, &[])?;
         loop {
             let read = self.read(from, offset, &mut buf)?;
-            if read == 0 && offset > 0 {
+            if read == 0 {
                 return Ok(());
             }
             self.append(to, &buf[..read])?;
-            if read < buf.len() {
-                return Ok(());
-            }
             offset += read as u64;
         }
     }

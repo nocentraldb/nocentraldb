@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesOffline",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the relay cannot be reached, and a move of an object that holds a stored file has the relay copy the file first",
+  "when": "Space::move_objects (space.move) of an object that holds a stored file while the database is not connected to its relay: the relay copies each file into the new space's store before the move is written (RFC 0022, \"Moving and copying an object\"; pm, 2026-12-22, NOC-954)."
+}

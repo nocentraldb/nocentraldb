@@ -30,6 +30,13 @@ pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
 pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
     "the pairing answer through the relay does not open for this database";
 
+/// `moveFilesConnectionEnded` (unavailable): Space::move_objects (space.move),
+/// when the connection to the relay ends, or syncing pauses, while the move
+/// waits for the relay to copy its stored files; nothing of the move is written
+/// (pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_CONNECTION_ENDED: &str =
+    "the connection to the relay ended before it copied the stored files of the move";
+
 /// `removeMemberNeedsAccountKey` (notAllowed): Account::remove_member
 /// (db.account.removeMember) on a database that holds no account key: only a
 /// device of the account removes a member of it.
@@ -285,6 +292,12 @@ pub(crate) const AD_HOC_LOCAL_LATER: &str =
 /// parent adds it to.
 pub(crate) const SUB_AGENT_CREATES_NO_SPACE: &str =
     "a sub-agent creates no space: its parent adds it to the spaces it works in";
+
+/// `moveFilesClosed` (unavailable): Space::move_objects (space.move), when the
+/// database closes while the move waits for the relay to copy its stored files;
+/// nothing of the move is written (pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_CLOSED: &str =
+    "the database closed before the relay copied the stored files of the move";
 
 /// `objectIsNoPerson` (noPerson): Db::erasure_request with an object that has
 /// no personal field, so it names no person to erase (NOC-325).

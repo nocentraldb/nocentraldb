@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFileLost",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the stored file {id} is lost on this device or to the relay, so the relay cannot copy it into the space the object moves to",
+  "when": "Space::move_objects (space.move) of an object whose stored file never went up, because this device no longer holds it whole or the relay lost its upload; nothing of the move is written (pm, 2026-12-22, NOC-954)."
+}
