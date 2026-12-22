@@ -7,7 +7,7 @@ use ncdb_relay::ErrorCode;
 use ncdb_relay::store::FileId;
 use ncdb_relay::wire::{self as relay, FileRequest, Part, Request};
 
-use super::super::{Answer, decode, mapped_code};
+use super::super::{Answer, decode, file_copy, mapped_code};
 use super::*;
 
 const SPACE: SpaceId = SpaceId([0x05; 16]);
@@ -123,5 +123,23 @@ fn the_relay_reads_the_fetch_a_member_sends_and_the_member_reads_its_url_and_siz
             assert_eq!(size, 17 * 1024 * 1024);
         }
         _ => panic!("not a file-fetch answer"),
+    }
+}
+
+#[test]
+fn the_relay_reads_the_copy_a_member_sends_and_the_member_reads_its_answer() {
+    const TO: SpaceId = SpaceId([0x06; 16]);
+    assert_eq!(
+        read(file_copy(12, SPACE, TO, ID)),
+        FileRequest::Copy {
+            req: 12,
+            from: SPACE,
+            to: TO,
+            id: FileId(ID),
+        }
+    );
+    match decode(&relay::file_copy(13)).unwrap() {
+        Answer::FileCopied { req } => assert_eq!(req, 13),
+        _ => panic!("not a file-copy answer"),
     }
 }
