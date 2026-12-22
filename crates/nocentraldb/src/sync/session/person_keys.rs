@@ -34,8 +34,14 @@ impl<T: Transport> Session<'_, T> {
             {
                 sync.puts.entry(space).or_default().extend(keep);
             }
-            send
-        })?;
+            // Only the newest record of each person key goes, as `again`
+            // chooses them: an older one in the same request as a newer
+            // one would make the relay refuse both. The older one waits
+            // no longer.
+            let (send, older) = newest(inner, space, send);
+            person_keys::put_done(&mut inner.view, space, &older).map(|()| send)
+        })?
+        .map_err(|_| lost())?;
         if records.is_empty() {
             return Ok(());
         }
@@ -68,8 +74,18 @@ impl<T: Transport> Session<'_, T> {
                     .collect()
             };
             match answer {
-                Ok(Answer::Other { .. }) => done(&batch)?,
-                Ok(Answer::Error { code, .. }) if code == "bad_record" => done(&batch)?,
+                Ok(Answer::Other { .. }) => {
+                    if let Err(end) = done(&batch) {
+                        let _ = keep(batches.by_ref().flatten().collect());
+                        return Err(end);
+                    }
+                }
+                Ok(Answer::Error { code, .. }) if code == "bad_record" => {
+                    if let Err(end) = done(&batch) {
+                        let _ = keep(batches.by_ref().flatten().collect());
+                        return Err(end);
+                    }
+                }
                 Ok(answer) => {
                     keep(rest())?;
                     return self.answer(space, answer);
@@ -134,6 +150,14 @@ impl<T: Transport> Session<'_, T> {
                     Ok(())
                 })?
                 .map_err(|_: ncdb_core::view::Error| lost())?;
+                // A `next` that does not move past the cursor and the
+                // records served would keep this loop asking forever.
+                if let Some(next) = next
+                    && !(after.is_none_or(|after| next > after)
+                        && records.last().is_none_or(|last| next >= last.person_key))
+                {
+                    return Err(lost());
+                }
                 match next {
                     Some(next) => after = Some(next),
                     None => break,
@@ -183,4 +207,27 @@ fn batches(space: SpaceId, records: Vec<wire::Record>) -> Vec<Vec<wire::Record>>
         }
     }
     batches
+}
+
+/// `records` split into the newest of each person key, which go to the
+/// relay, and the others: a record is older when another of its key has a
+/// generation that descends from its own, as `person_keys::again` judges.
+fn newest(
+    inner: &crate::db::Inner,
+    space: SpaceId,
+    records: Vec<wire::Record>,
+) -> (Vec<wire::Record>, Vec<wire::Record>) {
+    let Some(state) = inner.spaces.get(&space) else {
+        return (records, Vec::new());
+    };
+    let resolved = state.checks.resolved();
+    let older = |record: &wire::Record| {
+        records.iter().any(|other| {
+            other.person_key == record.person_key
+                && other.generation != record.generation
+                && resolved.descends(other.generation, record.generation)
+        })
+    };
+    let (older, newest): (Vec<_>, Vec<_>) = records.iter().cloned().partition(older);
+    (newest, older)
 }
