@@ -337,13 +337,12 @@ where
         .await;
     }
 
-    /// The connection acts as `member` from now on.
+    /// The connection acts as `member` from now on. It is stored as the
+    /// member's before the member's spaces are read: a push that adds the
+    /// member after the read finds the connection and sends `added`, and
+    /// one that added it before is in the read (RFC 0007, "Subscribe").
     async fn welcome(&self, call: &mut Call<'_>, connection: Connection, member: MemberId) {
         call.line.member = Some(member);
-        let store = self.relay.store();
-        let (Ok(epoch), Ok(spaces)) = (store.epoch().await, store.members_of(member).await) else {
-            return self.refuse(call, None, ErrorCode::Unavailable).await;
-        };
         let stage = Stage::Member(member);
         if self
             .connections
@@ -359,6 +358,10 @@ where
         {
             return self.refuse(call, None, ErrorCode::Unavailable).await;
         }
+        let store = self.relay.store();
+        let (Ok(epoch), Ok(spaces)) = (store.epoch().await, store.members_of(member).await) else {
+            return self.refuse(call, None, ErrorCode::Unavailable).await;
+        };
         let spaces: Vec<[u8; 16]> = spaces.iter().map(|s| s.0).collect();
         self.send(call, wire::welcome(&member.0, &epoch.0, &spaces))
             .await;
