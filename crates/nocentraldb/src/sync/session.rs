@@ -24,10 +24,12 @@ mod join;
 mod loads;
 mod mailbox;
 mod person_keys;
+mod sending;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod stalled_send;
 mod upload;
 
+use sending::{running, sending};
 use upload::{Retries, Uploaded};
 
 /// A member sends `ping` after this long without a message (RFC 0007,
@@ -140,15 +142,6 @@ fn with<R>(db: &Weak<Mutex<Inner>>, f: impl FnOnce(&mut Inner) -> R) -> Result<R
     let result = f(&mut guard);
     guard.status.notify();
     Ok(result)
-}
-
-/// Whether the session may go on: the app has not paused syncing since
-/// it opened.
-fn running(inner: &Inner) -> Result<(), End> {
-    match inner.sync.as_ref().is_some_and(|sync| sync.halted) {
-        true => Err(End::Paused),
-        false => Ok(()),
-    }
 }
 
 /// One connection to the relay at `url`, served until it ends.
@@ -649,7 +642,7 @@ impl<T: Transport> Session<'_, T> {
     /// buffer is full, is a lost connection.
     async fn send(&mut self, message: Vec<u8>) -> Result<(), End> {
         let inner = self.db.upgrade().ok_or(End::Dropped)?;
-        running(&lock(&inner))?;
+        sending(&mut lock(&inner), &message)?;
         drop(inner);
         self.due = Instant::now() + ANSWER;
         match time::timeout(ANSWER, self.ws.send(message)).await {
@@ -693,7 +686,10 @@ impl<T: Transport> Session<'_, T> {
     /// The next message from the relay.
     async fn recv(&mut self) -> Result<Answer, End> {
         match self.ws.recv().await {
-            Some(bytes) => wire::decode(&bytes).map_err(|_| lost()),
+            Some(bytes) => {
+                sending::received(self.db, &bytes);
+                wire::decode(&bytes).map_err(|_| lost())
+            }
             None => Err(lost()),
         }
     }
