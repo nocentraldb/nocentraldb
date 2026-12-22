@@ -1221,19 +1221,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -1241,7 +1237,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -1250,14 +1246,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -1265,151 +1257,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablelogA81EF61D"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -1647,19 +1495,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -1667,7 +1511,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -1676,14 +1520,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -1691,151 +1531,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablechanges7510FF84"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2073,19 +1769,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2093,7 +1785,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2102,14 +1794,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2117,151 +1805,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablespaces9823C63F"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2499,19 +2043,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2519,7 +2059,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2528,14 +2068,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2543,151 +2079,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablemembersA67B020E"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2925,19 +2317,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2945,7 +2333,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -2954,14 +2342,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -2969,151 +2353,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "TablepersonkeysB564AFE3"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -3351,19 +2591,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -3371,7 +2607,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -3380,14 +2616,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -3395,151 +2627,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tableuploads08EB7BD0"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -3777,19 +2865,15 @@ exports[`the template matches its committed snapshot 1`] = `
         "EvaluationPeriods": 1,
         "Metrics": [
           {
-            "Expression": "FILL(getitem, 0) + FILL(putitem, 0) + FILL(updateitem, 0) + FILL(deleteitem, 0) + FILL(query, 0) + FILL(scan, 0) + FILL(batchwriteitem, 0) + FILL(transactwriteitems, 0)",
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
             "Id": "expr_1",
             "ReturnData": true
           },
           {
-            "Id": "getitem",
+            "Id": "reads",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "GetItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -3797,7 +2881,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -3806,14 +2890,10 @@ exports[`the template matches its committed snapshot 1`] = `
             "ReturnData": false
           },
           {
-            "Id": "putitem",
+            "Id": "writes",
             "MetricStat": {
               "Metric": {
                 "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "PutItem"
-                  },
                   {
                     "Name": "TableName",
                     "Value": {
@@ -3821,151 +2901,7 @@ exports[`the template matches its committed snapshot 1`] = `
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "updateitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "UpdateItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "deleteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "DeleteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "query",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Query"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "scan",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "Scan"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "batchwriteitem",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "BatchWriteItem"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
-                "Namespace": "AWS/DynamoDB"
-              },
-              "Period": 300,
-              "Stat": "Sum"
-            },
-            "ReturnData": false
-          },
-          {
-            "Id": "transactwriteitems",
-            "MetricStat": {
-              "Metric": {
-                "Dimensions": [
-                  {
-                    "Name": "Operation",
-                    "Value": "TransactWriteItems"
-                  },
-                  {
-                    "Name": "TableName",
-                    "Value": {
-                      "Ref": "Tablepairing971EDF7A"
-                    }
-                  }
-                ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4191,7 +3127,68 @@ exports[`the template matches its committed snapshot 1`] = `
         "TreatMissingData": "notBreaching"
       }
     },
-    "TableThrottlesconnectionsB8C3D892": {
+    "TableThrottlesfilesDA54135C": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "Alarms04B5A0BF"
+          }
+        ],
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "EvaluationPeriods": 1,
+        "Metrics": [
+          {
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
+            "Id": "expr_1",
+            "ReturnData": true
+          },
+          {
+            "Id": "reads",
+            "MetricStat": {
+              "Metric": {
+                "Dimensions": [
+                  {
+                    "Name": "TableName",
+                    "Value": {
+                      "Ref": "Tablefiles501C2015"
+                    }
+                  }
+                ],
+                "MetricName": "ReadThrottleEvents",
+                "Namespace": "AWS/DynamoDB"
+              },
+              "Period": 300,
+              "Stat": "Sum"
+            },
+            "ReturnData": false
+          },
+          {
+            "Id": "writes",
+            "MetricStat": {
+              "Metric": {
+                "Dimensions": [
+                  {
+                    "Name": "TableName",
+                    "Value": {
+                      "Ref": "Tablefiles501C2015"
+                    }
+                  }
+                ],
+                "MetricName": "WriteThrottleEvents",
+                "Namespace": "AWS/DynamoDB"
+              },
+              "Period": 300,
+              "Stat": "Sum"
+            },
+            "ReturnData": false
+          }
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "TableSystemErrorsfiles050494F1": {
       "Type": "AWS::CloudWatch::Alarm",
       "Properties": {
         "AlarmActions": [
@@ -4219,11 +3216,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4243,11 +3240,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4267,11 +3264,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4291,11 +3288,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4315,11 +3312,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4339,11 +3336,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4363,11 +3360,11 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
-                      "Ref": "TableconnectionsB7057ED1"
+                      "Ref": "Tablefiles501C2015"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "SystemErrors",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,
@@ -4387,11 +3384,72 @@ exports[`the template matches its committed snapshot 1`] = `
                   {
                     "Name": "TableName",
                     "Value": {
+                      "Ref": "Tablefiles501C2015"
+                    }
+                  }
+                ],
+                "MetricName": "SystemErrors",
+                "Namespace": "AWS/DynamoDB"
+              },
+              "Period": 300,
+              "Stat": "Sum"
+            },
+            "ReturnData": false
+          }
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "TableThrottlesconnectionsB8C3D892": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "Alarms04B5A0BF"
+          }
+        ],
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "EvaluationPeriods": 1,
+        "Metrics": [
+          {
+            "Expression": "FILL(reads, 0) + FILL(writes, 0)",
+            "Id": "expr_1",
+            "ReturnData": true
+          },
+          {
+            "Id": "reads",
+            "MetricStat": {
+              "Metric": {
+                "Dimensions": [
+                  {
+                    "Name": "TableName",
+                    "Value": {
                       "Ref": "TableconnectionsB7057ED1"
                     }
                   }
                 ],
-                "MetricName": "ThrottledRequests",
+                "MetricName": "ReadThrottleEvents",
+                "Namespace": "AWS/DynamoDB"
+              },
+              "Period": 300,
+              "Stat": "Sum"
+            },
+            "ReturnData": false
+          },
+          {
+            "Id": "writes",
+            "MetricStat": {
+              "Metric": {
+                "Dimensions": [
+                  {
+                    "Name": "TableName",
+                    "Value": {
+                      "Ref": "TableconnectionsB7057ED1"
+                    }
+                  }
+                ],
+                "MetricName": "WriteThrottleEvents",
                 "Namespace": "AWS/DynamoDB"
               },
               "Period": 300,

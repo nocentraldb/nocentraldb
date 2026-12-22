@@ -30,8 +30,9 @@
 // - A rule that runs the orphan sweep every hour in bounded runs.
 // - On `addAlarms`: alarms on the function's errors and throttles, one when
 //   a sweep run starts and never ends (NOC-290), one when no pass completed
-//   in two days (NOC-293), two on each table, its throttled requests and its
-//   system errors, and one on the API stage's server errors (NOC-1007).
+//   in two days (NOC-293), two on each table, its throttled reads and writes
+//   and its system errors, and one on the API stage's server errors
+//   (NOC-1007).
 
 import { Duration, RemovalPolicy } from "aws-cdk-lib";
 import {
@@ -97,8 +98,8 @@ const binary = (name: string): Attribute => ({
 
 /// The DynamoDB operations the relay's AWS backend calls
 /// (crates/ncdb-relay-aws, crates/ncdb-relay-lambda). DynamoDB counts
-/// throttled requests and system errors per operation; a table's alarm sums
-/// these eight, within the 10 metrics CloudWatch allows an alarm.
+/// system errors per operation; a table's alarm on them sums these eight,
+/// within the 10 metrics CloudWatch allows an alarm.
 const OPERATIONS = [
   "GetItem",
   "PutItem",
@@ -332,24 +333,38 @@ export class Relay extends Construct {
     alarm("Errors", relay.metricErrors({ period: Duration.minutes(5) }));
     alarm("Throttles", relay.metricThrottles({ period: Duration.minutes(5) }));
 
-    // Each table's throttled requests and system errors (NOC-1007), with the
+    // Each table's throttles and system errors (NOC-1007), with the
     // function's threshold and period: one in five minutes raises the alarm.
+    // Throttles are the table's throttled reads and writes, which DynamoDB
+    // counts per table; system errors it counts only per operation (NOC-1008).
     const fiveMinutes = Duration.minutes(5);
+    const sum = { statistic: "Sum", period: fiveMinutes };
     for (const [name, t] of this.tables) {
-      for (const [id, metricName] of [
-        ["TableThrottles", "ThrottledRequests"],
-        ["TableSystemErrors", "SystemErrors"],
-      ] as const) {
-        const perOperation: Record<string, Metric> = {};
-        for (const operation of OPERATIONS) {
-          perOperation[operation.toLowerCase()] = t.metric(metricName, {
-            dimensionsMap: { TableName: t.tableName, Operation: operation },
-            statistic: "Sum",
-            period: fiveMinutes,
-          });
-        }
-        alarm(`${id}-${name}`, sumOf(perOperation, fiveMinutes));
+      const tableName = { TableName: t.tableName };
+      alarm(
+        `TableThrottles-${name}`,
+        sumOf(
+          {
+            reads: t.metric("ReadThrottleEvents", {
+              ...sum,
+              dimensionsMap: tableName,
+            }),
+            writes: t.metric("WriteThrottleEvents", {
+              ...sum,
+              dimensionsMap: tableName,
+            }),
+          },
+          fiveMinutes,
+        ),
+      );
+      const perOperation: Record<string, Metric> = {};
+      for (const operation of OPERATIONS) {
+        perOperation[operation.toLowerCase()] = t.metric("SystemErrors", {
+          ...sum,
+          dimensionsMap: { ...tableName, Operation: operation },
+        });
       }
+      alarm(`TableSystemErrors-${name}`, sumOf(perOperation, fiveMinutes));
     }
 
     // The API stage's server errors (NOC-1007). A WebSocket API counts no
