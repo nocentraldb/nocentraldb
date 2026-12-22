@@ -68,10 +68,12 @@
 /crates/ncdb-plugin/src/data.rs @cabcookie
 /crates/ncdb-relay/src/wire.rs @cabcookie
 /crates/ncdb-relay/src/wire/pairing.rs @cabcookie
+/crates/ncdb-relay/src/wire/person_keys.rs @cabcookie
 /crates/ncdb-relay/src/record.rs @cabcookie
 /crates/ncdb-relay-aws/src/item.rs @cabcookie
 /crates/nocentraldb/src/sync/wire.rs @cabcookie
 /crates/nocentraldb/src/sync/wire/pairing.rs @cabcookie
+/crates/nocentraldb/src/sync/wire/person_keys.rs @cabcookie
 /crates/nocentraldb/src/members/invitation.rs @cabcookie
 /crates/ncdb-relay-server/src/invitation.rs @cabcookie
 /crates/nocentraldb/src/erase.rs @cabcookie
@@ -149,3 +151,4 @@
 /crates/nocentraldb/src/sync/session.rs @cabcookie
 /crates/nocentraldb/src/sync/session/person_keys.rs @cabcookie
 /crates/nocentraldb/src/sync/wire.rs @cabcookie
+/crates/nocentraldb/src/sync/wire/person_keys.rs @cabcookie

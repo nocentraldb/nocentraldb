@@ -72,6 +72,7 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/sync/session.rs",
   "crates/nocentraldb/src/sync/session/person_keys.rs",
   "crates/nocentraldb/src/sync/wire.rs",
+  "crates/nocentraldb/src/sync/wire/person_keys.rs",
 ];
 
 /** Whether `path` is on the list. */

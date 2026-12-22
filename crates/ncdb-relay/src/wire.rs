@@ -9,15 +9,18 @@
 use std::collections::BTreeMap;
 
 mod pairing;
+mod person_keys;
 pub use pairing::{
     Closed, PairingRequest, mailbox, pairing_answer, pairing_closed, pairing_posted,
     pairing_request,
 };
+use person_keys::read_record;
+pub use person_keys::{person_keys, person_keys_overhead, record_size};
 
 use crate::store::{Entry, Epoch, PersonKeyId, PersonKeyRecord, Position};
 use crate::{ErrorCode, Keys, Pushed};
 use ncdb_core::cbor::{self, Key, Value};
-use ncdb_core::ids::{MemberId, SpaceId};
+use ncdb_core::ids::SpaceId;
 use ncdb_core::keys::MemberPublicKey;
 
 /// The largest message, in bytes, on every backend (RFC 0007, "Transport
@@ -114,12 +117,15 @@ pub enum Request {
         /// The position the page starts after.
         after: Position,
     },
-    /// `person-keys`: the space's person-key records.
+    /// `person-keys`: one page of the space's person-key records (RFC
+    /// 0007, "Pages of person-key records").
     PersonKeys {
         /// The request id.
         req: u64,
         /// The space.
         space: SpaceId,
+        /// The person-key id the page starts after; none for the first.
+        after: Option<PersonKeyId>,
     },
     /// `put-person-keys`: records to store.
     PutPersonKeys {
@@ -304,6 +310,11 @@ fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<Request> {
         "person-keys" => Some(Request::PersonKeys {
             req: req?,
             space: SpaceId(fields.array(3)?),
+            after: match fields.take(4) {
+                None => None,
+                Some(Value::Bytes(id)) => Some(PersonKeyId(id.try_into().ok()?)),
+                Some(_) => return None,
+            },
         }),
         "put-person-keys" => {
             let space = SpaceId(fields.array(3)?);
@@ -324,22 +335,6 @@ fn read(kind: &str, req: Option<u64>, fields: &mut Fields) -> Option<Request> {
         "ping" => Some(Request::Ping { req: req? }),
         _ => pairing::read(kind, req, fields).map(Request::Pairing),
     }
-}
-
-/// A person-key record: its five fields, and no other.
-fn read_record(value: Value) -> Option<PersonKeyRecord> {
-    let Value::Map(map) = value else {
-        return None;
-    };
-    let mut fields = Fields(map);
-    let record = PersonKeyRecord {
-        id: PersonKeyId(fields.array(1)?),
-        generation: unsigned(fields.take(2)?)?,
-        writer: MemberId(fields.array(3)?),
-        wrapped: fields.bytes(4)?,
-        signature: fields.bytes(5)?,
-    };
-    fields.0.is_empty().then_some(record)
 }
 
 fn unsigned(value: Value) -> Option<u64> {
@@ -585,27 +580,6 @@ pub fn keys_overhead(space: SpaceId) -> usize {
         ..Keys::default()
     };
     keys(u64::MAX, space, &empty).len() + 3 * 8
-}
-
-/// `person-keys {req, space, records}`.
-pub fn person_keys(req: u64, space: SpaceId, records: &[PersonKeyRecord]) -> Vec<u8> {
-    let records = records.iter().map(|record| {
-        map(vec![
-            (1, Value::Bytes(record.id.0.to_vec())),
-            (2, Value::Unsigned(record.generation)),
-            (3, Value::Bytes(record.writer.0.to_vec())),
-            (4, Value::Bytes(record.wrapped.clone())),
-            (5, Value::Bytes(record.signature.clone())),
-        ])
-    });
-    message(
-        "person-keys",
-        Some(req),
-        vec![
-            (3, Value::Bytes(space.0.to_vec())),
-            (4, Value::Array(records.collect())),
-        ],
-    )
 }
 
 /// `upload {req, id, url}`: the upload's id, which a push names, and the

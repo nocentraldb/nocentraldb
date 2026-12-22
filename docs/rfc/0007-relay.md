@@ -92,8 +92,8 @@ One rule a reader derives from the RFC gives compact CBOR, in the same shape as 
 | `added` | relay → member | 3 space |
 | `keys` | member → relay | 2 req, 3 space, 4 epoch, 5 after |
 | `keys` | relay → member | 2 req, 3 space, 4 envelopes, 5 chain, 6 controls, 7 next |
-| `person-keys` | member → relay | 2 req, 3 space |
-| `person-keys` | relay → member | 2 req, 3 space, 4 records |
+| `person-keys` | member → relay | 2 req, 3 space, 4 after (absent for the first page) |
+| `person-keys` | relay → member | 2 req, 3 space, 4 records, 5 next (absent on the last page) |
 | `put-person-keys` | member → relay | 2 req, 3 space, 4 records |
 | `ok` | relay → member | 2 req |
 | `upload` | member → relay | 2 req, 3 space, 4 size |
@@ -248,8 +248,10 @@ relay  → member  keys              {req, space, envelopes: [entry], chain: [en
                                    controls:  every other control change
                                    next:      the position to ask again after; absent when the answer is complete
 
-member → relay   person-keys       {req, space}
-relay  → member  person-keys       {req, space, records: [record, ...]}
+member → relay   person-keys       {req, space, after}
+relay  → member  person-keys       {req, space, records: [record, ...], next}
+                                   after: the person-key id the page starts after; absent for the first page
+                                   next:  the person-key id to ask again after; absent when the answer is complete
 member → relay   put-person-keys   {req, space, records: [record, ...]}
 relay  → member  ok                {req}
 
@@ -267,6 +269,10 @@ record = {person-key id, generation, writer member id, wrapped, signature}
 **What the member does with it.** It appends the entries to its log with their relay positions and folds them, one transaction per answer, as a page of a pull ([RFC 0006, "A space being joined"](0006-local-view.md#a-space-being-joined)). Its cursor does not move: the pull still starts at 0, and brings the same changes again, which the member recognises by their ids (RFC 0002). Then every page of the pull folds as it arrives. A member that gets an answer without key 6 is talking to an older relay, whose answer holds only the envelopes and the chain: it folds what came and pulls from 0, and the space opens only when the pull reaches its envelope.
 
 **What it does not return.** The sealed changes, which come with the pull alone, and the person-key records, which come through `person-keys`.
+
+**Pages of person-key records.** A `person-keys` answer is one message, at most 23 KiB, like every message ([Transport and encoding](#transport-and-encoding)), and so is a `put-person-keys` request. The relay serves the space's records in person-key id order, from the first or after `after`, and stops when the next record would not fit. `next` is then the id of the last record it read, and the member asks again with `after` set to it, until an answer comes without `next`. A space whose records fit into one message gets one answer without `next`, as it did before pages; a space of a few thousand persons takes a few dozen answers. The cursor is a person-key id, not a position: records are not entries of the log, and a record that is replaced or deleted between two answers moves no other record's place in the order. A record put between two answers comes in a later answer when its id sorts after the cursor, and otherwise with the member's next fetch; the member checks each record against its commitment either way. A member that holds more records to put than fit into one message puts them in several requests, each answered on its own. An answer that held every record of a large space was not taken: it does not fit into one message, so the relay could only answer `too_large`, and every member of the space failed to fetch any person key.
+
+**An older member or relay.** A member written before pages sends no `after`, gets the first page and does not read `next`: it holds the person keys of that page, and the personal fields of the persons on later pages stay closed to it until it is updated, as on a device that has not fetched their keys yet. Nothing is lost, since the records stay on the relay. A newer member sends `after` only after an answer that carried `next`, which an older relay never sends: an older relay refuses a request with a field it does not know as `malformed`, and it answers the first request with every record, as before.
 
 The store follows [RFC 0003, "The person key"](0003-keys-and-cryptography.md#the-person-key). The relay cannot see inside a wrapped person key, so it relies on what sits outside the wrapping and on the log:
 

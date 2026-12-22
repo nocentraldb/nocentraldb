@@ -234,8 +234,8 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
     }
 
     /// Sends an answer, or the error of the relay core. An answer that does
-    /// not fit into one message is `too_large`: RFC 0007 pages none of
-    /// these answers.
+    /// not fit into one message is `too_large`: the pages of `keys` and
+    /// `person-keys` hold at least one entry or record, however large.
     async fn answer(&self, req: u64, answer: Result<Vec<u8>, ErrorCode>) -> bool {
         match answer {
             Ok(bytes) if bytes.len() <= MAX_MESSAGE => {
@@ -392,9 +392,12 @@ impl<S: TokenUrls + PairingStore + 'static> Connection<S> {
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(req, answer).await
             }
-            Request::PersonKeys { req, space } => {
-                let records = blocking(async move { relay.person_keys(member, space).await }).await;
-                let answer = records.map(|records| wire::person_keys(req, space, &records));
+            Request::PersonKeys { req, space, after } => {
+                let page =
+                    blocking(async move { relay.person_keys_page(member, space, after).await })
+                        .await;
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(req, answer).await
             }
             Request::PutPersonKeys {
