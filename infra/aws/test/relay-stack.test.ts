@@ -450,12 +450,12 @@ describe("the daily orphan sweep (NOC-290)", () => {
 });
 
 describe("alarms and the budget", () => {
-  test("a budget of 20 USD a month mails at 50, 80 and 100 percent (NOC-264 point 5)", () => {
+  test("a budget of 30 USD a month mails at 50, 80 and 100 percent (NOC-264 point 5, NOC-1008)", () => {
     template.hasResourceProperties("AWS::Budgets::Budget", {
       Budget: {
         BudgetType: "COST",
         TimeUnit: "MONTHLY",
-        BudgetLimit: { Amount: 20, Unit: "USD" },
+        BudgetLimit: { Amount: 30, Unit: "USD" },
       },
       NotificationsWithSubscribers: [50, 80, 100].map((threshold) => ({
         Notification: {
