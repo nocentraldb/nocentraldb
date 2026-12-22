@@ -249,7 +249,8 @@ where
     }
 
     /// Sends an answer, or the relay core's error. An answer that does not
-    /// fit into one message is `too_large`: RFC 0007 pages none of these.
+    /// fit into one message is `too_large`: the pages of `keys` and
+    /// `person-keys` hold at least one entry or record, however large.
     async fn answer(&self, call: &mut Call<'_>, req: u64, answer: Result<Vec<u8>, ErrorCode>) {
         match answer {
             Ok(bytes) if bytes.len() <= MAX_MESSAGE => self.send(call, bytes).await,
@@ -416,9 +417,10 @@ where
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(call, req, answer).await
             }
-            Request::PersonKeys { req, space } => {
-                let records = relay.person_keys(member, space).await;
-                let answer = records.map(|records| wire::person_keys(req, space, &records));
+            Request::PersonKeys { req, space, after } => {
+                let page = relay.person_keys_page(member, space, after).await;
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(call, req, answer).await
             }
             Request::PutPersonKeys {

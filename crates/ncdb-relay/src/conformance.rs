@@ -114,6 +114,7 @@ macro_rules! conformance_suite {
             effects_of_a_refused_append_are_not_applied,
             person_key_records_are_stored_replaced_and_deleted,
             person_key_records_are_read_by_id,
+            person_key_records_are_read_in_pages_after_an_id,
             a_person_key_put_on_a_moved_record_stores_nothing,
             concurrent_person_key_puts_on_one_generation_store_one,
             the_epoch_is_shared_and_a_new_one_differs,
@@ -525,6 +526,33 @@ pub fn person_key_records_are_read_by_id<B: Backend>(backend: &B) {
             .unwrap()
             .is_empty()
     );
+}
+
+/// The records of a space are read in pages: in id order, after an id or
+/// from the first, at most `limit` of them, and never another space's
+/// (RFC 0007, "Pages of person-key records"; NOC-1025).
+pub fn person_key_records_are_read_in_pages_after_an_id<B: Backend>(backend: &B) {
+    let store = backend.connect();
+    let (a, b) = (space(1), space(2));
+    let stored: Vec<_> = [5, 1, 3, 7].map(|id| (person_key(id, 1), None)).into();
+    assert_eq!(put(&store, a, &stored), PutOutcome::Stored);
+    assert_eq!(
+        put(&store, b, &[(person_key(2, 1), None)]),
+        PutOutcome::Stored
+    );
+    let page = |after: Option<u8>, limit| {
+        block_on(store.person_keys_after(a, after.map(|id| PersonKeyId([id; 16])), limit)).unwrap()
+    };
+
+    assert_eq!(page(None, 2), [person_key(1, 1), person_key(3, 1)]);
+    assert_eq!(page(Some(3), 2), [person_key(5, 1), person_key(7, 1)]);
+    assert_eq!(
+        page(Some(2), 10),
+        [person_key(3, 1), person_key(5, 1), person_key(7, 1)]
+    );
+    assert!(page(Some(7), 2).is_empty());
+    let other = block_on(backend.connect().person_keys_after(b, None, 10)).unwrap();
+    assert_eq!(other, [person_key(2, 1)]);
 }
 
 /// A person-key put is conditional on the stored generation: a put that

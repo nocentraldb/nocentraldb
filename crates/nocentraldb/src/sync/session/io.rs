@@ -6,7 +6,8 @@ use std::time::Duration;
 use super::super::time::{self, Instant};
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
-use super::{ANSWER, End, Session, lost, running};
+use super::sending::{self, sending};
+use super::{ANSWER, End, Session, lost};
 use crate::db::lock;
 
 impl<T: Transport> Session<'_, T> {
@@ -21,7 +22,7 @@ impl<T: Transport> Session<'_, T> {
     /// buffer is full, is a lost connection.
     pub(super) async fn send(&mut self, message: Vec<u8>) -> Result<(), End> {
         let inner = self.db.upgrade().ok_or(End::Dropped)?;
-        running(&lock(&inner))?;
+        sending(&mut lock(&inner), &message)?;
         drop(inner);
         self.due = Instant::now() + ANSWER;
         match time::timeout(ANSWER, self.ws.send(message)).await {
@@ -65,7 +66,10 @@ impl<T: Transport> Session<'_, T> {
     /// The next message from the relay.
     pub(super) async fn recv(&mut self) -> Result<Answer, End> {
         match self.ws.recv().await {
-            Some(bytes) => wire::decode(&bytes).map_err(|_| lost()),
+            Some(bytes) => {
+                sending::received(self.db, &bytes);
+                wire::decode(&bytes).map_err(|_| lost())
+            }
             None => Err(lost()),
         }
     }

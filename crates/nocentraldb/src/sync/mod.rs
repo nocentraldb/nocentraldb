@@ -58,6 +58,8 @@ mod pause;
 pub(crate) mod person_keys;
 #[cfg(test)]
 mod person_keys_tests;
+#[cfg(test)]
+mod person_keys_wire_tests;
 mod run;
 mod session;
 mod status;
@@ -290,6 +292,13 @@ pub(crate) struct SyncState {
     /// to see that the connection stayed.
     #[cfg(test)]
     pub(crate) welcomes: u64,
+    /// The largest message this member sent the relay, in bytes, which a
+    /// test holds to RFC 0007's limit (NOC-1025).
+    #[cfg(test)]
+    pub(crate) largest_sent: usize,
+    /// The largest message the relay sent this member, in bytes.
+    #[cfg(test)]
+    pub(crate) largest_received: usize,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -355,6 +364,10 @@ impl SyncState {
             merge_exact: false,
             #[cfg(test)]
             welcomes: 0,
+            #[cfg(test)]
+            largest_sent: 0,
+            #[cfg(test)]
+            largest_received: 0,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,

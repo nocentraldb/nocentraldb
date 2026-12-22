@@ -26,8 +26,8 @@
 //! requests and waits that lapsed, every second.
 //!
 //! **What this does not do yet**, refused with one of RFC 0007's codes:
-//! a `keys` or `person-keys` answer that does not fit into one message
-//! answers `too_large`. It serves plain
+//! a page of `keys` or `person-keys` whose one entry or record does not
+//! fit into one message answers `too_large`. It serves plain
 //! WebSocket, so it binds only a loopback address: TLS is left to a proxy
 //! on the same host (see the crate's README). Its subscriptions wake
 //! only on pushes to this server process, and its pairing messages reach

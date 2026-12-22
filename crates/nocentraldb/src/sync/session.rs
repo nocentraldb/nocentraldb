@@ -27,10 +27,12 @@ mod join;
 mod loads;
 mod mailbox;
 mod person_keys;
+mod sending;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod stalled_send;
 mod upload;
 
+use sending::running;
 use upload::{Retries, Uploaded};
 
 /// A member sends `ping` after this long without a message (RFC 0007,
@@ -147,15 +149,6 @@ fn with<R>(db: &Weak<Mutex<Inner>>, f: impl FnOnce(&mut Inner) -> R) -> Result<R
     let result = f(&mut guard);
     guard.status.notify();
     Ok(result)
-}
-
-/// Whether the session may go on: the app has not paused syncing since
-/// it opened.
-fn running(inner: &Inner) -> Result<(), End> {
-    match inner.sync.as_ref().is_some_and(|sync| sync.halted) {
-        true => Err(End::Paused),
-        false => Ok(()),
-    }
 }
 
 /// One connection to the relay at `url`, served until it ends.
