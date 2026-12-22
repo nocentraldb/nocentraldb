@@ -138,7 +138,7 @@ async fn a_too_large_answer_to_person_keys_is_named_in_the_status_and_the_sessio
     let other = db.spaces().create().await.unwrap();
     other
         .write(|tx| {
-            tx.create("tasks", [("title", Value::from("after the refusal"))])?;
+            tx.create("projects", [("name", Value::from("Ben Weber"))])?;
             Ok(())
         })
         .await

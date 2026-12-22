@@ -91,7 +91,8 @@ impl<T: Transport> Session<'_, T> {
     /// holds (`person_keys::accept`), and keeps the accounts of the writers
     /// whose signed records failed, which the space status names. Each
     /// page is held as it arrives; an older relay answers with every
-    /// record and no `next`.
+    /// record and no `next`, or with `too_large` for a space whose records
+    /// do not fit into one message.
     pub(super) async fn fetch_person_keys(&mut self, space: SpaceId) -> Result<(), End> {
         let named = with(self.db, |inner| {
             inner
@@ -107,6 +108,17 @@ impl<T: Transport> Session<'_, T> {
                 self.send(wire::person_keys(req, space, after)).await?;
                 let (records, next) = match self.ask(req).await? {
                     Answer::PersonKeys { records, next, .. } => (records, next),
+                    Answer::Error { code, .. } if code == "too_large" => {
+                        // A relay before pages, for a space whose records
+                        // do not fit into one message: the status names
+                        // the code, the keys wait for a later fetch, and
+                        // the session goes on with the other spaces.
+                        return with(self.db, |inner| {
+                            if let Some(sync) = inner.sync.as_mut() {
+                                sync.error = Some(wire::mapped_code(&code));
+                            }
+                        });
+                    }
                     answer => return self.answer(space, answer),
                 };
                 with(self.db, |inner| {
