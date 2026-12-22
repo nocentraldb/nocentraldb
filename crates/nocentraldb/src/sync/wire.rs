@@ -377,8 +377,7 @@ pub(crate) enum Answer {
     FileCommitted {
         req: u64,
     },
-    /// The answer to `file-copy`: the store of the space `to` holds the
-    /// file.
+    /// The answer to `file-copy`: the store of the space `to` holds it.
     #[allow(dead_code)]
     FileCopied {
         req: u64,
