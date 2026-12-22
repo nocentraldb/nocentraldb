@@ -20,6 +20,7 @@ use crate::db::{Inner, lock};
 
 pub(super) mod admission;
 mod files;
+mod io;
 mod join;
 mod loads;
 mod mailbox;
@@ -169,22 +170,7 @@ pub(super) async fn session(
         }
         _ => return lost(),
     };
-    let mut session = Session {
-        ws,
-        db,
-        epoch: [0; 16],
-        next_req: 0,
-        subscriptions: BTreeMap::new(),
-        subscribed: BTreeSet::new(),
-        gaps: BTreeSet::new(),
-        progress: false,
-        refetch: BTreeMap::new(),
-        uploads: Retries::default(),
-        files: files::FileUploads::default(),
-        due: Instant::now(),
-        mailbox: mailbox::Mailbox::default(),
-        not_admitted: BTreeSet::new(),
-    };
+    let mut session = Session::new(ws, db);
     if let Err(end) = session.authenticate().await {
         return end;
     }
@@ -197,7 +183,27 @@ pub(super) async fn session(
     }
 }
 
-impl<T: Transport> Session<'_, T> {
+impl<'a, T: Transport> Session<'a, T> {
+    /// A session over `ws` that has not authenticated yet.
+    fn new(ws: T, db: &'a Weak<Mutex<Inner>>) -> Self {
+        Session {
+            ws,
+            db,
+            epoch: [0; 16],
+            next_req: 0,
+            subscriptions: BTreeMap::new(),
+            subscribed: BTreeSet::new(),
+            gaps: BTreeSet::new(),
+            progress: false,
+            refetch: BTreeMap::new(),
+            uploads: Retries::default(),
+            files: files::FileUploads::default(),
+            due: Instant::now(),
+            mailbox: mailbox::Mailbox::default(),
+            not_admitted: BTreeSet::new(),
+        }
+    }
+
     /// hello, challenge, auth, welcome.
     async fn authenticate(&mut self) -> Result<(), End> {
         self.send(wire::hello()).await?;
@@ -636,65 +642,5 @@ impl<T: Transport> Session<'_, T> {
             self.gaps.insert(space);
         }
         Ok(())
-    }
-
-    fn req(&mut self) -> u64 {
-        self.next_req += 1;
-        self.next_req
-    }
-
-    /// Sends `message`, unless the app paused syncing meanwhile, and sets
-    /// its answer due [`ANSWER`] from now. A send that does not complete by
-    /// then, as on a connection whose packets are dropped once its send
-    /// buffer is full, is a lost connection.
-    async fn send(&mut self, message: Vec<u8>) -> Result<(), End> {
-        let inner = self.db.upgrade().ok_or(End::Dropped)?;
-        running(&lock(&inner))?;
-        drop(inner);
-        self.due = Instant::now() + ANSWER;
-        match time::timeout(ANSWER, self.ws.send(message)).await {
-            Ok(Ok(())) => Ok(()),
-            _ => Err(lost()),
-        }
-    }
-
-    /// What is left of the bound of the last message sent.
-    fn left(&self) -> Duration {
-        self.due.saturating_duration_since(Instant::now())
-    }
-
-    /// The answer to the request `req`; what arrives before it is handled
-    /// as a message the relay sent on its own. A relay that does not
-    /// answer within [`ANSWER`] of the request's send is a lost connection.
-    async fn ask(&mut self, req: u64) -> Result<Answer, End> {
-        let left = self.left();
-        let answer = async {
-            loop {
-                let answer = self.recv().await?;
-                if answer.req() == Some(req) {
-                    return Ok(answer);
-                }
-                self.live(answer)?;
-            }
-        };
-        time::timeout(left, answer)
-            .await
-            .unwrap_or_else(|_| Err(lost()))
-    }
-
-    /// The next message, within [`ANSWER`] of the last send.
-    async fn answer_in_time(&mut self) -> Result<Answer, End> {
-        let left = self.left();
-        time::timeout(left, self.recv())
-            .await
-            .unwrap_or_else(|_| Err(lost()))
-    }
-
-    /// The next message from the relay.
-    async fn recv(&mut self) -> Result<Answer, End> {
-        match self.ws.recv().await {
-            Some(bytes) => wire::decode(&bytes).map_err(|_| lost()),
-            None => Err(lost()),
-        }
     }
 }
