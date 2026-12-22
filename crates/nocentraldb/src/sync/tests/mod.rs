@@ -70,6 +70,7 @@ mod stored_files;
 // `ncdb_rich_text`.
 mod person_keys;
 mod person_keys_reopen;
+mod person_keys_scale;
 mod personal;
 mod provisional;
 mod pull;
