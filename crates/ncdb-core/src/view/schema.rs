@@ -118,6 +118,18 @@ CREATE TABLE IF NOT EXISTS stored_files (
     unset INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (space_id, file_id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS file_references (
+    space_id BLOB NOT NULL,
+    collection TEXT NOT NULL,
+    object_id BLOB NOT NULL,
+    field TEXT NOT NULL,
+    file_id BLOB NOT NULL,
+    author BLOB NOT NULL,
+    folded INTEGER NOT NULL,
+    live INTEGER NOT NULL,
+    PRIMARY KEY (space_id, collection, object_id, field, file_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS file_references_file ON file_references (space_id, file_id, live, folded);
 CREATE TABLE IF NOT EXISTS objects (
     space_id BLOB NOT NULL,
     object_id BLOB NOT NULL,

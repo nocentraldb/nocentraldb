@@ -108,6 +108,7 @@ export const LINE_RULES = [
     paths: [
       "crates/ncdb-core/src/view/accounts.rs",
       "crates/ncdb-core/src/view/ad_hoc.rs",
+      "crates/ncdb-core/src/view/file_references.rs",
       "crates/ncdb-core/src/view/joined.rs",
       "crates/ncdb-core/src/view/origin.rs",
       "crates/ncdb-core/src/view/pairing_challenges.rs",

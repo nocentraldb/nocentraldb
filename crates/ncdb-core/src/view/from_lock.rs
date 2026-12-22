@@ -172,9 +172,10 @@ impl Model {
 }
 
 /// The view's field type of a lock's field; none for a plugin type
-/// without code, for rich text in a core built without it (RFC 0013), and
-/// for a stored file, which the core does not fold yet (RFC 0022): their
-/// operations park as an unknown type until it does.
+/// without code and for rich text in a core built without it (RFC 0013):
+/// their operations park as an unknown type until it does. A stored file
+/// folds as a basic value whose value is its reference (RFC 0022, "How a
+/// field refers to a stored file").
 fn field_type(field: &model_lock::Field, registry: &Registry) -> Option<Field> {
     let kind = &field.kind;
     let basic = |kind| Some(Field::Basic(BasicValue { kind }));
