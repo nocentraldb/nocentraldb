@@ -377,6 +377,12 @@ pub(crate) enum Answer {
     FileCommitted {
         req: u64,
     },
+    /// The answer to `file-copy`: the store of the space `to` holds the
+    /// file.
+    #[allow(dead_code)]
+    FileCopied {
+        req: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -475,6 +481,7 @@ impl Answer {
             | Answer::Upload { req, .. }
             | Answer::FileUpload { req, .. }
             | Answer::FileCommitted { req }
+            | Answer::FileCopied { req }
             | Answer::FileFetch { req, .. }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
