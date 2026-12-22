@@ -71,6 +71,7 @@ mod stored_files;
 mod person_keys;
 mod person_keys_reopen;
 mod person_keys_scale;
+mod person_keys_too_large;
 mod personal;
 mod provisional;
 mod pull;
