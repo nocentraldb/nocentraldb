@@ -74,8 +74,15 @@ pub(crate) fn file_fetch(req: u64, space: SpaceId, id: [u8; 32]) -> Vec<u8> {
 /// `from`'s store into `to`'s (RFC 0007, "Stored files").
 #[allow(dead_code)]
 pub(crate) fn file_copy(req: u64, from: SpaceId, to: SpaceId, id: [u8; 32]) -> Vec<u8> {
-    let _ = (from, to, id);
-    message("file-copy", Some(req), Vec::new())
+    message(
+        "file-copy",
+        Some(req),
+        vec![
+            Value::Bytes(from.0.to_vec()),
+            Value::Bytes(to.0.to_vec()),
+            Value::Bytes(id.to_vec()),
+        ],
+    )
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

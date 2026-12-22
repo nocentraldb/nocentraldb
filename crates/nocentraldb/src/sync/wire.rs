@@ -626,6 +626,9 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
         "file-commit" => Answer::FileCommitted {
             req: req.ok_or(Unreadable)?,
         },
+        "file-copy" => Answer::FileCopied {
+            req: req.ok_or(Unreadable)?,
+        },
         "upload" => Answer::Upload {
             req: req.ok_or(Unreadable)?,
             id: bytes(field(m, 3)?)?.to_vec(),
