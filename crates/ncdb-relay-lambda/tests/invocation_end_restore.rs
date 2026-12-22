@@ -234,7 +234,7 @@ async fn the_operator_s_event_ends_a_restore_and_logs_the_new_epoch() {
 async fn a_run_out_of_time_names_the_space_it_stopped_after_and_the_next_continues() {
     let handler = handler();
     let relay = handler.relay();
-    let mut spaces = vec![restored(relay, CREATOR).await, restored(relay, 4).await];
+    let mut spaces = [restored(relay, CREATOR).await, restored(relay, 4).await];
     spaces.sort();
     let before = relay.store().epoch().await.unwrap();
     let log = Log::default();
