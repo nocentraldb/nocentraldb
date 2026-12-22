@@ -222,7 +222,7 @@ fn a_clear_a_new_value_and_a_deletion_leave_the_reference_no_longer_live_and_a_r
 }
 
 #[test]
-fn a_move_leaves_the_old_space_s_reference_no_longer_live_and_the_new_space_s_live() {
+fn a_move_removes_the_old_space_s_reference_and_leaves_the_new_space_s_live() {
     let db = MemDb::new();
     let (mut view, mut control) = opened(&db);
     let written = change(FOUNDER, 3, vec![create(T), set(T, reference(FILE))]);
@@ -251,11 +251,9 @@ fn a_move_leaves_the_old_space_s_reference_no_longer_live_and_the_new_space_s_li
             ..task_file(T, FILE)
         }]
     );
-    // The old space's reference stays, no longer live, with its writer.
-    assert_eq!(
-        view.file_author(SPACE, FILE).unwrap(),
-        Some(member(FOUNDER))
-    );
+    // The old space keeps nothing of the moved object's fields, its file's
+    // id included (RFC 0016; pm, 2026-12-22).
+    assert_eq!(view.file_author(SPACE, FILE).unwrap(), None);
     assert_eq!(view.file_author(NEW, FILE).unwrap(), Some(member(FOUNDER)));
 }
 
