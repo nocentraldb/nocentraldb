@@ -94,13 +94,13 @@ describe("its settings", () => {
 });
 
 describe("its alarms, when asked for", () => {
-  test("its 21 alarms notify the topic it returns", () => {
+  test("its 23 alarms notify the topic it returns", () => {
     const stack = appStack();
     const topic = relayIn(stack).addAlarms();
     const template = Template.fromStack(stack);
     // The function's errors and throttles, the two sweep alarms, two on each
-    // of the eight tables and one on the API (NOC-1007).
-    template.resourceCountIs("AWS::CloudWatch::Alarm", 21);
+    // of the nine tables and one on the API (NOC-1007).
+    template.resourceCountIs("AWS::CloudWatch::Alarm", 23);
     template.resourceCountIs("AWS::SNS::Topic", 1);
     const topicId = stack.getLogicalId(
       topic.node.defaultChild as import("aws-cdk-lib").CfnElement,
@@ -161,6 +161,7 @@ describe("its alarms on the tables and the API (NOC-1007)", () => {
     "person-keys",
     "uploads",
     "pairing",
+    "files",
     "connections",
   ];
   const tableId = (name: string) => {
@@ -171,8 +172,7 @@ describe("its alarms on the tables and the API (NOC-1007)", () => {
     return id;
   };
 
-  /// The one alarm that sums `metric` over the relay's operations on
-  /// the table `name`.
+  /// The one alarm on the table `name` that reads `metric`.
   const tableAlarm = (metric: string, name: string) => {
     const found = alarms.filter((alarm) =>
       queries(alarm).some(
@@ -196,32 +196,64 @@ describe("its alarms on the tables and the API (NOC-1007)", () => {
     });
   };
 
-  for (const metric of ["ThrottledRequests", "SystemErrors"]) {
-    test.each(tables)(
-      `the table %s has an alarm on its ${metric}, summed over every operation the relay calls`,
-      (name) => {
-        const alarm = tableAlarm(metric, name);
-        expectLikeTheFunctionsAlarms(alarm);
-        const stats = queries(alarm).filter((q) => q.MetricStat);
-        expect(stats.map((q) => dimension(q, "Operation")).sort()).toEqual(
-          [...operations].sort(),
-        );
-        for (const q of stats) {
-          expect(q.MetricStat).toMatchObject({
-            Metric: { Namespace: "AWS/DynamoDB", MetricName: metric },
-            Period: 300,
-            Stat: "Sum",
-          });
-        }
-        // A missing operation counts as 0, so an error on one operation
-        // is not lost to the others' missing data.
-        const [sum] = queries(alarm).filter((q) => q.Expression);
-        expect(sum?.Expression).toBe(
-          stats.map((q) => `FILL(${q.Id}, 0)`).join(" + "),
-        );
-      },
+  /// The alarm's metrics, and its expression that adds them up with a
+  /// missing one counted as 0, so a data point of one is not lost to the
+  /// others' missing data.
+  const summedMetrics = (alarm: { Metrics?: Query[] }) => {
+    const stats = queries(alarm).filter((q) => q.MetricStat);
+    const [sum] = queries(alarm).filter((q) => q.Expression);
+    expect(sum?.Expression).toBe(
+      stats.map((q) => `FILL(${q.Id}, 0)`).join(" + "),
     );
-  }
+    for (const q of stats) {
+      expect(q.MetricStat).toMatchObject({ Period: 300, Stat: "Sum" });
+    }
+    return stats;
+  };
+
+  test("the list of tables here is every table of the relay", () => {
+    const names = Object.values(
+      template.findResources("AWS::DynamoDB::GlobalTable"),
+    ).map((t) => t.Properties.TableName);
+    expect(names.sort()).toEqual(tables.map((t) => `ncdb-beta-${t}`).sort());
+  });
+
+  test.each(tables)(
+    "the table %s has an alarm on its throttled reads and writes (NOC-1008: B)",
+    (name) => {
+      const alarm = tableAlarm("ReadThrottleEvents", name);
+      expectLikeTheFunctionsAlarms(alarm);
+      const stats = summedMetrics(alarm);
+      expect(stats.map((q) => q.MetricStat?.Metric.MetricName).sort()).toEqual([
+        "ReadThrottleEvents",
+        "WriteThrottleEvents",
+      ]);
+      for (const q of stats) {
+        expect(q.MetricStat?.Metric.Namespace).toBe("AWS/DynamoDB");
+        expect(q.MetricStat?.Metric.Dimensions).toEqual([
+          { Name: "TableName", Value: { Ref: tableId(name) } },
+        ]);
+      }
+    },
+  );
+
+  test.each(tables)(
+    "the table %s has an alarm on its system errors, summed over every operation the relay calls",
+    (name) => {
+      const alarm = tableAlarm("SystemErrors", name);
+      expectLikeTheFunctionsAlarms(alarm);
+      const stats = summedMetrics(alarm);
+      expect(stats.map((q) => dimension(q, "Operation")).sort()).toEqual(
+        [...operations].sort(),
+      );
+      for (const q of stats) {
+        expect(q.MetricStat?.Metric).toMatchObject({
+          Namespace: "AWS/DynamoDB",
+          MetricName: "SystemErrors",
+        });
+      }
+    },
+  );
 
   test("the WebSocket API's stage has an alarm on its server errors: execution and integration errors", () => {
     const [apiId] = Object.keys(

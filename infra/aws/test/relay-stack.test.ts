@@ -472,7 +472,7 @@ describe("alarms and the budget", () => {
   });
 
   test("the relay's alarms mail the owner", () => {
-    template.resourceCountIs("AWS::CloudWatch::Alarm", 21);
+    template.resourceCountIs("AWS::CloudWatch::Alarm", 23);
     template.hasResourceProperties("AWS::SNS::Subscription", {
       Protocol: "email",
       Endpoint: "owner@example.invalid",
