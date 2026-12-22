@@ -51,3 +51,48 @@ async fn a_member_added_while_connected_syncs_the_space_at_once() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_added_of_a_space_the_member_follows_changes_nothing() {
+    let relay = LocalRelay::start().await;
+    let admin = open(1, &relay.url()).await;
+    let member = open(2, &relay.url()).await;
+    synced(&member).await;
+    let project = now(admin.spaces().create()).unwrap();
+    let invitation = now(member.invitation());
+    let writer = AddMember {
+        role: Role::Writer,
+        fingerprint: None,
+    };
+    now(project.members().add(&invitation, writer)).unwrap();
+    let space = project.id().0;
+    eventually("the member follows the space live", || {
+        let inner = crate::db::lock(&member.inner);
+        inner
+            .sync
+            .as_ref()
+            .is_some_and(|sync| sync.live.contains(&space))
+    })
+    .await;
+
+    // The relay may send `added` again for a space the member follows, as
+    // when it adds the member while its connection opens (NOC-1022): the
+    // session then neither pulls nor subscribes again.
+    let again = {
+        let mut inner = crate::db::lock(&member.inner);
+        crate::sync::apply::added(&mut inner, space).unwrap()
+    };
+    assert!(!again, "a second `added` asks for no sync of the space");
+
+    let next = now(project.write(|tx| {
+        tx.create("tasks", [("title", Value::from("still live"))])?;
+        Ok(())
+    }))
+    .unwrap()
+    .ids[0];
+    let joined = now(member.spaces().get(project.id())).unwrap();
+    eventually("the member holds the admin's next task", || {
+        now(joined.get("tasks", next)).unwrap().is_some()
+    })
+    .await;
+}
