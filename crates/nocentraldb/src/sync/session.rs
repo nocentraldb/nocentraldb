@@ -686,7 +686,10 @@ impl<T: Transport> Session<'_, T> {
     /// The next message from the relay.
     async fn recv(&mut self) -> Result<Answer, End> {
         match self.ws.recv().await {
-            Some(bytes) => wire::decode(&bytes).map_err(|_| lost()),
+            Some(bytes) => {
+                sending::received(self.db, &bytes);
+                wire::decode(&bytes).map_err(|_| lost())
+            }
             None => Err(lost()),
         }
     }

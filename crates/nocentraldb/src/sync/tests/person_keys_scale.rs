@@ -39,12 +39,13 @@ fn name_of(n: usize) -> String {
     format!("Person {n:04}")
 }
 
-/// The largest message `db` sent to the relay so far, in bytes.
-fn largest(db: &Db) -> usize {
+/// The largest message `db` sent to the relay so far, and the largest it
+/// received, in bytes.
+fn largest(db: &Db) -> [usize; 2] {
     lock(&db.inner)
         .sync
         .as_ref()
-        .map_or(0, |sync| sync.largest_sent)
+        .map_or([0, 0], |sync| [sync.largest_sent, sync.largest_received])
 }
 
 /// Writes the projects of every person to `project`, each with its
@@ -112,13 +113,14 @@ async fn a_space_of_2500_person_keys_is_put_and_fetched_back_in_messages_that_fi
     }
 
     for (who, db) in [("the admin", &admin), ("the member", &member)] {
-        let largest = largest(db);
-        assert!(largest > 0, "{who} sent messages");
-        // The text that carries it is its base64.
-        let text = largest.div_ceil(3) * 4;
-        assert!(
-            largest <= MAX_MESSAGE && text <= MAX_TEXT,
-            "{who} sent a message of {largest} bytes, {text} as text, more than {MAX_TEXT}"
-        );
+        for (way, largest) in ["sent", "received"].into_iter().zip(largest(db)) {
+            assert!(largest > 0, "{who} {way} messages");
+            // The text that carries it is its base64.
+            let text = largest.div_ceil(3) * 4;
+            assert!(
+                largest <= MAX_MESSAGE && text <= MAX_TEXT,
+                "{who} {way} a message of {largest} bytes, {text} as text, more than {MAX_TEXT}"
+            );
+        }
     }
 }

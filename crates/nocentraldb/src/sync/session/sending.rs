@@ -1,5 +1,5 @@
 //! Whether the session may send: the app has not paused syncing since it
-//! opened.
+//! opened; and, in a test build, the largest messages sent and received.
 
 use super::End;
 use crate::db::Inner;
@@ -24,4 +24,17 @@ pub(super) fn sending(inner: &mut Inner, message: &[u8]) -> Result<(), End> {
     #[cfg(not(test))]
     let _ = message;
     Ok(())
+}
+
+/// In a test build, keeps the size of the largest message the relay sent
+/// (NOC-1025).
+pub(super) fn received(db: &std::sync::Weak<std::sync::Mutex<Inner>>, message: &[u8]) {
+    #[cfg(test)]
+    if let Some(inner) = db.upgrade()
+        && let Some(sync) = crate::db::lock(&inner).sync.as_mut()
+    {
+        sync.largest_received = sync.largest_received.max(message.len());
+    }
+    #[cfg(not(test))]
+    let _ = (db, message);
 }

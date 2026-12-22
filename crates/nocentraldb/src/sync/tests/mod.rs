@@ -45,6 +45,7 @@ mod lost_answer;
 mod lost_device;
 mod members;
 mod merge;
+mod middleman;
 mod move_back;
 mod move_objects;
 mod moves;
@@ -69,6 +70,8 @@ mod stored_files;
 // The editor binding (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 mod person_keys;
+mod person_keys_cursor;
+mod person_keys_put_cut;
 mod person_keys_reopen;
 mod person_keys_scale;
 mod person_keys_too_large;
