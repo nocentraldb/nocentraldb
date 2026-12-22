@@ -146,14 +146,15 @@ impl<T> Holding<T> {
     }
 }
 
-/// Serves `session` until it ends, which the test does not expect.
-async fn serve<T: Transport>(mut session: Session<'_, T>) {
+/// Serves `session` until it ends, which the test does not expect: it
+/// then fails with `ended`.
+async fn serve<T: Transport>(mut session: Session<'_, T>, ended: &str) {
     let (_wake, mut wake) = watch::channel(());
     if session.authenticate().await.is_err() {
         panic!("the session did not authenticate");
     }
     let _ = session.serve(&mut wake).await;
-    panic!("the session ended");
+    panic!("{ended}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -178,7 +179,10 @@ async fn a_space_added_while_the_session_waits_for_an_answer_syncs_before_it_wai
         .expect("a connection");
     let (ws, _, _) = Holding::to(ws, beta, false);
     tokio::select! {
-        () = serve(Session::new(ws, &weak)) => unreachable!(),
+        () = serve(
+            Session::new(ws, &weak),
+            "the first session ended before the member's spaces were on the relay",
+        ) => unreachable!(),
         () = eventually("the member's spaces are on the relay", || {
             member.sync().current().unconfirmed == 0
         }) => {}
@@ -201,7 +205,11 @@ async fn a_space_added_while_the_session_waits_for_an_answer_syncs_before_it_wai
             .expect("told")
     };
     let first = tokio::select! {
-        () = serve(Session::new(ws, &weak)) => unreachable!(),
+        () = serve(
+            Session::new(ws, &weak),
+            "the relay's `added` did not arrive within ANSWER of the held request, \
+             so the session lost the connection",
+        ) => unreachable!(),
         first = add => first,
     };
     assert_eq!(first, After::Added, "the added space waited");

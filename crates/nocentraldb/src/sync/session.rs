@@ -360,6 +360,12 @@ impl<'a, T: Transport> Session<'a, T> {
                     .min()
             })?;
             if self.added {
+                // A local write during the round is pushed by the next one,
+                // so a run of rounds cannot hold it back.
+                if wake.has_changed().unwrap_or(false) {
+                    wake.mark_unchanged();
+                    push = true;
+                }
                 continue;
             }
             tokio::select! {
