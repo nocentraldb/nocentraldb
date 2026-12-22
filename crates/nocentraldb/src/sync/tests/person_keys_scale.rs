@@ -41,7 +41,10 @@ fn name_of(n: usize) -> String {
 
 /// The largest message `db` sent to the relay so far, in bytes.
 fn largest(db: &Db) -> usize {
-    lock(&db.inner).sync.as_ref().map_or(0, |sync| sync.largest_sent)
+    lock(&db.inner)
+        .sync
+        .as_ref()
+        .map_or(0, |sync| sync.largest_sent)
 }
 
 /// Writes the projects of every person to `project`, each with its
@@ -100,8 +103,8 @@ async fn a_space_of_2500_person_keys_is_put_and_fetched_back_in_messages_that_fi
     })
     .await;
     let on_member = member.spaces().get(project.id()).await.unwrap();
-    within("the member reads the last person's name", || {
-        name(&on_member, ids[PERSONS - 1]).is_some()
+    within("the member reads every person's name", || {
+        ids.iter().all(|id| name(&on_member, *id).is_some())
     })
     .await;
     for (n, id) in ids.iter().enumerate() {
