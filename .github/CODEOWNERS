@@ -151,6 +151,7 @@
 /crates/nocentraldb/src/object.rs @cabcookie
 /crates/nocentraldb/src/options.rs @cabcookie
 /crates/nocentraldb/src/pairing.rs @cabcookie
+/crates/nocentraldb/src/pairing_agent.rs @cabcookie
 /crates/nocentraldb/src/pairing_owed.rs @cabcookie
 /crates/nocentraldb/src/pairing_recovery.rs @cabcookie
 /crates/nocentraldb/src/personal.rs @cabcookie
