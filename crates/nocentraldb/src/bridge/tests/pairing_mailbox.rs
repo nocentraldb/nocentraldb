@@ -22,7 +22,7 @@ use crate::sync::tests::support::{self, LocalRelay};
 const LAPTOP: support::Who = 1;
 
 /// Every event of `bridge` taken now.
-fn events(bridge: &Bridge) -> Vec<Value> {
+pub(super) fn events(bridge: &Bridge) -> Vec<Value> {
     bridge
         .events()
         .expect("an open database")
@@ -34,7 +34,11 @@ fn events(bridge: &Bridge) -> Vec<Value> {
 
 /// The result of the later call `answer` started: its `ok` value, or its
 /// error code.
-fn later(bridge: &Bridge, answer: &Value, seen: &mut Vec<Value>) -> Result<Value, String> {
+pub(super) fn later(
+    bridge: &Bridge,
+    answer: &Value,
+    seen: &mut Vec<Value>,
+) -> Result<Value, String> {
     let n = field(answer, "later").expect("a later call").clone();
     let start = Instant::now();
     loop {
@@ -60,7 +64,7 @@ fn later(bridge: &Bridge, answer: &Value, seen: &mut Vec<Value>) -> Result<Value
 
 /// The open requests of the newest `pairingRequests` event once it lists
 /// `count`.
-fn listed(bridge: &Bridge, count: usize, seen: &mut Vec<Value>) -> Vec<Value> {
+pub(super) fn listed(bridge: &Bridge, count: usize, seen: &mut Vec<Value>) -> Vec<Value> {
     let start = Instant::now();
     loop {
         assert!(
@@ -134,7 +138,7 @@ fn posted(phone: &mut Bridge, identity: &str, seen: &mut Vec<Value>) -> Value {
     }
 }
 
-fn runtime() -> tokio::runtime::Runtime {
+pub(super) fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

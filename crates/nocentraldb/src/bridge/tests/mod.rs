@@ -38,6 +38,7 @@ mod beside;
 mod relay;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
+mod pair_agent;
 mod pairing_mailbox;
 mod reports;
 // Native sessions on a directory of the host (RFC 0020).
