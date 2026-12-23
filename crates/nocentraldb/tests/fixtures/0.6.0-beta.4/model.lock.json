@@ -1,0 +1,118 @@
+{
+  "collections": {
+    "areas": {
+      "fields": {
+        "name": { "rule": 1, "since": 4, "type": "ncdb/string" }
+      },
+      "since": 4
+    },
+    "projectAreas": {
+      "edge": ["project", "area"],
+      "fields": {
+        "area": {
+          "rule": 1,
+          "since": 4,
+          "targets": ["areas"],
+          "type": "ncdb/ref"
+        },
+        "note": { "rule": 1, "since": 4, "type": "ncdb/string" },
+        "project": {
+          "rule": 1,
+          "since": 4,
+          "targets": ["projects"],
+          "type": "ncdb/ref"
+        }
+      },
+      "indexes": {
+        "byArea": {
+          "equal": 1,
+          "fields": [{ "direction": "asc", "field": "area" }],
+          "since": 4
+        },
+        "byProject": {
+          "equal": 1,
+          "fields": [{ "direction": "asc", "field": "project" }],
+          "since": 4
+        }
+      },
+      "since": 4
+    },
+    "projects": {
+      "fields": {
+        "name": { "rule": 1, "since": 1, "type": "ncdb/string" }
+      },
+      "since": 1
+    },
+    "tasks": {
+      "fields": {
+        "customer": {
+          "rule": 1,
+          "since": 2,
+          "targets": ["projects"],
+          "type": "ncdb/ref"
+        },
+        "doneOn": { "rule": 1, "since": 3, "type": "ncdb/date" },
+        "dueAt": { "rule": 1, "since": 3, "type": "ncdb/timestamp" },
+        "estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
+        "priority": { "rule": 1, "since": 1, "type": "ncdb/int" },
+        "project": {
+          "rule": 1,
+          "since": 1,
+          "targets": ["projects"],
+          "type": "ncdb/link"
+        },
+        "status": {
+          "options": ["open", "done"],
+          "rule": 1,
+          "since": 1,
+          "type": "ncdb/choice"
+        },
+        "tags": {
+          "of": { "type": "ncdb/string" },
+          "rule": 1,
+          "since": 1,
+          "type": "ncdb/set"
+        },
+        "title": { "rule": 1, "since": 1, "type": "ncdb/string" },
+        "urgent": { "rule": 1, "since": 1, "type": "ncdb/boolean" }
+      },
+      "indexes": {
+        "byDueAt": {
+          "equal": 0,
+          "fields": [{ "direction": "desc", "field": "dueAt" }],
+          "since": 3
+        },
+        "byPriority": {
+          "equal": 0,
+          "fields": [{ "direction": "asc", "field": "priority" }],
+          "since": 1
+        },
+        "byStatusPriority": {
+          "equal": 1,
+          "fields": [
+            { "direction": "asc", "field": "status" },
+            { "direction": "asc", "field": "priority" }
+          ],
+          "since": 1
+        },
+        "open": {
+          "equal": 1,
+          "fields": [
+            { "direction": "asc", "field": "status" },
+            { "direction": "asc", "field": "priority" }
+          ],
+          "scope": "space",
+          "since": 1
+        }
+      },
+      "since": 1
+    }
+  },
+  "format": 1,
+  "model": {
+    "hash": "sha256:4eb36e6529396b0b07c7fcbf82d0d7c742fe0df46b762eff4b7a8a52437d73d3",
+    "id": "f959ef26820d478a108e9261abf83a69",
+    "version": 4
+  },
+  "plugins": {}
+}
