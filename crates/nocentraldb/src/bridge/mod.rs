@@ -16,7 +16,10 @@
 //! A request is a map `{"id": u64, "call": text, "args": map}`. Its
 //! answer is `{"id": u64, "ok": value}`, or `{"id": u64, "error": {"code":
 //! text, "message": text}}` with RFC 0009's error code (`notFound`,
-//! `invalidValue`, ...). Calls are answered one at a time, in order.
+//! `invalidValue`, ...) and the fields the error sets beside them:
+//! `"fingerprint": text` for `unknownAccount`, and `"position": 1 | 2` and
+//! `"triesLeft": u64` for a wrong typed pairing word. Calls are answered
+//! one at a time, in order.
 //!
 //! The calls of slice 1:
 //!
@@ -256,20 +259,42 @@ pub struct Bridge {
     rich_text: rich_text::Bindings,
 }
 
-/// Why a call failed: RFC 0009's code, a message and, for
-/// `unknownAccount`, the account's fingerprint as twelve blocks (RFC 0009,
-/// "Errors"; Carsten, 2026-11-12, NOC-274).
-pub(super) struct Failed(String, String, Option<String>);
+/// Why a call failed: RFC 0009's code, a message and the fields the
+/// error carries beside them (RFC 0009, "Errors").
+pub(super) struct Failed(String, String, Fields);
+
+/// The fields of an error beside its code and message, each only where
+/// the error sets it: for `unknownAccount`, the account's fingerprint as
+/// twelve blocks (Carsten, 2026-11-12, NOC-274); for a wrong typed
+/// pairing word, its position and the tries left (Carsten, 2026-12-23,
+/// NOC-1039).
+#[derive(Default)]
+pub(super) struct Fields {
+    fingerprint: Option<String>,
+    position: Option<u8>,
+    tries_left: Option<u8>,
+}
+
+impl Failed {
+    /// A failure with RFC 0009's `code` and `message`, and no other field.
+    pub(super) fn new(code: impl Into<String>, message: impl Into<String>) -> Failed {
+        Failed(code.into(), message.into(), Fields::default())
+    }
+}
 
 impl From<Error> for Failed {
     fn from(error: Error) -> Failed {
-        let fingerprint = error.fingerprint().map(ToString::to_string);
-        Failed(code_name(error.code()), error.to_string(), fingerprint)
+        let fields = Fields {
+            fingerprint: error.fingerprint().map(ToString::to_string),
+            position: error.position(),
+            tries_left: error.tries_left(),
+        };
+        Failed(code_name(error.code()), error.to_string(), fields)
     }
 }
 
 fn invalid(message: impl Into<String>) -> Failed {
-    Failed("invalidValue".into(), message.into(), None)
+    Failed::new("invalidValue", message)
 }
 
 /// RFC 0009's name of an error code: the variant's name in lower camel
@@ -371,11 +396,7 @@ impl Bridge {
             return delete::delete(self, args).await;
         }
         let Some(db) = self.db.clone() else {
-            return Err(Failed(
-                "closed".into(),
-                "the database is not open".into(),
-                None,
-            ));
+            return Err(Failed::new("closed", "the database is not open"));
         };
         match call {
             "close" => {
@@ -664,18 +685,30 @@ fn entries<'a>(pairs: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
 
 /// An error answer to the request `id`.
 fn failure(id: u64, code: &str, message: &str) -> Value {
-    failure_of(id, &Failed(code.into(), message.into(), None))
+    failure_of(id, &Failed::new(code, message))
 }
 
 /// The answer to request `id` that failed with `failed`.
 pub(super) fn failure_of(id: u64, failed: &Failed) -> Value {
-    let Failed(code, message, fingerprint) = failed;
+    entries([("id", Value::Unsigned(id)), ("error", error_of(failed))])
+}
+
+/// The map an answer or event gives for `failed`: `code`, `message`, and
+/// each field the error sets.
+pub(super) fn error_of(failed: &Failed) -> Value {
+    let Failed(code, message, fields) = failed;
     let mut error = vec![
         ("code", Value::Text(code.clone())),
         ("message", Value::Text(message.clone())),
     ];
-    if let Some(fingerprint) = fingerprint {
+    if let Some(fingerprint) = &fields.fingerprint {
         error.push(("fingerprint", Value::Text(fingerprint.clone())));
     }
-    entries([("id", Value::Unsigned(id)), ("error", entries(error))])
+    if let Some(position) = fields.position {
+        error.push(("position", Value::Unsigned(position.into())));
+    }
+    if let Some(tries_left) = fields.tries_left {
+        error.push(("triesLeft", Value::Unsigned(tries_left.into())));
+    }
+    entries(error)
 }

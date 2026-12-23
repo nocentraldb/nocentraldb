@@ -4,7 +4,8 @@
 //! answers `{"later": n}` at once and runs on its own
 //! (`crate::mailbox::spawn`); its result follows as the event `{"event":
 //! "later", "later": n, "ok": value}` or `{"event": "later", "later": n,
-//! "error": {"code": text, "message": text}}`.
+//! "error": {"code": text, "message": text}}`, the error with the fields
+//! it sets, as an answer gives them.
 //!
 //! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
 //!   "until": ms}`, where `request` is the handle of the next three calls.
@@ -178,13 +179,7 @@ impl Pairing {
                 ];
                 match result {
                     Ok(value) => pairs.push(("ok", value)),
-                    Err(Failed(code, message, _)) => pairs.push((
-                        "error",
-                        entries([
-                            ("code", Value::Text(code)),
-                            ("message", Value::Text(message)),
-                        ]),
-                    )),
+                    Err(failed) => pairs.push(("error", super::error_of(&failed))),
                 }
                 cbor::encode(&entries(pairs))
             })
