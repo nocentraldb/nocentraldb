@@ -181,6 +181,16 @@ test(`a ${engine} tab pairs a Rust agent into two spaces, each with its role, wi
     );
     assert.equal(read.title, "from Rust");
     assert.equal(read.role, "writer");
+    // In the second space the agent is the reader it was paired as.
+    const second = await tab.evaluate(
+      async ({ space, member }) => {
+        const notes = await window.tab.db.spaces.get(space);
+        const found = (await notes.members.list()).find((m) => m.id === member);
+        return found?.role;
+      },
+      { space: spaces[1].space, member: accepted.memberId },
+    );
+    assert.equal(second, "reader");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
