@@ -1,0 +1,7 @@
+{
+  "id": "error.agentSpaceIsAccountSpace",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "an agent joins no account space; name the app's spaces only",
+  "when": "Pairing an agent with spaces when one of them is the account space; nothing is added (NOC-929)."
+}

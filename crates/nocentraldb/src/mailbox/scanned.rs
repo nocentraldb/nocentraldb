@@ -10,8 +10,9 @@ use ncdb_core::mailbox as core;
 use super::incoming::{Following, PairedThroughRelay};
 use super::{Message, ask, refused, state};
 use crate::error::{Error, ErrorCode};
+use crate::id::SpaceId;
 use crate::keys;
-use crate::members::Invitation;
+use crate::members::{Invitation, Role};
 use crate::pairing::{Account, PairKind};
 use crate::sync::wire::Answer;
 
@@ -36,6 +37,37 @@ impl Account<'_> {
         kind: PairKind,
         invitation: &Invitation,
     ) -> Result<PairedThroughRelay, Error> {
+        self.through_relay(kind, invitation, &[]).await
+    }
+
+    /// Pairs the agent whose invitation the person scanned, as
+    /// [`Account::pair_through_relay`] does, and adds it to each of
+    /// `spaces` with its role once the relay took the answer, as
+    /// [`Account::pair_agent`] takes them (RFC 0019, "In the SDK"; Carsten,
+    /// 2026-12-13, NOC-929). `added` holds one `AgentAdded` notice per
+    /// space it added. The spaces are checked as `pair_agent` checks them,
+    /// before the answer is sent: a space where this device is no admin
+    /// fails with `NotAllowed`, and a space it does not hold, the account
+    /// space, or a space named twice with `InvalidValue`, and nothing
+    /// reaches the relay. When an add still fails after the relay took the
+    /// answer, [`Account::pair_agent`] with the same invitation and spaces
+    /// adds the agent to those it is missing from.
+    pub async fn pair_agent_through_relay(
+        &self,
+        invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
+        self.through_relay(PairKind::Agent, invitation, spaces)
+            .await
+    }
+
+    /// [`Account::pair_through_relay`] with the spaces chosen for an agent.
+    pub(crate) async fn through_relay(
+        &self,
+        kind: PairKind,
+        invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
         state(&mut self.db.lock())?;
         // The device follows the mailbox while it sends the answer: only a
         // follower may send one (RFC 0019, "Who reads and who posts").
@@ -43,7 +75,7 @@ impl Account<'_> {
         // The answer goes out before anything is added: the relay takes it
         // only while the scanned member waits for this account, so a code
         // scanned by mistake makes nobody a member (NOC-927).
-        let prepared = self.prepare(kind, invitation)?;
+        let prepared = self.prepare(kind, invitation, spaces)?;
         let identity = match &self.db.lock().account {
             keys::Account::Holds { statement, .. } => statement.recovery_key,
             _ => {

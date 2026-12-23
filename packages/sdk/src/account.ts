@@ -7,6 +7,8 @@
 import { NcError } from "./error.ts";
 import * as texts from "./texts.ts";
 
+type Id = string;
+
 /** The account's recovery code, held until the person stored it (RFC 0010, "The recovery code"). Its string, JSON and inspect forms are `"RecoveryCode(redacted)"`. */
 export interface RecoveryCode {
   /** The twelve words, for the person to write down or keep in a password manager. */
@@ -94,8 +96,17 @@ export interface IncomingPairing {
   readonly until: Date;
   /** Draws two different positions of the new device's fingerprint words, from 1 to 32, sends them to the relay for this request, and resolves with them, in increasing order, once the relay took them. The device keeps the invitation it holds for this request and the positions until the request closes, also across a restart. The app need not show the positions: the new device shows the words in their order. Rejects with `notAllowed` when the request has positions already, another device's or this one's, and with `pairingExpired` when it is no longer open. */
   challenge(): Promise<readonly [number, number]>;
-  /** Pairs the new device with the two words the person typed from its screen, in the order it shows them; letter case and spacing do not matter. When both match its fingerprint words at the positions this device drew, the SDK sends it the answer through the relay first, adds it as `pair` does once the relay took the answer, and gives the spaces it added it to and those whose admins the app asks; when the relay refuses the answer, it declines the request, adds nothing and rejects with `pairingDeclined`. An add that fails is tried again inside the call; one that still fails rejects the call, and the SDK tries the add again by itself on the next open of the database and the next connection to the relay, until it succeeds. Rejects with `notAllowed` before `challenge()` resolved. A word that does not match rejects with `invalidValue`, naming the first or the second word, never a word, and the request stays open, up to three pairs of words: the third pair that does not match declines the request and rejects with `pairingDeclined`. A request no longer open rejects with `pairingExpired`. */
-  accept(answers: readonly [string, string]): Promise<{
+  /** Pairs the new device with the two words the person typed from its screen, in the order it shows them; letter case and spacing do not matter. When both match its fingerprint words at the positions this device drew, the SDK sends it the answer through the relay first, adds it as `pair` does once the relay took the answer, and gives the spaces it added it to and those whose admins the app asks; when the relay refuses the answer, it declines the request, adds nothing and rejects with `pairingDeclined`. An add that fails is tried again inside the call; one that still fails rejects the call, and the SDK tries the add again by itself on the next open of the database and the next connection to the relay, until it succeeds. For a request of kind `"agent"`, `spaces` names the spaces it joins, each with its role, as `db.account.pair` takes and checks them once the words matched and before the answer is sent; a refused space leaves the request open, and `added` lists one `agentAdded` notice per space. Rejects with `notAllowed` before `challenge()` resolved. A word that does not match rejects with `invalidValue`, naming the first or the second word, never a word, and the request stays open, up to three pairs of words: the third pair that does not match declines the request and rejects with `pairingDeclined`. A request no longer open rejects with `pairingExpired`. */
+  accept(
+    answers: readonly [string, string],
+    options?: {
+      /** For a request of kind `"agent"`, the spaces it joins, as `db.account.pair` takes them. */
+      readonly spaces?: readonly {
+        readonly space: Id;
+        readonly role?: "reader" | "writer" | "admin";
+      }[];
+    },
+  ): Promise<{
     readonly added: readonly {
       readonly space: string;
       readonly notice: import("./members.ts").Notice;

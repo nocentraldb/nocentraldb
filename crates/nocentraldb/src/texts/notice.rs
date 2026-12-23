@@ -40,6 +40,13 @@ pub(crate) const ROLE_SET: &str =
 pub(crate) const ACCOUNT_KEY_RENEWED: &str =
     "Your account has a new account key. Members that have not learnt it yet still accept the old one.";
 
+/// `agentAdded`: Account::pair_agent, pair_agent_through_relay and
+/// IncomingPairing::accept_agent (db.account.pair, pairThroughRelay and accept
+/// with spaces) return it once per chosen space they added the agent to. The
+/// owner's text, NOC-929.
+pub(crate) const AGENT_ADDED: &str =
+    "This agent was added to this space and reads its whole history.";
+
 /// `adHocSpaceCreated`: Spaces::create_ad_hoc (db.spaces.createAdHoc) returns
 /// it once the ad-hoc space and its copies are written. The first sentence is
 /// the owner's, NOC-320 Q10; how many links and plugin fields were left out,

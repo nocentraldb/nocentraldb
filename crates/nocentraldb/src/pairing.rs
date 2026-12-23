@@ -22,14 +22,11 @@ use std::str::FromStr;
 
 use ncdb_core::membership::{Certificate, MemberKind};
 use ncdb_core::pairing::{self as core, CheckError, LinkStatement};
-use ncdb_core::recovery::{RecoveryCode as CoreCode, WORD_LIST};
 use ncdb_core::view::Origin;
-use zeroize::Zeroizing;
 
 use crate::account::join::{Plan, done, missing, spaces_to_join};
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
-use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys::{self, Keys};
 use crate::members::invitation::Form;
@@ -90,13 +87,22 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
-        let Prepared {
-            answer,
-            certified,
-            plan,
-            followed,
-        } = self.prepare(kind, invitation)?;
-        let (added, ask_admins) = self.add(&certified, plan, followed, 1).await?;
+        self.pair_with(kind, invitation, &[]).await
+    }
+
+    /// [`Account::pair`] with the spaces chosen for an agent, each with its
+    /// role, which [`Account::pair_agent`] gives; a device's pairing that
+    /// names spaces is refused with `InvalidValue` (Carsten, 2026-12-13,
+    /// NOC-929).
+    pub(crate) async fn pair_with(
+        &self,
+        kind: PairKind,
+        invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<Paired, Error> {
+        let prepared = self.prepare(kind, invitation, spaces)?;
+        let answer = prepared.answer.clone();
+        let (added, ask_admins) = self.add(prepared, 1).await?;
         Ok(Paired {
             answer,
             added,
@@ -113,8 +119,9 @@ impl Account<'_> {
         &self,
         kind: PairKind,
         invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
     ) -> Result<Prepared, Error> {
-        prepare(&mut self.db.lock(), kind, invitation)
+        prepare(&mut self.db.lock(), kind, invitation, spaces)
     }
 
     /// Adds the member of a prepared pairing to its spaces: the spaces it
@@ -125,49 +132,59 @@ impl Account<'_> {
     /// tried again inside the call, [`COMMIT_ATTEMPTS`] times in all,
     /// before the call fails with its error (NOC-942).
     pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
-        self.add(
-            &prepared.certified,
-            prepared.plan,
-            prepared.followed,
-            COMMIT_ATTEMPTS,
-        )
-        .await
+        self.add(prepared, COMMIT_ATTEMPTS).await
     }
 
-    /// Adds the certified member to the spaces of `plan`, trying each add
-    /// up to `attempts` times; `followed` are the app spaces the reconcile
-    /// of [`Account::prepare`] added it to already.
-    async fn add(
-        &self,
-        certified: &Invitation,
-        plan: Plan,
-        followed: Vec<SpaceId>,
-        attempts: u32,
-    ) -> Result<Added, Error> {
+    /// Adds the certified member of `prepared` to the spaces of its plan,
+    /// as an admin, and an agent to the spaces chosen for it, each with its
+    /// role, trying each add up to `attempts` times. The plan's `followed`
+    /// are the app spaces the reconcile of [`Account::prepare`] added it to
+    /// already.
+    async fn add(&self, prepared: Prepared, attempts: u32) -> Result<Added, Error> {
+        let Prepared {
+            certified,
+            plan,
+            followed,
+            agent,
+            ..
+        } = prepared;
         let mut added: Vec<_> = followed
             .into_iter()
             .map(|space| (space, Notice::DEVICE_ADDED))
             .collect();
-        for (space, app) in plan.add {
+        let devices = plan.add.into_iter().map(|(space, app)| {
+            let notice = app.then_some(Notice::DEVICE_ADDED);
+            (space, Role::Admin, notice)
+        });
+        let agents = agent
+            .into_iter()
+            .map(|(space, role)| (space, role, Some(Notice::AGENT_ADDED)));
+        for (space, role, notice) in devices.chain(agents) {
             let mut attempt = 1;
-            while let Err(error) = self.add_to(space, certified).await {
+            while let Err(error) = self.add_to(space, &certified, role).await {
                 if attempt >= attempts {
                     return Err(error);
                 }
                 crate::sync::time::sleep(RETRY_WAIT * attempt).await;
                 attempt += 1;
             }
-            if app {
-                added.push((space, Notice::DEVICE_ADDED));
+            if let Some(notice) = notice {
+                added.push((space, notice));
             }
         }
         Ok((added, plan.ask_admins))
     }
 
-    /// Adds the certified member to `space`, which counts as done when it
-    /// is a member there already under this account's certificate.
-    async fn add_to(&self, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
-        add_to(&mut self.db.lock(), space, certified)
+    /// Adds the certified member to `space` with `role`, which counts as
+    /// done when it is a member there already under this account's
+    /// certificate.
+    async fn add_to(
+        &self,
+        space: SpaceId,
+        certified: &Invitation,
+        role: Role,
+    ) -> Result<(), Error> {
+        add_to(&mut self.db.lock(), space, certified, role)
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -298,8 +315,13 @@ impl Account<'_> {
 }
 
 /// [`Account::prepare`] under the database's lock.
-fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result<Prepared, Error> {
-    let (answer, certified, plan, followed) = {
+fn prepare(
+    inner: &mut Inner,
+    kind: PairKind,
+    invitation: &Invitation,
+    spaces: &[(SpaceId, Role)],
+) -> Result<Prepared, Error> {
+    let (answer, certified, plan, followed, agent) = {
         let keys::Account::Holds { key, statement } = &inner.account else {
             return Err(Error::new(
                 ErrorCode::NotAllowed,
@@ -355,6 +377,9 @@ fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result
             ));
         }
         let account_key = key.verifying_key().to_bytes();
+        // The spaces chosen for an agent, checked before anything is
+        // added or answered (Carsten, 2026-12-13, NOC-929).
+        let agent = agent::chosen(inner, kind, spaces, &invitation.key, account_key)?;
         let answer = core::PairingAnswer::build(key, statement, &invitation.key, kind, old)
             .map_err(|_| {
                 Error::new(
@@ -398,26 +423,32 @@ fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result
             }
             MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
         };
-        (PairingAnswer(answer), certified, plan, followed)
+        (PairingAnswer(answer), certified, plan, followed, agent)
     };
     Ok(Prepared {
         answer,
         certified,
         plan,
         followed,
+        agent,
     })
 }
 
-/// Adds the certified member to `space` under the database's lock, which
-/// counts as done when it is a member there already under this account's
-/// certificate.
-fn add_to(inner: &mut Inner, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
+/// Adds the certified member to `space` with `role` under the database's
+/// lock, which counts as done when it is a member there already under this
+/// account's certificate.
+fn add_to(
+    inner: &mut Inner,
+    space: SpaceId,
+    certified: &Invitation,
+    role: Role,
+) -> Result<(), Error> {
     #[cfg(test)]
     if let Some(error) = failed_by_test(certified.member()) {
         return Err(error);
     }
     let options = AddMember {
-        role: Role::Admin,
+        role,
         fingerprint: None,
     };
     if let Err(error) = crate::members::add(inner, space, certified, options) {
@@ -449,6 +480,9 @@ pub(crate) struct Prepared {
     /// The app spaces the reconcile added a member paired before to
     /// (NOC-979).
     followed: Vec<SpaceId>,
+    /// The spaces chosen for an agent that it is still missing from, each
+    /// with its role (NOC-929).
+    agent: Vec<(SpaceId, Role)>,
 }
 
 /// The spaces a pairing added the member to, each with its notice, and
@@ -530,135 +564,6 @@ pub(crate) fn check_error(why: CheckError) -> Error {
     )
 }
 
-/// The account's recovery code, held until the person stored it (RFC
-/// 0010, "The recovery code"). `Display` and `Debug` print
-/// `RecoveryCode(redacted)`, and it implements no serde trait, so no
-/// serializer can put it into a log. [`RecoveryCode::words`] is the one way
-/// to read it. Before the database forgets it, the person types two of its
-/// words back, at the positions of [`RecoveryCode::challenge`] (NOC-502).
-pub struct RecoveryCode {
-    code: CoreCode,
-    /// The two positions, counted from 1, whose words `confirm` asks for.
-    challenge: [usize; 2],
-    /// The database that keeps the code, which `confirm` tells to forget
-    /// it.
-    db: Option<Shared>,
-}
-
-/// Two different positions from 1 to 12, in order, picked uniformly from
-/// the platform's secure random generator.
-///
-/// # Panics
-///
-/// When the platform has no secure generator, as making the code does.
-fn pick_challenge() -> [usize; 2] {
-    let mut picked = Vec::with_capacity(2);
-    while picked.len() < 2 {
-        let mut byte = [0u8; 1];
-        getrandom::fill(&mut byte).expect("the platform's secure random generator failed");
-        // The low four bits, kept only below 12, so that every position is
-        // as likely.
-        let position = usize::from(byte[0] & 0x0f) + 1;
-        if position <= 12 && !picked.contains(&position) {
-            picked.push(position);
-        }
-    }
-    picked.sort_unstable();
-    [picked[0], picked[1]]
-}
-
-impl RecoveryCode {
-    pub(crate) fn new(code: CoreCode, db: Option<Shared>) -> RecoveryCode {
-        RecoveryCode {
-            code,
-            challenge: pick_challenge(),
-            db,
-        }
-    }
-
-    /// The twelve words, from the BIP-39 English list, for the person to
-    /// write down or store in a password manager.
-    pub fn words(&self) -> [&'static str; 12] {
-        let words = self.code.words();
-        let mut out = [""; 12];
-        for (slot, word) in out.iter_mut().zip(words.split(' ')) {
-            *slot = WORD_LIST
-                .lines()
-                .find(|listed| *listed == word)
-                .expect("a recovery code's words are on the list");
-        }
-        out
-    }
-
-    /// The two positions, counted from 1 and in order, whose words the
-    /// person types back to [`RecoveryCode::confirm`]. The SDK picks them at
-    /// random when it hands out the code, so they stay the same for this
-    /// object, and the next `recovery_code()` picks new ones.
-    pub fn challenge(&self) -> [usize; 2] {
-        self.challenge
-    }
-
-    /// Confirms that the person stored the code, with the words they typed
-    /// back at the positions of [`RecoveryCode::challenge`], in that order.
-    /// Letter case and the spacing around a word do not matter, as for
-    /// [`OpenOptions::recover`](crate::OpenOptions::recover). When both
-    /// match, the database forgets the code and keeps only the recovery
-    /// key's public half, in its statement (RFC 0010, "The recovery code"),
-    /// and every later open returns no code. A word that does not match
-    /// fails with `InvalidValue`, naming its position, never a word, and the
-    /// database keeps the code, so the person may try again.
-    pub async fn confirm(&self, answers: [&str; 2]) -> Result<(), Error> {
-        let [first, second] = self.challenge;
-        self.confirm_at([(first, answers[0]), (second, answers[1])])
-            .await
-    }
-
-    /// [`RecoveryCode::confirm`] with the positions given beside the
-    /// words, as the bridge receives them; each position counts from 1.
-    pub(crate) async fn confirm_at(&self, answers: [(usize, &str); 2]) -> Result<(), Error> {
-        let words = self.code.words();
-        let words: Vec<&str> = words.split(' ').collect();
-        for (position, answer) in answers {
-            let typed = Zeroizing::new(answer.trim().to_lowercase());
-            let expected = position.checked_sub(1).and_then(|i| words.get(i));
-            if expected != Some(&typed.as_str()) {
-                return Err(Error::new(
-                    ErrorCode::InvalidValue,
-                    crate::texts::error::recovery_word_wrong(position),
-                ));
-            }
-        }
-        let Some(db) = &self.db else {
-            return Ok(());
-        };
-        let (keys, home) = {
-            let inner = lock(db);
-            let keys = Keys {
-                member: inner.member.clone(),
-                account: inner.account.clone(),
-                code: None,
-                upgraded: false,
-            };
-            (keys, inner.home.clone())
-        };
-        home.save(&keys).await?;
-        lock(db).code = None;
-        Ok(())
-    }
-}
-
-impl fmt::Display for RecoveryCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("RecoveryCode(redacted)")
-    }
-}
-
-impl fmt::Debug for RecoveryCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("RecoveryCode(redacted)")
-    }
-}
-
 /// The members whose next adds by a pairing fail, each with how many and
 /// the error.
 #[cfg(test)]
@@ -687,6 +592,13 @@ fn failed_by_test(member: crate::MemberId) -> Option<Error> {
     *count -= 1;
     Some(error.clone())
 }
+
+#[path = "pairing_agent.rs"]
+mod agent;
+
+#[path = "pairing_recovery.rs"]
+mod recovery;
+pub use recovery::RecoveryCode;
 
 #[path = "pairing_owed.rs"]
 mod owed;

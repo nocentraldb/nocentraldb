@@ -64,6 +64,12 @@ pub(crate) const NOT_AFIELD_VALUE: &str =
 pub(crate) const TAURI_KEY_STORE_UNAVAILABLE: &str =
     "the platform keystore is unavailable: on Linux, a Tauri app needs a running Secret Service, such as GNOME Keyring or KWallet, and in a Flatpak its manifest grants org.freedesktop.secrets";
 
+/// `bridgeSpacesIsAList` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: account.pair, account.pairThroughRelay or
+/// account.acceptPairing given spaces that are not such a list (NOC-1004).
+pub(crate) const SPACES_IS_ALIST: &str =
+    "spaces is a list of maps, each with a space id and an optional role";
+
 /// `bridgeNotAnInlineFile` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a write into an nc.file({ inline: true }) field of a value
 /// that is neither such a map nor null.

@@ -179,6 +179,31 @@ test("pairThroughRelay sends the kind and the scanned invitation's text, and giv
   ).toEqual({ kind: "device", invitation: "ncdb-invite-1:AAECAwQ" });
 });
 
+test("pairThroughRelay sends the spaces chosen for an agent, each with its role", async () => {
+  const { core, calls, finish } = fake({
+    "account.pairThroughRelay": {
+      ok: { added: [{ space: SPACE, notice: ADDED }], askAdmins: [] },
+    },
+  });
+  const db = await connect(core, { model, lock, relay });
+  const invitation = nc.invitation("ncdb-invite-1:AAECAwQ");
+  const sent = db.account.pairThroughRelay({
+    kind: "agent",
+    invitation,
+    spaces: [{ space: SPACE, role: "admin" }],
+  });
+  await tick();
+  finish("account.pairThroughRelay");
+  await sent;
+  expect(
+    calls.find((c) => c.call === "account.pairThroughRelay")?.args,
+  ).toEqual({
+    kind: "agent",
+    invitation: "ncdb-invite-1:AAECAwQ",
+    spaces: [{ space: SPACE, role: "admin" }],
+  });
+});
+
 test("pairThroughRelay rejects with pairingExpired when the new device no longer waits", async () => {
   const { core, finish } = fake({
     "account.pairThroughRelay": {

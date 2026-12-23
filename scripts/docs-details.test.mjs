@@ -40,11 +40,11 @@ test("the spaces guide adds your own devices to the same spaces and an agent to 
     "db.account.waitForPairing(",
     "db.account.pairThroughRelay(",
     'kind: "agent"',
-    "members.add(",
+    "spaces: [{ space: project.id",
   ])
     assert.ok(code.includes(call), `no snippet shows ${call}`);
   assert.match(body, /every space where a device of the account is an admin/);
-  assert.match(body, /An agent joins no space/);
+  assert.match(body, /An agent joins only the spaces you name/);
 });
 
 test("Set up a relay runs one locally and points to the relay on AWS", () => {
