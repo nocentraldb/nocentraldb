@@ -182,7 +182,8 @@ impl View {
     /// Forgets every record not answered whose request lapsed at or before
     /// `now`, by the stored until, and every such record whose until cannot
     /// be read, each row on its own: a row that does not read otherwise
-    /// still lapses by its until. An answered record stays until
+    /// still lapses by its until, with the spaces kept for it
+    /// (`super::pairing_spaces`). An answered record stays until
     /// [`View::forget_pairing_challenge`] forgets it.
     pub fn forget_lapsed_pairing_challenges(&mut self, now: u64) -> Result<(), Error> {
         let now = integer(now)?;
@@ -190,6 +191,11 @@ impl View {
             "DELETE FROM pairing_challenges
              WHERE answered_at IS NULL AND (until <= ?1 OR until < 0)",
             [now],
+        )?;
+        self.conn.execute(
+            "DELETE FROM pairing_spaces
+             WHERE request_id NOT IN (SELECT request_id FROM pairing_challenges)",
+            [],
         )?;
         Ok(())
     }
@@ -245,12 +251,14 @@ impl View {
             .transpose()
     }
 
-    /// Forgets the record kept for the request `id`, once the request
-    /// closed and, for an answered one, the member is added. Nothing
-    /// happens when none is kept.
+    /// Forgets the record kept for the request `id`, with the spaces kept
+    /// for it, once the request closed and, for an answered one, the member
+    /// is added. Nothing happens when none is kept.
     pub fn forget_pairing_challenge(&mut self, id: [u8; 16]) -> Result<(), Error> {
         self.conn
             .execute("DELETE FROM pairing_challenges WHERE request_id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM pairing_spaces WHERE request_id = ?1", [id])?;
         Ok(())
     }
 }

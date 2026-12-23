@@ -95,7 +95,8 @@ fn a_lapsed_challenge_forgets_its_spaces_and_an_answered_one_keeps_them() {
     view.keep_pairing_spaces(R, &[(P, Role::Writer)]).unwrap();
     view.keep_pairing_spaces(S, &[(Q, Role::Reader)]).unwrap();
     view.mark_pairing_answered(S, NOON + 1).unwrap();
-    view.forget_lapsed_pairing_challenges(NOON + 600_000).unwrap();
+    view.forget_lapsed_pairing_challenges(NOON + 600_000)
+        .unwrap();
     assert!(view.pairing_spaces(R).unwrap().is_empty());
     assert_eq!(view.pairing_spaces(S).unwrap(), vec![(Q, Role::Reader)]);
 }
