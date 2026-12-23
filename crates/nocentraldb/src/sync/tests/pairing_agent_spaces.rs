@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use super::pairing_challenge::{posted, requests, shown, waiting};
+use super::pairing_challenge::{laptop_on_disk, posted, requests, shown, waiting};
 use super::support::*;
 use crate::db::{Db, OpenOptions};
 use crate::error::ErrorCode;
@@ -295,4 +295,51 @@ async fn an_owed_add_through_the_mailbox_adds_the_agent_to_its_spaces_with_their
             .unwrap()
             .is_empty()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owed_add_through_the_mailbox_adds_the_agent_to_its_spaces_with_their_roles_when_the_database_opens_again()
+ {
+    let relay = LocalRelay::server(None).await;
+    let dir = TempDir::new();
+    let laptop = laptop_on_disk(&dir, &relay.url(), true).await;
+    let project = laptop.spaces().list().await.unwrap()[0].id;
+    let notes = now(laptop.spaces().create()).unwrap().id();
+    synced(&laptop).await;
+    let identity = laptop.account().identity().unwrap();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
+    let agent = agent(&relay.url()).await;
+    let request = posted(&agent, &identity).await;
+    let chosen = requests(&mut followed, 1).await.remove(0);
+    chosen.challenge().await.unwrap();
+    let words = shown(&request).await;
+    // Every add fails, as when the device stops after the relay took the
+    // answer and before it added the agent anywhere.
+    crate::pairing::fail_next_adds(agent.member(), u32::MAX, failed_add());
+    let spaces = [(project, Role::Reader), (notes, Role::Writer)];
+    let failed = chosen.accept_agent(words, &spaces).await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::StorageFailed);
+    assert_eq!(laptop.lock().view.answered_pairings().unwrap().len(), 1);
+    let id = chosen.id();
+    drop((chosen, followed));
+    drop(laptop);
+
+    // The database closed with the adds owed; opening it again, offline so
+    // that no connection adds them, adds the agent to both spaces with the
+    // roles the person chose.
+    crate::pairing::fail_next_adds(agent.member(), 0, failed_add());
+    let offline = OpenOptions::new(LOCK)
+        .path(dir.0.join("laptop"))
+        .key_file(dir.0.join("laptop.keys"));
+    let laptop = Db::open(offline).await.expect("the test lock opens");
+    assert_eq!(
+        role(&laptop, project, agent.member()).await,
+        Some(Role::Reader)
+    );
+    assert_eq!(
+        role(&laptop, notes, agent.member()).await,
+        Some(Role::Writer)
+    );
+    assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
+    assert!(laptop.lock().view.pairing_spaces(id).unwrap().is_empty());
 }
