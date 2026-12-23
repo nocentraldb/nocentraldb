@@ -66,6 +66,7 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/options.rs",
   "crates/nocentraldb/src/pairing.rs",
   "crates/nocentraldb/src/pairing_owed.rs",
+  "crates/nocentraldb/src/pairing_recovery.rs",
   "crates/nocentraldb/src/personal.rs",
   "crates/nocentraldb/src/space.rs",
   "crates/nocentraldb/src/split.rs",

@@ -285,7 +285,7 @@ pub(crate) const PAGE_SIZE: &str =
 /// `agentSpaceNotAdministered` (notAllowed): Pairing an agent with spaces when
 /// this device is no admin of one of them; nothing is added (NOC-929).
 pub(crate) fn agent_space_not_administered(space: impl std::fmt::Display) -> String {
-    format!("this device is no admin of the space {space}, so it cannot add the agent there")
+    format!("this device is not an admin of the space {space}, so it cannot add the agent there")
 }
 
 /// `keystoreKeysMissing` (storageFailed): Opening a database at a path when it
