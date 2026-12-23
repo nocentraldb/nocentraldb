@@ -332,7 +332,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.challengePairing" => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let drawn = request.challenge().await?;
                 Ok(entries([("positions", positions(drawn))]))
             }))
@@ -374,7 +375,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let id = request_id(args)?;
             let answers = answers(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let paired = request
                     .accept([answers[0].as_str(), answers[1].as_str()])
                     .await?;
@@ -387,7 +389,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         _ => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 request.decline().await?;
                 Ok(Value::Null)
             }))
@@ -395,11 +398,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
     }
 }
 
-/// A request that is no longer open.
-fn expired() -> Failed {
-    crate::error::Error::new(
-        crate::error::ErrorCode::PairingExpired,
-        crate::texts::error::PAIRING_EXPIRED,
-    )
-    .into()
+/// The request `id` that is no longer open, with the reason the device
+/// keeps for it.
+fn expired(db: &Db, id: [u8; 16]) -> Failed {
+    crate::mailbox::ended(&mut crate::db::lock(&db.inner), id).into()
 }

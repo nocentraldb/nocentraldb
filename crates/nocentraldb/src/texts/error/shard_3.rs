@@ -85,15 +85,6 @@ pub(crate) fn recovery_code_unreadable(why: impl std::fmt::Display) -> String {
 pub(crate) const CARRY_OVER_TO_SEVERAL_SPACES: &str =
     "these later edits belong to objects that moved to different spaces; carry them over one space at a time";
 
-/// `pairingExpired` (pairingExpired): PairingRequest::completed and
-/// PairingWait::completed (request.completed, wait.completed) when the request
-/// or wait lapsed after 10 minutes or was withdrawn; IncomingPairing::accept or
-/// decline (request.accept, request.decline) when the request is no longer open
-/// at the relay; and Account::pair_through_relay (db.account.pairThroughRelay)
-/// when the new device no longer waits for an answer from this account.
-pub(crate) const PAIRING_EXPIRED: &str =
-    "the pairing request or wait lapsed, or was answered, declined or withdrawn";
-
 /// `keystoreEntryUnreadable` (storageFailed): Opening a database at a path when
 /// its platform keystore entry cannot be read.
 pub(crate) const KEYSTORE_ENTRY_UNREADABLE: &str =
@@ -162,6 +153,14 @@ pub(crate) const SUB_AGENT_NOT_PAIRED: &str =
 pub(crate) fn io_failed(what: impl std::fmt::Display, error: impl std::fmt::Display) -> String {
     format!("{what}: {error}")
 }
+
+/// `pairingAnswered` (pairingExpired): PairingRequest::challenged
+/// (request.challenged) when the request was answered before the new device
+/// learned the positions, and the calls of IncomingPairing (request.challenge,
+/// request.accept, request.decline) when a device of the account answered,
+/// declined or challenged the request.
+pub(crate) const PAIRING_ANSWERED: &str =
+    "another device of this account already took or declined this pairing request; nothing to do on this device";
 
 /// `storedFileNeedsRelay` (unavailable): space.files().keep or
 /// space.files().save of a file this device does not hold, on a database opened

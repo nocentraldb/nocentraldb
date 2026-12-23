@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingNotWaiting",
+  "kind": "error",
+  "code": "pairingExpired",
+  "text": "the scanned device is not waiting for an answer from this account; scan the code it shows now, or start pairing again on it",
+  "when": "Account::pair_through_relay (db.account.pairThroughRelay) when the scanned device waits for no answer from this account."
+}

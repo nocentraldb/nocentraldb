@@ -18,8 +18,9 @@
 //! text, "message": text}}` with RFC 0009's error code (`notFound`,
 //! `invalidValue`, ...) and the fields the error sets beside them:
 //! `"fingerprint": text` for `unknownAccount`, and `"position": 1 | 2` and
-//! `"triesLeft": u64` for a wrong typed pairing word. Calls are answered
-//! one at a time, in order.
+//! `"triesLeft": u64` for a wrong typed pairing word, and `"reason":
+//! "lapsed" | "withdrawn" | "answered" | "notWaiting"` for
+//! `pairingExpired`. Calls are answered one at a time, in order.
 //!
 //! The calls of slice 1:
 //!
@@ -267,12 +268,13 @@ pub(super) struct Failed(String, String, Fields);
 /// the error sets it: for `unknownAccount`, the account's fingerprint as
 /// twelve blocks (Carsten, 2026-11-12, NOC-274); for a wrong typed
 /// pairing word, its position and the tries left (Carsten, 2026-12-23,
-/// NOC-1039).
+/// NOC-1039); for `pairingExpired`, its reason (NOC-1035).
 #[derive(Default)]
 pub(super) struct Fields {
     fingerprint: Option<String>,
     position: Option<u8>,
     tries_left: Option<u8>,
+    reason: Option<&'static str>,
 }
 
 impl Failed {
@@ -288,6 +290,7 @@ impl From<Error> for Failed {
             fingerprint: error.fingerprint().map(ToString::to_string),
             position: error.position(),
             tries_left: error.tries_left(),
+            reason: error.reason(),
         };
         Failed(code_name(error.code()), error.to_string(), fields)
     }
@@ -709,6 +712,9 @@ pub(super) fn error_of(failed: &Failed) -> Value {
     }
     if let Some(tries_left) = fields.tries_left {
         error.push(("triesLeft", Value::Unsigned(tries_left.into())));
+    }
+    if let Some(reason) = fields.reason {
+        error.push(("reason", Value::Text(reason.into())));
     }
     entries(error)
 }

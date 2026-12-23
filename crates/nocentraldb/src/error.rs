@@ -16,6 +16,7 @@ pub struct Error {
     fingerprint: Option<Fingerprint>,
     position: Option<u8>,
     tries_left: Option<u8>,
+    reason: Option<&'static str>,
 }
 
 /// The codes of [`Error`], RFC 0009's codes in Rust case. Only the codes
@@ -138,7 +139,8 @@ pub enum ErrorCode {
     PairingDeclined,
     /// A pairing request or wait is no longer open at the relay: it lapsed
     /// after 10 minutes, or was answered, declined or withdrawn (RFC 0019,
-    /// "In the SDK"). The new device may post again.
+    /// "In the SDK"); [`Error::reason`] says which. The new device may post
+    /// again.
     PairingExpired,
     /// The relay holds no pairing mailbox for the account: it does not
     /// serve the account, or no device of the account followed the mailbox
@@ -193,6 +195,7 @@ impl Error {
             fingerprint: None,
             position: None,
             tries_left: None,
+            reason: None,
         }
     }
 
@@ -211,6 +214,14 @@ impl Error {
         Error {
             position: Some(position),
             tries_left: Some(tries_left),
+            ..self
+        }
+    }
+
+    /// The error with why the pairing request is no longer open.
+    pub(crate) fn with_reason(self, reason: &'static str) -> Error {
+        Error {
+            reason: Some(reason),
             ..self
         }
     }
@@ -239,6 +250,21 @@ impl Error {
     /// declined, 2 and then 1: set beside [`position`](Error::position).
     pub fn tries_left(&self) -> Option<u8> {
         self.tries_left
+    }
+
+    /// Why the pairing request or wait is no longer open: set on every
+    /// `PairingExpired`, and on no other error (RFC 0019, "In the
+    /// protocol"; Carsten, 2026-12-23, NOC-1035). One of four:
+    ///
+    /// - `"lapsed"`: it lapsed after 10 minutes, or this device does not
+    ///   know why it closed; the new device starts pairing again.
+    /// - `"withdrawn"`: the new device withdrew it.
+    /// - `"answered"`: a device of the account already answered, declined
+    ///   or challenged it; there is nothing to do on this device.
+    /// - `"notWaiting"`: the device scanned for `pair_through_relay` waits
+    ///   for no answer from this account.
+    pub fn reason(&self) -> Option<&'static str> {
+        self.reason
     }
 }
 

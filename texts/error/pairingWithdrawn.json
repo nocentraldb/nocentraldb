@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingWithdrawn",
+  "kind": "error",
+  "code": "pairingExpired",
+  "text": "the new device withdrew the pairing request; start pairing again on the new device if it should join",
+  "when": "PairingRequest::completed and PairingWait::completed (request.completed, wait.completed) after the new device withdrew its request or wait, and the calls of IncomingPairing (request.challenge, request.accept, request.decline) when the relay closed the request as withdrawn."
+}

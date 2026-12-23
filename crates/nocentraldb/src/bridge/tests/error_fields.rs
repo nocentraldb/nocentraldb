@@ -1,6 +1,6 @@
 //! The fields a pairing error answers beside its code (Carsten,
 //! 2026-12-23, NOC-1039 and NOC-1035): `position` and `triesLeft` for a
-//! wrong typed word.
+//! wrong typed word, and `reason` for `pairingExpired`.
 
 use super::*;
 use crate::error::{Error, ErrorCode};
@@ -20,7 +20,24 @@ fn an_error_without_the_fields_answers_none_of_them() {
     let error = Error::new(ErrorCode::InvalidValue, "another value");
     let answer = super::super::failure_of(5, &error.into());
     let error = field(&answer, "error").expect("an error");
-    for name in ["position", "triesLeft", "fingerprint"] {
+    for name in ["position", "triesLeft", "fingerprint", "reason"] {
         assert_eq!(field(error, name), None, "{name}");
+    }
+}
+
+#[test]
+fn a_pairing_expired_answers_its_reason() {
+    for reason in [
+        crate::mailbox::Closed::Lapsed,
+        crate::mailbox::Closed::Withdrawn,
+        crate::mailbox::Closed::Answered,
+        crate::mailbox::Closed::NotWaiting,
+    ] {
+        let error = reason.error();
+        let name = error.reason().expect("set");
+        let answer = super::super::failure_of(6, &error.into());
+        let error = field(&answer, "error").expect("an error");
+        assert_eq!(field(error, "code"), Some(&text("pairingExpired")));
+        assert_eq!(field(error, "reason"), Some(&text(name)));
     }
 }

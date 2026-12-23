@@ -20,6 +20,7 @@
 //! The state, the queue and following the mailbox are shared with the
 //! one-scan way (NOC-733), which adds a wait and a sent answer.
 
+mod closed;
 mod incoming;
 mod pending;
 mod request;
@@ -46,6 +47,7 @@ use crate::sync::time::Instant;
 use crate::sync::wire::{self, Answer};
 
 #[cfg(any(test, feature = "bridge"))]
+pub(crate) use closed::{Closed, ended};
 pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::{PairingChallenge, PairingRequest};
@@ -76,6 +78,9 @@ pub(crate) struct State {
     /// the challenged request, which only its challenger receives. `accept`
     /// checks only these.
     pub(crate) taken: BTreeSet<[u8; 16]>,
+    /// Why the requests this device was shown closed, as the relay's
+    /// `pairing-closed` gave it: the last few, while it follows.
+    pub(crate) closed: closed::Reasons,
     /// This database's own open request, while it waits to be paired.
     pub(crate) outgoing: Option<Outgoing>,
     /// How long after it was posted a request is asked after: 10 minutes,
@@ -92,6 +97,7 @@ impl State {
             incoming: BTreeMap::new(),
             challenging: BTreeSet::new(),
             taken: BTreeSet::new(),
+            closed: closed::Reasons::default(),
             outgoing: None,
             lifetime: LIFETIME,
         }
@@ -205,8 +211,10 @@ pub(crate) enum Outcome {
     Answered(Vec<u8>),
     /// A device of the account declined it.
     Declined,
-    /// It lapsed or was withdrawn.
-    Expired,
+    /// It lapsed, by the relay's clock.
+    Lapsed,
+    /// This database withdrew it.
+    Withdrawn,
 }
 
 /// The mailbox state of the database `inner`, or `NotAllowed` for a
@@ -275,6 +283,9 @@ pub(crate) fn forget_incoming(inner: &mut Inner) {
     let _ = inner
         .view
         .forget_lapsed_pairing_challenges(crate::clock::now_millis());
+    if let Some(sync) = inner.sync.as_mut() {
+        sync.mailbox.closed.clear();
+    }
     if let Some(sync) = inner.sync.as_mut()
         && !sync.mailbox.incoming.is_empty()
     {
@@ -324,9 +335,17 @@ pub(crate) fn settle(inner: &mut Inner, id: [u8; 16], answer: &Answer) {
             ..
         } => Outcome::Answered(sealed.clone()),
         Answer::PairingReply { sealed: None, .. } => Outcome::Declined,
-        Answer::Error { code, .. } if code == "unknown_request" => Outcome::Expired,
+        // Only this database withdraws its own request, and it records
+        // that itself: one the relay no longer holds otherwise lapsed.
+        Answer::Error { code, .. } if code == "unknown_request" => Outcome::Lapsed,
         _ => return,
     };
+    record(inner, id, outcome);
+}
+
+/// Records what became of this database's own request `id`, unless it
+/// knows already.
+pub(crate) fn record(inner: &mut Inner, id: [u8; 16], outcome: Outcome) {
     if let Some(sync) = inner.sync.as_mut()
         && let Some(outgoing) = &sync.mailbox.outgoing
         && outgoing.id == id
@@ -353,11 +372,12 @@ pub(crate) fn live(inner: &mut Inner, answer: Answer) {
             until,
             sealed,
         } => received(inner, id, member, posted_at, until, &sealed),
-        Answer::PairingClosed { id, .. } => {
+        Answer::PairingClosed { id, reason } => {
             forget_closed(inner, id);
             if let Some(sync) = inner.sync.as_mut()
                 && sync.mailbox.incoming.remove(&id).is_some()
             {
+                sync.mailbox.closed.keep(id, &reason);
                 inner.status.notify();
             }
         }
@@ -491,15 +511,21 @@ pub(super) fn decline_unseen(inner: &mut Inner, id: [u8; 16]) {
 /// another type than the call expects is taken for.
 const MALFORMED: &str = "malformed";
 
+/// [`refused`] for the request `id` an account's device was shown: one no
+/// longer open gets the reason the device keeps for it.
+fn refused_for(inner: &mut Inner, id: [u8; 16], code: &str) -> Error {
+    match code {
+        "unknown_request" => ended(inner, id),
+        code => refused(code),
+    }
+}
+
 /// The error of a relay's refusal that no call names on its own: the
 /// request is no longer open for `unknown_request`, else the relay refused
 /// it, by its code.
 fn refused(code: &str) -> Error {
     match code {
-        "unknown_request" => Error::new(
-            ErrorCode::PairingExpired,
-            crate::texts::error::PAIRING_EXPIRED,
-        ),
+        "unknown_request" => Closed::Lapsed.error(),
         "unknown_mailbox" => Error::new(
             ErrorCode::UnknownMailbox,
             crate::texts::error::UNKNOWN_MAILBOX,

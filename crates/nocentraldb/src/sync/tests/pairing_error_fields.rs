@@ -110,9 +110,17 @@ async fn a_request_another_device_declined_or_challenged_is_answered_for_this_on
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_whose_end_this_device_does_not_know_is_lapsed() {
     let relay = LocalRelay::server(None).await;
-    let (_laptop, _phone, _request, chosen, followed) = asked(&relay).await;
+    let (laptop, _phone, _request, chosen, followed) = asked(&relay).await;
     // The laptop stops following: it forgets the requests it was shown.
     drop(followed);
+    eventually("the laptop no longer follows", || {
+        laptop
+            .lock()
+            .sync
+            .as_ref()
+            .is_some_and(|sync| sync.mailbox.incoming.is_empty())
+    })
+    .await;
     assert_eq!(
         expired(chosen.challenge().await.unwrap_err()),
         Some("lapsed")
