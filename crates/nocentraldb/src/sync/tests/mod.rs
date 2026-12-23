@@ -57,6 +57,7 @@ mod pairing;
 mod pairing_challenge;
 mod pairing_challenge_kept;
 mod pairing_challenge_order;
+mod pairing_error_fields;
 mod pairing_mailbox;
 mod pairing_mailbox_lapse;
 mod pairing_mailbox_order;
