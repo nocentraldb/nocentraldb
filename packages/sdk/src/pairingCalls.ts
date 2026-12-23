@@ -69,7 +69,7 @@ type Pair = readonly [number, number];
 
 /** The spaces chosen for an agent, each with its role, a role left out making it a writer (RFC 0009, "Accounts and devices"; NOC-929). */
 type Spaces = readonly {
-  readonly space: string;
+  readonly space: Id;
   readonly role?: "reader" | "writer" | "admin";
 }[];
 

@@ -446,7 +446,7 @@ export interface Db {
       invitation: import("./members.ts").Invitation;
       /** For an agent, the spaces it joins, as `pair` takes them. */
       spaces?: readonly {
-        readonly space: string;
+        readonly space: Id;
         readonly role?: "reader" | "writer" | "admin";
       }[];
     }): Promise<{

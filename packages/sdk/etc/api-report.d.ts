@@ -1,4 +1,5 @@
 // file: account.d.ts
+type Id = string;
 export interface RecoveryCode {
     words(): readonly string[];
     challenge(): readonly [number, number];
@@ -34,7 +35,7 @@ export interface IncomingPairing {
     challenge(): Promise<readonly [number, number]>;
     accept(answers: readonly [string, string], options?: {
         readonly spaces?: readonly {
-            readonly space: string;
+            readonly space: Id;
             readonly role?: "reader" | "writer" | "admin";
         }[];
     }): Promise<{
@@ -46,6 +47,7 @@ export interface IncomingPairing {
     }>;
     decline(): Promise<void>;
 }
+export {};
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -330,7 +332,7 @@ export interface Db {
             kind: "device" | "agent";
             invitation: import("./members.ts").Invitation;
             spaces?: readonly {
-                readonly space: string;
+                readonly space: Id;
                 readonly role?: "reader" | "writer" | "admin";
             }[];
         }): Promise<{

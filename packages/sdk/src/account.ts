@@ -7,6 +7,8 @@
 import { NcError } from "./error.ts";
 import * as texts from "./texts.ts";
 
+type Id = string;
+
 /** The account's recovery code, held until the person stored it (RFC 0010, "The recovery code"). Its string, JSON and inspect forms are `"RecoveryCode(redacted)"`. */
 export interface RecoveryCode {
   /** The twelve words, for the person to write down or keep in a password manager. */
@@ -100,7 +102,7 @@ export interface IncomingPairing {
     options?: {
       /** For a request of kind `"agent"`, the spaces it joins, as `db.account.pair` takes them. */
       readonly spaces?: readonly {
-        readonly space: string;
+        readonly space: Id;
         readonly role?: "reader" | "writer" | "admin";
       }[];
     },
