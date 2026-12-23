@@ -552,4 +552,16 @@ impl Inner {
             sync.mailbox.lifetime = lifetime;
         }
     }
+
+    /// Records the database's own open request as answered, as when the
+    /// answer came before it learned the positions.
+    pub(crate) fn answer_own_pairing_request(&mut self) {
+        if let Some(sync) = self.sync.as_mut()
+            && let Some(outgoing) = &sync.mailbox.outgoing
+        {
+            outgoing
+                .outcome
+                .send_replace(Some(Outcome::Answered(Vec::new())));
+        }
+    }
 }
