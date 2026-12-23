@@ -46,8 +46,8 @@ use crate::pairing::PairKind;
 use crate::sync::time::Instant;
 use crate::sync::wire::{self, Answer};
 
-#[cfg(any(test, feature = "bridge"))]
 pub(crate) use closed::{Closed, ended};
+#[cfg(any(test, feature = "bridge"))]
 pub(crate) use incoming::{Following, listed, open};
 pub use incoming::{IncomingPairing, PairedThroughRelay, PairingRequests};
 pub use request::{PairingChallenge, PairingRequest};

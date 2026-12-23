@@ -14,21 +14,12 @@ import type {
   PairingWait,
 } from "./account.ts";
 import type { Cbor } from "./cbor.ts";
-import { NcError } from "./error.ts";
+import { type Failure, ncError } from "./failure.ts";
 import type { Invitation, Notice } from "./members.ts";
 
 type Id = string;
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
-type Failure = {
-  code: string;
-  message: string;
-  ids?: string[];
-  fingerprint?: string;
-  position?: 1 | 2;
-  triesLeft?: number;
-  reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
-};
 type Later = { later?: number; ok?: Cbor; error?: Failure };
 type Waiter = { resolve: (value: Cbor) => void; reject: (e: unknown) => void };
 type Added = {
@@ -42,15 +33,7 @@ const laterOf = (ask: Ask) => {
   const early = new Map<number, Later>();
   const settle = ({ resolve, reject }: Waiter, result: Later) => {
     if (result.error === undefined) return resolve(result.ok ?? null);
-    const { code, message, ids, fingerprint, position, triesLeft, reason } =
-      result.error;
-    reject(
-      new NcError(code, message, ids ?? [], fingerprint, {
-        position,
-        triesLeft,
-        reason,
-      }),
-    );
+    reject(ncError(result.error));
   };
   return {
     ask: async (call: string, args: Record<string, unknown>) => {
