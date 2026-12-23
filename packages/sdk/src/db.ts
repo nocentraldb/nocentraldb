@@ -399,10 +399,15 @@ export interface Db {
     recoveryCode(): Promise<RecoveryCode | null>;
     /** `accountRecovered` on the open that recovered the account with `recover`, else `null`. */
     recovered(): Promise<import("./members.ts").Notice | null>;
-    /** On a device of the account, after a person confirmed the new device: the answer to show it, the spaces the new device was added to, each with its notice, and the spaces whose admins the app asks (RFC 0010). `kind` is `"device"` or `"agent"`. */
+    /** On a device of the account, after a person confirmed the new device: the answer to show it, the spaces the new device was added to, each with its notice, and the spaces whose admins the app asks (RFC 0010). `kind` is `"device"` or `"agent"`. An agent joins the `spaces` named for it, each with its role, before the answer is given, and `added` lists one `agentAdded` notice per space; without `spaces` it joins none. Every space must be one this device holds and administers: a space where it is no admin rejects with `notAllowed`, and a space it does not hold, the account space, or a space named twice with `invalidValue`, before anything is added. An add that fails rejects the call; the spaces added before it stay, and pairing again with the same invitation and spaces adds the rest. On such a retry, a space where the agent already holds the chosen role counts as done, and one where it holds another rejects with `alreadyMember` before anything is added. A device's pairing that names `spaces` rejects with `invalidValue` (RFC 0009, "Accounts and devices"). */
     pair(request: {
       kind: "device" | "agent";
       invitation: Invitation;
+      /** For an agent, the spaces it joins, each a space id with the role it gets there, a writer when `role` is left out. */
+      spaces?: readonly {
+        readonly space: Id;
+        readonly role?: "reader" | "writer" | "admin";
+      }[];
     }): Promise<{
       readonly answer: import("./account.ts").PairingAnswer;
       readonly added: readonly {
@@ -435,10 +440,15 @@ export interface Db {
     waitForPairing(wait: {
       identity: string;
     }): Promise<import("./account.ts").PairingWait>;
-    /** On a device of the account, after the person scanned the new device's invitation: pairs it as `pair` does, and sends it the answer through the relay, sealed to the new device (RFC 0019, "One scan, the answer through the mailbox"). Gives the spaces it added the new device to, each with its notice, and those whose admins the app asks. Fails as `pair` does; with `pairingExpired` when the new device no longer waits for an answer from this account, and with `unknownMailbox` when the relay does not serve the account. The spaces are added only once the relay took the answer, so a refused answer adds the new device to none; an add that fails after that is tried again inside the call, and only when it still fails does the call fail with that add's error. Then `pair` with the same invitation, run without asking the person, adds it to the spaces it is still missing from. */
+    /** On a device of the account, after the person scanned the new device's invitation: pairs it as `pair` does, an agent into the `spaces` named for it, and sends it the answer through the relay, sealed to the new device (RFC 0019, "One scan, the answer through the mailbox"). The spaces are checked as `pair` checks them, before the answer is sent. Gives the spaces it added the new device to, each with its notice, and those whose admins the app asks. Fails as `pair` does; with `pairingExpired` when the new device no longer waits for an answer from this account, and with `unknownMailbox` when the relay does not serve the account. The spaces are added only once the relay took the answer, so a refused answer adds the new device to none; an add that fails after that is tried again inside the call, and only when it still fails does the call fail with that add's error. Then `pair` with the same invitation, and for an agent the same spaces, run without asking the person, adds it to the spaces it is still missing from. */
     pairThroughRelay(pair: {
       kind: "device" | "agent";
       invitation: import("./members.ts").Invitation;
+      /** For an agent, the spaces it joins, as `pair` takes them. */
+      spaces?: readonly {
+        readonly space: string;
+        readonly role?: "reader" | "writer" | "admin";
+      }[];
     }): Promise<{
       readonly added: readonly {
         readonly space: string;
