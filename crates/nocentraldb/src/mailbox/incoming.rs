@@ -23,7 +23,7 @@ use crate::error::{Error, ErrorCode, storage};
 use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys;
-use crate::members::{Invitation, Notice};
+use crate::members::{Invitation, Notice, Role};
 use crate::pairing::{Account, PairKind};
 use crate::sync::wire::Answer;
 
@@ -369,6 +369,37 @@ impl IncomingPairing {
     /// pair that does not match declines the request and fails with
     /// `PairingDeclined`. A request no longer open is `PairingExpired`.
     pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
+        self.accept_with(answers, &[]).await
+    }
+
+    /// Pairs the agent of this request, as [`IncomingPairing::accept`]
+    /// does, and adds it to each of `spaces` with its role once the relay
+    /// took the answer, as [`Account::pair_agent`] takes them (RFC 0019,
+    /// "In the SDK"; Carsten, 2026-12-13, NOC-929); `added` holds one
+    /// `AgentAdded` notice per space it added. The spaces are checked as
+    /// `pair_agent` checks them, once the words matched and before the
+    /// answer is sent: a space where this device is no admin fails with
+    /// `NotAllowed`, and a space it does not hold, the account space, or a
+    /// space named twice with `InvalidValue`; the request stays open, and
+    /// nothing is added or answered. A request of a device with spaces
+    /// fails with `InvalidValue` the same way. The device keeps the spaces
+    /// with the add it owes, so that an add that still fails is tried again,
+    /// with the same spaces and roles, on the next open of the database and
+    /// the next connection to the relay.
+    pub async fn accept_agent(
+        &self,
+        answers: [&str; 2],
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
+        self.accept_with(answers, spaces).await
+    }
+
+    /// [`IncomingPairing::accept`] with the spaces chosen for an agent.
+    pub(crate) async fn accept_with(
+        &self,
+        answers: [&str; 2],
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
         let id = self.received.id;
         let kept = {
             let mut inner = lock(&self.db);
@@ -427,7 +458,7 @@ impl IncomingPairing {
             inner: self.db.clone(),
         };
         let account = db.account();
-        let prepared = account.prepare(self.received.kind, &invitation)?;
+        let prepared = account.prepare(self.received.kind, &invitation, spaces)?;
         let identity = {
             let inner = lock(&self.db);
             match &inner.account {
@@ -450,10 +481,21 @@ impl IncomingPairing {
         // Before the answer goes out, the device keeps the add it will owe
         // the new member, so that a failed add or a restart after the relay
         // took the answer is tried again (pm, 2026-12-19, NOC-935).
-        let marked = lock(&self.db)
-            .view
-            .mark_pairing_answered(id, crate::clock::now_millis())
-            .map_err(storage)?;
+        let marked = {
+            let mut inner = lock(&self.db);
+            let chosen: Vec<_> = spaces
+                .iter()
+                .map(|(space, role)| (space.0.0, (*role).into()))
+                .collect();
+            inner
+                .view
+                .keep_pairing_spaces(id, &chosen)
+                .map_err(storage)?;
+            inner
+                .view
+                .mark_pairing_answered(id, crate::clock::now_millis())
+                .map_err(storage)?
+        };
         if !marked {
             return Err(ended(&mut lock(&self.db), id));
         }

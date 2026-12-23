@@ -1,0 +1,24 @@
+# The writer of the native upgrade fixture (NOC-1040): the Rust SDK as
+# 0.6.0-beta.4 shipped it on crates.io, with the relay server of the same
+# release, writes the databases that crates/nocentraldb/tests/upgrade_0_6.rs
+# opens with main's code. Not part of the product, never published, and its
+# own workspace, so the repository's workspace and Cargo.lock stay as they
+# are. README.md says how to run it.
+[package]
+name = "ncdb-upgrade-0-6-fixture"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "upgrade-0-6-fixture"
+path = "src/main.rs"
+
+[dependencies]
+nocentraldb = "=0.6.0-beta.4"
+ncdb-relay = "=0.6.0-beta.4"
+ncdb-relay-server = "=0.6.0-beta.4"
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time"] }

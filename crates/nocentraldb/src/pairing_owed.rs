@@ -2,13 +2,15 @@
 //! pairing mailbox (RFC 0010, "Pairing the same member again"; pm,
 //! 2026-12-19, NOC-935).
 
+use ncdb_core::ids::SpaceId as CoreSpaceId;
 use ncdb_core::membership::MemberKind;
 
 use super::{PairKind, Prepared, add_to, prepare};
 use crate::db::Inner;
 use crate::error::ErrorCode;
-use crate::members::Invitation;
+use crate::id::SpaceId;
 use crate::members::invitation::Form;
+use crate::members::{Invitation, Role};
 
 /// Adds the new members this device answered through the pairing mailbox
 /// and has not added yet (pm, 2026-12-19, NOC-935): the relay took each
@@ -26,9 +28,18 @@ pub(crate) fn add_owed(inner: &mut Inner) {
         return;
     };
     for (id, bytes) in owed {
-        let done = match Invitation::read(&bytes) {
-            Ok(invitation) => add_owed_one(inner, &invitation),
-            Err(_) => true,
+        // The spaces chosen for an agent, kept beside the record before
+        // the answer went out (NOC-929); ones that do not read can never
+        // be added.
+        let spaces = inner.view.pairing_spaces(id).map(|spaces| {
+            spaces
+                .into_iter()
+                .map(|(space, role)| (SpaceId(CoreSpaceId(space)), Role::of(role)))
+                .collect::<Vec<_>>()
+        });
+        let done = match (Invitation::read(&bytes), spaces) {
+            (Ok(invitation), Ok(spaces)) => add_owed_one(inner, &invitation, &spaces),
+            _ => true,
         };
         if done {
             let _ = inner.view.forget_pairing_challenge(id);
@@ -36,25 +47,29 @@ pub(crate) fn add_owed(inner: &mut Inner) {
     }
 }
 
-/// Whether the owed add of `invitation` is done: it succeeded, or it can
-/// never succeed.
-fn add_owed_one(inner: &mut Inner, invitation: &Invitation) -> bool {
+/// Whether the owed add of `invitation`, an agent's into `spaces`, is done:
+/// it succeeded, or it can never succeed.
+fn add_owed_one(inner: &mut Inner, invitation: &Invitation, spaces: &[(SpaceId, Role)]) -> bool {
     let kind = match &invitation.form {
         Form::Waiting(MemberKind::Device) | Form::Certified(_) => PairKind::Device,
         Form::Waiting(MemberKind::Agent) => PairKind::Agent,
         Form::Waiting(MemberKind::SubAgent) | Form::SubAgent => return true,
     };
     let Prepared {
-        certified, plan, ..
-    } = match prepare(inner, kind, invitation) {
+        certified,
+        plan,
+        agent,
+        ..
+    } = match prepare(inner, kind, invitation, spaces) {
         Ok(prepared) => prepared,
         // A refusal of the pairing stays one; anything else, such as
         // storage that failed, may pass.
         Err(error) => return refusal(error.code()),
     };
-    plan.add
-        .into_iter()
-        .all(|(space, _)| add_to(inner, space, &certified).is_ok())
+    let devices = plan.add.into_iter().map(|(space, _)| (space, Role::Admin));
+    devices
+        .chain(agent)
+        .all(|(space, role)| add_to(inner, space, &certified, role).is_ok())
 }
 
 /// Whether `code` refuses a pairing for good, so that trying it again

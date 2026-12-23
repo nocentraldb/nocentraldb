@@ -90,6 +90,7 @@
 /crates/ncdb-core/src/view/joined.rs @cabcookie
 /crates/ncdb-core/src/view/origin.rs @cabcookie
 /crates/ncdb-core/src/view/pairing_challenges.rs @cabcookie
+/crates/ncdb-core/src/view/pairing_spaces.rs @cabcookie
 /crates/ncdb-core/src/view/pending_links.rs @cabcookie
 /crates/ncdb-core/src/view/pending_moves.rs @cabcookie
 /crates/ncdb-core/src/view/person_key_records.rs @cabcookie
@@ -150,7 +151,9 @@
 /crates/nocentraldb/src/object.rs @cabcookie
 /crates/nocentraldb/src/options.rs @cabcookie
 /crates/nocentraldb/src/pairing.rs @cabcookie
+/crates/nocentraldb/src/pairing_agent.rs @cabcookie
 /crates/nocentraldb/src/pairing_owed.rs @cabcookie
+/crates/nocentraldb/src/pairing_recovery.rs @cabcookie
 /crates/nocentraldb/src/personal.rs @cabcookie
 /crates/nocentraldb/src/space.rs @cabcookie
 /crates/nocentraldb/src/split.rs @cabcookie

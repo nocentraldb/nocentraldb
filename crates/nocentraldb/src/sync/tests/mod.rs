@@ -54,6 +54,8 @@ mod newest_model;
 mod origin;
 mod pair_again;
 mod pairing;
+mod pairing_agent;
+mod pairing_agent_spaces;
 mod pairing_challenge;
 mod pairing_challenge_kept;
 mod pairing_challenge_order;

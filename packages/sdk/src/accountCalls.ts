@@ -10,7 +10,7 @@ import {
 import type { Cbor } from "./cbor.ts";
 import { NcError } from "./error.ts";
 import type { Invitation, Notice } from "./members.ts";
-import { pairingOf } from "./pairingCalls.ts";
+import { pairingOf, spacesArg } from "./pairingCalls.ts";
 import * as texts from "./texts.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
@@ -113,13 +113,16 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
     pair: async ({
       kind,
       invitation,
+      spaces,
     }: {
       kind: "device" | "agent";
       invitation: Invitation;
+      spaces?: Parameters<typeof spacesArg>[0];
     }) => {
       const paired = (await ask("account.pair", {
         kind,
         invitation: String(invitation),
+        ...spacesArg(spaces),
       })) as unknown as {
         answer: string;
         added: { space: string; notice: Notice }[];

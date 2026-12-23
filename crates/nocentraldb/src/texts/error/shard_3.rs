@@ -147,6 +147,12 @@ pub(crate) const PAIRING_ANSWER_REFUSED: &str =
 pub(crate) const SUB_AGENT_NOT_PAIRED: &str =
     "a sub-agent is not paired into an account: its parent agent adds it to the spaces it works in";
 
+/// `devicePairedWithSpaces` (invalidValue): A pairing of a device that names
+/// spaces: db.account.pair, pairThroughRelay or accept with spaces,
+/// IncomingPairing::accept_agent of a device's request (NOC-929).
+pub(crate) const DEVICE_PAIRED_WITH_SPACES: &str =
+    "a device joins the spaces its account administers; only an agent's pairing names spaces";
+
 /// `ioFailed` (storageFull | storageFailed): Opening, when the file system
 /// fails on the database's directory, file or key file: what failed, then the
 /// system's error, never the path.
@@ -204,3 +210,10 @@ pub(crate) fn no_such_field_of_object(name: impl std::fmt::Display) -> String {
 /// nothing reaches the relay.
 pub(crate) const IDENTITY_NOT_HEX: &str =
     "an account's identity is 64 hexadecimal digits";
+
+/// `agentSpaceNotHeld` (invalidValue): Pairing an agent with spaces when this
+/// database holds no space of the app's model with that id; nothing is added
+/// (NOC-929).
+pub(crate) fn agent_space_not_held(space: impl std::fmt::Display) -> String {
+    format!("the copy holds no space {space} to add the agent to")
+}

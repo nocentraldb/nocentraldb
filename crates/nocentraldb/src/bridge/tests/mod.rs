@@ -40,6 +40,10 @@ mod relay;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod pairing_error_fields;
+// Runs a relay on a tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
+mod pair_agent;
+// Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod pairing_mailbox;
 mod reports;

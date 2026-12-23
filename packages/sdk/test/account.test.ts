@@ -238,6 +238,36 @@ test("pair sends the kind and the invitation's text, and gives the answer, the s
   expect(paired.askAdmins).toEqual([]);
 });
 
+test("pair sends the spaces chosen for an agent, each with its role, and a role left out stays out", async () => {
+  const { core, calls } = pairing();
+  const db = await connect(core, { model, lock });
+  const invitation = nc.invitation("ncdb-invite-1:AAECAwQ");
+  const other = "bb".repeat(16);
+  await db.account.pair({
+    kind: "agent",
+    invitation,
+    spaces: [{ space: SPACE }, { space: other, role: "reader" }],
+  });
+  expect(calls.at(-1)).toEqual({
+    call: "account.pair",
+    args: {
+      kind: "agent",
+      invitation: "ncdb-invite-1:AAECAwQ",
+      spaces: [{ space: SPACE }, { space: other, role: "reader" }],
+    },
+  });
+  expectTypeOf(db.account.pair)
+    .parameter(0)
+    .toHaveProperty("spaces")
+    .toEqualTypeOf<
+      | readonly {
+          readonly space: string;
+          readonly role?: "reader" | "writer" | "admin";
+        }[]
+      | undefined
+    >();
+});
+
 test("completePairing sends the answer's text and gives the notices", async () => {
   const { core, calls } = pairing();
   const db = await connect(core, { model, lock, pairing: "request" });
