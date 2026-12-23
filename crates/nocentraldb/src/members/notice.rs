@@ -45,10 +45,6 @@ pub enum NoticeCode {
     /// This agent acts for the account, from
     /// `Account::complete_pairing`.
     AgentPaired,
-    /// The agent was added to a space chosen for it, from
-    /// `Account::pair_agent`, once per space (Carsten, 2026-12-13,
-    /// NOC-929).
-    AgentAdded,
     /// The database's own account was linked into the one it paired with,
     /// from `Account::complete_pairing`.
     AccountLinked,
@@ -68,6 +64,10 @@ pub enum NoticeCode {
     /// Objects were moved to another space, from `Space::move_objects`
     /// (RFC 0016, "The SDK call and its notice").
     ObjectMoved,
+    /// The agent was added to a space chosen for it, from
+    /// `Account::pair_agent`, once per space (Carsten, 2026-12-13,
+    /// NOC-929).
+    AgentAdded,
 }
 
 impl Notice {
