@@ -32,7 +32,12 @@ export interface IncomingPairing {
     readonly postedAt: Date;
     readonly until: Date;
     challenge(): Promise<readonly [number, number]>;
-    accept(answers: readonly [string, string]): Promise<{
+    accept(answers: readonly [string, string], options?: {
+        readonly spaces?: readonly {
+            readonly space: string;
+            readonly role?: "reader" | "writer" | "admin";
+        }[];
+    }): Promise<{
         readonly added: readonly {
             readonly space: string;
             readonly notice: import("./members.ts").Notice;
@@ -292,6 +297,10 @@ export interface Db {
         pair(request: {
             kind: "device" | "agent";
             invitation: Invitation;
+            spaces?: readonly {
+                readonly space: Id;
+                readonly role?: "reader" | "writer" | "admin";
+            }[];
         }): Promise<{
             readonly answer: import("./account.ts").PairingAnswer;
             readonly added: readonly {
@@ -320,6 +329,10 @@ export interface Db {
         pairThroughRelay(pair: {
             kind: "device" | "agent";
             invitation: import("./members.ts").Invitation;
+            spaces?: readonly {
+                readonly space: string;
+                readonly role?: "reader" | "writer" | "admin";
+            }[];
         }): Promise<{
             readonly added: readonly {
                 readonly space: string;
