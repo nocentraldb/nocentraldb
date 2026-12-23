@@ -3,7 +3,8 @@
 // SDK's `ErrorCode`, the ids the error concerns as text, and, for
 // `unknownAccount`, the account's fingerprint as a plain string of twelve
 // blocks, and for a wrong typed pairing word its position and the tries
-// left (Carsten, 2026-12-23, NOC-1039). An error never carries content, a
+// left (Carsten, 2026-12-23, NOC-1039), and for `pairingExpired` why the
+// request is no longer open (NOC-1035). An error never carries content, a
 // key or a personal field (RFC 0003, "Keys never reach logs, errors or
 // telemetry").
 
@@ -19,6 +20,8 @@ export class NcError extends Error {
   readonly position?: 1 | 2;
   /** Beside `position`: the pairs of words still allowed before the request is declined, 2 and then 1. */
   readonly triesLeft?: number;
+  /** For every `pairingExpired`: why the pairing request or wait is no longer open. `"lapsed"`: it lapsed after 10 minutes, or this device does not know why it closed; start pairing again on the new device. `"withdrawn"`: the new device withdrew it. `"answered"`: a device of the account already answered, declined or challenged it; there is nothing to do on this device. `"notWaiting"`: the device scanned for `pairThroughRelay` waits for no answer from this account. */
+  readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
 
   constructor(
     code: string,
@@ -28,6 +31,7 @@ export class NcError extends Error {
     fields: {
       readonly position?: 1 | 2;
       readonly triesLeft?: number;
+      readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
     } = {},
   ) {
     super(message);
@@ -37,5 +41,6 @@ export class NcError extends Error {
     if (fingerprint !== undefined) this.fingerprint = fingerprint;
     if (fields.position !== undefined) this.position = fields.position;
     if (fields.triesLeft !== undefined) this.triesLeft = fields.triesLeft;
+    if (fields.reason !== undefined) this.reason = fields.reason;
   }
 }

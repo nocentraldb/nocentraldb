@@ -27,6 +27,7 @@ type Failure = {
   fingerprint?: string;
   position?: 1 | 2;
   triesLeft?: number;
+  reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
 };
 type Later = { later?: number; ok?: Cbor; error?: Failure };
 type Waiter = { resolve: (value: Cbor) => void; reject: (e: unknown) => void };
@@ -41,12 +42,13 @@ const laterOf = (ask: Ask) => {
   const early = new Map<number, Later>();
   const settle = ({ resolve, reject }: Waiter, result: Later) => {
     if (result.error === undefined) return resolve(result.ok ?? null);
-    const { code, message, ids, fingerprint, position, triesLeft } =
+    const { code, message, ids, fingerprint, position, triesLeft, reason } =
       result.error;
     reject(
       new NcError(code, message, ids ?? [], fingerprint, {
         position,
         triesLeft,
+        reason,
       }),
     );
   };

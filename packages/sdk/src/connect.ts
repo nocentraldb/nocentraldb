@@ -158,14 +158,16 @@ export const connect = async (
         fingerprint?: string;
         position?: 1 | 2;
         triesLeft?: number;
+        reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
       };
     };
     if (answer.error) {
-      const { code, message, ids, fingerprint, position, triesLeft } =
+      const { code, message, ids, fingerprint, position, triesLeft, reason } =
         answer.error;
       throw new NcError(code, message, ids ?? [], fingerprint, {
         position,
         triesLeft,
+        reason,
       });
     }
     return answer.ok ?? null;

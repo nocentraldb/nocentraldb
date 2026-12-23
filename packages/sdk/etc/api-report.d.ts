@@ -462,9 +462,11 @@ export declare class NcError extends Error {
     readonly fingerprint?: string;
     readonly position?: 1 | 2;
     readonly triesLeft?: number;
+    readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
     constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string, fields?: {
         readonly position?: 1 | 2;
         readonly triesLeft?: number;
+        readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
     });
 }
 // file: index.d.ts
