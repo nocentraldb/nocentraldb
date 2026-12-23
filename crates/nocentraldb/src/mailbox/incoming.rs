@@ -363,7 +363,8 @@ impl IncomingPairing {
     /// succeeds.
     ///
     /// A word that does not match fails with `InvalidValue`, naming which of
-    /// the two it is, first or second, never a word, and the request stays
+    /// the two it is, first or second, never a word, with
+    /// [`Error::position`] and [`Error::tries_left`] set, and the request stays
     /// open for a corrected answer, up to three pairs of words: the third
     /// pair that does not match declines the request and fails with
     /// `PairingDeclined`. A request no longer open is `PairingExpired`.
