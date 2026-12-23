@@ -45,6 +45,10 @@ pub enum NoticeCode {
     /// This agent acts for the account, from
     /// `Account::complete_pairing`.
     AgentPaired,
+    /// The agent was added to a space chosen for it, from
+    /// `Account::pair_agent`, once per space (Carsten, 2026-12-13,
+    /// NOC-929).
+    AgentAdded,
     /// The database's own account was linked into the one it paired with,
     /// from `Account::complete_pairing`.
     AccountLinked,
@@ -83,6 +87,10 @@ impl Notice {
     pub(crate) const AGENT_PAIRED: Notice = Notice {
         code: NoticeCode::AgentPaired,
         text: crate::texts::notice::AGENT_PAIRED,
+    };
+    pub(crate) const AGENT_ADDED: Notice = Notice {
+        code: NoticeCode::AgentAdded,
+        text: crate::texts::notice::AGENT_ADDED,
     };
     pub(crate) const ACCOUNT_LINKED: Notice = Notice {
         code: NoticeCode::AccountLinked,

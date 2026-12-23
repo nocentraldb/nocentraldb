@@ -1,0 +1,7 @@
+{
+  "id": "error.agentSpaceNotAdministered",
+  "kind": "error",
+  "code": "notAllowed",
+  "text": "this device is no admin of the space {space}, so it cannot add the agent there",
+  "when": "Pairing an agent with spaces when this device is no admin of one of them; nothing is added (NOC-929)."
+}

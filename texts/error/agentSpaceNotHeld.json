@@ -1,0 +1,7 @@
+{
+  "id": "error.agentSpaceNotHeld",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the copy holds no space {space} to add the agent to",
+  "when": "Pairing an agent with spaces when this database holds no space of the app's model with that id; nothing is added (NOC-929)."
+}

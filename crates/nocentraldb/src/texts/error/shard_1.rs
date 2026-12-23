@@ -223,6 +223,11 @@ pub(crate) fn recovery_word_wrong(position: impl std::fmt::Display) -> String {
 pub(crate) const INDEXED_DB_HALF_KEYS: &str =
     "IndexedDB holds only one of the database's two key records; new keys would open none of its spaces";
 
+/// `agentSpaceIsAccountSpace` (invalidValue): Pairing an agent with spaces when
+/// one of them is the account space; nothing is added (NOC-929).
+pub(crate) const AGENT_SPACE_IS_ACCOUNT_SPACE: &str =
+    "an agent joins no account space; name the app's spaces only";
+
 /// `moveOfAnotherSpace` (invalidValue): Space::move_objects (space.move) when
 /// an object to move was read from another space (RFC 0016, "The SDK call and
 /// its notice").
@@ -276,6 +281,12 @@ pub(crate) fn space_clock(error: impl std::fmt::Display) -> String {
 /// `pageSize` (invalidValue): A query whose page size is 0 or above 1000.
 pub(crate) const PAGE_SIZE: &str =
     "the page size is 0 or above 1000";
+
+/// `agentSpaceNotAdministered` (notAllowed): Pairing an agent with spaces when
+/// this device is no admin of one of them; nothing is added (NOC-929).
+pub(crate) fn agent_space_not_administered(space: impl std::fmt::Display) -> String {
+    format!("this device is no admin of the space {space}, so it cannot add the agent there")
+}
 
 /// `keystoreKeysMissing` (storageFailed): Opening a database at a path when it
 /// exists but the platform keystore holds no keys for it.

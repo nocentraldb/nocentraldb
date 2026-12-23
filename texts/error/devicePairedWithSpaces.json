@@ -1,0 +1,7 @@
+{
+  "id": "error.devicePairedWithSpaces",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a device joins the spaces its account administers; only an agent's pairing names spaces",
+  "when": "A pairing of a device that names spaces: db.account.pair, pairThroughRelay or accept with spaces, IncomingPairing::accept_agent of a device's request (NOC-929)."
+}

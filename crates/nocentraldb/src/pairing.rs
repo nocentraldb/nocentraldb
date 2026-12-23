@@ -87,13 +87,22 @@ impl Account<'_> {
     /// `AlreadyMember` before anything is added (RFC 0010, "Adding a device
     /// or an agent to an account"; NOC-907).
     pub async fn pair(&self, kind: PairKind, invitation: &Invitation) -> Result<Paired, Error> {
-        let Prepared {
-            answer,
-            certified,
-            plan,
-            followed,
-        } = self.prepare(kind, invitation)?;
-        let (added, ask_admins) = self.add(&certified, plan, followed, 1).await?;
+        self.pair_with(kind, invitation, &[]).await
+    }
+
+    /// [`Account::pair`] with the spaces chosen for an agent, each with its
+    /// role, which [`Account::pair_agent`] gives; a device's pairing that
+    /// names spaces is refused with `InvalidValue` (Carsten, 2026-12-13,
+    /// NOC-929).
+    pub(crate) async fn pair_with(
+        &self,
+        kind: PairKind,
+        invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<Paired, Error> {
+        let prepared = self.prepare(kind, invitation, spaces)?;
+        let answer = prepared.answer.clone();
+        let (added, ask_admins) = self.add(prepared, 1).await?;
         Ok(Paired {
             answer,
             added,
@@ -110,8 +119,9 @@ impl Account<'_> {
         &self,
         kind: PairKind,
         invitation: &Invitation,
+        spaces: &[(SpaceId, Role)],
     ) -> Result<Prepared, Error> {
-        prepare(&mut self.db.lock(), kind, invitation)
+        prepare(&mut self.db.lock(), kind, invitation, spaces)
     }
 
     /// Adds the member of a prepared pairing to its spaces: the spaces it
@@ -122,49 +132,59 @@ impl Account<'_> {
     /// tried again inside the call, [`COMMIT_ATTEMPTS`] times in all,
     /// before the call fails with its error (NOC-942).
     pub(crate) async fn commit(&self, prepared: Prepared) -> Result<Added, Error> {
-        self.add(
-            &prepared.certified,
-            prepared.plan,
-            prepared.followed,
-            COMMIT_ATTEMPTS,
-        )
-        .await
+        self.add(prepared, COMMIT_ATTEMPTS).await
     }
 
-    /// Adds the certified member to the spaces of `plan`, trying each add
-    /// up to `attempts` times; `followed` are the app spaces the reconcile
-    /// of [`Account::prepare`] added it to already.
-    async fn add(
-        &self,
-        certified: &Invitation,
-        plan: Plan,
-        followed: Vec<SpaceId>,
-        attempts: u32,
-    ) -> Result<Added, Error> {
+    /// Adds the certified member of `prepared` to the spaces of its plan,
+    /// as an admin, and an agent to the spaces chosen for it, each with its
+    /// role, trying each add up to `attempts` times. The plan's `followed`
+    /// are the app spaces the reconcile of [`Account::prepare`] added it to
+    /// already.
+    async fn add(&self, prepared: Prepared, attempts: u32) -> Result<Added, Error> {
+        let Prepared {
+            certified,
+            plan,
+            followed,
+            agent,
+            ..
+        } = prepared;
         let mut added: Vec<_> = followed
             .into_iter()
             .map(|space| (space, Notice::DEVICE_ADDED))
             .collect();
-        for (space, app) in plan.add {
+        let devices = plan.add.into_iter().map(|(space, app)| {
+            let notice = app.then_some(Notice::DEVICE_ADDED);
+            (space, Role::Admin, notice)
+        });
+        let agents = agent
+            .into_iter()
+            .map(|(space, role)| (space, role, Some(Notice::AGENT_ADDED)));
+        for (space, role, notice) in devices.chain(agents) {
             let mut attempt = 1;
-            while let Err(error) = self.add_to(space, certified).await {
+            while let Err(error) = self.add_to(space, &certified, role).await {
                 if attempt >= attempts {
                     return Err(error);
                 }
                 crate::sync::time::sleep(RETRY_WAIT * attempt).await;
                 attempt += 1;
             }
-            if app {
-                added.push((space, Notice::DEVICE_ADDED));
+            if let Some(notice) = notice {
+                added.push((space, notice));
             }
         }
         Ok((added, plan.ask_admins))
     }
 
-    /// Adds the certified member to `space`, which counts as done when it
-    /// is a member there already under this account's certificate.
-    async fn add_to(&self, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
-        add_to(&mut self.db.lock(), space, certified)
+    /// Adds the certified member to `space` with `role`, which counts as
+    /// done when it is a member there already under this account's
+    /// certificate.
+    async fn add_to(
+        &self,
+        space: SpaceId,
+        certified: &Invitation,
+        role: Role,
+    ) -> Result<(), Error> {
+        add_to(&mut self.db.lock(), space, certified, role)
     }
 
     /// Completes the pairing of this database with the answer a device of
@@ -295,8 +315,13 @@ impl Account<'_> {
 }
 
 /// [`Account::prepare`] under the database's lock.
-fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result<Prepared, Error> {
-    let (answer, certified, plan, followed) = {
+fn prepare(
+    inner: &mut Inner,
+    kind: PairKind,
+    invitation: &Invitation,
+    spaces: &[(SpaceId, Role)],
+) -> Result<Prepared, Error> {
+    let (answer, certified, plan, followed, agent) = {
         let keys::Account::Holds { key, statement } = &inner.account else {
             return Err(Error::new(
                 ErrorCode::NotAllowed,
@@ -352,6 +377,9 @@ fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result
             ));
         }
         let account_key = key.verifying_key().to_bytes();
+        // The spaces chosen for an agent, checked before anything is
+        // added or answered (Carsten, 2026-12-13, NOC-929).
+        let agent = agent::chosen(inner, kind, spaces, &invitation.key, account_key)?;
         let answer = core::PairingAnswer::build(key, statement, &invitation.key, kind, old)
             .map_err(|_| {
                 Error::new(
@@ -395,26 +423,32 @@ fn prepare(inner: &mut Inner, kind: PairKind, invitation: &Invitation) -> Result
             }
             MemberKind::Agent | MemberKind::SubAgent => (Plan::default(), Vec::new()),
         };
-        (PairingAnswer(answer), certified, plan, followed)
+        (PairingAnswer(answer), certified, plan, followed, agent)
     };
     Ok(Prepared {
         answer,
         certified,
         plan,
         followed,
+        agent,
     })
 }
 
-/// Adds the certified member to `space` under the database's lock, which
-/// counts as done when it is a member there already under this account's
-/// certificate.
-fn add_to(inner: &mut Inner, space: SpaceId, certified: &Invitation) -> Result<(), Error> {
+/// Adds the certified member to `space` with `role` under the database's
+/// lock, which counts as done when it is a member there already under this
+/// account's certificate.
+fn add_to(
+    inner: &mut Inner,
+    space: SpaceId,
+    certified: &Invitation,
+    role: Role,
+) -> Result<(), Error> {
     #[cfg(test)]
     if let Some(error) = failed_by_test(certified.member()) {
         return Err(error);
     }
     let options = AddMember {
-        role: Role::Admin,
+        role,
         fingerprint: None,
     };
     if let Err(error) = crate::members::add(inner, space, certified, options) {
@@ -446,6 +480,9 @@ pub(crate) struct Prepared {
     /// The app spaces the reconcile added a member paired before to
     /// (NOC-979).
     followed: Vec<SpaceId>,
+    /// The spaces chosen for an agent that it is still missing from, each
+    /// with its role (NOC-929).
+    agent: Vec<(SpaceId, Role)>,
 }
 
 /// The spaces a pairing added the member to, each with its notice, and
@@ -555,6 +592,9 @@ fn failed_by_test(member: crate::MemberId) -> Option<Error> {
     *count -= 1;
     Some(error.clone())
 }
+
+#[path = "pairing_agent.rs"]
+mod agent;
 
 #[path = "pairing_recovery.rs"]
 mod recovery;

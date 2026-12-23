@@ -161,17 +161,15 @@ async fn an_agent_paired_with_one_scan_joins_the_chosen_space_once_the_relay_too
     holds(&agent, project.id(), in_project).await;
 }
 
-/// A space of another account where the laptop is a writer, not an admin,
+/// A space of another member where the laptop is a writer, not an admin,
 /// which the laptop holds.
 async fn shared_with(laptop: &Db, relay: &LocalRelay) -> SpaceId {
-    let friend = Db::open(OpenOptions::new(LOCK).in_memory().relay(&relay.url()))
-        .await
-        .unwrap();
+    let friend = open(3, &relay.url()).await;
     let shared = now(friend.spaces().create()).unwrap();
     let invitation = now(laptop.invitation());
     let writer = AddMember {
         role: Role::Writer,
-        fingerprint: Some(invitation.fingerprint()),
+        fingerprint: None,
     };
     now(shared.members().add(&invitation, writer)).unwrap();
     synced(&friend).await;
