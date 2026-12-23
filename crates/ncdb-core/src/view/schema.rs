@@ -13,7 +13,10 @@
 //! (`super::pending_moves`), nor `person_key_records`: the person-key
 //! records whose keys this device holds (`super::person_key_records`),
 //! nor `stored_files`: the stored files this device holds
-//! (`super::stored_files`).
+//! (`super::stored_files`), nor `pairing_challenges` and `pairing_spaces`:
+//! the pairing requests this device challenged and the spaces chosen for
+//! an agent it answered (`super::pairing_challenges`,
+//! `super::pairing_spaces`).
 
 use crate::plugins::Registry;
 use std::collections::BTreeMap;
@@ -108,6 +111,13 @@ CREATE TABLE IF NOT EXISTS pairing_challenges (
     second INTEGER NOT NULL,
     wrong_answers INTEGER NOT NULL DEFAULT 0,
     answered_at INTEGER
+) STRICT;
+CREATE TABLE IF NOT EXISTS pairing_spaces (
+    request_id BLOB NOT NULL,
+    position INTEGER NOT NULL,
+    space_id BLOB NOT NULL,
+    role INTEGER NOT NULL,
+    PRIMARY KEY (request_id, position)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS stored_files (
     space_id BLOB NOT NULL,
