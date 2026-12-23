@@ -277,6 +277,36 @@ test("accept sends the typed words in their order and gives what pair gives", as
   stop();
 });
 
+test("accept sends the spaces chosen for an agent, each with its role", async () => {
+  const space = "aa".repeat(16);
+  const added = [{ space, notice: { code: "agentAdded", text: "added" } }];
+  const { core, calls, send, finish } = fake({
+    "account.challengePairing": { ok: { positions: [3, 17] } },
+    "account.acceptPairing": { ok: { added, askAdmins: [] } },
+  });
+  const db = await connect(core, { model, lock, relay });
+  const stop = db.account.pairingRequests().subscribe(() => {});
+  await tick();
+  send({ event: "pairingRequests", requests: [{ ...SHOWN, kind: "agent" }] });
+  const [request] = db.account.pairingRequests().current() as [IncomingPairing];
+  const challenged = request.challenge();
+  await tick();
+  finish("account.challengePairing");
+  await challenged;
+  const accepted = request.accept(["Word3", "Word17"], {
+    spaces: [{ space }, { space: "bb".repeat(16), role: "reader" }],
+  });
+  await tick();
+  finish("account.acceptPairing");
+  expect(await accepted).toEqual({ added, askAdmins: [] });
+  expect(calls.find((c) => c.call === "account.acceptPairing")?.args).toEqual({
+    request: REQUEST_ID,
+    answers: ["Word3", "Word17"],
+    spaces: [{ space }, { space: "bb".repeat(16), role: "reader" }],
+  });
+  stop();
+});
+
 test("pairingRequests on a database waiting to be paired throws notAllowed at once", async () => {
   const { core } = fake({}, null);
   const db = await connect(core, { model, lock, relay, pairing: "request" });
