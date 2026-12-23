@@ -1,5 +1,5 @@
 ---
-type: feature
+type: breaking
 tickets: [NOC-1004]
 components: [sdk-rust, sdk-ts]
 ---
@@ -18,3 +18,6 @@ const { added } = await db.account.pairThroughRelay({
 ```
 
 A role left out makes the agent a writer. `db.account.pair` and the mailbox's `accept(answers, { spaces })` take the same option. In Rust, `Account::pair_agent(&invitation, &[(space, Role::Writer)])`, `Account::pair_agent_through_relay` and `IncomingPairing::accept_agent(answers, &spaces)`. Every space must be one this device holds and administers, or the pairing is refused with `notAllowed` or `invalidValue` before anything is added or answered; a device's pairing that names spaces fails with `invalidValue`.
+
+## Migration
+No code needs to change: every call that compiled before still compiles and does the same. The API report lists the change as breaking because `IncomingPairing.accept` gained the optional second parameter `options`, which changes the line that declares it.
