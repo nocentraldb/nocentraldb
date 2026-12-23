@@ -343,3 +343,36 @@ async fn an_owed_add_through_the_mailbox_adds_the_agent_to_its_spaces_with_their
     assert!(laptop.lock().view.answered_pairings().unwrap().is_empty());
     assert!(laptop.lock().view.pairing_spaces(id).unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_word_for_an_agent_names_its_position_and_the_tries_left_and_adds_nothing() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, [(project, _), _]) = laptop(&relay).await;
+    let identity = laptop.account().identity().unwrap();
+    let mut followed = laptop.account().pairing_requests().unwrap().subscribe();
+    let agent = agent(&relay.url()).await;
+    let request = posted(&agent, &identity).await;
+    let chosen = requests(&mut followed, 1).await.remove(0);
+    chosen.challenge().await.unwrap();
+    let words = shown(&request).await;
+    let spaces = [(project.id(), Role::Writer)];
+
+    // NOC-1039: the second word is wrong, then the first.
+    let wrong = chosen
+        .accept_agent([words[0], "wrong"], &spaces)
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.code(), ErrorCode::InvalidValue);
+    assert_eq!((wrong.position(), wrong.tries_left()), (Some(2), Some(2)));
+    let wrong = chosen
+        .accept_agent(["wrong", words[1]], &spaces)
+        .await
+        .unwrap_err();
+    assert_eq!((wrong.position(), wrong.tries_left()), (Some(1), Some(1)));
+    assert_eq!(role(&laptop, project.id(), agent.member()).await, None);
+    chosen.accept_agent(words, &spaces).await.unwrap();
+    assert_eq!(
+        role(&laptop, project.id(), agent.member()).await,
+        Some(Role::Writer)
+    );
+}
