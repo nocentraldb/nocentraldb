@@ -76,7 +76,7 @@ async fn a_withdrawn_request_is_withdrawn_on_the_new_device_and_on_the_account_s
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_another_device_declined_or_challenged_is_answered_for_this_one() {
     let relay = LocalRelay::server(None).await;
-    let (laptop, phone, _request, chosen, _followed) = asked(&relay).await;
+    let (laptop, phone, request, chosen, _followed) = asked(&relay).await;
     let identity = laptop.account().identity().unwrap();
     let desktop = open(2, &relay.url()).await;
     let mut on_desktop = desktop.account().pairing_requests().unwrap().subscribe();
@@ -89,8 +89,14 @@ async fn a_request_another_device_declined_or_challenged_is_answered_for_this_on
         Some("answered")
     );
 
-    // A second request, which the laptop declines.
+    // A second request, once the phone learned the first was declined;
+    // the laptop declines it.
     chosen.decline().await.unwrap();
+    let declined = tokio::time::timeout(Duration::from_secs(10), request.completed())
+        .await
+        .expect("in time")
+        .unwrap_err();
+    assert_eq!(declined.code(), ErrorCode::PairingDeclined);
     let mut on_laptop = laptop.account().pairing_requests().unwrap().subscribe();
     let _second = posted(&phone, &identity).await;
     let theirs = requests(&mut on_desktop, 1).await.remove(0);
