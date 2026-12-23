@@ -114,6 +114,7 @@ export const LINE_RULES = [
       "crates/ncdb-core/src/view/joined.rs",
       "crates/ncdb-core/src/view/origin.rs",
       "crates/ncdb-core/src/view/pairing_challenges.rs",
+      "crates/ncdb-core/src/view/pairing_spaces.rs",
       "crates/ncdb-core/src/view/pending_links.rs",
       "crates/ncdb-core/src/view/pending_moves.rs",
       "crates/ncdb-core/src/view/person_key_records.rs",
