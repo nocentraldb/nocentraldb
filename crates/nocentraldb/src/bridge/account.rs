@@ -8,11 +8,11 @@ use std::str::FromStr;
 
 use ncdb_core::cbor::Value;
 
-use super::members::{member_id, notice_of};
+use super::members::{member_id, notice_of, role_of};
 use super::{Failed, entries, get, invalid, text};
 use crate::db::Db;
 use crate::id::SpaceId;
-use crate::members::{Invitation, Notice};
+use crate::members::{Invitation, Notice, Role};
 use crate::pairing::{PairKind, PairingAnswer};
 
 /// `account.recoveryCode` `{}`: `{"words": [text; 12], "challenge": [n,
@@ -97,13 +97,44 @@ pub(super) fn kind(args: &Value) -> Result<PairKind, Failed> {
     }
 }
 
-/// `account.pair` `{"kind": "device" | "agent", "invitation": text}`, on a
-/// device of the account: `{"answer": text, "added": [{"space": id,
-/// "notice": notice}], "askAdmins": [id]}` (NOC-321 points 3 and 4).
+/// The `spaces` of a pairing, `[{"space": id, "role"?: "reader" |
+/// "writer" | "admin"}]`, each a space chosen for an agent with its role, a
+/// role left out making the agent a writer (RFC 0009, "Accounts and
+/// devices"; Carsten, 2026-12-13, NOC-929); none when left out.
+pub(super) fn spaces(args: &Value) -> Result<Vec<(SpaceId, Role)>, Failed> {
+    let not_a_list = || invalid(crate::texts::bridge::SPACES_IS_ALIST);
+    let chosen = match get(args, "spaces") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(chosen)) => chosen,
+        Some(_) => return Err(not_a_list()),
+    };
+    chosen
+        .iter()
+        .map(|entry| {
+            if !matches!(entry, Value::Map(_)) {
+                return Err(not_a_list());
+            }
+            let role = match get(entry, "role") {
+                None | Some(Value::Null) => Role::Writer,
+                Some(Value::Text(name)) => role_of(name)?,
+                Some(_) => return Err(not_a_list()),
+            };
+            Ok((super::space_id(entry)?, role))
+        })
+        .collect()
+}
+
+/// `account.pair` `{"kind": "device" | "agent", "invitation": text,
+/// "spaces"?: spaces}`, on a device of the account: `{"answer": text,
+/// "added": [{"space": id, "notice": notice}], "askAdmins": [id]}` (NOC-321
+/// points 3 and 4). An agent joins the `spaces` given, as [`spaces`] reads
+/// them, each with an `agentAdded` notice; a device given spaces is
+/// `invalidValue` (NOC-929).
 pub(super) async fn pair(db: &Db, args: &Value) -> Result<Value, Failed> {
     let kind = kind(args)?;
     let invitation = Invitation::from_str(text(args, "invitation")?)?;
-    let paired = db.account().pair(kind, &invitation).await?;
+    let spaces = spaces(args)?;
+    let paired = db.account().pair_with(kind, &invitation, &spaces).await?;
     Ok(entries([
         ("answer", Value::Text(paired.answer.to_string())),
         ("added", spaces_with_notices(paired.added)),

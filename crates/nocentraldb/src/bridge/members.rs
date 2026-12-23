@@ -155,7 +155,7 @@ pub(super) fn notice_of(notice: Notice) -> Value {
     ])
 }
 
-fn role_of(name: &str) -> Result<Role, Failed> {
+pub(super) fn role_of(name: &str) -> Result<Role, Failed> {
     match name {
         "reader" => Ok(Role::Reader),
         "writer" => Ok(Role::Writer),
