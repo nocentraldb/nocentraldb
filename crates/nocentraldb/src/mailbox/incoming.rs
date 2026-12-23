@@ -411,11 +411,13 @@ impl IncomingPairing {
                 self.answer(None).await?;
                 return Err(declined_after_tries());
             }
-            let which = if which == 0 { "first" } else { "second" };
+            let name = if which == 0 { "first" } else { "second" };
+            let position = if which == 0 { 1 } else { 2 };
             return Err(Error::new(
                 ErrorCode::InvalidValue,
-                crate::texts::error::pairing_word_wrong(which),
-            ));
+                crate::texts::error::pairing_word_wrong(name),
+            )
+            .with_wrong_word(position, ATTEMPTS - count));
         }
         // The answer goes out first, and the new device is added only once
         // the relay took it, as the one-scan way does (Carsten, 2026-12-19,

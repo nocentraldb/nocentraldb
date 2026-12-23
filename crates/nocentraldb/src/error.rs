@@ -14,6 +14,8 @@ pub struct Error {
     code: ErrorCode,
     message: String,
     fingerprint: Option<Fingerprint>,
+    position: Option<u8>,
+    tries_left: Option<u8>,
 }
 
 /// The codes of [`Error`], RFC 0009's codes in Rust case. Only the codes
@@ -189,6 +191,8 @@ impl Error {
             code,
             message: message.into(),
             fingerprint: None,
+            position: None,
+            tries_left: None,
         }
     }
 
@@ -196,6 +200,17 @@ impl Error {
     pub(crate) fn with_fingerprint(self, fingerprint: Fingerprint) -> Error {
         Error {
             fingerprint: Some(fingerprint),
+            ..self
+        }
+    }
+
+    /// The error with the first typed word that does not match, 1 or 2,
+    /// and the pairs of words still allowed before the request is
+    /// declined.
+    pub(crate) fn with_wrong_word(self, position: u8, tries_left: u8) -> Error {
+        Error {
+            position: Some(position),
+            tries_left: Some(tries_left),
             ..self
         }
     }
@@ -210,6 +225,20 @@ impl Error {
     /// to `members().add` (RFC 0009, "Invitations and members").
     pub fn fingerprint(&self) -> Option<&Fingerprint> {
         self.fingerprint.as_ref()
+    }
+
+    /// The first typed word that does not match, 1 or 2: set on the
+    /// `InvalidValue` of `IncomingPairing::accept` and
+    /// `IncomingPairing::accept_agent` when a word is wrong (RFC 0019,
+    /// "The challenge"; Carsten, 2026-12-23, NOC-1039).
+    pub fn position(&self) -> Option<u8> {
+        self.position
+    }
+
+    /// The pairs of typed words still allowed before the request is
+    /// declined, 2 and then 1: set beside [`position`](Error::position).
+    pub fn tries_left(&self) -> Option<u8> {
+        self.tries_left
     }
 }
 
