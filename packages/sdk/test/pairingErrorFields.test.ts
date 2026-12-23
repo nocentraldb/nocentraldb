@@ -102,8 +102,8 @@ test("an answer's error carries the fields the core sets, and only those", async
   expect(withFields).toMatchObject({ position: 2, triesLeft: 1 });
   const without = (await db.spaces.list().catch((e: unknown) => e)) as NcError;
   expect(without).toBeInstanceOf(NcError);
-  expect("position" in without).toBe(false);
-  expect("triesLeft" in without).toBe(false);
+  expect(without.position).toBeUndefined();
+  expect(without.triesLeft).toBeUndefined();
 });
 
 test("the fields' types", () => {

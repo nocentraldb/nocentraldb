@@ -460,7 +460,12 @@ export declare class NcError extends Error {
     readonly code: string;
     readonly ids: readonly string[];
     readonly fingerprint?: string;
-    constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string);
+    readonly position?: 1 | 2;
+    readonly triesLeft?: number;
+    constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string, fields?: {
+        readonly position?: 1 | 2;
+        readonly triesLeft?: number;
+    });
 }
 // file: index.d.ts
 export declare function name(): string;

@@ -156,11 +156,17 @@ export const connect = async (
         message: string;
         ids?: string[];
         fingerprint?: string;
+        position?: 1 | 2;
+        triesLeft?: number;
       };
     };
     if (answer.error) {
-      const { code, message, ids, fingerprint } = answer.error;
-      throw new NcError(code, message, ids ?? [], fingerprint);
+      const { code, message, ids, fingerprint, position, triesLeft } =
+        answer.error;
+      throw new NcError(code, message, ids ?? [], fingerprint, {
+        position,
+        triesLeft,
+      });
     }
     return answer.ok ?? null;
   };

@@ -20,7 +20,14 @@ import type { Invitation, Notice } from "./members.ts";
 type Id = string;
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
-type Failure = { code: string; message: string; ids?: string[] };
+type Failure = {
+  code: string;
+  message: string;
+  ids?: string[];
+  fingerprint?: string;
+  position?: 1 | 2;
+  triesLeft?: number;
+};
 type Later = { later?: number; ok?: Cbor; error?: Failure };
 type Waiter = { resolve: (value: Cbor) => void; reject: (e: unknown) => void };
 type Added = {
@@ -34,8 +41,14 @@ const laterOf = (ask: Ask) => {
   const early = new Map<number, Later>();
   const settle = ({ resolve, reject }: Waiter, result: Later) => {
     if (result.error === undefined) return resolve(result.ok ?? null);
-    const { code, message, ids } = result.error;
-    reject(new NcError(code, message, ids ?? []));
+    const { code, message, ids, fingerprint, position, triesLeft } =
+      result.error;
+    reject(
+      new NcError(code, message, ids ?? [], fingerprint, {
+        position,
+        triesLeft,
+      }),
+    );
   };
   return {
     ask: async (call: string, args: Record<string, unknown>) => {
