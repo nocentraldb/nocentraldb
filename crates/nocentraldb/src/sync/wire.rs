@@ -9,6 +9,10 @@ use ncdb_core::cbor::{self, Key, Value};
 use ncdb_core::ids::SpaceId;
 
 pub(crate) mod pairing;
+mod person_keys;
+
+use person_keys::record;
+pub(crate) use person_keys::{Record, person_keys, put_person_keys};
 
 /// The protocol versions the SDK speaks.
 pub(crate) const VERSIONS: [u64; 1] = [1];
@@ -229,49 +233,6 @@ pub(crate) fn keys(req: u64, space: SpaceId, epoch: [u8; 16], after: u64) -> Vec
     )
 }
 
-/// A person-key record (RFC 0007, `record`): `{1: person-key id, 2:
-/// generation, 3: writer member id, 4: wrapped, 5: signature}`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Record {
-    pub(crate) person_key: [u8; 16],
-    pub(crate) generation: u64,
-    pub(crate) writer: [u8; 32],
-    pub(crate) wrapped: Vec<u8>,
-    pub(crate) signature: [u8; 64],
-}
-
-impl Record {
-    fn value(&self) -> Value {
-        let fields = [
-            Value::Bytes(self.person_key.to_vec()),
-            Value::Unsigned(self.generation),
-            Value::Bytes(self.writer.to_vec()),
-            Value::Bytes(self.wrapped.clone()),
-            Value::Bytes(self.signature.to_vec()),
-        ];
-        Value::Map((1..).map(Key::Unsigned).zip(fields).collect())
-    }
-}
-
-pub(crate) fn person_keys(req: u64, space: SpaceId) -> Vec<u8> {
-    message(
-        "person-keys",
-        Some(req),
-        vec![Value::Bytes(space.0.to_vec())],
-    )
-}
-
-pub(crate) fn put_person_keys(req: u64, space: SpaceId, records: &[Record]) -> Vec<u8> {
-    message(
-        "put-person-keys",
-        Some(req),
-        vec![
-            Value::Bytes(space.0.to_vec()),
-            Value::Array(records.iter().map(Record::value).collect()),
-        ],
-    )
-}
-
 /// `admit` {2 req, 3 admission}: an admission's canonical map (RFC 0007,
 /// "Admit: present an admission token").
 pub(crate) fn admit(req: u64, admission: Vec<u8>) -> Vec<u8> {
@@ -381,10 +342,15 @@ pub(crate) enum Answer {
         controls: bool,
         next: Option<u64>,
     },
-    /// The person-key records of a space (RFC 0007, `person-keys`).
+    /// One page of the person-key records of a space (RFC 0007,
+    /// `person-keys`), and the person-key id to ask again after, when more
+    /// follow.
     PersonKeys {
         req: u64,
         records: Vec<Record>,
+        // The session reads it once it fetches every page (NOC-1025).
+        #[cfg_attr(not(test), allow(dead_code))]
+        next: Option<[u8; 16]>,
     },
     /// The account's mailbox record, the canonical bytes of its map (RFC
     /// 0019, `mailbox`).
@@ -564,6 +530,10 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 .iter()
                 .map(record)
                 .collect::<Result<_, _>>()?,
+            next: match m.get(&Key::Unsigned(5)) {
+                Some(next) => Some(fixed(next)?),
+                None => None,
+            },
         },
         "upload" => Answer::Upload {
             req: req.ok_or(Unreadable)?,
@@ -594,17 +564,6 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
                 }),
         },
         _ => Answer::Other { req },
-    })
-}
-
-fn record(value: &Value) -> Result<Record, Unreadable> {
-    let m = map(value)?;
-    Ok(Record {
-        person_key: fixed(field(m, 1)?)?,
-        generation: uint(field(m, 2)?)?,
-        writer: fixed(field(m, 3)?)?,
-        wrapped: bytes(field(m, 4)?)?.to_vec(),
-        signature: fixed(field(m, 5)?)?,
     })
 }
 
