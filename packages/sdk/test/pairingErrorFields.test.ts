@@ -1,8 +1,9 @@
 // The fields a pairing error carries beside its code (Carsten, 2026-12-23,
 // NOC-1039 and NOC-1035; RFC 0019, "The challenge" and "In the SDK"): a
 // wrong typed word gives `position`, the first word that does not match,
-// and `triesLeft`, the pairs of words still allowed. They come from the
-// core both in a call's answer and in a `later` event. Against a fake core.
+// and `triesLeft`, the pairs of words still allowed; every
+// `pairingExpired` gives `reason`. They come from the core both in a
+// call's answer and in a `later` event. Against a fake core.
 import { expect, expectTypeOf, test } from "vitest";
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
@@ -104,9 +105,46 @@ test("an answer's error carries the fields the core sets, and only those", async
   expect(without).toBeInstanceOf(NcError);
   expect(without.position).toBeUndefined();
   expect(without.triesLeft).toBeUndefined();
+  expect(without.reason).toBeUndefined();
+});
+
+test("accept rejects a request no longer open with pairingExpired and its reason", async () => {
+  const { core, send, finish } = fake();
+  const db = await connect(core, { model, lock, relay });
+  const stop = db.account.pairingRequests().subscribe(() => {});
+  await tick();
+  send({ event: "pairingRequests", requests: [SHOWN] });
+  const [request] = db.account.pairingRequests().current() as [IncomingPairing];
+  for (const reason of ["lapsed", "withdrawn", "answered"] as const) {
+    const accepted = request.accept(["a", "b"]);
+    await tick();
+    finish("account.acceptPairing", {
+      error: { code: "pairingExpired", message: "closed", reason },
+    });
+    const error = await accepted.catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "pairingExpired", reason });
+  }
+  stop();
+});
+
+test("pairThroughRelay rejects a device that does not wait with notWaiting", async () => {
+  const { core } = fake({
+    "account.pairThroughRelay": {
+      error: { code: "pairingExpired", message: "m", reason: "notWaiting" },
+    },
+  });
+  const db = await connect(core, { model, lock, relay });
+  const error = (await db.account
+    .pairThroughRelay({ kind: "device", invitation: "x" as never })
+    .catch((e: unknown) => e)) as NcError;
+  expect(error).toBeInstanceOf(NcError);
+  expect(error.reason).toBe("notWaiting");
 });
 
 test("the fields' types", () => {
   expectTypeOf<NcError["position"]>().toEqualTypeOf<1 | 2 | undefined>();
   expectTypeOf<NcError["triesLeft"]>().toEqualTypeOf<number | undefined>();
+  expectTypeOf<NcError["reason"]>().toEqualTypeOf<
+    "lapsed" | "withdrawn" | "answered" | "notWaiting" | undefined
+  >();
 });
