@@ -173,7 +173,7 @@ sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (366 bytes) 
 
 **One challenge per request.** The relay takes the first device's positions for a request and refuses any later ones. From then on, only that member may answer or decline the request, and the account's other devices see it closed. Every new pair of positions would give a poster's keys another chance to match, so a request is never challenged twice.
 
-**Three attempts.** The account's device that challenged a request takes at most three pairs of typed words for it. After the third pair that does not match, its SDK declines the request, and the new device learns that it was declined.
+**Three attempts.** The account's device that challenged a request takes at most three pairs of typed words for it. After the third pair that does not match, its SDK declines the request, and the new device learns that it was declined. A pair that does not match before that fails with `invalidValue`, whose error carries `position`, the first word that does not match, 1 or 2, and `triesLeft`, the pairs of words still allowed before the request is declined, 2 and then 1; in Rust `Error::position()` and `Error::tries_left()`.
 
 **One invitation per request.** When the account's device draws the positions, it keeps the invitation it holds for that request id. It ignores a later request with the same id and other sealed bytes, and `accept` checks the typed words against the invitation it kept. It keeps that invitation and the positions across a restart, until the request closes; if it cannot restore them, it declines the request.
 
