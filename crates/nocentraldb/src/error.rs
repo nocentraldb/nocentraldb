@@ -239,9 +239,9 @@ impl Error {
     }
 
     /// The first typed word that does not match, 1 or 2: set on the
-    /// `InvalidValue` of `IncomingPairing::accept` and
-    /// `IncomingPairing::accept_agent` when a word is wrong (RFC 0019,
-    /// "The challenge"; Carsten, 2026-12-23, NOC-1039).
+    /// `InvalidValue` that accepting a pairing request with the typed words
+    /// gives when a word is wrong, and on no other error (RFC 0019, "The
+    /// challenge"; Carsten, 2026-12-23, NOC-1039).
     pub fn position(&self) -> Option<u8> {
         self.position
     }

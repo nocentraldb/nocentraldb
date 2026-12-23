@@ -3,7 +3,7 @@
 //! RFC 0019, "In the protocol"). The new device knows whether it withdrew
 //! its own request; the account's devices keep the reason the relay's
 //! `pairing-closed` gave for each request they were shown, a few at a
-//! time, until they stop following. A request declined or challenged by
+//! time, until they stop following or follow anew. A request declined or challenged by
 //! another device of the account counts as answered, and one whose end the
 //! device does not know as lapsed (pm, 2026-12-23).
 
@@ -75,7 +75,8 @@ impl Reasons {
         self.0.push_back((id, Closed::of_relay(reason)));
     }
 
-    /// Forgets them all, as the device stops following the mailbox.
+    /// Forgets them all, as the device stops following the mailbox or
+    /// follows it anew.
     pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
