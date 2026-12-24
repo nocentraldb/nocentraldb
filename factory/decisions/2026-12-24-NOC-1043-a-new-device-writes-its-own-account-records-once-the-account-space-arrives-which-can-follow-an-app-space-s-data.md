@@ -1,0 +1,6 @@
+# 2026-12-24 · NOC-1043 · A new device writes its own account records once the account space arrives, which can follow an app space's data
+
+- Decided by: pm (NOC-1043), on the coding agent's findings
+- Why: a paired device writes its member record and a membership record per app space into the account space as soon as it holds that space (RFC 0010, "The account space"). The relay announces each space the pairing added the device to with an `added` of its own, in no order RFC 0007 sets, so the account space can reach the device after an app space, and the device then writes its records after that space's data is readable and its own changes are confirmed. Since NOC-1021, a space added while the device waits for an answer syncs at once, so this follows within milliseconds. An app or a test that closes the device right after reading an app space can therefore leave those records unconfirmed until the device next connects. That is expected and harmless: they push on the next connection.
+- Instead of: holding `completePairing` until the account space arrived, which RFC 0010 does not ask for and which would make a pairing wait on the order of the relay's announcements; a public signal that the device holds the account space, which belongs to NOC-1023's space-list-complete signal and needs the owner's names.
+- Topics: rfc-0010, pairing, sync
