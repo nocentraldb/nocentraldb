@@ -401,6 +401,9 @@ impl IncomingPairing {
         spaces: &[(SpaceId, Role)],
     ) -> Result<PairedThroughRelay, Error> {
         let id = self.received.id;
+        // Closing the request forgets its challenge: a closed request is
+        // `PairingExpired` before it could look unchallenged.
+        self.still_open()?;
         let kept = {
             let mut inner = lock(&self.db);
             let kept = inner.view.pairing_challenge(id);
@@ -422,7 +425,6 @@ impl IncomingPairing {
             self.answer(None).await?;
             return Err(not_restored());
         };
-        self.still_open()?;
         let words = invitation.fingerprint().words();
         let wrong = kept
             .positions
