@@ -9,7 +9,7 @@ use ncdb_core::membership::MemberKind;
 use ncdb_core::pairing::PairingAnswer as CoreAnswer;
 use tokio::sync::watch;
 
-use super::{Message, Outcome, Outgoing, ask, refused, settle, state};
+use super::{Closed, Message, Outcome, Outgoing, ask, record, refused, settle, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode};
@@ -152,7 +152,7 @@ impl Pending {
             let deadline = self.deadline();
             tokio::select! {
                 changed = outcome.changed() => if changed.is_err() {
-                    break Outcome::Expired;
+                    break Outcome::Lapsed;
                 },
                 () = time::sleep_until(deadline) => self.ask_after().await?,
             }
@@ -163,10 +163,8 @@ impl Pending {
                 ErrorCode::PairingDeclined,
                 crate::texts::error::PAIRING_DECLINED,
             )),
-            Outcome::Expired => Err(Error::new(
-                ErrorCode::PairingExpired,
-                crate::texts::error::PAIRING_EXPIRED,
-            )),
+            Outcome::Lapsed => Err(Closed::Lapsed.error()),
+            Outcome::Withdrawn => Err(Closed::Withdrawn.error()),
         }
     }
 
@@ -174,8 +172,8 @@ impl Pending {
     /// gives the two positions it drew. A request that closes unchallenged
     /// fails as [`Pending::completed`] does: `PairingDeclined` when
     /// declined, `PairingExpired` when it lapsed or was withdrawn, and
-    /// `PairingExpired` too when it was answered before this device learned
-    /// the positions.
+    /// `PairingExpired` with the reason "answered" when it was answered
+    /// before this device learned the positions.
     pub(super) async fn challenged(&self) -> Result<[u8; 2], Error> {
         let mut challenge = self.challenge.clone();
         let mut outcome = self.outcome.clone();
@@ -189,19 +187,15 @@ impl Pending {
                         ErrorCode::PairingDeclined,
                         crate::texts::error::PAIRING_DECLINED,
                     ),
-                    Outcome::Answered(_) | Outcome::Expired => Error::new(
-                        ErrorCode::PairingExpired,
-                        crate::texts::error::PAIRING_EXPIRED,
-                    ),
+                    Outcome::Answered(_) => Closed::Answered.error(),
+                    Outcome::Lapsed => Closed::Lapsed.error(),
+                    Outcome::Withdrawn => Closed::Withdrawn.error(),
                 });
             }
             let deadline = self.deadline();
             tokio::select! {
                 changed = challenge.changed() => if changed.is_err() {
-                    return Err(Error::new(
-                        ErrorCode::PairingExpired,
-                        crate::texts::error::PAIRING_EXPIRED,
-                    ));
+                    return Err(Closed::Lapsed.error());
                 },
                 _ = outcome.changed() => {}
                 () = time::sleep_until(deadline) => self.ask_after().await?,
@@ -209,20 +203,18 @@ impl Pending {
         }
     }
 
-    /// Withdraws it at the relay; one no longer open is `PairingExpired`.
+    /// Withdraws it at the relay; one no longer open is `PairingExpired`,
+    /// with the reason of what this database knows became of it.
     pub(super) async fn withdraw(&self) -> Result<(), Error> {
         let answer = ask(&self.db, Message::Withdraw { id: self.id }).await?;
-        settle(
-            &mut lock(&self.db),
-            self.id,
-            &Answer::Error {
-                req: None,
-                code: "unknown_request".into(),
-                retry_after: None,
-                removal: None,
-            },
-        );
+        record(&mut lock(&self.db), self.id, Outcome::Withdrawn);
         match answer {
+            Answer::Error { code, .. } if code == "unknown_request" => {
+                Err(match self.outcome.borrow().clone() {
+                    Some(Outcome::Answered(_) | Outcome::Declined) => Closed::Answered.error(),
+                    _ => Closed::Lapsed.error(),
+                })
+            }
             Answer::Error { code, .. } => Err(refused(&code)),
             _ => Ok(()),
         }

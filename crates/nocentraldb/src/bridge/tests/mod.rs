@@ -19,6 +19,7 @@ mod dates;
 mod edges;
 mod erase;
 mod erasures;
+mod error_fields;
 mod fields;
 mod find;
 mod find_equal;
@@ -36,6 +37,9 @@ mod beside;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
+// Runs a relay on a tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
+mod pairing_error_fields;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod pair_agent;

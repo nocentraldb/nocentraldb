@@ -96,6 +96,7 @@ async fn an_answer_to_a_device_that_does_not_wait_is_pairing_expired_and_adds_it
         .await
         .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::PairingExpired);
+    assert_eq!(refused.reason(), Some("notWaiting"));
     // The relay takes the answer before anything is added, so a code
     // scanned by mistake makes nobody a member (NOC-927).
     let members = now(project.members().list()).unwrap();
@@ -220,6 +221,7 @@ async fn a_withdrawn_wait_fails_its_completion_and_takes_no_answer() {
     wait.withdraw().await.unwrap();
     let failed = wait.completed().await.unwrap_err();
     assert_eq!(failed.code(), ErrorCode::PairingExpired);
+    assert_eq!(failed.reason(), Some("withdrawn"));
     let scanned = now(phone.invitation());
     let refused = laptop
         .account()
@@ -227,6 +229,7 @@ async fn a_withdrawn_wait_fails_its_completion_and_takes_no_answer() {
         .await
         .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::PairingExpired);
+    assert_eq!(refused.reason(), Some("notWaiting"));
     let again = phone.account().wait_for_pairing(&identity).await;
     assert!(again.is_ok(), "a new wait after a withdrawal");
 }

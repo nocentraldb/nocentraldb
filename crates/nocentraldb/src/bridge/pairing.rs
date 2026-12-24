@@ -4,7 +4,8 @@
 //! answers `{"later": n}` at once and runs on its own
 //! (`crate::mailbox::spawn`); its result follows as the event `{"event":
 //! "later", "later": n, "ok": value}` or `{"event": "later", "later": n,
-//! "error": {"code": text, "message": text}}`.
+//! "error": {"code": text, "message": text}}`, the error with the fields
+//! it sets, as an answer gives them.
 //!
 //! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
 //!   "until": ms}`, where `request` is the handle of the next three calls.
@@ -181,13 +182,7 @@ impl Pairing {
                 ];
                 match result {
                     Ok(value) => pairs.push(("ok", value)),
-                    Err(Failed(code, message, _)) => pairs.push((
-                        "error",
-                        entries([
-                            ("code", Value::Text(code)),
-                            ("message", Value::Text(message)),
-                        ]),
-                    )),
+                    Err(failed) => pairs.push(("error", super::error_of(&failed))),
                 }
                 cbor::encode(&entries(pairs))
             })
@@ -344,7 +339,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.challengePairing" => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let drawn = request.challenge().await?;
                 Ok(entries([("positions", positions(drawn))]))
             }))
@@ -387,7 +383,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
             let answers = answers(args)?;
             let spaces = super::account::spaces(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let paired = request
                     .accept_with([answers[0].as_str(), answers[1].as_str()], &spaces)
                     .await?;
@@ -400,7 +397,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         _ => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 request.decline().await?;
                 Ok(Value::Null)
             }))
@@ -408,11 +406,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
     }
 }
 
-/// A request that is no longer open.
-fn expired() -> Failed {
-    crate::error::Error::new(
-        crate::error::ErrorCode::PairingExpired,
-        crate::texts::error::PAIRING_EXPIRED,
-    )
-    .into()
+/// The request `id` that is no longer open, with the reason the device
+/// keeps for it.
+fn expired(db: &Db, id: [u8; 16]) -> Failed {
+    crate::mailbox::ended(&mut crate::db::lock(&db.inner), id).into()
 }

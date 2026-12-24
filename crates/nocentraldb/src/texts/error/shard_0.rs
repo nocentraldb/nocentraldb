@@ -287,6 +287,14 @@ pub(crate) const RELAY_URL_SCHEME: &str =
 pub(crate) const AD_HOC_LOCAL_LATER: &str =
     "a local ad-hoc space is not built yet; create a synced one";
 
+/// `pairingWithdrawn` (pairingExpired): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) after the new
+/// device withdrew its request or wait, and the calls of IncomingPairing
+/// (request.challenge, request.accept, request.decline) when the relay closed
+/// the request as withdrawn.
+pub(crate) const PAIRING_WITHDRAWN: &str =
+    "the new device withdrew the pairing request; start pairing again on the new device if it should join";
+
 /// `subAgentCreatesNoSpace` (notAllowed): Spaces::create (db.spaces.create) on
 /// a sub-agent's database (OpenOptions::sub_agent): it works in the spaces its
 /// parent adds it to.

@@ -35,10 +35,9 @@ impl Bridge {
             Some(Value::Unsigned(handle)) => match self.cursors.get(handle) {
                 Some(cursor) => built = built.after(cursor.clone()),
                 None => {
-                    return Err(Failed(
-                        "cursorOfAnotherModel".into(),
-                        "the cursor is not of this database; start from the first page".into(),
-                        None,
+                    return Err(Failed::new(
+                        "cursorOfAnotherModel",
+                        "the cursor is not of this database; start from the first page",
                     ));
                 }
             },

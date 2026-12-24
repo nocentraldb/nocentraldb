@@ -235,6 +235,12 @@ pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std:
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
 
+/// `pairingNotWaiting` (pairingExpired): Account::pair_through_relay
+/// (db.account.pairThroughRelay) when the scanned device waits for no answer
+/// from this account.
+pub(crate) const PAIRING_NOT_WAITING: &str =
+    "the scanned device is not waiting for an answer from this account; scan the code it shows now, or start pairing again on it";
+
 /// `pairingRequestsNeedAccountKey` (notAllowed): Account::pairing_requests
 /// (db.account.pairingRequests) on a database that holds no account key: one
 /// waiting to be paired, or an agent (Carsten, 2026-12-01, NOC-744).

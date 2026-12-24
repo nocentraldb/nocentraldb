@@ -25,6 +25,7 @@ import type { Db, open, Page, Space, Tx } from "./db.ts";
 import { reportsOf } from "./durabilityReport.ts";
 import { erasureCallsOf, signOffOf, takeBackOf } from "./eraseCalls.ts";
 import { NcError } from "./error.ts";
+import { type Failure, ncError } from "./failure.ts";
 import { lockOutOfDate } from "./lockCheck.ts";
 import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
@@ -151,17 +152,9 @@ export const connect = async (
       await core.call(encode({ id: next, call, args })),
     ) as {
       ok?: Cbor;
-      error?: {
-        code: string;
-        message: string;
-        ids?: string[];
-        fingerprint?: string;
-      };
+      error?: Failure;
     };
-    if (answer.error) {
-      const { code, message, ids, fingerprint } = answer.error;
-      throw new NcError(code, message, ids ?? [], fingerprint);
-    }
+    if (answer.error) throw ncError(answer.error);
     return answer.ok ?? null;
   };
 

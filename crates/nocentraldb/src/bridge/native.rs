@@ -241,10 +241,9 @@ pub(super) async fn open(bridge: &mut Bridge, args: &Value) -> Result<(Db, Asks)
             }
             let db = Db::open(options).await.map_err(|error| {
                 if error.code() == ErrorCode::KeyStoreUnavailable {
-                    Failed(
-                        "keyStoreUnavailable".into(),
-                        crate::texts::bridge::TAURI_KEY_STORE_UNAVAILABLE.into(),
-                        None,
+                    Failed::new(
+                        "keyStoreUnavailable",
+                        crate::texts::bridge::TAURI_KEY_STORE_UNAVAILABLE,
                     )
                 } else {
                     Failed::from(error)
@@ -290,10 +289,9 @@ fn join(
         return Ok(None);
     };
     if shared.lock != lock {
-        return Err(Failed(
-            "modelRefused".into(),
+        return Err(Failed::new(
+            "modelRefused",
             crate::texts::bridge::other_lock(name),
-            None,
         ));
     }
     if shared.relay != *relay {

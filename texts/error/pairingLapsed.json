@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingLapsed",
+  "kind": "error",
+  "code": "pairingExpired",
+  "text": "the pairing request lapsed after 10 minutes; start pairing again on the new device",
+  "when": "PairingRequest::completed and PairingWait::completed (request.completed, wait.completed) when the request or wait lapsed after 10 minutes, and the calls of IncomingPairing (request.challenge, request.accept, request.decline) when the relay closed the request as lapsed or this device does not know why it closed."
+}

@@ -224,6 +224,14 @@ pub(crate) fn no_such_collection(collection: impl std::fmt::Display) -> String {
     format!("the model has no collection {collection}")
 }
 
+/// `pairingLapsed` (pairingExpired): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) when the request
+/// or wait lapsed after 10 minutes, and the calls of IncomingPairing
+/// (request.challenge, request.accept, request.decline) when the relay closed
+/// the request as lapsed or this device does not know why it closed.
+pub(crate) const PAIRING_LAPSED: &str =
+    "the pairing request lapsed after 10 minutes; start pairing again on the new device";
+
 /// `deviceRemovesItself` (invalidValue): Account::remove_member
 /// (db.account.removeMember) when the member to remove is this device.
 pub(crate) const DEVICE_REMOVES_ITSELF: &str =

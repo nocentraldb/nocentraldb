@@ -8,7 +8,7 @@
 use ncdb_core::mailbox as core;
 
 use super::incoming::{Following, PairedThroughRelay};
-use super::{Message, ask, refused, state};
+use super::{Closed, Message, ask, refused, state};
 use crate::error::{Error, ErrorCode};
 use crate::id::SpaceId;
 use crate::keys;
@@ -97,6 +97,11 @@ impl Account<'_> {
             sealed: sealed.to_vec(),
         };
         match ask(&self.db.inner, message).await? {
+            // The relay holds no open wait of the scanned member for this
+            // account (RFC 0019, "In the protocol").
+            Answer::Error { code, .. } if code == "unknown_request" => {
+                Err(Closed::NotWaiting.error())
+            }
             Answer::Error { code, .. } => Err(refused(&code)),
             _ => {
                 let (added, ask_admins) = self.commit(prepared).await?;

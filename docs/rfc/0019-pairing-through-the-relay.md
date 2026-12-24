@@ -173,7 +173,7 @@ sealed     = HPKE encapsulated key (32 bytes) || ciphertext and tag (366 bytes) 
 
 **One challenge per request.** The relay takes the first device's positions for a request and refuses any later ones. From then on, only that member may answer or decline the request, and the account's other devices see it closed. Every new pair of positions would give a poster's keys another chance to match, so a request is never challenged twice.
 
-**Three attempts.** The account's device that challenged a request takes at most three pairs of typed words for it. After the third pair that does not match, its SDK declines the request, and the new device learns that it was declined.
+**Three attempts.** The account's device that challenged a request takes at most three pairs of typed words for it. After the third pair that does not match, its SDK declines the request, and the new device learns that it was declined. A pair that does not match before that fails with `invalidValue`, whose error carries `position`, the first word that does not match, 1 or 2, and `triesLeft`, the pairs of words still allowed before the request is declined, 2 and then 1; in Rust `Error::position()` and `Error::tries_left()`.
 
 **One invitation per request.** When the account's device draws the positions, it keeps the invitation it holds for that request id. It ignores a later request with the same id and other sealed bytes, and `accept` checks the typed words against the invitation it kept. It keeps that invitation and the positions across a restart, until the request closes; if it cannot restore them, it declines the request.
 
@@ -266,6 +266,8 @@ The certificate in `follow-mailbox` is RFC 0003's canonical map, with the accoun
 | --- | --- | --- |
 | `unknown_mailbox` | The relay holds no mailbox record for the identity, so no device of the account could open a request, or it does not serve the account. | The SDK reports it; the app pairs with one scan or the two codes. |
 | `unknown_request` | The request id names no open request or wait this connection may answer or ask about, or the member id no open wait for the account: it lapsed, was withdrawn or answered, or another member posted it. | The SDK reports a lapsed request or wait; the new device may post or wait again. |
+
+Every `pairingExpired` the SDK reports carries `reason`: `"lapsed"`, `"withdrawn"`, `"answered"` or `"notWaiting"`; in Rust `Error::reason()`. The new device reports `"withdrawn"` for a request or wait it withdrew, `"answered"` from `challenged` for a request answered before it learned the positions, and `"lapsed"` for any other that `pairing-status` no longer finds; a device of the account reports the reason of the request's `pairing-closed`, `"declined"` and `"challenged"` as `"answered"`, and `"lapsed"` when it does not know why the request closed; `pairThroughRelay` reports `unknown_request` as `"notWaiting"`.
 
 `not_allowed`, `malformed` and `rate_limited` keep their meaning, for a certificate that does not pass the checks above, bytes of the wrong shape or length, and the limits above.
 

@@ -39,6 +39,17 @@ pub(super) fn later(
     answer: &Value,
     seen: &mut Vec<Value>,
 ) -> Result<Value, String> {
+    later_result(bridge, answer, seen)
+        .map_err(|error| as_text(field(&error, "code").unwrap()).to_owned())
+}
+
+/// The result of the later call `answer` started: its `ok` value, or its
+/// whole error map.
+pub(super) fn later_result(
+    bridge: &Bridge,
+    answer: &Value,
+    seen: &mut Vec<Value>,
+) -> Result<Value, Value> {
     let n = field(answer, "later").expect("a later call").clone();
     let start = Instant::now();
     loop {
@@ -54,7 +65,7 @@ pub(super) fn later(
             let event = seen.remove(at);
             return match (field(&event, "ok"), field(&event, "error")) {
                 (Some(ok), None) => Ok(ok.clone()),
-                (None, Some(error)) => Err(as_text(field(error, "code").unwrap()).to_owned()),
+                (None, Some(error)) => Err(error.clone()),
                 other => panic!("a later event of neither kind: {other:?}"),
             };
         }
@@ -85,7 +96,7 @@ pub(super) fn listed(bridge: &Bridge, count: usize, seen: &mut Vec<Value>) -> Ve
     }
 }
 
-fn words(value: &Value) -> Vec<String> {
+pub(super) fn words(value: &Value) -> Vec<String> {
     match field(value, "fingerprintWords") {
         Some(Value::Array(words)) => words.iter().map(|w| as_text(w).to_owned()).collect(),
         other => panic!("words: {other:?}"),
@@ -94,7 +105,10 @@ fn words(value: &Value) -> Vec<String> {
 
 /// A laptop of the account through the bridge, which follows its mailbox,
 /// and a phone waiting to be paired through another.
-fn devices(runtime: &tokio::runtime::Runtime, relay: &LocalRelay) -> (Bridge, Bridge, String) {
+pub(super) fn devices(
+    runtime: &tokio::runtime::Runtime,
+    relay: &LocalRelay,
+) -> (Bridge, Bridge, String) {
     let db = runtime.block_on(support::open(LAPTOP, &relay.url()));
     support::now(db.spaces().create()).unwrap();
     runtime.block_on(support::synced(&db));
@@ -118,7 +132,7 @@ fn devices(runtime: &tokio::runtime::Runtime, relay: &LocalRelay) -> (Bridge, Br
 }
 
 /// The phone's request, posted once the laptop follows the mailbox.
-fn posted(phone: &mut Bridge, identity: &str, seen: &mut Vec<Value>) -> Value {
+pub(super) fn posted(phone: &mut Bridge, identity: &str, seen: &mut Vec<Value>) -> Value {
     let start = Instant::now();
     loop {
         assert!(
