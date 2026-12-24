@@ -242,6 +242,18 @@ const writeOn06 = async (contexts, urls, errors, onMain = false) => {
   assert.equal(pending.added, 1, "the write waits on the phone as one change");
   if (!onMain) {
     assert.equal(pending.unconfirmed, 1, "one change waits on the phone");
+  } else {
+    // NOC-1043: on main, the phone writes its own records into the account
+    // space once that space reaches it, which can come after the app space's
+    // task is readable and its changes confirmed (RFC 0010, "Which spaces a
+    // new device joins"). Closed in that window, the phone keeps those
+    // records unconfirmed beside its offline write. 0.6.0-beta.4 synced a
+    // space added while it waited only after its next wait, so its phone
+    // never wrote them before the close.
+    assert.ok(
+      [1, 2].includes(pending.unconfirmed),
+      `the offline write, and the account records if the close came first: ${pending.unconfirmed}`,
+    );
   }
   await laptop.close();
   await phone.close();
