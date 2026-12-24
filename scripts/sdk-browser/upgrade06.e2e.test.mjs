@@ -12,6 +12,14 @@
 // 0.7 reaches the phone, with no new pairing. The relay is main's
 // (build.mjs builds it) for both releases.
 //
+// NOC-1042: main's build also opens that data with an additive lock N+1,
+// which adds an optional `note` to tasks. The laptop alone moves to it: it
+// reads the old tasks with no note and writes one with a note, which syncs
+// to the phone, still on 0.6.0-beta.4 with lock N; the phone reads the task
+// and parks its note, with no new pairing. Once the phone moves to main
+// with lock N+1 too, it reads the note it parked. The same runs with both
+// devices on main's build, lock N to N+1.
+//
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
 import assert from "node:assert/strict";
@@ -49,6 +57,18 @@ const lock = JSON.parse(
   ),
 );
 
+/** Lock N+1: the lock one version on, with an optional text `note` on tasks, an additive successor. */
+const lockNext = (() => {
+  const next = structuredClone(lock);
+  next.model.version += 1;
+  next.collections.tasks.fields.note = {
+    rule: 1,
+    since: next.model.version,
+    type: "ncdb/string",
+  };
+  return next;
+})();
+
 const MODEL = `nc.model({
   tasks: nc.collection(
     {
@@ -61,6 +81,12 @@ const MODEL = `nc.model({
   projects: nc.collection({ name: nc.string() }),
 })`;
 
+/** The model of lock N+1, as an app on it declares it. */
+const MODEL_NEXT = MODEL.replace(
+  'project: nc.link("projects"),',
+  'project: nc.link("projects"),\n      note: nc.string(),',
+);
+
 /** The release of the package `page` loaded, as its build wrote it. */
 const release = (page) =>
   page.evaluate(async () => (await import("/sdk/tauri/version.js")).VERSION);
@@ -71,32 +97,37 @@ const page = async (context, url, errors) => {
   opened.on("pageerror", (error) => errors.push(error));
   await opened.goto(`${url}/`);
   await opened.waitForFunction(() => window.ready === true);
-  await opened.evaluate((MODEL) => {
-    window.model = new Function("nc", `return ${MODEL}`)(window.nc);
-    /** Polls `check` until it gives a value, for up to 30 seconds. */
-    window.until = async (what, check) => {
-      const start = Date.now();
-      for (;;) {
-        const got = await check();
-        if (got) return got;
-        if (Date.now() - start > 30000) throw new Error(`never: ${what}`);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    };
-    /** The title and status of the task `id` in `space`, or null. */
-    window.task = async (db, space, id) => {
-      const held = await db.spaces.get(space).catch(() => null);
-      const task = held && (await held.get(window.model.tasks, id));
-      return task ? { title: task.title, status: task.status } : null;
-    };
-  }, MODEL);
+  await opened.evaluate(
+    ({ MODEL, MODEL_NEXT }) => {
+      window.model = new Function("nc", `return ${MODEL}`)(window.nc);
+      window.modelNext = new Function("nc", `return ${MODEL_NEXT}`)(window.nc);
+      /** Polls `check` until it gives a value, for up to 30 seconds. */
+      window.until = async (what, check) => {
+        const start = Date.now();
+        for (;;) {
+          const got = await check();
+          if (got) return got;
+          if (Date.now() - start > 30000) throw new Error(`never: ${what}`);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      };
+      /** The title and status of the task `id` in `space` as `db` reads it with `model`, or null. */
+      window.task = async (db, space, id, model = window.model) => {
+        const held = await db.spaces.get(space).catch(() => null);
+        const task = held && (await held.get(model.tasks, id));
+        return task ? { title: task.title, status: task.status } : null;
+      };
+    },
+    { MODEL, MODEL_NEXT },
+  );
   return opened;
 };
 
-/** What 0.6.0-beta.4 writes at `url`, each device in its context of `contexts`; what the checks need. */
-const writeOn06 = async (contexts, url, errors) => {
-  const laptop = await page(contexts.laptop, url, errors);
-  assert.equal(await release(laptop), "0.6.0-beta.4");
+/** What the release `version` writes, each device in its context of `contexts` at its origin of `urls`; what the checks need. `version` null stands for main's build. */
+const writeOn06 = async (contexts, urls, errors, version = "0.6.0-beta.4") => {
+  const laptop = await page(contexts.laptop, urls.laptop, errors);
+  if (version) assert.equal(await release(laptop), version);
+  else assert.notEqual(await release(laptop), "0.6.0-beta.4", "main's build");
   const invitation = await laptop.evaluate(async (lock) => {
     const { nc, model } = window;
     const db = await nc.open({ model, lock, name: "laptop" });
@@ -108,7 +139,7 @@ const writeOn06 = async (contexts, url, errors) => {
     return invitation;
   }, lock);
   const relay = await startRelay(["--allow-invitation", invitation]);
-  const phone = await page(contexts.phone, url, errors);
+  const phone = await page(contexts.phone, urls.phone, errors);
   await phone.evaluate(
     async ({ lock, url }) => {
       const { nc, model } = window;
@@ -189,6 +220,7 @@ const writeOn06 = async (contexts, url, errors) => {
         pairing: "request",
       });
       const space = await db.spaces.get(written.space);
+      const before = db.sync.current().unconfirmed;
       let id;
       await space.write((tx) => {
         tx.update(model.tasks, written.task1, { status: "done" });
@@ -200,11 +232,13 @@ const writeOn06 = async (contexts, url, errors) => {
       });
       const unconfirmed = db.sync.current().unconfirmed;
       await db.close();
-      return { id, unconfirmed };
+      return { id, unconfirmed, added: unconfirmed - before };
     },
     { lock, written },
   );
-  assert.equal(pending.unconfirmed, 1, "one change waits on the phone");
+  assert.equal(pending.added, 1, "the write waits on the phone as one change");
+  if (version)
+    assert.equal(pending.unconfirmed, 1, "one change waits on the phone");
   await laptop.close();
   await phone.close();
   return {
@@ -224,7 +258,11 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
   const port = Number(new URL(server06.url).port);
   let relay;
   try {
-    const wrote = await writeOn06(contexts, server06.url, errors);
+    const wrote = await writeOn06(
+      contexts,
+      { laptop: server06.url, phone: server06.url },
+      errors,
+    );
     relay = wrote.relay;
     const { written } = wrote;
     await server06.close();
@@ -358,4 +396,240 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
     await contexts.phone.close();
   }
   assert.deepEqual(errors, []);
+});
+
+/** The title and note of the task `id` in `space` as `db` reads it with `model`, and whether it shows `note` at all; null if not found. */
+const noted = (page, model, written, id) =>
+  page.evaluate(
+    async ({ model, written, id }) => {
+      const held = await window.db.spaces.get(written.space);
+      const task = await held.get(window[model].tasks, id);
+      return task
+        ? { title: task.title, note: task.note ?? null, shown: "note" in task }
+        : null;
+    },
+    { model, written, id },
+  );
+
+/**
+ * NOC-1042: what `version` wrote, the laptop opens with main's build and the
+ * additive lock N+1, while the phone stays on `version` and lock N; then the
+ * phone moves to main's build and lock N+1 too. Each device has its own
+ * origin, so one can move without the other. `version` null stands for
+ * main's build.
+ */
+const additive = async (version) => {
+  const errors = [];
+  const contexts = {
+    laptop: await browser.newContext(),
+    phone: await browser.newContext(),
+  };
+  const dist = version ? old : undefined;
+  const servers = {
+    laptop: await startServer({ port: 0, dist }),
+    phone: await startServer({ port: 0, dist }),
+  };
+  /** Serves main's build at the origin of `device` from now on. */
+  const toMain = async (device) => {
+    const port = Number(new URL(servers[device].url).port);
+    await servers[device].close();
+    servers[device] = await startServer({ port, dist: undefined });
+  };
+  let relay;
+  try {
+    const wrote = await writeOn06(
+      contexts,
+      { laptop: servers.laptop.url, phone: servers.phone.url },
+      errors,
+      version,
+    );
+    relay = wrote.relay;
+    const { written } = wrote;
+
+    // The laptop moves to main's build and lock N+1.
+    await toMain("laptop");
+    const laptop = await page(contexts.laptop, servers.laptop.url, errors);
+    assert.notEqual(await release(laptop), "0.6.0-beta.4", "main's build");
+    const onNext = await laptop.evaluate(
+      async ({ lockNext, url }) => {
+        const { nc, modelNext } = window;
+        const db = await nc.open({
+          model: modelNext,
+          lock: lockNext,
+          name: "laptop",
+          relay: url,
+        });
+        window.db = db;
+        return {
+          identity: db.account.identity,
+          member: db.member,
+          code: await db.account.recoveryCode(),
+        };
+      },
+      { lockNext, url: relay.url },
+    );
+    assert.deepEqual(
+      onNext,
+      { identity: written.identity, member: written.laptop, code: null },
+      "the laptop keeps its account and member on lock N+1",
+    );
+    assert.deepEqual(
+      await noted(laptop, "modelNext", written, written.task1),
+      { title: "Write on 0.6", note: null, shown: true },
+      "an old task reads with the note unset",
+    );
+    const id = await laptop.evaluate(async (written) => {
+      const { db, modelNext } = window;
+      const space = await db.spaces.get(written.space);
+      const { ids } = await space.create(modelNext.tasks, {
+        title: "Written on lock N+1",
+        status: "open",
+        priority: 4,
+        note: "a field lock N does not know",
+      });
+      await window.until(
+        "the relay confirmed the laptop's change",
+        () => db.sync.current().unconfirmed === 0,
+      );
+      return ids[0];
+    }, written);
+    assert.deepEqual(
+      await noted(laptop, "modelNext", written, id),
+      {
+        title: "Written on lock N+1",
+        note: "a field lock N does not know",
+        shown: true,
+      },
+      "a new write carries the note",
+    );
+
+    // The phone, still on lock N, syncs: it reads the task and parks the note.
+    const phone = await page(contexts.phone, servers.phone.url, errors);
+    if (version) assert.equal(await release(phone), version);
+    const onN = await phone.evaluate(
+      async ({ lock, url, written, id }) => {
+        const { nc, model } = window;
+        const db = await nc.open({
+          model,
+          lock,
+          name: "phone",
+          pairing: "request",
+          relay: url,
+        });
+        window.db = db;
+        await window.until("the relay confirmed the pending change", () => {
+          const status = db.sync.current();
+          if (status.refused !== 0 || status.error) {
+            throw new Error(`sync: ${JSON.stringify(status)}`);
+          }
+          return status.unconfirmed === 0;
+        });
+        const task = await window.until(
+          "the phone reads the laptop's task",
+          () => window.task(db, written.space, id),
+        );
+        const space = await db.spaces.get(written.space);
+        const status = await window.until("the phone parks the note", () => {
+          const status = space.status.current();
+          return Object.keys(status.parked).length > 0 && status;
+        });
+        return {
+          identity: db.account.identity,
+          member: db.member,
+          task,
+          parked: status.parked,
+          newestModel: status.newestModel,
+        };
+      },
+      { lock, url: relay.url, written, id },
+    );
+    assert.deepEqual(
+      onN,
+      {
+        identity: written.identity,
+        member: written.phone,
+        task: { title: "Written on lock N+1", status: "open" },
+        parked: { unknownField: 1 },
+        newestModel: lockNext.model.version,
+      },
+      "the phone on lock N",
+    );
+    assert.deepEqual(
+      await noted(phone, "model", written, id),
+      { title: "Written on lock N+1", note: null, shown: false },
+      "lock N reads no note",
+    );
+    await phone.evaluate(() => window.db.close());
+
+    // The phone's change written offline reaches the laptop on lock N+1.
+    const pending = await laptop.evaluate(async (written) => {
+      const got = await window.until(
+        "the laptop reads the pending change",
+        () =>
+          window.task(
+            window.db,
+            written.space,
+            written.pending,
+            window.modelNext,
+          ),
+      );
+      await window.db.close();
+      return got;
+    }, written);
+    assert.deepEqual(pending, {
+      title: "Written offline on 0.6",
+      status: "open",
+    });
+
+    // The phone moves to main's build and lock N+1: it reads the note it parked.
+    await toMain("phone");
+    const moved = await page(contexts.phone, servers.phone.url, errors);
+    const after = await moved.evaluate(
+      async ({ lockNext, written, id }) => {
+        const { nc, modelNext } = window;
+        const db = await nc.open({
+          model: modelNext,
+          lock: lockNext,
+          name: "phone",
+          pairing: "request",
+        });
+        window.db = db;
+        const space = await db.spaces.get(written.space);
+        const note = await window.until(
+          "the phone folds the note",
+          async () => {
+            const task = await space.get(modelNext.tasks, id);
+            return task?.note;
+          },
+        );
+        return {
+          member: db.member,
+          note,
+          parked: space.status.current().parked,
+        };
+      },
+      { lockNext, written, id },
+    );
+    assert.deepEqual(after, {
+      member: written.phone,
+      note: "a field lock N does not know",
+      parked: {},
+    });
+    await moved.evaluate(() => window.db.close());
+  } finally {
+    relay?.stop();
+    await servers.laptop.close();
+    await servers.phone.close();
+    await contexts.laptop.close();
+    await contexts.phone.close();
+  }
+  assert.deepEqual(errors, []);
+};
+
+test("main's build opens what 0.6.0-beta.4 wrote with an additive lock N+1, and the note syncs to a phone still on 0.6.0-beta.4 and lock N", async () => {
+  await additive("0.6.0-beta.4");
+});
+
+test("main's build opens what it wrote with lock N with an additive lock N+1, and the note syncs to a phone still on lock N", async () => {
+  await additive(null);
 });
