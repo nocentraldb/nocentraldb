@@ -123,11 +123,14 @@ const page = async (context, url, errors) => {
   return opened;
 };
 
-/** What the release `version` writes, each device in its context of `contexts` at its origin of `urls`; what the checks need. `version` null stands for main's build. */
-const writeOn06 = async (contexts, urls, errors, version = "0.6.0-beta.4") => {
+/** What 0.6.0-beta.4 writes, or main's build when `onMain`, each device in its context of `contexts` at its origin of `urls`; what the checks need. */
+const writeOn06 = async (contexts, urls, errors, onMain = false) => {
   const laptop = await page(contexts.laptop, urls.laptop, errors);
-  if (version) assert.equal(await release(laptop), version);
-  else assert.notEqual(await release(laptop), "0.6.0-beta.4", "main's build");
+  if (onMain) {
+    assert.notEqual(await release(laptop), "0.6.0-beta.4", "main's build");
+  } else {
+    assert.equal(await release(laptop), "0.6.0-beta.4");
+  }
   const invitation = await laptop.evaluate(async (lock) => {
     const { nc, model } = window;
     const db = await nc.open({ model, lock, name: "laptop" });
@@ -237,8 +240,9 @@ const writeOn06 = async (contexts, urls, errors, version = "0.6.0-beta.4") => {
     { lock, written },
   );
   assert.equal(pending.added, 1, "the write waits on the phone as one change");
-  if (version)
+  if (!onMain) {
     assert.equal(pending.unconfirmed, 1, "one change waits on the phone");
+  }
   await laptop.close();
   await phone.close();
   return {
@@ -441,7 +445,7 @@ const additive = async (version) => {
       contexts,
       { laptop: servers.laptop.url, phone: servers.phone.url },
       errors,
-      version,
+      version === null,
     );
     relay = wrote.relay;
     const { written } = wrote;
