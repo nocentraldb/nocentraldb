@@ -74,6 +74,28 @@ async fn a_withdrawn_request_is_withdrawn_on_the_new_device_and_on_the_account_s
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_request_withdrawn_after_challenge_is_withdrawn_on_accept() {
+    let relay = LocalRelay::server(None).await;
+    let (laptop, _phone, request, chosen, _followed) = asked(&relay).await;
+    chosen.challenge().await.unwrap();
+    let [a, b] = shown(&request).await;
+    request.withdraw().await.unwrap();
+    eventually("the laptop no longer shows it", || {
+        laptop
+            .account()
+            .pairing_requests()
+            .unwrap()
+            .current()
+            .is_empty()
+    })
+    .await;
+    assert_eq!(
+        expired(chosen.accept([a, b]).await.unwrap_err()),
+        Some("withdrawn")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_request_another_device_declined_or_challenged_is_answered_for_this_one() {
     let relay = LocalRelay::server(None).await;
     let (laptop, phone, request, chosen, _followed) = asked(&relay).await;
