@@ -290,9 +290,10 @@ pub(crate) struct SyncState {
     /// The largest message the relay sent this member, in bytes.
     #[cfg(test)]
     pub(crate) largest_received: usize,
-    /// The lines the sessions wrote to stderr as they ended (NOC-1060).
+    /// The lines the loop wrote, or would have written, to stderr
+    /// (`trace`; NOC-1060), without their prefix.
     #[cfg(test)]
-    pub(crate) ends: Vec<String>,
+    pub(crate) trace: Vec<String>,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -361,7 +362,7 @@ impl SyncState {
             #[cfg(test)]
             largest_received: 0,
             #[cfg(test)]
-            ends: Vec::new(),
+            trace: Vec::new(),
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,
