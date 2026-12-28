@@ -5,11 +5,13 @@
 //! `ok …` or `err …`. Not part of the SDK: only the test builds and runs it.
 //!
 //! ```text
-//! browser_peer <model.lock.json> <relay url>
+//! browser_peer <model.lock.json> <relay url> [agent]
 //! ```
 //!
 //! On start it pauses syncing and writes `invitation <text>`, so that the
-//! test can start the relay allowing this account, then `resume`s it.
+//! test can start the relay allowing this account, then `resume`s it. With
+//! `agent`, the database is an agent waiting to be paired, of no account
+//! yet, as a cloud session without a browser is (NOC-1004).
 //!
 //! - `resume`: resumes syncing; `ok` once connected.
 //! - `create`: a space with one task; `ok <space> <task>`.
@@ -43,6 +45,14 @@
 //! - `accept <word> <word>`: accepts the challenged request with the two
 //!   words the new device shows, in their order; `ok <space>...`, the spaces
 //!   it added the new device to.
+//! - `request <identity>`: on a database waiting to be paired, posts its
+//!   request to the account's pairing mailbox, once a device of the account
+//!   follows it; `ok`.
+//! - `shown`: waits until a device of the account challenged the request;
+//!   `ok <word> <word>`, the two words this database shows.
+//! - `completed`: waits until the pairing completed; `ok <notice code>...`.
+//! - `create-in <space>`: a task in a space this database holds; `ok
+//!   <task>`.
 //!
 //! Built with the compiler cfg `ncdb_rich_text`, as `scripts/sdk-browser/peer.mjs`
 //! builds it, for a lock whose tasks have a rich-text `body` (NOC-591):
@@ -60,14 +70,16 @@ use std::time::{Duration, Instant};
 
 use nocentraldb::{
     AddMember, Connection, Db, ErrorCode, IncomingPairing, Invitation, ObjectId, OpenOptions,
-    PairKind, Reference, Role, Space, SpaceId, Value,
+    PairKind, PairingRequest, Reference, Role, Space, SpaceId, Value,
 };
 
-/// The pairing requests this device follows, and the one it challenged.
+/// The pairing requests this device follows, the one it challenged, and
+/// the request this database posted while waiting to be paired.
 #[derive(Default)]
 struct Mailbox {
     followed: Option<Box<dyn std::any::Any>>,
     challenged: Option<IncomingPairing>,
+    posted: Option<std::rc::Rc<PairingRequest>>,
 }
 
 thread_local! {
@@ -206,6 +218,13 @@ fn read(project: &Space, id: ObjectId) -> Result<String, String> {
         project,
         customer
     ))
+}
+
+/// The request this database posted with `request`.
+fn posted() -> Result<std::rc::Rc<PairingRequest>, String> {
+    MAILBOX
+        .with(|mailbox| mailbox.borrow().posted.clone())
+        .ok_or_else(|| "no request posted".to_owned())
 }
 
 fn command(db: &Db, line: &str) -> Result<String, String> {
@@ -358,6 +377,40 @@ fn command(db: &Db, line: &str) -> Result<String, String> {
             let added: Vec<String> = paired.added.iter().map(|(s, _)| s.to_string()).collect();
             Ok(added.join(" "))
         }
+        ["request", identity] => {
+            let start = Instant::now();
+            let request = loop {
+                match wait(db.account().request_pairing(identity))? {
+                    Ok(request) => break request,
+                    Err(error)
+                        if error.code() == ErrorCode::UnknownMailbox && start.elapsed() < WAIT =>
+                    {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    Err(error) => return Err(format!("{error}")),
+                }
+            };
+            let request = std::rc::Rc::new(request);
+            MAILBOX.with(|mailbox| mailbox.borrow_mut().posted = Some(request));
+            Ok(String::new())
+        }
+        ["shown"] => {
+            let request = posted()?;
+            let challenge = wait(request.challenged())?.map_err(|e| format!("{e}"))?;
+            Ok(challenge.words().join(" "))
+        }
+        ["completed"] => {
+            let request = posted()?;
+            let notices = wait(request.completed())?.map_err(|e| format!("{e}"))?;
+            let codes: Vec<String> = notices.iter().map(|n| format!("{:?}", n.code)).collect();
+            Ok(codes.join(" "))
+        }
+        ["create-in", project] => {
+            let project = space(db, project)?;
+            let written = now(project.create("tasks", [("title", Value::from("from Rust"))]))
+                .map_err(|e| format!("{e}"))?;
+            Ok(written.ids[0].to_string())
+        }
         #[cfg(ncdb_rich_text)]
         ["rich", project, _, ..] => {
             let markdown = line
@@ -396,13 +449,21 @@ fn command(db: &Db, line: &str) -> Result<String, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [lock, relay] = args.as_slice() else {
-        eprintln!("usage: browser_peer <model.lock.json> <relay url>");
-        std::process::exit(2);
+    let (lock, relay, agent) = match args.as_slice() {
+        [lock, relay] => (lock, relay, false),
+        [lock, relay, agent] if agent == "agent" => (lock, relay, true),
+        _ => {
+            eprintln!("usage: browser_peer <model.lock.json> <relay url> [agent]");
+            std::process::exit(2);
+        }
     };
     let lock = std::fs::read_to_string(lock).expect("the lock reads");
-    let db = now(Db::open(OpenOptions::new(&lock).in_memory().relay(relay)))
-        .expect("the database opens");
+    let options = OpenOptions::new(&lock).in_memory().relay(relay);
+    let options = match agent {
+        true => options.pairing().agent(),
+        false => options,
+    };
+    let db = now(Db::open(options)).expect("the database opens");
     now(db.sync().pause());
     let invitation = now(db.invitation());
     let mut out = std::io::stdout().lock();

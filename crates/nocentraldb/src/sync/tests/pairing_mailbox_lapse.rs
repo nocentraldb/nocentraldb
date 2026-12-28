@@ -87,6 +87,7 @@ async fn a_request_nobody_answers_in_time_fails_with_pairing_expired() {
         .expect("in time")
         .unwrap_err();
     assert_eq!(failed.code(), ErrorCode::PairingExpired);
+    assert_eq!(failed.reason(), Some("lapsed"));
     eventually("the laptop no longer shows it", || {
         laptop
             .account()

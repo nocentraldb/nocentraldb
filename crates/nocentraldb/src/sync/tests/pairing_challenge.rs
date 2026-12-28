@@ -33,7 +33,7 @@ pub(super) async fn waiting(url: &str) -> Db {
 
 /// The laptop at `options`; on its first open it creates an app space the
 /// relay holds, so that the relay serves the account's mailbox.
-async fn laptop_at(options: OpenOptions, first: bool) -> Db {
+pub(super) async fn laptop_at(options: OpenOptions, first: bool) -> Db {
     let laptop = Db::open_as(options, [LAPTOP; 32], [LAPTOP ^ 0x80; 32], account())
         .await
         .expect("the test lock opens");

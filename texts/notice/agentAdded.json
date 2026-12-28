@@ -1,0 +1,7 @@
+{
+  "id": "notice.agentAdded",
+  "kind": "notice",
+  "code": "agentAdded",
+  "text": "This agent was added to this space and reads its whole history.",
+  "when": "Account::pair_agent, pair_agent_through_relay and IncomingPairing::accept_agent (db.account.pair, pairThroughRelay and accept with spaces) return it once per chosen space they added the agent to. The owner's text, NOC-929."
+}

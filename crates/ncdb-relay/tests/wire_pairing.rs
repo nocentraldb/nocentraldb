@@ -209,6 +209,7 @@ fn the_relay_messages_encode() {
     closed(Closed::Declined, "declined");
     closed(Closed::Withdrawn, "withdrawn");
     closed(Closed::Lapsed, "lapsed");
+    closed(Closed::Replaced, "replaced");
 }
 
 #[test]

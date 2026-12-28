@@ -48,6 +48,13 @@ pub(crate) const REMOVE_MEMBER_NEEDS_ACCOUNT_KEY: &str =
 pub(crate) const FOLDED_BY_ANOTHER_MODEL: &str =
     "the database was folded by another model than the lock's, and holds no lock to check this one against";
 
+/// `agentSpaceNamedTwice` (invalidValue): Pairing an agent with spaces
+/// (Account::pair_agent and its relay and mailbox forms) when a space is named
+/// more than once; nothing is added (NOC-929).
+pub(crate) fn agent_space_named_twice(space: impl std::fmt::Display) -> String {
+    format!("the space {space} is named twice among the agent's spaces")
+}
+
 /// `storedFileOfAnotherSpace` (invalidValue): A write (space.write) that sets a
 /// stored file read from, or added to, another space or another member's
 /// database, and space.files().open, reader or info of such a file (pm,
@@ -286,6 +293,14 @@ pub(crate) const RELAY_URL_SCHEME: &str =
 /// of their own (Carsten, 2026-11-15, NOC-320 Q3).
 pub(crate) const AD_HOC_LOCAL_LATER: &str =
     "a local ad-hoc space is not built yet; create a synced one";
+
+/// `pairingWithdrawn` (pairingExpired): PairingRequest::completed and
+/// PairingWait::completed (request.completed, wait.completed) after the new
+/// device withdrew its request or wait, and the calls of IncomingPairing
+/// (request.challenge, request.accept, request.decline) when the relay closed
+/// the request as withdrawn.
+pub(crate) const PAIRING_WITHDRAWN: &str =
+    "the new device withdrew the pairing request; start pairing again on the new device if it should join";
 
 /// `subAgentCreatesNoSpace` (notAllowed): Spaces::create (db.spaces.create) on
 /// a sub-agent's database (OpenOptions::sub_agent): it works in the spaces its

@@ -117,3 +117,43 @@ async fn a_member_that_joins_later_pulls_a_large_change() {
     })
     .await;
 }
+
+/// A device that pushes its own large changes catches up on them on the
+/// same connection at once (NOC-1057): written while it was offline, they
+/// go up through upload URLs, its subscription brings them back as download
+/// links, and the gap those leave is pulled without waiting for the next
+/// `ping`, which the test holds off for a minute.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_large_changes_written_offline_leave_nothing_behind_on_an_idle_connection() {
+    let relay = LocalRelay::start().await;
+    let db = open(1, &relay.url()).await;
+    synced(&db).await;
+    db.sync().pause().await;
+    crate::db::lock(&db.inner).set_sync_idle(std::time::Duration::from_secs(60));
+    let project = now(db.spaces().create()).unwrap();
+    for kib in [40, 30, 25] {
+        let title = noise(kib * 1024);
+        now(project.create("tasks", [("title", Value::from(title.as_str()))])).unwrap();
+    }
+    db.sync().resume().await;
+    synced(&db).await;
+    let copy = handle(&db, project.id().0);
+    eventually("nothing behind, well before the next ping", || {
+        let status = copy.status().current();
+        status.initial_sync_complete && status.behind == 0
+    })
+    .await;
+}
+
+/// `len` letters that do not repeat in any pattern a compressor would use.
+fn noise(len: usize) -> String {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15 ^ len as u64;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            char::from(b'a' + (state % 26) as u8)
+        })
+        .collect()
+}

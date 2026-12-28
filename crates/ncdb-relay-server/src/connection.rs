@@ -236,8 +236,8 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
     }
 
     /// Sends an answer, or the error of the relay core. An answer that does
-    /// not fit into one message is `too_large`: RFC 0007 pages none of
-    /// these answers.
+    /// not fit into one message is `too_large`: the pages of `keys` and
+    /// `person-keys` hold at least one entry or record, however large.
     async fn answer(&self, req: u64, answer: Result<Vec<u8>, ErrorCode>) -> bool {
         match answer {
             Ok(bytes) if bytes.len() <= MAX_MESSAGE => {
@@ -394,9 +394,12 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(req, answer).await
             }
-            Request::PersonKeys { req, space } => {
-                let records = blocking(async move { relay.person_keys(member, space).await }).await;
-                let answer = records.map(|records| wire::person_keys(req, space, &records));
+            Request::PersonKeys { req, space, after } => {
+                let page =
+                    blocking(async move { relay.person_keys_page(member, space, after).await })
+                        .await;
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(req, answer).await
             }
             Request::PutPersonKeys {
@@ -430,7 +433,13 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
         }
     }
 
-    /// The connection acts as `member` from now on.
+    /// The connection acts as `member` from now on. It is listed in the
+    /// hub only once `welcome` is queued, so `welcome` is the first message
+    /// its member gets. The member's spaces are read again after the
+    /// listing: a space the member was added to between the first read and
+    /// the listing, whose push found no connection to tell, comes as
+    /// `added`. A space added right after the listing may come twice; the
+    /// member ignores the second.
     async fn welcome(&mut self, member: MemberId) -> bool {
         let relay = self.shared.relay.clone();
         let read = blocking(async move {
@@ -442,11 +451,22 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
         let Ok((epoch, spaces)) = read else {
             return self.refuse(None, ErrorCode::Unavailable).await;
         };
-        let spaces: Vec<[u8; 16]> = spaces.iter().map(|s| s.0).collect();
+        #[cfg(test)]
+        crate::hold::at_read(member).await;
+        let welcomed: Vec<[u8; 16]> = spaces.iter().map(|s| s.0).collect();
         self.handshake = None;
-        self.send(wire::welcome(&member.0, &epoch.0, &spaces)).await;
+        self.send(wire::welcome(&member.0, &epoch.0, &welcomed))
+            .await;
         let id = self.shared.hub.list(member, self.out.clone());
         self.state = State::Member(member, id);
+        let relay = self.shared.relay.clone();
+        let again = blocking(async move { relay.store().members_of(member).await }).await;
+        let Ok(again) = again else {
+            return self.refuse(None, ErrorCode::Unavailable).await;
+        };
+        for space in again.into_iter().filter(|space| !spaces.contains(space)) {
+            self.send(wire::added(space)).await;
+        }
         true
     }
 }

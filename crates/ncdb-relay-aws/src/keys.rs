@@ -105,6 +105,49 @@ pub async fn person_keys(aws: &Aws, space: SpaceId) -> Result<Vec<PersonKeyRecor
     Ok(records)
 }
 
+/// At most `limit` records of `space` after `after`, in id order: a
+/// consistent `Query` on the table's sort key that starts after `after`
+/// and reads no further than `limit` items, so a page of `person-keys`
+/// reads its own records and not the space's others (NOC-1025).
+pub async fn person_keys_after(
+    aws: &Aws,
+    space: SpaceId,
+    after: Option<PersonKeyId>,
+    limit: u32,
+) -> Result<Vec<PersonKeyRecord>, StoreError> {
+    let mut start = after.map(|id| {
+        HashMap::from([
+            (attr::SPACE.to_owned(), b(&space.0)),
+            (attr::ID.to_owned(), b(&id.0)),
+        ])
+    });
+    let mut records = Vec::new();
+    while records.len() < limit as usize {
+        let left = i32::try_from(limit as usize - records.len()).unwrap_or(i32::MAX);
+        let page = aws
+            .db
+            .query()
+            .table_name(&aws.names.person_keys)
+            .key_condition_expression("#space = :space")
+            .expression_attribute_names("#space", attr::SPACE)
+            .expression_attribute_values(":space", b(&space.0))
+            .consistent_read(true)
+            .set_exclusive_start_key(start.take())
+            .limit(left)
+            .send()
+            .await
+            .map_err(failed("read person keys"))?;
+        for item in page.items() {
+            records.push(record(item)?);
+        }
+        match page.last_evaluated_key {
+            Some(key) if !key.is_empty() => start = Some(key),
+            _ => break,
+        }
+    }
+    Ok(records)
+}
+
 /// The stored records of `ids`, in id order: one consistent `GetItem` per
 /// id, so a put reads the records it touches and not the space's others.
 pub async fn person_keys_of(

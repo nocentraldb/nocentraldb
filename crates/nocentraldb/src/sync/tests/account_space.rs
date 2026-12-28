@@ -124,7 +124,7 @@ async fn a_second_device_reads_the_first_devices_spaces_from_the_account_space()
     let b = open_joining(B, &relay.url()).await;
     let app = now(a.spaces().create()).unwrap();
     // A joining device creates no account space, not even with a space.
-    now(b.spaces().create()).unwrap();
+    let b_space = now(b.spaces().create()).unwrap();
     now(app.write(|tx| {
         tx.create("tasks", [("title", Value::from("on A"))])?;
         Ok(())
@@ -145,10 +145,17 @@ async fn a_second_device_reads_the_first_devices_spaces_from_the_account_space()
     now(on_a.members().add(&invitation, options)).unwrap();
     synced(&a).await;
 
+    // Once B is in the account space, B adds A to the space B
+    // administers, as a device adds the account's other devices
+    // (NOC-979), and A records that space too: A's spaces end as both.
     let shared = account_space(&a).0;
+    let mut expected = vec![app.id(), b_space.id()];
+    expected.sort();
     eventually("B reads A's spaces from the account space", || {
         let held = account::space(&lock(&b.inner));
-        held == Some(shared) && spaces_of(&b, member_id(&a)) == [app.id()]
+        let mut read = spaces_of(&b, member_id(&a));
+        read.sort();
+        held == Some(shared) && read == expected
     })
     .await;
     // B records itself in the account space it joined.

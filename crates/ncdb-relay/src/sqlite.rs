@@ -516,6 +516,32 @@ impl RelayStore for SqliteStore {
         Ok(records)
     }
 
+    async fn person_keys_after(
+        &self,
+        space: SpaceId,
+        after: Option<PersonKeyId>,
+        limit: u32,
+    ) -> Result<Vec<PersonKeyRecord>, StoreError> {
+        let connection = self.connection();
+        // An id is 16 bytes, and SQLite orders blobs byte by byte, so an
+        // empty blob sorts before every id.
+        let after = after.map_or_else(Vec::new, |id| id.0.to_vec());
+        let mut statement = connection
+            .prepare(
+                "SELECT id, generation, writer, wrapped, signature FROM person_keys
+                 WHERE space = ?1 AND id > ?2 ORDER BY id LIMIT ?3",
+            )
+            .map_err(failed("person keys"))?;
+        let rows = statement
+            .query_map(params![space.0, after, limit], record_columns)
+            .map_err(failed("person keys"))?;
+        let mut records = Vec::new();
+        for row in rows {
+            records.push(stored_record(row.map_err(failed("person keys"))?)?);
+        }
+        Ok(records)
+    }
+
     async fn person_keys_of(
         &self,
         space: SpaceId,
