@@ -426,11 +426,11 @@ async fn a_file_that_waits_is_asked_for_again_on_a_new_connection() {
     let theirs = now(b.spaces().get(space.id())).unwrap();
     downloads(&relay, Get::Status(404));
     let keep = keep_in_background(&theirs, &file);
-    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(8)).await;
+    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(4)).await;
     downloads(&relay, Get::Pass);
     relay.proxy.cut();
     relay.proxy.restore();
-    tokio::time::timeout(Duration::from_secs(6), keep)
+    tokio::time::timeout(Duration::from_secs(3), keep)
         .await
         .expect("keep resolves well before the next try")
         .unwrap()
