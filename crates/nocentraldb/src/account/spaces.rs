@@ -5,11 +5,14 @@
 //! A new device of the account waits on it until it holds every space the
 //! account belongs to, instead of guessing from a quiet sync.
 
+use futures_core::Stream;
+use ncdb_core::ids::SpaceId as CoreSpaceId;
+
+use super::Kind;
 use crate::db::{Db, Inner};
 use crate::error::Error;
 use crate::id::SpaceId;
 use crate::pairing::Account;
-use futures_core::Stream;
 
 /// The account's spaces, from [`Account::spaces`].
 #[derive(Debug)]
@@ -89,10 +92,49 @@ fn read_or_empty(inner: &Inner) -> AccountSpaceList {
     })
 }
 
-/// The account's spaces in the database `inner`: not read yet.
-pub(crate) fn read(_inner: &Inner) -> Result<AccountSpaceList, Error> {
+/// The account's spaces in the database `inner`.
+pub(crate) fn read(inner: &Inner) -> Result<AccountSpaceList, Error> {
+    let Some(account_space) = super::space(inner) else {
+        return Ok(AccountSpaceList {
+            spaces: Vec::new(),
+            caught_up: false,
+        });
+    };
+    let devices: Vec<[u8; 32]> = super::members(inner)?
+        .into_iter()
+        .filter(|record| record.kind == Kind::Device && !record.removed)
+        .map(|record| record.member)
+        .collect();
+    let mut ids: Vec<[u8; 16]> = super::memberships(inner)?
+        .into_iter()
+        .filter(|record| devices.contains(&record.member))
+        .map(|record| record.space)
+        .filter(|space| *space != account_space.0)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    let spaces = ids
+        .into_iter()
+        .map(|space| AccountSpace {
+            id: SpaceId(CoreSpaceId(space)),
+            held: held(inner, CoreSpaceId(space)),
+        })
+        .collect();
+    let (pulled, behind) = crate::sync::progress(inner, account_space);
     Ok(AccountSpaceList {
-        spaces: Vec::new(),
-        caught_up: false,
+        spaces,
+        caught_up: pulled && behind == 0,
     })
+}
+
+/// Whether this device holds `space`: a member of it, and the space open
+/// under the app's model.
+fn held(inner: &Inner, space: CoreSpaceId) -> bool {
+    let Some(state) = inner.spaces.get(&space) else {
+        return false;
+    };
+    let me = inner.member.key().id();
+    state.checks.model_id() == Some(inner.model_id)
+        && state.checks.resolved().role(me).is_some()
+        && !crate::sync::stopped(inner, space)
 }
