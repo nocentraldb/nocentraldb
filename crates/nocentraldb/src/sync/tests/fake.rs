@@ -30,6 +30,9 @@ pub enum Trouble {
     Unavailable,
     /// Every frame of a push: rejected with this code.
     RejectPush(&'static str),
+    /// Every frame of a push, and every `upload`: rejected with this code,
+    /// the upload with the error of it.
+    RejectAll(&'static str),
     /// Every frame of a push: rejected with this code; every subscription
     /// then: the error `epoch_changed`, as from a relay restored while the
     /// member was connected.
@@ -303,6 +306,7 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
             Some(error("epoch_changed", Vec::new()))
         }
         (_, "pull" | "subscribe") => Some(error("unknown_space", Vec::new())),
+        (Trouble::RejectAll(code), "upload") => Some(error(code, Vec::new())),
         (_, "upload") => Some(message(
             "upload",
             req,
@@ -314,9 +318,12 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
         (Trouble::Unavailable, "push") => rejected(request, req, "unavailable"),
         (Trouble::AdmitUnavailable, "push") => rejected(request, req, "not_allowed"),
         (Trouble::AdmitUnavailable, "admit") => Some(error("unavailable", Vec::new())),
-        (Trouble::RejectPush(code) | Trouble::RejectThenEpochChanged(code), "push") => {
-            rejected(request, req, code)
-        }
+        (
+            Trouble::RejectPush(code)
+            | Trouble::RejectAll(code)
+            | Trouble::RejectThenEpochChanged(code),
+            "push",
+        ) => rejected(request, req, code),
         (Trouble::RateLimited(secs), "push") => {
             Some(error("rate_limited", vec![(4, Value::Unsigned(secs))]))
         }

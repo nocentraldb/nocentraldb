@@ -6,7 +6,7 @@
 // the package's entry does not reach it, so it is not in the API report;
 // the vitest tests pass a fake core to `connect`.
 
-import { accountEvent, accountOf } from "./accountCalls.ts";
+import { accountEvent, accountOf, accountReopened } from "./accountCalls.ts";
 import { createAdHoc, lookupsOf, readObjects } from "./adHoc.ts";
 import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
@@ -324,6 +324,7 @@ export const connect = async (
         );
       }
       spaceList.reopened();
+      accountReopened(account);
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
       replayed = outbox.replayAll().catch(() => {});

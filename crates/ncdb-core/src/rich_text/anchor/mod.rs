@@ -42,7 +42,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-pub use first::{from_markdown, from_markdown_with};
+pub use first::{Html, from_markdown, from_markdown_with, refused_html};
 
 use yrs::updates::decoder::Decode;
 use yrs::{ClientID, Doc, OffsetKind, Options, ReadTxn, Transact, Update};

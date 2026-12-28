@@ -1,0 +1,6 @@
+{
+  "id": "part.htmlTagNotWritten",
+  "kind": "part",
+  "text": "HTML is not written (an HTML tag at line {line})",
+  "when": "Why a first document from Markdown is refused, in valueDoesNotFitBecause: the Markdown holds an HTML tag other than an empty tag of a node the field's vocabulary declares, which the core does not write; the line it starts on, counted from 1 (NOC-1053)."
+}

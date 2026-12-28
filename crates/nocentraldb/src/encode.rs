@@ -285,7 +285,7 @@ impl Site<'_> {
     /// "The first content"), written under a client id of the author drawn
     /// for this write, so no item of it can share an id with another. A
     /// field that holds content is `RichTextNotEmpty`; Markdown the core
-    /// does not write a document from is `InvalidValue`.
+    /// does not write a document from is `InvalidValue`, which names HTML.
     #[cfg(ncdb_rich_text)]
     fn first_document(
         &self,
@@ -303,8 +303,26 @@ impl Site<'_> {
         getrandom::fill(&mut nonce).expect("the platform's secure random generator failed");
         let client = ncdb_core::rich_text::client_id(&self.author, &nonce);
         let update = ncdb_core::rich_text::anchor::from_markdown_with(markdown, self.nodes, client)
-            .ok_or_else(|| self.invalid())?;
+            .ok_or_else(|| self.not_written(markdown))?;
         self.rich_text(field, state, &update, client, nonce)
+    }
+
+    /// The refusal of Markdown the core does not write a first document
+    /// from: when it holds HTML, naming whether it is a comment or a tag
+    /// and its line, never its text (NOC-1053).
+    #[cfg(ncdb_rich_text)]
+    fn not_written(&self, markdown: &str) -> Error {
+        let Some(html) = ncdb_core::rich_text::anchor::refused_html(markdown, self.nodes) else {
+            return self.invalid();
+        };
+        let why = match html.comment {
+            true => crate::texts::part::html_comment_not_written(html.line),
+            false => crate::texts::part::html_tag_not_written(html.line),
+        };
+        Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::value_does_not_fit_because(self.name, self.collection, why),
+        )
     }
 
     /// The object in this space that `value`, an object id, names.

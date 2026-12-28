@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 
 use ncdb_core::ids::{ObjectId, SpaceId};
-use ncdb_core::rich_text::anchor::{Anchored, Error, FieldKey, Reading, Versions, Written};
+use ncdb_core::rich_text::anchor::{
+    Anchored, Error, FieldKey, Reading, Versions, Written, from_markdown,
+};
 use ncdb_core::rich_text::read::{markdown, tree};
 use ncdb_core::rich_text::{RichText, State};
 use ncdb_core::view::Lease;
@@ -84,7 +86,16 @@ pub struct Field {
 impl Field {
     /// A field whose first content the person wrote.
     pub fn new(nodes: Vec<N>) -> Field {
-        let first = update(&nodes);
+        Field::first(update(&nodes))
+    }
+
+    /// A field whose first content the person wrote from Markdown, as
+    /// `fromMarkdown` writes it.
+    pub fn from_markdown(markdown: &str) -> Field {
+        Field::first(from_markdown(markdown, client(PERSON)).expect("the Markdown is written"))
+    }
+
+    fn first(first: Vec<u8>) -> Field {
         let mut field = Field {
             state: State::default(),
             person: member_doc(client(PERSON), &first),
