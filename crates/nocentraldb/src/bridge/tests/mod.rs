@@ -10,6 +10,7 @@ mod account_fingerprint;
 mod account_identity;
 mod account_origin;
 mod account_signature;
+mod account_spaces;
 mod ad_hoc;
 // Waits on another thread for the SDK's answer, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
