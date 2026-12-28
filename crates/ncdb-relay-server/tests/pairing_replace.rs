@@ -114,3 +114,38 @@ async fn the_second_request_is_challenged_and_accepted() {
     assert_eq!(bytes(field(&answered, 3)), second);
     assert_eq!(bytes(field(&answered, 4)), [7; 398]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_and_a_wait_replace_each_other_and_a_wait_closes_unseen() {
+    let (addr, _dir) = serving().await;
+    let (mut phone, _) = Client::member(addr, PHONE).await;
+    follows(&mut phone, 1, PHONE).await;
+
+    // A wait, replaced by a request: the followers see only the request.
+    let (mut ended, _) = Client::member(addr, NEW).await;
+    let (waited, _) = post(&mut ended, &wait(1), 1).await;
+    let (mut new, _) = Client::member(addr, NEW).await;
+    let (request, _) = post(&mut new, &request(1, 5), 1).await;
+    let shown = phone.recv().await;
+    assert_eq!(kind(&shown), "pairing-request", "{shown:?}");
+    assert_eq!(bytes(field(&shown, 3)), request);
+    assert_eq!(
+        new.ask(&about("pairing-status", 2, &waited)).await,
+        error(Some(2), "unknown_request")
+    );
+
+    // The request, replaced by a wait: the followers see it close.
+    let (waiting, _) = post(&mut new, &wait(3), 3).await;
+    assert_closed(&recv_past(&mut phone, &request).await, &request, "replaced");
+
+    // The wait, replaced by another wait: nothing reaches the followers,
+    // and an answer reaches the new wait.
+    let (mut last, _) = Client::member(addr, NEW).await;
+    let (latest, _) = post(&mut last, &wait(1), 1).await;
+    assert_ne!(latest, waiting);
+    phone.quiet(200).await;
+    assert_ok(&phone.ask(&send(2, NEW, 7)).await, 2);
+    let answer = last.recv().await;
+    assert_eq!(kind(&answer), "pairing-answer", "{answer:?}");
+    assert_eq!(bytes(field(&answer, 3)), latest);
+}
