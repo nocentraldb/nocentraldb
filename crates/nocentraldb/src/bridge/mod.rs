@@ -19,7 +19,7 @@
 //! `invalidValue`, ...) and the fields the error sets beside them:
 //! `"fingerprint": text` for `unknownAccount`, and `"position": 1 | 2` and
 //! `"triesLeft": u64` for a wrong typed pairing word, and `"reason":
-//! "lapsed" | "withdrawn" | "answered" | "notWaiting"` for
+//! "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced"` for
 //! `pairingExpired`. Calls are answered one at a time, in order.
 //!
 //! The calls of slice 1:

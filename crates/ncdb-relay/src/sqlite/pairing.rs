@@ -12,7 +12,7 @@ use super::{SqliteStore, array, failed, immediate, int, unsigned};
 use crate::store::StoreError;
 use crate::store::pairing::{
     Challenge, Challenged, Close, Lapsed, MAILBOX_PLACES, NewPairing, Opened, Pairing,
-    PairingState, PairingStore, RequestId, StoredRecord,
+    PairingState, PairingStore, Replaced, RequestId, StoredRecord,
 };
 
 /// `pairings.state`: neither answered nor declined.
@@ -158,22 +158,31 @@ impl PairingStore for SqliteStore {
     async fn open_pairing(&self, new: NewPairing, now: u64) -> Result<Opened, StoreError> {
         let mut connection = self.connection();
         let tx = immediate(&mut connection)?;
-        let busy: bool = tx
+        let held: Option<(Vec<u8>, Vec<u8>, bool)> = tx
             .query_row(
-                "SELECT EXISTS (SELECT 1 FROM pairings
-                 WHERE member = ?1 AND state = ?2 AND until > ?3)",
+                "SELECT id, identity, wait FROM pairings
+                 WHERE member = ?1 AND state = ?2 AND until > ?3",
                 params![new.member.0, OPEN, int(now)],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
+            .optional()
             .map_err(failed("open pairing"))?;
-        if busy {
-            return Ok(Opened::MemberBusy);
-        }
+        // A new request or wait takes the place of its member's open one.
+        let replaced = held
+            .map(|(id, identity, wait)| {
+                Ok::<_, StoreError>(Replaced {
+                    id: RequestId(array(id)?),
+                    identity: array(identity)?,
+                    wait,
+                })
+            })
+            .transpose()?;
+        let leaving = replaced.map_or_else(Vec::new, |r| r.id.0.to_vec());
         let (open, oldest): (i64, Option<i64>) = tx
             .query_row(
                 "SELECT COUNT(*), MIN(until) FROM pairings
-                 WHERE identity = ?1 AND state = ?2 AND until > ?3",
-                params![new.identity, OPEN, int(now)],
+                 WHERE identity = ?1 AND state = ?2 AND until > ?3 AND id != ?4",
+                params![new.identity, OPEN, int(now), leaving],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(failed("open pairing"))?;
@@ -181,6 +190,15 @@ impl PairingStore for SqliteStore {
             return Ok(Opened::MailboxFull {
                 oldest_until: oldest.map_or(now, unsigned),
             });
+        }
+        if let Some(replaced) = replaced {
+            tx.execute("DELETE FROM pairings WHERE id = ?1", [replaced.id.0])
+                .map_err(failed("replace pairing"))?;
+            tx.execute(
+                "DELETE FROM pairing_challenges WHERE id = ?1",
+                [replaced.id.0],
+            )
+            .map_err(failed("replace pairing"))?;
         }
         tx.execute(
             "INSERT INTO pairings (id, identity, member, posted_at, until, wait, sealed, state)
@@ -198,7 +216,7 @@ impl PairingStore for SqliteStore {
         )
         .map_err(failed("open pairing"))?;
         tx.commit().map_err(failed("open pairing"))?;
-        Ok(Opened::Opened)
+        Ok(replaced.map_or(Opened::Opened, Opened::Replaced))
     }
 
     async fn pairing(&self, id: RequestId, now: u64) -> Result<Option<Pairing>, StoreError> {

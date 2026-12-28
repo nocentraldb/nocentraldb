@@ -65,6 +65,7 @@ mod pairing_mailbox;
 mod pairing_mailbox_lapse;
 mod pairing_mailbox_order;
 mod pairing_one_scan;
+mod pairing_replaced;
 mod pairing_syncing;
 mod pause;
 mod stored_file_all;

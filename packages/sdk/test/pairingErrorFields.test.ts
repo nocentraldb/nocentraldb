@@ -115,7 +115,12 @@ test("accept rejects a request no longer open with pairingExpired and its reason
   await tick();
   send({ event: "pairingRequests", requests: [SHOWN] });
   const [request] = db.account.pairingRequests().current() as [IncomingPairing];
-  for (const reason of ["lapsed", "withdrawn", "answered"] as const) {
+  for (const reason of [
+    "lapsed",
+    "withdrawn",
+    "answered",
+    "replaced",
+  ] as const) {
     const accepted = request.accept(["a", "b"]);
     await tick();
     finish("account.acceptPairing", {
@@ -145,6 +150,6 @@ test("the fields' types", () => {
   expectTypeOf<NcError["position"]>().toEqualTypeOf<1 | 2 | undefined>();
   expectTypeOf<NcError["triesLeft"]>().toEqualTypeOf<number | undefined>();
   expectTypeOf<NcError["reason"]>().toEqualTypeOf<
-    "lapsed" | "withdrawn" | "answered" | "notWaiting" | undefined
+    "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced" | undefined
   >();
 });

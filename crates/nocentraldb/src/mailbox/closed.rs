@@ -4,8 +4,9 @@
 //! its own request; the account's devices keep the reason the relay's
 //! `pairing-closed` gave for each request they were shown, a few at a
 //! time, until they stop following or follow anew. A request declined or challenged by
-//! another device of the account counts as answered, and one whose end the
-//! device does not know as lapsed (pm, 2026-12-23).
+//! another device of the account counts as answered, one the new device
+//! replaced with another request or a wait as replaced (owner, 2026-12-28, NOC-1049), and one
+//! whose end the device does not know as lapsed (pm, 2026-12-23).
 
 use std::collections::VecDeque;
 
@@ -27,6 +28,8 @@ pub(crate) enum Closed {
     Answered,
     /// The scanned device waits for no answer from this account.
     NotWaiting,
+    /// The new device posted another request, which took its place.
+    Replaced,
 }
 
 impl Closed {
@@ -37,6 +40,7 @@ impl Closed {
             Closed::Withdrawn => "withdrawn",
             Closed::Answered => "answered",
             Closed::NotWaiting => "notWaiting",
+            Closed::Replaced => "replaced",
         }
     }
 
@@ -47,6 +51,7 @@ impl Closed {
             Closed::Withdrawn => crate::texts::error::PAIRING_WITHDRAWN,
             Closed::Answered => crate::texts::error::PAIRING_ANSWERED,
             Closed::NotWaiting => crate::texts::error::PAIRING_NOT_WAITING,
+            Closed::Replaced => crate::texts::error::PAIRING_REPLACED,
         };
         Error::new(ErrorCode::PairingExpired, text).with_reason(self.name())
     }
@@ -55,6 +60,7 @@ impl Closed {
     fn of_relay(reason: &str) -> Closed {
         match reason {
             "withdrawn" => Closed::Withdrawn,
+            "replaced" => Closed::Replaced,
             "answered" | "declined" | "challenged" => Closed::Answered,
             _ => Closed::Lapsed,
         }
@@ -132,6 +138,15 @@ mod tests {
     }
 
     #[test]
+    fn a_relay_s_replaced_is_a_pairing_expired_replaced() {
+        let mut reasons = Reasons::default();
+        reasons.keep([1; 16], "replaced");
+        let error = reasons.of([1; 16]).error();
+        assert_eq!(error.code(), ErrorCode::PairingExpired);
+        assert_eq!(error.reason(), Some("replaced"));
+    }
+
+    #[test]
     fn only_the_last_few_reasons_are_kept() {
         let mut reasons = Reasons::default();
         for id in 0..=KEPT as u8 {
@@ -151,6 +166,7 @@ mod tests {
             Closed::Withdrawn,
             Closed::Answered,
             Closed::NotWaiting,
+            Closed::Replaced,
         ] {
             let error = reason.error();
             assert_eq!(error.code(), ErrorCode::PairingExpired);
