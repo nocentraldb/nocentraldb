@@ -8,7 +8,8 @@
 //! and `username` (and `target` when one is given), labelled
 //! `keyring:{user}@{service}`, its bytes set with `set_secret` as
 //! `application/octet-stream`. So an entry the earlier store wrote reads back
-//! unchanged, and the earlier store reads what this one writes.
+//! unchanged, and the earlier store reads what this one writes
+//! (`compat_tests.rs`).
 //!
 //! `cred.rs`, `errors.rs`, `service.rs` and `store.rs` are the upstream files
 //! of that commit, with `crate::` paths made `super::`, and without the
@@ -26,3 +27,6 @@ mod service;
 pub(crate) mod store;
 
 pub(crate) use store::Store;
+
+#[cfg(test)]
+mod compat_tests;

@@ -1,0 +1,25 @@
+# The earlier Linux keystore of the Rust SDK (NOC-408):
+# zbus-secret-service-keyring-store 1.0.1, which nocentraldb used up to 0.8,
+# with the same call the SDK made, build("nocentraldb", user, None). The
+# ignored test keys::secret_service::compat_tests of crates/nocentraldb runs
+# it under a real Secret Service: an entry this store wrote reads with the
+# store the SDK carries now, and one the SDK writes now reads here. Not part
+# of the product, never published, and its own workspace, so the
+# repository's workspace and Cargo.lock stay as they are. README.md says how
+# to run it.
+[package]
+name = "ncdb-secret-service-compat"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "secret-service-compat"
+path = "src/main.rs"
+
+[dependencies]
+keyring-core = { version = "=1.0.1", default-features = false }
+zbus-secret-service-keyring-store = { version = "=1.0.1", default-features = false, features = ["crypto-rust"] }
