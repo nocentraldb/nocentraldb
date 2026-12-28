@@ -12,6 +12,7 @@ pub(crate) mod relay_support;
 
 mod account_devices;
 mod account_space;
+mod account_spaces;
 mod added;
 mod admission;
 mod auth;
