@@ -16,6 +16,14 @@ pub(crate) const DOING_LEAVE: &str =
 pub(crate) const ROLE_READER: &str =
     "a member";
 
+/// `htmlTagNotWritten`: Why a first document from Markdown is refused, in
+/// valueDoesNotFitBecause: the Markdown holds an HTML tag other than an empty
+/// tag of a node the field's vocabulary declares, which the core does not
+/// write; the line it starts on, counted from 1 (NOC-1053).
+pub(crate) fn html_tag_not_written(line: impl std::fmt::Display) -> String {
+    format!("HTML is not written (an HTML tag at line {line})")
+}
+
 /// `kindData`: What the read asked for, in fieldDoesNotHold: a plugin field's
 /// data.
 pub(crate) const KIND_DATA: &str =
@@ -127,6 +135,14 @@ pub(crate) const DATABASE_FILE_UNDELETABLE: &str =
 /// statement byte gives.
 pub(crate) const INVITATION_LENGTH: &str =
     "its length does not match its statement byte";
+
+/// `htmlCommentNotWritten`: Why a first document from Markdown is refused, in
+/// valueDoesNotFitBecause: the Markdown holds an HTML comment, `<!-- … -->`,
+/// which the core does not write; the line it starts on, counted from 1
+/// (NOC-1053).
+pub(crate) fn html_comment_not_written(line: impl std::fmt::Display) -> String {
+    format!("HTML is not written (an HTML comment at line {line})")
+}
 
 /// `databaseDirectoryNotFound`: What failed, in ioFailed: the database's
 /// directory could not be found.
