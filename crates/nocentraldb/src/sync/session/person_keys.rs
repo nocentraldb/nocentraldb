@@ -185,10 +185,18 @@ impl<T: Transport> Session<'_, T> {
     }
 }
 
+/// The most records one `put-person-keys` request carries: the items one
+/// DynamoDB transaction holds. A relay on AWS writes a request's records
+/// in one `TransactWriteItems` (`TRANSACTION_ITEMS` in `ncdb-relay-aws`,
+/// `keys::put_person_keys`) and answers a larger request `unavailable`
+/// (NOC-1060).
+const TRANSACTION_ITEMS: usize = 100;
+
 /// `records` in requests of `put-person-keys` that each fit into one
-/// message, in their order: a record is as large in every request, so
-/// each one's size is measured once. A record too large for a request of
-/// its own goes alone, and the relay refuses it as any message too large.
+/// message and hold at most [`TRANSACTION_ITEMS`] records, in their order:
+/// a record is as large in every request, so each one's size is measured
+/// once. A record too large for a request of its own goes alone, and the
+/// relay refuses it as any message too large.
 fn batches(space: SpaceId, records: Vec<wire::Record>) -> Vec<Vec<wire::Record>> {
     let empty = wire::put_person_keys(u64::MAX, space, &[]).len();
     // The array's length grows by up to 8 bytes as it fills.
@@ -199,7 +207,7 @@ fn batches(space: SpaceId, records: Vec<wire::Record>) -> Vec<Vec<wire::Record>>
         let grows =
             wire::put_person_keys(u64::MAX, space, std::slice::from_ref(&record)).len() - empty;
         match batches.last_mut() {
-            Some(batch) if size + grows <= wire::MAX_MESSAGE => {
+            Some(batch) if batch.len() < TRANSACTION_ITEMS && size + grows <= wire::MAX_MESSAGE => {
                 batch.push(record);
                 size += grows;
             }
