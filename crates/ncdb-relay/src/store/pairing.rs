@@ -11,7 +11,9 @@
 //!   stored one's.
 //! - **The limits and the write are one atomic step**: a request or a wait
 //!   is written only when its member has no open one anywhere and its
-//!   mailbox holds fewer than [`MAILBOX_PLACES`] open ones.
+//!   mailbox holds fewer than [`MAILBOX_PLACES`] open ones. A new request
+//!   takes the place of its member's open request: the open one is deleted
+//!   in the same step and does not count against the mailbox.
 //! - **A pairing closes once**: an answer, a decline or a withdrawal
 //!   applies only while it is open, in one atomic step.
 //! - **A request is challenged once**: its positions and the member that
@@ -194,6 +196,10 @@ pub trait PairingStore: RelayStore {
     /// Stores a new request or wait if and only if its member has no open
     /// one that has not lapsed, for any identity, and its identity's
     /// mailbox holds fewer than [`MAILBOX_PLACES`] such: one atomic step.
+    /// A new request whose member has an open request, for any identity,
+    /// deletes that one with its challenge in the same step, and the
+    /// mailbox's count leaves it out; a wait neither replaces nor is
+    /// replaced. Nothing changes when the mailbox is full.
     fn open_pairing(
         &self,
         pairing: NewPairing,
