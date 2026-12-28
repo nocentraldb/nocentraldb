@@ -180,7 +180,7 @@ async fn serve(
 
 /// A relay server on the database in `dir`, or the relay's Lambda handler
 /// behind its local API Gateway when `lambda`; its address.
-async fn serve_on(
+pub(crate) async fn serve_on(
     dir: &TempDir,
     allowed: BTreeSet<[u8; 32]>,
     clock: Option<fn() -> u64>,

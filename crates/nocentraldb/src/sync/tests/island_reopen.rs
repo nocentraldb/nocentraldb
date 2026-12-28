@@ -32,7 +32,7 @@ fn env(name: &str, default: usize) -> usize {
 
 /// The test model with personal project names and task titles, and an
 /// inline `tasks.preview`.
-fn model() -> String {
+pub(crate) fn model() -> String {
     let text = LOCK.replacen(
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },

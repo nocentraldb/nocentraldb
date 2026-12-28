@@ -37,6 +37,8 @@ pub(crate) mod gate;
 mod inline_files;
 mod island_import;
 mod island_reopen;
+use island_reopen::model as island_reopen_model;
+mod xv06;
 mod join;
 mod keys_relay;
 mod large;
