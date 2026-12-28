@@ -132,11 +132,23 @@ pub enum Close {
     Decline,
 }
 
+/// The open request of a member that its new request took the place of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    /// Its id.
+    pub id: RequestId,
+    /// The account it was for.
+    pub identity: [u8; 32],
+}
+
 /// What opening a request or a wait did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opened {
     /// It is stored.
     Opened,
+    /// It is stored, and its member's open request, which it took the place
+    /// of, is deleted with its challenge.
+    Replaced(Replaced),
     /// Its member has an open request or wait already. Nothing was stored.
     MemberBusy,
     /// The mailbox holds [`MAILBOX_PLACES`] open ones. Nothing was stored.

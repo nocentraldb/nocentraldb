@@ -46,6 +46,11 @@ macro_rules! pairing_conformance_suite {
             only_an_open_request_is_challenged,
             a_challenged_request_closes_only_for_its_challenger,
             a_challenge_is_gone_with_its_request,
+            a_new_request_replaces_its_members_open_request,
+            a_new_request_replaces_one_for_another_account,
+            a_replaced_request_frees_its_place_in_a_full_mailbox,
+            a_full_mailbox_keeps_the_open_request,
+            a_wait_neither_replaces_nor_is_replaced,
         );
     };
 }
@@ -128,14 +133,14 @@ where
 {
     let store = backend.connect();
     assert_eq!(open(&store, request(1, ACCOUNT, NOW), NOW), Opened::Opened);
-    // Another request or a wait of the same member, here or for another
-    // account, stores nothing.
-    let mut again = request(1, OTHER, NOW);
-    again.id = id(2);
-    assert_eq!(open(&store, again, NOW), Opened::MemberBusy);
+    // A wait of the same member, here or for another account, stores
+    // nothing; a new request takes the open one's place (`replace.rs`).
     let mut waiting = wait(1, ACCOUNT, NOW);
     waiting.id = id(3);
     assert_eq!(open(&store, waiting, NOW), Opened::MemberBusy);
+    let mut elsewhere = wait(1, OTHER, NOW);
+    elsewhere.id = id(2);
+    assert_eq!(open(&store, elsewhere, NOW), Opened::MemberBusy);
     assert_eq!(block_on(store.pairing(id(2), NOW)).unwrap(), None);
     assert_eq!(block_on(store.pairing(id(3), NOW)).unwrap(), None);
     // Once it is answered, it is no longer open.

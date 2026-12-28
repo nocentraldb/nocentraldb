@@ -393,7 +393,7 @@ impl<S: PairingStore> Relay<S> {
             sealed,
         };
         match self.store().open_pairing(new, now).await? {
-            Opened::Opened => Ok(posted),
+            Opened::Opened | Opened::Replaced(_) => Ok(posted),
             Opened::MemberBusy => Err(ErrorCode::RateLimited.into()),
             Opened::MailboxFull { oldest_until } => Err(PairingError {
                 code: ErrorCode::RateLimited,
