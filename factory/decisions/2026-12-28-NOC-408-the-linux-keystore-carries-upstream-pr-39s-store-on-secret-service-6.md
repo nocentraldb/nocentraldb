@@ -1,0 +1,7 @@
+# 2026-12-28 · NOC-408 · The Linux keystore carries upstream PR #39's store on secret-service 6.0.0 now
+
+- Decided by: pm, 2026-12-28, following the owner's approval on NOC-408 ("Ich stimme der Empfehlung zu") to bring the fallback forward.
+- Why: no release of `zbus-secret-service-keyring-store` is on zbus 6 yet, and nexus-flow asked for the SDK's Linux keystore to leave zbus 5 now. So the fallback decided on 2026-11-21 comes forward from 2027-01-15: `nocentraldb` carries the store of open-source-cooperative/zbus-secret-service-keyring-store#39 (head 9c08ee2, MIT OR Apache-2.0) in `crates/nocentraldb/src/keys/secret_service/`, with its MIT notice, and pins `secret-service =6.0.0`, a stable release rather than the release candidate the fallback named, and `zbus =6.9.0`. The entry decided in NOC-144 stays as it was (service `nocentraldb`, the canonical directory path as user, no target, attributes `service` and `username`), and `linux-secret-service.yml` checks under gnome-keyring that an entry the earlier store wrote opens the same keys and that the earlier store reads what the SDK writes. The carried store is dropped for an upstream release once one is out on zbus 6.
+- Instead of: waiting for an upstream store release; switching to `dbus-secret-service-keyring-store`, which needs the system libdbus and stays rejected as in NOC-108; writing our own Secret Service client on zbus 6.
+- Topics: dependencies, keystore, release
+- Supersedes: 2026-11-21-NOC-408-the-linux-keystore-waits-for-upstream-zbus-6.md
