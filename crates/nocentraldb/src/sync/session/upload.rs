@@ -78,11 +78,17 @@ impl Retries {
     }
 }
 
+/// The errors by which the relay refuses an upload as it would refuse the
+/// frame in a push: the change is recorded as refused, with the code, as
+/// the push records it (NOC-1058).
+const REFUSED: [&str; 3] = ["too_large", "unknown_space", "not_allowed"];
+
 /// What became of an upload.
 pub(super) enum Uploaded {
     /// The frame is uploaded under this id; the push names it.
     Id(Vec<u8>),
-    /// The relay refused the frame as too large; it is recorded as refused.
+    /// The relay refused the frame with a code of [`REFUSED`]; it is
+    /// recorded as refused.
     Refused,
     /// The relay answered with another error, handled as an answer to the
     /// push, which stops.
@@ -94,8 +100,8 @@ pub(super) enum Uploaded {
 
 impl<T: Transport> Session<'_, T> {
     /// Uploads `frame`, too large for one push, to an upload URL the relay
-    /// hands out (RFC 0007, "Large changes"). A frame the relay refuses as
-    /// `too_large` is recorded as refused, as a push would; any other error
+    /// hands out (RFC 0007, "Large changes"). A frame the relay refuses with
+    /// a code of [`REFUSED`] is recorded as refused, as a push would; any other error
     /// is handled as an answer to the push, which then stops. An upload S3
     /// refuses waits and goes up again on this connection; any other
     /// failure ends the connection, and the change is pushed again on the
@@ -132,7 +138,7 @@ impl<T: Transport> Session<'_, T> {
                 }
                 Err(_) => Err(lost()),
             },
-            Answer::Error { code, .. } if code == "too_large" => {
+            Answer::Error { code, .. } if REFUSED.contains(&code.as_str()) => {
                 let refused = vec![wire::Pushed::Rejected(code)];
                 with(self.db, |inner| {
                     apply::pushed(inner, space, &[change], refused)
