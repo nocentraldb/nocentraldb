@@ -95,3 +95,4 @@ mod timeouts;
 mod two_devices;
 mod upload_refused;
 mod wss;
+mod xv05;
