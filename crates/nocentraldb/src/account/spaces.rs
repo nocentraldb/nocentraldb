@@ -78,6 +78,15 @@ impl AccountSpaces<'_> {
     }
 }
 
+#[cfg(any(test, feature = "bridge"))]
+impl AccountSpaces<'_> {
+    /// The list now, and a [`Watch`](crate::sync::Watch) of it from now
+    /// on, for the bridge's events.
+    pub(crate) fn watch(&self) -> (AccountSpaceList, crate::sync::Watch<AccountSpaceList>) {
+        crate::sync::watch(&self.db.inner, read_or_empty)
+    }
+}
+
 impl crate::sync::Same for AccountSpaceList {
     fn same(&self, other: &Self) -> bool {
         self == other

@@ -10,6 +10,7 @@ use ncdb_core::cbor::Value;
 
 use super::members::{member_id, notice_of, role_of};
 use super::{Failed, entries, get, invalid, text};
+use crate::account::AccountSpaceList;
 use crate::db::Db;
 use crate::id::SpaceId;
 use crate::members::{Invitation, Notice, Role};
@@ -249,4 +250,31 @@ pub(super) fn sign(db: &Db, args: &Value) -> Result<Value, Failed> {
         _ => return Err(invalid(crate::texts::bridge::argument_is_bytes("bytes"))),
     };
     Ok(Value::Bytes(db.account().sign(context, bytes)?))
+}
+
+/// `account.spaces` `{}`: the account's spaces (NOC-1048), as
+/// [`account_spaces`] writes them.
+pub(super) fn account_spaces_now(db: &Db) -> Result<Value, Failed> {
+    Ok(account_spaces(&db.account().spaces().current()?))
+}
+
+/// `{"spaces": [{"id": id, "held": bool}], "caughtUp": bool}`.
+pub(super) fn account_spaces(list: &AccountSpaceList) -> Value {
+    entries([
+        (
+            "spaces",
+            Value::Array(
+                list.spaces
+                    .iter()
+                    .map(|space| {
+                        entries([
+                            ("id", Value::Text(space.id.to_string())),
+                            ("held", Value::Bool(space.held)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("caughtUp", Value::Bool(list.caught_up)),
+    ])
 }
