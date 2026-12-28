@@ -370,12 +370,12 @@ impl<T: Transport> Session<'_, T> {
             match self.ask(req).await? {
                 Answer::Entries { entries, head, .. } => {
                     let empty = entries.is_empty();
-                    let (entries, complete) = large::fetch(entries).await;
+                    let (entries, missed) = large::fetch(entries).await;
                     self.entries(space, entries)?;
                     // A download that failed: the cursor stays before its
                     // entry, and the session backs off and pulls again.
-                    if !complete {
-                        return Err(self.ended("pull", "a download failed"));
+                    if let Some(missed) = missed {
+                        return Err(self.ended("pull", missed));
                     }
                     let cursor = with(self.db, |inner| {
                         apply::heard(inner, space, head);

@@ -42,7 +42,8 @@ impl<T: Transport> Session<'_, T> {
                 // hold, a member it refuses: the pull answers the same.
                 return Ok(());
             };
-            let (entries, complete) = large::fetch(entries).await;
+            let (entries, missed) = large::fetch(entries).await;
+            let complete = missed.is_none();
             with(self.db, |inner| apply::controls(inner, space, entries))?
                 .map_err(|error| self.ended("keys", error))?;
             match next {
