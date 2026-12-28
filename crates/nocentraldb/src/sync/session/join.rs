@@ -17,7 +17,7 @@ use ncdb_core::ids::SpaceId;
 
 use super::super::transport::Transport;
 use super::super::{apply, large, wire};
-use super::{End, Session, lost, with};
+use super::{End, Session, with};
 use wire::Answer;
 
 impl<T: Transport> Session<'_, T> {
@@ -43,7 +43,8 @@ impl<T: Transport> Session<'_, T> {
                 return Ok(());
             };
             let (entries, complete) = large::fetch(entries).await;
-            with(self.db, |inner| apply::controls(inner, space, entries))?.map_err(|_| lost())?;
+            with(self.db, |inner| apply::controls(inner, space, entries))?
+                .map_err(|error| self.ended("keys", error))?;
             match next {
                 Some(next) if controls && complete && next > after => after = next,
                 _ => return Ok(()),

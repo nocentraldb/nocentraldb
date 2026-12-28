@@ -16,6 +16,13 @@ pub(crate) trait Transport {
     /// sent anything other than the base64 of a message or a control
     /// frame.
     async fn recv(&mut self) -> Option<Vec<u8>>;
+
+    /// Why the connection ended, after `send` failed or `recv` gave
+    /// `None`: a close frame's code and reason, or the connection's error,
+    /// never content (NOC-1060).
+    fn why(&self) -> String {
+        "the connection ended".to_owned()
+    }
 }
 
 /// The connection is gone.
@@ -54,8 +61,9 @@ mod native {
     use super::{Closed, Transport, Unopened};
     use crate::sync::wire;
 
-    /// A WebSocket to the relay through tokio-tungstenite.
-    pub(crate) struct Native(WebSocketStream<MaybeTlsStream<TcpStream>>);
+    /// A WebSocket to the relay through tokio-tungstenite, and why it
+    /// ended, once it did.
+    pub(crate) struct Native(WebSocketStream<MaybeTlsStream<TcpStream>>, Option<String>);
 
     /// Opens a WebSocket to the relay at `url`, or says why it cannot be
     /// opened. RFC 0007's largest message is the limit on every
@@ -80,26 +88,58 @@ mod native {
             }
             _ => Unopened::Failed,
         })?;
-        Ok(Native(ws))
+        Ok(Native(ws, None))
     }
 
     impl Transport for Native {
         async fn send(&mut self, message: Vec<u8>) -> Result<(), Closed> {
-            self.0
+            let sent = self
+                .0
                 .send(Message::Text(wire::to_text(&message).into()))
-                .await
-                .map_err(|_| Closed)
+                .await;
+            sent.map_err(|error| {
+                self.1 = Some(error.to_string());
+                Closed
+            })
         }
 
         async fn recv(&mut self) -> Option<Vec<u8>> {
             loop {
-                match self.0.next().await {
-                    Some(Ok(Message::Text(text))) => return wire::from_text(text.as_bytes()),
-                    Some(Ok(Message::Binary(bytes))) => return wire::from_text(&bytes),
-                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => {}
-                    _ => return None,
+                let text = match self.0.next().await {
+                    Some(Ok(Message::Text(text))) => wire::from_text(text.as_bytes()),
+                    Some(Ok(Message::Binary(bytes))) => wire::from_text(&bytes),
+                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => continue,
+                    Some(Ok(Message::Close(frame))) => {
+                        self.1 = Some(match frame {
+                            Some(frame) => format!(
+                                "closed by the relay with code {} \"{}\"",
+                                u16::from(frame.code),
+                                frame.reason
+                            ),
+                            None => "closed by the relay without a code".to_owned(),
+                        });
+                        return None;
+                    }
+                    Some(Err(error)) => {
+                        self.1 = Some(error.to_string());
+                        return None;
+                    }
+                    None => {
+                        self.1 = Some("the connection ended without a close".to_owned());
+                        return None;
+                    }
+                };
+                if text.is_none() {
+                    self.1 = Some("a frame that is no base64 of a message".to_owned());
                 }
+                return text;
             }
+        }
+
+        fn why(&self) -> String {
+            self.1
+                .clone()
+                .unwrap_or_else(|| "the connection ended".to_owned())
         }
     }
 }

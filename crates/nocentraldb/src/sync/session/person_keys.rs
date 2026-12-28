@@ -8,7 +8,7 @@ use ncdb_core::ids::SpaceId;
 use super::super::person_keys;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
-use super::{End, Session, lost, with};
+use super::{End, Session, ended, with};
 
 impl<T: Transport> Session<'_, T> {
     /// Puts the person-key records of `space` this member wrote, once the
@@ -41,7 +41,7 @@ impl<T: Transport> Session<'_, T> {
             let (send, older) = newest(inner, space, send);
             person_keys::put_done(&mut inner.view, space, &older).map(|()| send)
         })?
-        .map_err(|_| lost())?;
+        .map_err(|error| self.ended("put-person-keys", error))?;
         if records.is_empty() {
             return Ok(());
         }
@@ -57,7 +57,7 @@ impl<T: Transport> Session<'_, T> {
             with(self.db, |inner| {
                 person_keys::put_done(&mut inner.view, space, records)
             })?
-            .map_err(|_| lost())
+            .map_err(|error| ended(self.db, "put-person-keys", error))
         };
         let mut batches = batches(space, records).into_iter();
         while let Some(batch) = batches.next() {
@@ -149,14 +149,17 @@ impl<T: Transport> Session<'_, T> {
                     }
                     Ok(())
                 })?
-                .map_err(|_: ncdb_core::view::Error| lost())?;
+                .map_err(|error: ncdb_core::view::Error| self.ended("person-keys", error))?;
                 // A `next` that does not move past the cursor and the
                 // records served would keep this loop asking forever.
                 if let Some(next) = next
                     && !(after.is_none_or(|after| next > after)
                         && records.last().is_none_or(|last| next >= last.person_key))
                 {
-                    return Err(lost());
+                    return Err(self.ended(
+                        "person-keys",
+                        "the page's next did not move past the records served",
+                    ));
                 }
                 match next {
                     Some(next) => after = Some(next),
@@ -178,7 +181,7 @@ impl<T: Transport> Session<'_, T> {
             // The fetched keys open the space's personal fields.
             crate::personal::refresh(view, space, state)
         })?
-        .map_err(|_| lost())
+        .map_err(|error| self.ended("person-keys", error))
     }
 }
 
