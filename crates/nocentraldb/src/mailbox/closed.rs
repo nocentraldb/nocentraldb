@@ -5,7 +5,7 @@
 //! `pairing-closed` gave for each request they were shown, a few at a
 //! time, until they stop following or follow anew. A request declined or challenged by
 //! another device of the account counts as answered, one the new device
-//! replaced with another as replaced (owner, 2026-12-28, NOC-1049), and one
+//! replaced with another request or a wait as replaced (owner, 2026-12-28, NOC-1049), and one
 //! whose end the device does not know as lapsed (pm, 2026-12-23).
 
 use std::collections::VecDeque;

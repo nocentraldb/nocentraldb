@@ -263,8 +263,9 @@ impl Error {
     ///   or challenged it; there is nothing to do on this device.
     /// - `"notWaiting"`: the device scanned for `pair_through_relay` waits
     ///   for no answer from this account.
-    /// - `"replaced"`: the new device posted another request, which took
-    ///   this one's place; answer the newer request.
+    /// - `"replaced"`: the new device posted another request or a wait,
+    ///   which took this one's place; answer the newer request or scan the
+    ///   new device.
     pub fn reason(&self) -> Option<&'static str> {
         self.reason
     }
