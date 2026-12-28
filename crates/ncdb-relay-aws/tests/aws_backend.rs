@@ -369,7 +369,8 @@ fn person_key_puts(n: u16) -> Vec<PersonKeyPut> {
 
 /// A put of person-key records is one transaction: 100 records fit, which
 /// is as many as the SDK puts in one request, and 101 store nothing
-/// (NOC-1060).
+/// (NOC-1060). Ignored, as every test here, unless an AWS Emulator runs;
+/// the CI job `aws-emulator` runs it.
 #[test]
 #[ignore = "needs the AWS Emulator"]
 fn a_put_of_100_person_key_records_is_stored_and_101_store_nothing() {
