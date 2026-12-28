@@ -88,6 +88,10 @@ fn sealed_bytes_of_another_length_are_malformed() {
     assert_eq!(sent, Err(ErrorCode::Malformed));
 }
 
+// A member's second request or wait is no longer refused with
+// `rate_limited`: it replaces the member's open one, and the relay accepts it
+// (RFC 0019, "What the relay checks"). `relay_replace.rs` tests that.
+
 #[test]
 fn a_ninth_open_one_waits_until_the_oldest_lapses() {
     let (relay, _dir) = followed();
