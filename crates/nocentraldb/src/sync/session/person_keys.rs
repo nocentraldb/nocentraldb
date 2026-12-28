@@ -234,3 +234,40 @@ fn newest(
     let (older, newest): (Vec<_>, Vec<_>) = records.iter().cloned().partition(older);
     (newest, older)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A small record: a wrapped key of 8 bytes and a signature.
+    fn record(n: u16) -> wire::Record {
+        let mut person_key = [0; 16];
+        person_key[..2].copy_from_slice(&n.to_be_bytes());
+        wire::Record {
+            person_key,
+            generation: 1,
+            writer: [7; 32],
+            wrapped: vec![9; 8],
+            signature: [5; 64],
+        }
+    }
+
+    /// A relay on AWS writes the records of one request in one DynamoDB
+    /// transaction, which holds at most 100 items, and answers a larger
+    /// request `unavailable` (NOC-1060). 130 small records fit into one
+    /// message, but not into one transaction.
+    #[test]
+    fn a_request_holds_at_most_100_records_and_fits_one_message() {
+        let space = SpaceId([3; 16]);
+        let records: Vec<wire::Record> = (0..130).map(record).collect();
+        let sent = batches(space, records.clone());
+        let sizes: Vec<usize> = sent.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [100, 30]);
+        assert!(
+            sent.iter()
+                .all(|batch| wire::put_person_keys(u64::MAX, space, batch).len()
+                    <= wire::MAX_MESSAGE)
+        );
+        assert_eq!(sent.concat(), records, "every record, once, in order");
+    }
+}
