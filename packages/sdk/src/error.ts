@@ -20,8 +20,8 @@ export class NcError extends Error {
   readonly position?: 1 | 2;
   /** Beside `position`: the pairs of words still allowed before the request is declined, 2 and then 1. */
   readonly triesLeft?: number;
-  /** For every `pairingExpired`: why the pairing request or wait is no longer open. `"lapsed"`: it lapsed after 10 minutes, or this device does not know why it closed; start pairing again on the new device. `"withdrawn"`: the new device withdrew it. `"answered"`: a device of the account already answered, declined or challenged it; there is nothing to do on this device. `"notWaiting"`: the device scanned for `pairThroughRelay` waits for no answer from this account. */
-  readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
+  /** For every `pairingExpired`: why the pairing request or wait is no longer open. `"lapsed"`: it lapsed after 10 minutes, or this device does not know why it closed; start pairing again on the new device. `"withdrawn"`: the new device withdrew it. `"answered"`: a device of the account already answered, declined or challenged it; there is nothing to do on this device. `"notWaiting"`: the device scanned for `pairThroughRelay` waits for no answer from this account. `"replaced"`: the new device posted another request, which took this one's place; answer the newer request. */
+  readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
 
   constructor(
     code: string,
@@ -31,7 +31,7 @@ export class NcError extends Error {
     fields: {
       readonly position?: 1 | 2;
       readonly triesLeft?: number;
-      readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
+      readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
     } = {},
   ) {
     super(message);
