@@ -23,5 +23,6 @@ mod links;
 mod lookup;
 mod nodes;
 mod split;
+mod tables;
 mod tags;
 mod version;
