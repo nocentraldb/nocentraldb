@@ -13,7 +13,7 @@ export type Failure = {
   fingerprint?: string;
   position?: 1 | 2;
   triesLeft?: number;
-  reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting";
+  reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
 };
 
 /** The `NcError` for the core's `failure`. */

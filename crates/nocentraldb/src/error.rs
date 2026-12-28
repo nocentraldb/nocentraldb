@@ -254,7 +254,7 @@ impl Error {
 
     /// Why the pairing request or wait is no longer open: set on every
     /// `PairingExpired`, and on no other error (RFC 0019, "In the
-    /// protocol"; Carsten, 2026-12-23, NOC-1035). One of four:
+    /// protocol"; Carsten, 2026-12-23, NOC-1035). One of five:
     ///
     /// - `"lapsed"`: it lapsed after 10 minutes, or this device does not
     ///   know why it closed; the new device starts pairing again.
@@ -263,6 +263,9 @@ impl Error {
     ///   or challenged it; there is nothing to do on this device.
     /// - `"notWaiting"`: the device scanned for `pair_through_relay` waits
     ///   for no answer from this account.
+    /// - `"replaced"`: the new device posted another request or a wait,
+    ///   which took this one's place; answer the newer request or scan the
+    ///   new device.
     pub fn reason(&self) -> Option<&'static str> {
         self.reason
     }

@@ -39,6 +39,7 @@ pub mod files;
 mod guest;
 mod large;
 pub mod pairing;
+mod replace;
 mod statement;
 pub use admission::*;
 pub use challenge::*;
@@ -46,6 +47,7 @@ pub use files::*;
 pub use guest::*;
 pub use large::*;
 pub use pairing::*;
+pub use replace::*;
 pub use statement::*;
 
 use crate::store::{
