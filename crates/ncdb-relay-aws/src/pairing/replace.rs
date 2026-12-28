@@ -1,11 +1,10 @@
-//! A member's new request in place of its open request (RFC 0019, "What
-//! the relay checks"; owner, 2026-12-28, NOC-1049). The opening
+//! A member's new request or wait in place of its open one (RFC 0019,
+//! "What the relay checks"; owner, 2026-12-28, NOC-1049). The opening
 //! transaction then puts the member's item on the condition that it still
-//! names the open request, deletes the open request's item on the
-//! condition that it is open and has not lapsed, deletes its id item, and
-//! takes it out of its mailbox: through the new request's mailbox put when
-//! both are under one identity, or with an update of the other mailbox. A
-//! wait neither replaces nor is replaced.
+//! names the open one, deletes the open one's item on the condition that it
+//! is open and has not lapsed, deletes its id item, and takes it out of its
+//! mailbox: through the new one's mailbox put when both are under one
+//! identity, or with an update of the other mailbox.
 
 use aws_sdk_dynamodb::types::{Delete, Put, TransactWriteItem};
 use ncdb_relay::store::StoreError;
@@ -20,14 +19,14 @@ use crate::schema::attr;
 pub(super) enum Held {
     /// Nothing that has not lapsed.
     None,
-    /// A wait, or a request while the new one is a wait: nothing is stored.
+    /// Its item names a request or wait that is no longer open: nothing
+    /// is stored.
     Busy,
-    /// A request that the new request takes the place of.
-    Request(Pairing),
+    /// A request or wait that the new one takes the place of.
+    Open(Pairing),
 }
 
-/// What the member of `new` holds open at `now`. A member's item whose
-/// request is no longer open counts as busy, as before a replace existed.
+/// What the member of `new` holds open at `now`.
 pub(super) async fn held(aws: &Aws, new: &NewPairing, now: u64) -> Result<Held, StoreError> {
     let Some(item) = get(aws, &new.member.0, MEMBER).await? else {
         return Ok(Held::None);
@@ -35,21 +34,15 @@ pub(super) async fn held(aws: &Aws, new: &NewPairing, now: u64) -> Result<Held, 
     if get_n(&item, super::TABLE, attr::UNTIL)? <= now {
         return Ok(Held::None);
     }
-    if new.sealed.is_none() {
-        return Ok(Held::Busy);
-    }
     let id = RequestId(get_id(&item, super::TABLE, attr::ID)?);
     let Some(identity) = owner(aws, id).await? else {
         return Ok(Held::Busy);
     };
     Ok(match stored(aws, &identity, id).await? {
         Some(old)
-            if !old.wait
-                && old.member == new.member
-                && old.state == PairingState::Open
-                && old.until > now =>
+            if old.member == new.member && old.state == PairingState::Open && old.until > now =>
         {
-            Held::Request(old)
+            Held::Open(old)
         }
         _ => Held::Busy,
     })

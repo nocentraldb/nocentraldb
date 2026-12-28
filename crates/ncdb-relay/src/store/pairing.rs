@@ -12,8 +12,8 @@
 //! - **The limits and the write are one atomic step**: a request or a wait
 //!   is written only when its member has no open one anywhere and its
 //!   mailbox holds fewer than [`MAILBOX_PLACES`] open ones. A new request
-//!   takes the place of its member's open request: the open one is deleted
-//!   in the same step and does not count against the mailbox.
+//!   or wait takes the place of its member's open one: the open one is
+//!   deleted in the same step and does not count against the mailbox.
 //! - **A pairing closes once**: an answer, a decline or a withdrawal
 //!   applies only while it is open, in one atomic step.
 //! - **A request is challenged once**: its positions and the member that
@@ -150,10 +150,11 @@ pub struct Replaced {
 pub enum Opened {
     /// It is stored.
     Opened,
-    /// It is stored, and its member's open request, which it took the place
-    /// of, is deleted with its challenge.
+    /// It is stored, and its member's open request or wait, which it took
+    /// the place of, is deleted with its challenge.
     Replaced(Replaced),
-    /// Its member has an open request or wait already. Nothing was stored.
+    /// Its member's open request or wait could not be read to replace it.
+    /// Nothing was stored.
     MemberBusy,
     /// The mailbox holds [`MAILBOX_PLACES`] open ones. Nothing was stored.
     MailboxFull {
@@ -198,10 +199,10 @@ pub trait PairingStore: RelayStore {
     /// Stores a new request or wait if and only if its member has no open
     /// one that has not lapsed, for any identity, and its identity's
     /// mailbox holds fewer than [`MAILBOX_PLACES`] such: one atomic step.
-    /// A new request whose member has an open request, for any identity,
-    /// deletes that one with its challenge in the same step, and the
-    /// mailbox's count leaves it out; a wait neither replaces nor is
-    /// replaced. Nothing changes when the mailbox is full.
+    /// A new request or wait whose member has an open one, for any
+    /// identity, deletes that one with its challenge in the same step, and
+    /// the mailbox's count leaves it out. Nothing changes when the mailbox
+    /// is full.
     fn open_pairing(
         &self,
         pairing: NewPairing,

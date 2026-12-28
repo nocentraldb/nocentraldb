@@ -21,8 +21,9 @@
 //! Opening one is one `TransactWriteItems` of four puts: the member's item,
 //! on the condition that it holds none that has not lapsed; the mailbox,
 //! on the condition that its version is the one read when it counted fewer
-//! than eight; the pairing; and its id. A new request whose member holds
-//! an open request takes its place in the same transaction (`replace.rs`).
+//! than eight; the pairing; and its id. A new request or wait whose member
+//! holds an open one takes its place in the same transaction
+//! (`replace.rs`).
 //! Closing one updates the pairing on
 //! the condition that it is open, and in the same transaction takes it out
 //! of the mailbox and deletes the member's item; a challenged request
@@ -278,7 +279,7 @@ pub async fn open_pairing(aws: &Aws, new: NewPairing, now: u64) -> Result<Opened
         let held = match replace::held(aws, &new, now).await? {
             replace::Held::None => None,
             replace::Held::Busy => return Ok(Opened::MemberBusy),
-            replace::Held::Request(old) => Some(old),
+            replace::Held::Open(old) => Some(old),
         };
         let read = mailbox(aws, &new.identity).await?;
         let mut open: HashMap<String, u64> = read

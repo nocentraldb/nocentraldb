@@ -167,18 +167,16 @@ impl PairingStore for SqliteStore {
             )
             .optional()
             .map_err(failed("open pairing"))?;
-        // A new request takes the place of its member's open request; a
-        // wait neither replaces nor is replaced.
-        let replaced = match held {
-            None => None,
-            Some((_, _, true)) => return Ok(Opened::MemberBusy),
-            Some(_) if new.sealed.is_none() => return Ok(Opened::MemberBusy),
-            Some((id, identity, false)) => Some(Replaced {
-                id: RequestId(array(id)?),
-                identity: array(identity)?,
-                wait: false,
-            }),
-        };
+        // A new request or wait takes the place of its member's open one.
+        let replaced = held
+            .map(|(id, identity, wait)| {
+                Ok::<_, StoreError>(Replaced {
+                    id: RequestId(array(id)?),
+                    identity: array(identity)?,
+                    wait,
+                })
+            })
+            .transpose()?;
         let leaving = replaced.map_or_else(Vec::new, |r| r.id.0.to_vec());
         let (open, oldest): (i64, Option<i64>) = tx
             .query_row(
