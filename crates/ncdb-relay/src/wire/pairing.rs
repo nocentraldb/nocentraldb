@@ -221,6 +221,8 @@ pub enum Closed {
     /// Another device of the account challenged it: sent to the devices
     /// that did not.
     Challenged,
+    /// Its member opened a new request, which took its place.
+    Replaced,
 }
 
 impl Closed {
@@ -232,6 +234,7 @@ impl Closed {
             Closed::Withdrawn => "withdrawn",
             Closed::Lapsed => "lapsed",
             Closed::Challenged => "challenged",
+            Closed::Replaced => "replaced",
         }
     }
 }
