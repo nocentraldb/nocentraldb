@@ -203,12 +203,17 @@ impl<T: Transport> Session<'_, T> {
         };
         self.epoch = epoch;
         with(self.db, |inner| {
+            let known = inner.sync.as_ref().and_then(|sync| sync.epoch) == Some(epoch);
             apply::welcome(inner, epoch, &spaces)?;
             let sync = inner.sync.as_mut().expect("a database that syncs");
             sync.connection = Connection::Connected;
             sync.error = None;
             let who = super::trace::member_kind(inner);
-            super::trace::held(inner, format_args!("connected as {who}"));
+            let epoch = match known {
+                true => "the relay epoch it knew",
+                false => "a relay epoch it did not know",
+            };
+            super::trace::held(inner, format_args!("connected as {who}, at {epoch}"));
             for state in inner.spaces.values_mut() {
                 state.person_keys_fetched = false;
             }
