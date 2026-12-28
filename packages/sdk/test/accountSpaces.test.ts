@@ -18,8 +18,8 @@ const FIRST = "0123456789abcdef0123456789abcdef";
 const SECOND = "fedcba9876543210fedcba9876543210";
 
 type List = {
-  spaces: { id: string; held: boolean }[];
-  caughtUp: boolean;
+  readonly spaces: readonly { readonly id: string; readonly held: boolean }[];
+  readonly caughtUp: boolean;
 };
 
 /** The account's spaces, the two spaces recorded with `held` as given. */

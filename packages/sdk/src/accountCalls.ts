@@ -7,6 +7,7 @@ import {
   pairingAnswer,
   type RecoveryCode,
 } from "./account.ts";
+import { accountSpacesOf } from "./accountSpaces.ts";
 import type { Cbor } from "./cbor.ts";
 import { NcError } from "./error.ts";
 import type { Invitation, Notice } from "./members.ts";
@@ -60,12 +61,18 @@ const recoveryCodeOf = (
   return Object.freeze(code);
 };
 
-/** The handler of each account's pairing events, which `accountEvent` reaches (NOC-732). */
+/** The handler of each account's events, the pairing calls' (NOC-732) and its spaces' (NOC-1048), which `accountEvent` reaches. */
 const events = new WeakMap<object, (message: { event?: string }) => boolean>();
 
-/** Hands `message` to the pairing calls of `account`; whether it was one of their events. */
+/** What each account does once another tab took the database over (NOC-177). */
+const reopens = new WeakMap<object, () => void>();
+
+/** Hands `message` to the calls of `account`; whether it was one of their events. */
 export const accountEvent = (account: object, message: { event?: string }) =>
   events.get(account)?.(message) ?? false;
+
+/** Tells `account` that another tab took the database over: its core follows nothing yet. */
+export const accountReopened = (account: object) => reopens.get(account)?.();
 
 /** `db.account` for the core `ask` speaks to; `identity` and `origin` are the ones the core answered on open (RFC 0015, "In the SDK"; NOC-586). */
 export const accountOf = (ask: Ask, opened: Cbor) => {
@@ -75,7 +82,9 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
     identity = identityOf(completed);
     origin = originOf(completed);
   });
+  const accountSpaces = accountSpacesOf(ask);
   const account = {
+    spaces: accountSpaces.spaces,
     requestPairing: pairing.calls.requestPairing,
     waitForPairing: pairing.calls.waitForPairing,
     pairThroughRelay: pairing.calls.pairThroughRelay,
@@ -185,6 +194,11 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
     sign: async (context: string, bytes: Uint8Array): Promise<Uint8Array> =>
       (await ask("account.sign", { context, bytes })) as Uint8Array,
   };
-  events.set(account, pairing.event);
+  events.set(account, (message) => {
+    if (message.event !== "accountSpaces") return pairing.event(message);
+    accountSpaces.changed((message as { spaces?: unknown }).spaces);
+    return true;
+  });
+  reopens.set(account, accountSpaces.reopened);
   return account;
 };
