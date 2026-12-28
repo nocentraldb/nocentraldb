@@ -79,3 +79,36 @@ fn the_second_request_is_challenged_and_answered() {
         Ok(Status::Answered(Some(sealed_answer(3))))
     );
 }
+
+#[test]
+fn a_request_and_a_wait_replace_each_other() {
+    let (relay, _dir) = followed();
+    let waiting = block_on(relay.wait_pairing(member(NEW), identity())).unwrap();
+    let request = block_on(relay.request_pairing(member(NEW), identity(), sealed_request(1)))
+        .expect("a request replaces the wait");
+    let wait_replaced = Replaced {
+        id: waiting.id,
+        identity: identity(),
+        wait: true,
+    };
+    assert_eq!(request.replaced, Some(wait_replaced));
+    let again =
+        block_on(relay.wait_pairing(member(NEW), identity())).expect("a wait replaces the request");
+    let request_replaced = Replaced {
+        id: request.id,
+        identity: identity(),
+        wait: false,
+    };
+    assert_eq!(again.replaced, Some(request_replaced));
+    assert!(
+        block_on(relay.open_requests(Some(identity())))
+            .unwrap()
+            .is_empty()
+    );
+    for gone in [waiting.id, request.id] {
+        assert_eq!(
+            block_on(relay.pairing_status(member(NEW), gone)),
+            Err(ErrorCode::UnknownRequest)
+        );
+    }
+}
