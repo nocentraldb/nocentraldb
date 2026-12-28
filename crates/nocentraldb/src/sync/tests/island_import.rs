@@ -38,9 +38,7 @@ fn changes() -> usize {
 
 /// A preview of `size` bytes that does not compress.
 fn preview(i: usize, size: usize) -> InlineFile {
-    let bytes: Vec<u8> = (0..size)
-        .map(|j| ((j * 31 + i * 17) % 251) as u8)
-        .collect();
+    let bytes: Vec<u8> = (0..size).map(|j| ((j * 31 + i * 17) % 251) as u8).collect();
     InlineFile::new(bytes, "image/webp")
         .unwrap()
         .name("note.webp")
@@ -126,6 +124,9 @@ async fn an_import_written_offline_into_five_spaces_syncs_on_the_next_connection
         "after {:?}: {attempts} attempts, {connected} connected: {status:?}",
         started.elapsed()
     );
-    assert_eq!(status.unconfirmed, 0, "{status:?} after {attempts} attempts");
+    assert_eq!(
+        status.unconfirmed, 0,
+        "{status:?} after {attempts} attempts"
+    );
     assert_eq!(status.refused, 0);
 }
