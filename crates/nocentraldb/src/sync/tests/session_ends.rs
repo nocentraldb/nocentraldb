@@ -113,7 +113,11 @@ async fn a_loop_names_itself_as_it_starts_connects_and_is_connected() {
     let lines = trace(&db);
     let (n, _) = split(&lines[0]);
     let said: Vec<&str> = lines.iter().map(|line| split(line).1).collect();
-    assert_eq!(&said[..3], ["started", "connect", "connected"], "{lines:?}");
+    assert_eq!(
+        &said[..3],
+        ["started", "connect", "connected as a device"],
+        "{lines:?}"
+    );
     assert!(lines.iter().all(|line| split(line).0 == n), "{lines:?}");
 }
 
