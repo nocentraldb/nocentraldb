@@ -54,6 +54,28 @@ async fn first_posted(addr: std::net::SocketAddr) -> (Client, Client, Vec<u8>) {
     (phone, laptop, first)
 }
 
+/// The next two messages on a follower's connection past repeats of the
+/// first request: `pairing-closed` of the first with `"replaced"` and the
+/// `pairing-request` of the second, in either order, since the relay sends
+/// each to the followers on its own.
+async fn sees_replaced(follower: &mut Client, first: &[u8], second: &[u8]) {
+    let mut closed = false;
+    let mut posted = false;
+    while !(closed && posted) {
+        let next = recv_past(follower, first).await;
+        if kind(&next) == "pairing-closed" {
+            assert!(!closed, "closed twice: {next:?}");
+            assert_closed(&next, first, "replaced");
+            closed = true;
+        } else {
+            assert!(!posted, "posted twice: {next:?}");
+            assert_eq!(kind(&next), "pairing-request", "{next:?}");
+            assert_eq!(bytes(field(&next, 3)), second);
+            posted = true;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_request_replaces_the_first_for_every_follower() {
     let (addr, _dir) = serving().await;
@@ -63,12 +85,8 @@ async fn a_second_request_replaces_the_first_for_every_follower() {
     let (mut new, _) = Client::member(addr, NEW).await;
     let (second, _) = post(&mut new, &request(1, 6), 1).await;
     assert_ne!(second, first);
-    for follower in [&mut phone, &mut laptop] {
-        assert_closed(&recv_past(follower, &first).await, &first, "replaced");
-        let request = follower.recv().await;
-        assert_eq!(kind(&request), "pairing-request", "{request:?}");
-        assert_eq!(bytes(field(&request, 3)), second);
-    }
+    sees_replaced(&mut phone, &first, &second).await;
+    sees_replaced(&mut laptop, &first, &second).await;
     assert_eq!(
         new.ask(&about("pairing-status", 2, &first)).await,
         error(Some(2), "unknown_request")
@@ -91,10 +109,8 @@ async fn the_second_request_is_challenged_and_accepted() {
     let (mut phone, mut laptop, first) = first_posted(addr).await;
     let (mut new, _) = Client::member(addr, NEW).await;
     let (second, _) = post(&mut new, &request(1, 6), 1).await;
-    assert_closed(&recv_past(&mut phone, &first).await, &first, "replaced");
-    assert_eq!(bytes(field(&phone.recv().await, 3)), second);
-    assert_closed(&recv_past(&mut laptop, &first).await, &first, "replaced");
-    assert_eq!(bytes(field(&laptop.recv().await, 3)), second);
+    sees_replaced(&mut phone, &first, &second).await;
+    sees_replaced(&mut laptop, &first, &second).await;
 
     assert_ok(
         &ask_past(&mut phone, &challenge(2, &second, [3, 17]), &second).await,
