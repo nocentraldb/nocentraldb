@@ -102,7 +102,7 @@ fn store() -> Result<Arc<CredentialStore>, KeyringError> {
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
 fn store() -> Result<Arc<CredentialStore>, KeyringError> {
-    Ok(zbus_secret_service_keyring_store::Store::new()?)
+    Ok(super::secret_service::Store::new()?)
 }
 
 #[cfg(not(any(
