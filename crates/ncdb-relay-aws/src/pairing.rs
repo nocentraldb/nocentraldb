@@ -21,7 +21,9 @@
 //! Opening one is one `TransactWriteItems` of four puts: the member's item,
 //! on the condition that it holds none that has not lapsed; the mailbox,
 //! on the condition that its version is the one read when it counted fewer
-//! than eight; the pairing; and its id. Closing one updates the pairing on
+//! than eight; the pairing; and its id. A new request whose member holds
+//! an open request takes its place in the same transaction (`replace.rs`).
+//! Closing one updates the pairing on
 //! the condition that it is open, and in the same transaction takes it out
 //! of the mailbox and deletes the member's item; a challenged request
 //! closes only on the condition that its challenger closes it. A
@@ -49,6 +51,7 @@ use crate::item::{self, ATTEMPTS, Item, b, failed, get_b, get_bool, get_id, get_
 use crate::schema::attr;
 
 mod challenge;
+mod replace;
 mod sweep;
 
 pub use challenge::challenge_request;
@@ -272,30 +275,39 @@ fn condition_failed(codes: &[String], i: usize) -> bool {
 
 pub async fn open_pairing(aws: &Aws, new: NewPairing, now: u64) -> Result<Opened, StoreError> {
     for attempt in 1..=ATTEMPTS {
-        if let Some(held) = get(aws, &new.member.0, MEMBER).await?
-            && get_n(&held, TABLE, attr::UNTIL)? > now
-        {
-            return Ok(Opened::MemberBusy);
-        }
+        let held = match replace::held(aws, &new, now).await? {
+            replace::Held::None => None,
+            replace::Held::Busy => return Ok(Opened::MemberBusy),
+            replace::Held::Request(old) => Some(old),
+        };
         let read = mailbox(aws, &new.identity).await?;
         let mut open: HashMap<String, u64> = read
             .open
             .into_iter()
             .filter(|(_, until)| *until > now)
             .collect();
+        if let Some(old) = held.as_ref().filter(|old| old.identity == new.identity) {
+            open.remove(&item::hex(&old.id.0));
+        }
         if open.len() >= MAILBOX_PLACES {
             let oldest_until = open.values().copied().min().unwrap_or(now);
             return Ok(Opened::MailboxFull { oldest_until });
         }
         open.insert(item::hex(&new.id.0), new.until);
-        let items = vec![
-            hold_member(aws, &new, now)?,
+        let mut items = vec![
+            match &held {
+                None => hold_member(aws, &new, now)?,
+                Some(old) => replace::take_member(aws, &new, old)?,
+            },
             put_mailbox(aws, &new.identity, &open, read.version)?,
             put_pairing(aws, &new)?,
             put_id(aws, &new)?,
         ];
+        if let Some(old) = &held {
+            items.extend(replace::drop_old(aws, old, &new.identity, now)?);
+        }
         match send(aws, "open a pairing", items).await? {
-            Sent::Done => return Ok(Opened::Opened),
+            Sent::Done => return Ok(held.map_or(Opened::Opened, |old| replace::replaced(&old))),
             Sent::Cancelled(codes)
                 if condition_failed(&codes, 2) || condition_failed(&codes, 3) =>
             {
@@ -441,9 +453,8 @@ pub async fn open_requests(
     Ok(open)
 }
 
-/// The transaction items that take the open `pairing` out of its mailbox
-/// and free its member, after its own item.
-fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], StoreError> {
+/// The transaction item that takes the open `pairing` out of its mailbox.
+fn leave_mailbox(aws: &Aws, pairing: &Pairing) -> Result<TransactWriteItem, StoreError> {
     let mailbox = Update::builder()
         .table_name(&aws.names.pairing)
         .key(attr::IDENTITY, b(&pairing.identity))
@@ -455,6 +466,13 @@ fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], Store
         .expression_attribute_values(":one", n(1))
         .build()
         .map_err(built)?;
+    Ok(TransactWriteItem::builder().update(mailbox).build())
+}
+
+/// The transaction items that take the open `pairing` out of its mailbox
+/// and free its member, after its own item.
+fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], StoreError> {
+    let mailbox = leave_mailbox(aws, pairing)?;
     let member = Delete::builder()
         .table_name(&aws.names.pairing)
         .key(attr::IDENTITY, b(&pairing.member.0))
@@ -464,10 +482,7 @@ fn release(aws: &Aws, pairing: &Pairing) -> Result<[TransactWriteItem; 2], Store
         .expression_attribute_values(":id", b(&pairing.id.0))
         .build()
         .map_err(built)?;
-    Ok([
-        TransactWriteItem::builder().update(mailbox).build(),
-        TransactWriteItem::builder().delete(member).build(),
-    ])
+    Ok([mailbox, TransactWriteItem::builder().delete(member).build()])
 }
 
 /// Closes the open `pairing` with `close`, on the condition that it is
