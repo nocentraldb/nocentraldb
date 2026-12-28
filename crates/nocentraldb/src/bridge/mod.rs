@@ -154,6 +154,12 @@
 //! `account.fingerprintWordsMatch` `{"words": [{"position": n, "word":
 //! text}]}` answers whether each word matches at its position.
 //!
+//! The calls of NOC-1048, in `account.rs`: `account.spaces` `{}` answers
+//! the account's spaces, `{"spaces": [{"id": id, "held": bool}],
+//! "caughtUp": bool}`; `account.followSpaces` `{}` answers them too, and
+//! from then on an `accountSpaces` event whenever they change, until the
+//! database closes.
+//!
 //! Under the compiler cfg `ncdb_rich_text`, which every build sets
 //! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -184,7 +190,9 @@
 //! status}` whenever the sync status changed, and `{"event":
 //! "spaceStatus", "space": id, "status": status}` whenever the status of
 //! a space `space.status` asked for changed, and `{"event": "spaces",
-//! "spaces": list}` whenever the list `spaces.follow` asked for changed.
+//! "spaces": list}` whenever the list `spaces.follow` asked for changed,
+//! and `{"event": "accountSpaces", "spaces": spaces}` whenever the
+//! account's spaces `account.followSpaces` asked for changed.
 //!
 //! A value is text, an integer, a float, a boolean, an array,
 //! `{"$add": [..]}` / `{"$remove": [..]}` for a set or a link list,
@@ -374,6 +382,17 @@ impl Bridge {
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "account.sign" => account::sign(&db, args),
+            "account.spaces" => account::account_spaces_now(&db),
+            "account.followSpaces" => {
+                let (list, watch) = db.account().spaces().watch();
+                if let Some(events) = &self.events {
+                    *events
+                        .account_spaces
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = Some(watch);
+                }
+                Ok(account::account_spaces(&list))
+            }
             "account.fingerprint" => Ok(fingerprint::fingerprint(&db)),
             "account.fingerprintWordsMatch" => fingerprint::fingerprint_words_match(&db, args),
             name if pairing::CALLS.contains(&name) => match &self.events {
@@ -519,6 +538,7 @@ impl Bridge {
             sync: Arc::new(Mutex::new(sync)),
             spaces: Arc::new(Mutex::new(BTreeMap::new())),
             list: Arc::new(Mutex::new(None)),
+            account_spaces: Arc::new(Mutex::new(None)),
             durability: Arc::new(Mutex::new(durability_watch)),
             view: Arc::new(Mutex::new(view_watch)),
             asks,

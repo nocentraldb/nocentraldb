@@ -95,7 +95,8 @@ struct Session<'a, T: Transport> {
     /// The subscriptions, by the request id that opened them.
     subscriptions: BTreeMap<u64, SpaceId>,
     subscribed: BTreeSet<SpaceId>,
-    /// Spaces whose live entries left a gap, to pull again.
+    /// Spaces whose entries left a gap, to pull again in the next round,
+    /// which runs at once.
     gaps: BTreeSet<SpaceId>,
     /// Whether every space was pulled, pushed and subscribed once.
     progress: bool,
@@ -352,7 +353,13 @@ impl<'a, T: Transport> Session<'a, T> {
                     .flatten()
                     .min()
             })?;
-            if self.added {
+            // A space the relay added the member to during the round, and a
+            // gap an answer left during it, as the download links of a
+            // subscription's large entries do, are synced by the next round
+            // at once: on an idle connection the session would otherwise
+            // wait for its next ping (NOC-1021, NOC-1057). Each round takes
+            // every gap, so a space it no longer syncs keeps none.
+            if self.added || !self.gaps.is_empty() {
                 // A local write during the round is pushed by the next one,
                 // so a run of rounds cannot hold it back.
                 if wake.has_changed().unwrap_or(false) {
@@ -361,6 +368,7 @@ impl<'a, T: Transport> Session<'a, T> {
                 }
                 continue;
             }
+            let idle = self.idle();
             tokio::select! {
                 answer = self.recv() => self.live(answer?)?,
                 changed = wake.changed() => match changed {
@@ -369,13 +377,29 @@ impl<'a, T: Transport> Session<'a, T> {
                 },
                 () = until(deadline) => {}
                 () = pairing.notified() => {}
-                () = time::sleep(IDLE) => {
+                () = time::sleep(idle) => {
                     let req = self.req();
                     self.send(wire::ping(req)).await?;
                     self.ask(req).await?;
                 }
             }
         }
+    }
+
+    /// How long the session waits without a message before it sends
+    /// `ping`: [`IDLE`], or what a test set.
+    fn idle(&self) -> Duration {
+        #[cfg(test)]
+        {
+            if let Some(idle) = self
+                .db
+                .upgrade()
+                .and_then(|inner| lock(&inner).sync.as_ref().and_then(|sync| sync.idle))
+            {
+                return idle;
+            }
+        }
+        IDLE
     }
 
     /// Pull, push and subscribe one space (RFC 0007, "Island mode"), with

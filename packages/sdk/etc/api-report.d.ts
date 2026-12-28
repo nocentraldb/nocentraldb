@@ -346,6 +346,22 @@ export interface Db {
             current(): readonly import("./account.ts").IncomingPairing[];
             subscribe(listener: (requests: readonly import("./account.ts").IncomingPairing[]) => void): Stop;
         };
+        spaces(): {
+            current(): Promise<{
+                readonly spaces: readonly {
+                    readonly id: Id;
+                    readonly held: boolean;
+                }[];
+                readonly caughtUp: boolean;
+            }>;
+            subscribe(listener: (list: {
+                readonly spaces: readonly {
+                    readonly id: Id;
+                    readonly held: boolean;
+                }[];
+                readonly caughtUp: boolean;
+            }) => void): Stop;
+        };
         removeMember(member: string, options: {
             recover: string;
         }): Promise<{

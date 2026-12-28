@@ -26,7 +26,8 @@ pub(crate) fn move_named_twice(id: impl std::fmt::Display) -> String {
 }
 
 /// `valueDoesNotFitBecause` (invalidValue): A write to a plugin's field whose
-/// plugin refuses the value; the plugin's reason follows.
+/// plugin refuses the value, or a first document from Markdown that holds HTML
+/// the core does not write (NOC-1053); the reason follows.
 pub(crate) fn value_does_not_fit_because(field: impl std::fmt::Display, collection: impl std::fmt::Display, why: impl std::fmt::Display) -> String {
     format!("the value does not fit the field {field} of {collection}: {why}")
 }
