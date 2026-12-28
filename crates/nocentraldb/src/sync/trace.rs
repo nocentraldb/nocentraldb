@@ -1,0 +1,55 @@
+//! What a sync loop writes to stderr when the app's process runs with
+//! `NCDB_SYNC_TRACE=1` (NOC-1060): each loop has a number of its own in
+//! the process, and says when it starts, connects, is connected, pauses
+//! and stops, and where and why a session ended that the sync status
+//! shows no error for. Two loops on one database show as two numbers.
+//! A line holds the step, the relay's codes, close codes, request ids,
+//! sizes and the local error's text, never a frame, a key, an id of a
+//! space or a person, or other content. The test build keeps every line
+//! of a loop in its sync state, whatever the variable says.
+
+use std::fmt::Display;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, Weak};
+
+use crate::db::{Inner, lock};
+
+/// The loops started in this process so far.
+static LOOPS: AtomicU64 = AtomicU64::new(0);
+
+/// The number of a new loop: 1, 2, ... in the process.
+pub(super) fn next_loop() -> u64 {
+    LOOPS.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Whether the process runs with `NCDB_SYNC_TRACE=1`, read once.
+fn on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NCDB_SYNC_TRACE").as_deref() == Ok("1"))
+}
+
+/// Writes `line`, which names its loop, to stderr when tracing is on.
+pub(super) fn write(line: &str) {
+    if on() {
+        eprintln!("nocentraldb sync: {line}");
+    }
+}
+
+/// Writes what the loop of the database `inner`, which the caller holds,
+/// did.
+pub(super) fn held(inner: &mut Inner, what: impl Display) {
+    let Some(sync) = inner.sync.as_mut() else {
+        return;
+    };
+    let line = format!("loop {} {what}", sync.loop_id);
+    write(&line);
+    #[cfg(test)]
+    sync.trace.push(line);
+}
+
+/// Writes what the loop of the database `db` did, unless it is gone.
+pub(super) fn of(db: &Weak<Mutex<Inner>>, what: impl Display) {
+    if let Some(inner) = db.upgrade() {
+        held(&mut lock(&inner), what);
+    }
+}

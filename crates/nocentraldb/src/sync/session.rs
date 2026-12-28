@@ -207,6 +207,7 @@ impl<T: Transport> Session<'_, T> {
             let sync = inner.sync.as_mut().expect("a database that syncs");
             sync.connection = Connection::Connected;
             sync.error = None;
+            super::trace::held(inner, "connected");
             for state in inner.spaces.values_mut() {
                 state.person_keys_fetched = false;
             }
