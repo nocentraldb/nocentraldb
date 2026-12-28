@@ -53,3 +53,16 @@ pub(super) fn of(db: &Weak<Mutex<Inner>>, what: impl Display) {
         held(&mut lock(&inner), what);
     }
 }
+
+/// What kind of member the database authenticates as, for the
+/// `connected` line: never its id.
+pub(super) fn member_kind(inner: &Inner) -> &'static str {
+    use crate::keys::Account;
+    use ncdb_core::membership::MemberKind;
+    match (&inner.account, inner.kind) {
+        (Account::None, _) => "a device waiting to be paired",
+        (_, MemberKind::Device) => "a device",
+        (_, MemberKind::Agent) => "an agent",
+        (_, MemberKind::SubAgent) => "a sub-agent",
+    }
+}
