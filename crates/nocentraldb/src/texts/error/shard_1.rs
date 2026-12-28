@@ -26,7 +26,8 @@ pub(crate) fn move_named_twice(id: impl std::fmt::Display) -> String {
 }
 
 /// `valueDoesNotFitBecause` (invalidValue): A write to a plugin's field whose
-/// plugin refuses the value; the plugin's reason follows.
+/// plugin refuses the value, or a first document from Markdown that holds HTML
+/// the core does not write (NOC-1053); the reason follows.
 pub(crate) fn value_does_not_fit_because(field: impl std::fmt::Display, collection: impl std::fmt::Display, why: impl std::fmt::Display) -> String {
     format!("the value does not fit the field {field} of {collection}: {why}")
 }
@@ -223,12 +224,23 @@ pub(crate) fn recovery_word_wrong(position: impl std::fmt::Display) -> String {
 pub(crate) const INDEXED_DB_HALF_KEYS: &str =
     "IndexedDB holds only one of the database's two key records; new keys would open none of its spaces";
 
+/// `agentSpaceIsAccountSpace` (invalidValue): Pairing an agent with spaces when
+/// one of them is the account space; nothing is added (NOC-929).
+pub(crate) const AGENT_SPACE_IS_ACCOUNT_SPACE: &str =
+    "an agent joins no account space; name the app's spaces only";
+
 /// `moveOfAnotherSpace` (invalidValue): Space::move_objects (space.move) when
 /// an object to move was read from another space (RFC 0016, "The SDK call and
 /// its notice").
 pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std::fmt::Display) -> String {
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
+
+/// `pairingNotWaiting` (pairingExpired): Account::pair_through_relay
+/// (db.account.pairThroughRelay) when the scanned device waits for no answer
+/// from this account.
+pub(crate) const PAIRING_NOT_WAITING: &str =
+    "the scanned device is not waiting for an answer from this account; scan the code it shows now, or start pairing again on it";
 
 /// `pairingRequestsNeedAccountKey` (notAllowed): Account::pairing_requests
 /// (db.account.pairingRequests) on a database that holds no account key: one
@@ -277,6 +289,12 @@ pub(crate) fn space_clock(error: impl std::fmt::Display) -> String {
 pub(crate) const PAGE_SIZE: &str =
     "the page size is 0 or above 1000";
 
+/// `agentSpaceNotAdministered` (notAllowed): Pairing an agent with spaces when
+/// this device is no admin of one of them; nothing is added (NOC-929).
+pub(crate) fn agent_space_not_administered(space: impl std::fmt::Display) -> String {
+    format!("this device is not an admin of the space {space}, so it cannot add the agent there")
+}
+
 /// `keystoreKeysMissing` (storageFailed): Opening a database at a path when it
 /// exists but the platform keystore holds no keys for it.
 pub(crate) const KEYSTORE_KEYS_MISSING: &str =
@@ -288,6 +306,13 @@ pub(crate) const KEYSTORE_KEYS_MISSING: &str =
 pub(crate) fn not_apairing_answer(why: impl std::fmt::Display) -> String {
     format!("the text is not a pairing answer: {why}")
 }
+
+/// `pairingReplaced` (pairingExpired): The calls of IncomingPairing
+/// (request.challenge, request.accept, request.decline) when the relay closed
+/// the request as replaced: the same new device posted another request or a
+/// wait.
+pub(crate) const PAIRING_REPLACED: &str =
+    "the new device asked again, with a newer request or a wait for a scan, which took this one's place; answer the newer request or scan the new device";
 
 /// `signNeedsAccountKey` (notAllowed): Account::sign (db.account.sign) on a
 /// database that holds no account key: an agent's, a sub-agent's, or one

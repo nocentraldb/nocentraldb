@@ -57,12 +57,13 @@ export const prebuiltPeer = () => {
 };
 
 /**
- * Starts the Rust device on `lock`, syncing with `url`. Resolves to its
- * invitation and `ask(command)`, which resolves to the text after `ok` and
- * rejects on `err`.
+ * Starts the Rust device on `lock`, syncing with `url`, with the `extra`
+ * arguments, such as `["agent"]` for an agent waiting to be paired.
+ * Resolves to its invitation and `ask(command)`, which resolves to the
+ * text after `ok` and rejects on `err`.
  */
-export const startPeer = async (lock, url) => {
-  const child = spawn(PEER, [lock, url], {
+export const startPeer = async (lock, url, extra = []) => {
+  const child = spawn(PEER, [lock, url, ...extra], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout });

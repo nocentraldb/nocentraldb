@@ -129,6 +129,15 @@ impl<S: RelayStore> RelayStore for Interleave<S> {
         self.inner.person_keys(space).await
     }
 
+    async fn person_keys_after(
+        &self,
+        space: SpaceId,
+        after: Option<PersonKeyId>,
+        limit: u32,
+    ) -> Result<Vec<PersonKeyRecord>, StoreError> {
+        self.inner.person_keys_after(space, after, limit).await
+    }
+
     async fn person_keys_of(
         &self,
         space: SpaceId,

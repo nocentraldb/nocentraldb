@@ -182,6 +182,7 @@ async fn a_request_already_answered_is_accepted_no_more() {
     shown[0].decline().await.unwrap();
     let late = shown[0].challenge().await.unwrap_err();
     assert_eq!(late.code(), ErrorCode::PairingExpired);
+    assert_eq!(late.reason(), Some("answered"));
     let failed = request.completed().await.unwrap_err();
     assert_eq!(failed.code(), ErrorCode::PairingDeclined);
 }

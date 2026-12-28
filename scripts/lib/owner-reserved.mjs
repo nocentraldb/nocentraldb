@@ -65,7 +65,9 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/object.rs",
   "crates/nocentraldb/src/options.rs",
   "crates/nocentraldb/src/pairing.rs",
+  "crates/nocentraldb/src/pairing_agent.rs",
   "crates/nocentraldb/src/pairing_owed.rs",
+  "crates/nocentraldb/src/pairing_recovery.rs",
   "crates/nocentraldb/src/personal.rs",
   "crates/nocentraldb/src/space.rs",
   "crates/nocentraldb/src/split.rs",
@@ -83,6 +85,7 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/sync/session.rs",
   "crates/nocentraldb/src/sync/session/person_keys.rs",
   "crates/nocentraldb/src/sync/wire.rs",
+  "crates/nocentraldb/src/sync/wire/person_keys.rs",
 ];
 
 /** Whether `path` is on the list. */

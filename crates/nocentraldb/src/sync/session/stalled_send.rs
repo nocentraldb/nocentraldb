@@ -4,14 +4,12 @@
 //! more than [`ANSWER`] passes between the start of a send and the end of
 //! the session, whether the send or the answer holds it up.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::tests::support::{Who, open};
 use super::super::time::{self, Instant};
 use super::super::transport::{Closed, Transport};
-use super::upload::Retries;
 use super::{ANSWER, End, Session};
 
 const ME: Who = 1;
@@ -43,22 +41,7 @@ async fn request(ws: Stalled) -> (Result<(), End>, Duration) {
     // nowhere, and this session is the only one that sends.
     let db = open(ME, "ws://127.0.0.1:9").await;
     let weak = Arc::downgrade(&**db.inner);
-    let mut session = Session {
-        ws,
-        db: &weak,
-        epoch: [0; 16],
-        next_req: 0,
-        subscriptions: BTreeMap::new(),
-        subscribed: BTreeSet::new(),
-        gaps: BTreeSet::new(),
-        progress: false,
-        refetch: BTreeMap::new(),
-        uploads: Retries::default(),
-        files: super::files::FileUploads::default(),
-        due: Instant::now(),
-        mailbox: super::mailbox::Mailbox::default(),
-        not_admitted: Default::default(),
-    };
+    let mut session = Session::new(ws, &weak);
     let start = Instant::now();
     let req = session.req();
     let ended = async {

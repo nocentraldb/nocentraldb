@@ -51,8 +51,16 @@ const MESSAGES = [
     "relay → member",
     "2 req, 3 space, 4 envelopes, 5 chain, 6 controls, 7 next",
   ],
-  ["person-keys", "member → relay", "2 req, 3 space"],
-  ["person-keys", "relay → member", "2 req, 3 space, 4 records"],
+  [
+    "person-keys",
+    "member → relay",
+    "2 req, 3 space, 4 after (absent for the first page)",
+  ],
+  [
+    "person-keys",
+    "relay → member",
+    "2 req, 3 space, 4 records, 5 next (absent on the last page)",
+  ],
   ["put-person-keys", "member → relay", "2 req, 3 space, 4 records"],
   ["ok", "relay → member", "2 req"],
   ["upload", "member → relay", "2 req, 3 space, 4 size"],

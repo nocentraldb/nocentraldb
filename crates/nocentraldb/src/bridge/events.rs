@@ -10,6 +10,7 @@ use std::time::Duration;
 use ncdb_core::cbor::{self, Key, Value};
 
 use super::{entries, lower_camel, role_name};
+use crate::account::AccountSpaceList;
 use crate::durability::Durability;
 use crate::id::{ChangeId, SpaceId};
 use crate::list::{SpaceInfo, SpaceModel};
@@ -31,6 +32,9 @@ pub struct Events {
     pub(super) spaces: Arc<Mutex<BTreeMap<SpaceId, Watch<SpaceStatus>>>>,
     /// The space list, once `spaces.follow` asked for it (NOC-315).
     pub(super) list: Arc<Mutex<Option<Watch<Vec<SpaceInfo>>>>>,
+    /// The account's spaces, once `account.followSpaces` asked for them
+    /// (NOC-1048).
+    pub(super) account_spaces: Arc<Mutex<Option<Watch<AccountSpaceList>>>>,
     /// The durability of the copy (NOC-315).
     pub(super) durability: Arc<Mutex<Watch<Durability>>>,
     /// The view's report (NOC-315).
@@ -98,6 +102,12 @@ impl Events {
             messages.push(cbor::encode(&entries([
                 ("event", Value::Text("spaces".into())),
                 ("spaces", space_list(&list)),
+            ])));
+        }
+        if let Some(list) = guard(&self.account_spaces).as_mut().and_then(Watch::take) {
+            messages.push(cbor::encode(&entries([
+                ("event", Value::Text("accountSpaces".into())),
+                ("spaces", super::account::account_spaces(&list)),
             ])));
         }
         if let Some(durability) = guard(&self.durability).take() {
@@ -203,6 +213,9 @@ impl Events {
         self.sync().changed(cx.waker())
             || self
                 .list()
+                .as_ref()
+                .is_some_and(|watch| watch.changed(cx.waker()))
+            || guard(&self.account_spaces)
                 .as_ref()
                 .is_some_and(|watch| watch.changed(cx.waker()))
             || guard(&self.durability).changed(cx.waker())

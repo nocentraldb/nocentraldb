@@ -1,4 +1,5 @@
 // file: account.d.ts
+type Id = string;
 export interface RecoveryCode {
     words(): readonly string[];
     challenge(): readonly [number, number];
@@ -32,7 +33,12 @@ export interface IncomingPairing {
     readonly postedAt: Date;
     readonly until: Date;
     challenge(): Promise<readonly [number, number]>;
-    accept(answers: readonly [string, string]): Promise<{
+    accept(answers: readonly [string, string], options?: {
+        readonly spaces?: readonly {
+            readonly space: Id;
+            readonly role?: "reader" | "writer" | "admin";
+        }[];
+    }): Promise<{
         readonly added: readonly {
             readonly space: string;
             readonly notice: import("./members.ts").Notice;
@@ -41,6 +47,7 @@ export interface IncomingPairing {
     }>;
     decline(): Promise<void>;
 }
+export {};
 // file: anchored.d.ts
 import type { FirstDocument } from "./markdown.ts";
 export type RichTextVersion = string & {
@@ -292,6 +299,10 @@ export interface Db {
         pair(request: {
             kind: "device" | "agent";
             invitation: Invitation;
+            spaces?: readonly {
+                readonly space: Id;
+                readonly role?: "reader" | "writer" | "admin";
+            }[];
         }): Promise<{
             readonly answer: import("./account.ts").PairingAnswer;
             readonly added: readonly {
@@ -320,6 +331,10 @@ export interface Db {
         pairThroughRelay(pair: {
             kind: "device" | "agent";
             invitation: import("./members.ts").Invitation;
+            spaces?: readonly {
+                readonly space: Id;
+                readonly role?: "reader" | "writer" | "admin";
+            }[];
         }): Promise<{
             readonly added: readonly {
                 readonly space: string;
@@ -330,6 +345,22 @@ export interface Db {
         pairingRequests(): {
             current(): readonly import("./account.ts").IncomingPairing[];
             subscribe(listener: (requests: readonly import("./account.ts").IncomingPairing[]) => void): Stop;
+        };
+        spaces(): {
+            current(): Promise<{
+                readonly spaces: readonly {
+                    readonly id: Id;
+                    readonly held: boolean;
+                }[];
+                readonly caughtUp: boolean;
+            }>;
+            subscribe(listener: (list: {
+                readonly spaces: readonly {
+                    readonly id: Id;
+                    readonly held: boolean;
+                }[];
+                readonly caughtUp: boolean;
+            }) => void): Stop;
         };
         removeMember(member: string, options: {
             recover: string;
@@ -460,7 +491,14 @@ export declare class NcError extends Error {
     readonly code: string;
     readonly ids: readonly string[];
     readonly fingerprint?: string;
-    constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string);
+    readonly position?: 1 | 2;
+    readonly triesLeft?: number;
+    readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
+    constructor(code: string, message: string, ids?: readonly string[], fingerprint?: string, fields?: {
+        readonly position?: 1 | 2;
+        readonly triesLeft?: number;
+        readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
+    });
 }
 // file: index.d.ts
 export declare function name(): string;

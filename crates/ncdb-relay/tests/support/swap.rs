@@ -132,6 +132,15 @@ impl<S: RelayStore> RelayStore for Swap<S> {
         self.current().person_keys(space).await
     }
 
+    async fn person_keys_after(
+        &self,
+        space: SpaceId,
+        after: Option<PersonKeyId>,
+        limit: u32,
+    ) -> Result<Vec<PersonKeyRecord>, StoreError> {
+        self.current().person_keys_after(space, after, limit).await
+    }
+
     async fn person_keys_of(
         &self,
         space: SpaceId,

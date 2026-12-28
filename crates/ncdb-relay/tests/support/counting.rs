@@ -164,6 +164,9 @@ impl<S: RelayStore> RelayStore for Counting<S> {
         Ok(records)
     }
 
+    // `person_keys_after` is the trait's default, read through
+    // `person_keys`, so a test sees a backend written before pages.
+
     async fn person_keys_of(
         &self,
         space: SpaceId,

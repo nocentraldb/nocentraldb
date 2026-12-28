@@ -29,8 +29,10 @@
 //   origin (NOC-245 A).
 // - A rule that runs the orphan sweep every hour in bounded runs.
 // - On `addAlarms`: alarms on the function's errors and throttles, one when
-//   a sweep run starts and never ends (NOC-290), and one when no pass
-//   completed in two days (NOC-293).
+//   a sweep run starts and never ends (NOC-290), one when no pass completed
+//   in two days (NOC-293), two on each table, its throttled reads and writes
+//   and its system errors, and one on the API stage's server errors
+//   (NOC-1007).
 
 import { Duration, RemovalPolicy } from "aws-cdk-lib";
 import {
@@ -42,7 +44,9 @@ import { WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integra
 import {
   Alarm,
   ComparisonOperator,
+  type IMetric,
   MathExpression,
+  type Metric,
   TreatMissingData,
 } from "aws-cdk-lib/aws-cloudwatch";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
@@ -92,6 +96,32 @@ const binary = (name: string): Attribute => ({
   type: AttributeType.BINARY,
 });
 
+/// The DynamoDB operations the relay's AWS backend calls
+/// (crates/ncdb-relay-aws, crates/ncdb-relay-lambda). DynamoDB counts
+/// system errors per operation; a table's alarm on them sums these eight,
+/// within the 10 metrics CloudWatch allows an alarm.
+const OPERATIONS = [
+  "GetItem",
+  "PutItem",
+  "UpdateItem",
+  "DeleteItem",
+  "Query",
+  "Scan",
+  "BatchWriteItem",
+  "TransactWriteItems",
+];
+
+/// The sum of `metrics`, with a missing one counted as 0, so a data point of
+/// one metric is not lost for want of the others'.
+const sumOf = (metrics: Record<string, Metric>, period: Duration) =>
+  new MathExpression({
+    expression: Object.keys(metrics)
+      .map((id) => `FILL(${id}, 0)`)
+      .join(" + "),
+    usingMetrics: metrics,
+    period,
+  });
+
 export class Relay extends Construct {
   /// The WebSocket API, for the app's own authorizer and settings.
   readonly api: WebSocketApi;
@@ -105,6 +135,8 @@ export class Relay extends Construct {
   readonly logGroup: LogGroup;
   /// The relay's URL, `wss://…/<stage>`, which an app opens its database with.
   readonly url: string;
+  /// The tables, by their names without the stage's prefix, for the alarms.
+  private readonly tables: Map<string, TableV2> = new Map();
 
   constructor(scope: Construct, id: string, props: RelayProps) {
     super(scope, id);
@@ -187,6 +219,10 @@ export class Relay extends Construct {
       nonKeyAttributes: ["expires_at"],
     });
     tables.push(connections);
+    for (const t of tables) {
+      const name = t.node.id.replace(/^Table-/, "");
+      this.tables.set(name, t);
+    }
 
     const bucket = new Bucket(this, "Frames", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -279,16 +315,13 @@ export class Relay extends Construct {
     });
   }
 
-  /// Adds the relay's four alarms, and returns the topic they notify;
-  /// subscribe to it to hear from them.
+  /// Adds the relay's alarms, and returns the topic they notify; subscribe to
+  /// it to hear from them.
   addAlarms(): Topic {
     const relay = this.handler;
     const logs = this.logGroup;
     const owner = new Topic(this, "Alarms");
-    const alarm = (
-      id: string,
-      metric: ReturnType<LambdaFunction["metricErrors"]> | MathExpression,
-    ) =>
+    const alarm = (id: string, metric: IMetric) =>
       new Alarm(this, id, {
         metric,
         threshold: 1,
@@ -299,6 +332,61 @@ export class Relay extends Construct {
       }).addAlarmAction(new SnsAction(owner));
     alarm("Errors", relay.metricErrors({ period: Duration.minutes(5) }));
     alarm("Throttles", relay.metricThrottles({ period: Duration.minutes(5) }));
+
+    // Each table's throttles and system errors (NOC-1007), with the
+    // function's threshold and period: one in five minutes raises the alarm.
+    // Throttles are the table's throttled reads and writes, which DynamoDB
+    // counts per table; system errors it counts only per operation (NOC-1008).
+    const fiveMinutes = Duration.minutes(5);
+    const sum = { statistic: "Sum", period: fiveMinutes };
+    for (const [name, t] of this.tables) {
+      const tableName = { TableName: t.tableName };
+      alarm(
+        `TableThrottles-${name}`,
+        sumOf(
+          {
+            reads: t.metric("ReadThrottleEvents", {
+              ...sum,
+              dimensionsMap: tableName,
+            }),
+            writes: t.metric("WriteThrottleEvents", {
+              ...sum,
+              dimensionsMap: tableName,
+            }),
+          },
+          fiveMinutes,
+        ),
+      );
+      const perOperation: Record<string, Metric> = {};
+      for (const operation of OPERATIONS) {
+        perOperation[operation.toLowerCase()] = t.metric("SystemErrors", {
+          ...sum,
+          dimensionsMap: { ...tableName, Operation: operation },
+        });
+      }
+      alarm(`TableSystemErrors-${name}`, sumOf(perOperation, fiveMinutes));
+    }
+
+    // The API stage's server errors (NOC-1007). A WebSocket API counts no
+    // 5XXError; ExecutionError counts the calls of the function that failed,
+    // IntegrationError the function's answers other than 2xx, which the relay
+    // gives only when the function itself failed.
+    alarm(
+      "ApiServerErrors",
+      sumOf(
+        {
+          execution: this.stage.metric("ExecutionError", {
+            statistic: "Sum",
+            period: fiveMinutes,
+          }),
+          integration: this.stage.metric("IntegrationError", {
+            statistic: "Sum",
+            period: fiveMinutes,
+          }),
+        },
+        fiveMinutes,
+      ),
+    );
 
     // A sweep logs its start before it runs and its end after; a run that
     // Lambda's timeout cut off, or that crashed, has a start without an

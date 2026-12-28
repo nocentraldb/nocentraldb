@@ -4,7 +4,8 @@
 //! answers `{"later": n}` at once and runs on its own
 //! (`crate::mailbox::spawn`); its result follows as the event `{"event":
 //! "later", "later": n, "ok": value}` or `{"event": "later", "later": n,
-//! "error": {"code": text, "message": text}}`.
+//! "error": {"code": text, "message": text}}`, the error with the fields
+//! it sets, as an answer gives them.
 //!
 //! - `account.requestPairing` `{"identity": text}`, later `{"request": n,
 //!   "until": ms}`, where `request` is the handle of the next three calls.
@@ -19,8 +20,9 @@
 //!   `account.completePairing` answers, for a request or a wait.
 //! - `account.withdrawPairing` `{"request": n}`, later `null`.
 //! - `account.pairThroughRelay` `{"kind": "device" | "agent", "invitation":
-//!   text}`, on a device of the account, later `{"added": [{"space": id,
-//!   "notice": notice}], "askAdmins": [id]}`, as `account.acceptPairing`.
+//!   text, "spaces"?: spaces}`, on a device of the account, later
+//!   `{"added": [{"space": id, "notice": notice}], "askAdmins": [id]}`, as
+//!   `account.acceptPairing`; `spaces` as `account.pair` takes them.
 //! - `account.followPairingRequests` `{}` answers the open requests, `[{"request":
 //!   id, "kind": "device" | "agent", "member": id, "postedAt": ms,
 //!   "until": ms}]`, with the
@@ -32,9 +34,11 @@
 //!   database closes.
 //! - `account.challengePairing` `{"request": id}`, later `{"positions": [n;
 //!   2]}`, the positions the core drew and sent.
-//! - `account.acceptPairing` `{"request": id, "answers": [text; 2]}`, the
-//!   words in the order the new device shows them, later `{"added":
-//!   [{"space": id, "notice": notice}], "askAdmins": [id]}`;
+//! - `account.acceptPairing` `{"request": id, "answers": [text; 2],
+//!   "spaces"?: spaces}`, the words in the order the new device shows them
+//!   and, for an agent, the spaces it joins as `account.pair` takes them,
+//!   later `{"added": [{"space": id, "notice": notice}], "askAdmins":
+//!   [id]}`;
 //!   `account.declinePairing` `{"request": id}`, later `null`.
 
 use std::collections::BTreeMap;
@@ -178,13 +182,7 @@ impl Pairing {
                 ];
                 match result {
                     Ok(value) => pairs.push(("ok", value)),
-                    Err(Failed(code, message, _)) => pairs.push((
-                        "error",
-                        entries([
-                            ("code", Value::Text(code)),
-                            ("message", Value::Text(message)),
-                        ]),
-                    )),
+                    Err(failed) => pairs.push(("error", super::error_of(&failed))),
                 }
                 cbor::encode(&entries(pairs))
             })
@@ -315,8 +313,12 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.pairThroughRelay" => {
             let kind = super::account::kind(args)?;
             let invitation = crate::members::Invitation::from_str(text(args, "invitation")?)?;
+            let spaces = super::account::spaces(args)?;
             Ok(pairing.start(move |_| async move {
-                let paired = db.account().pair_through_relay(kind, &invitation).await?;
+                let paired = db
+                    .account()
+                    .through_relay(kind, &invitation, &spaces)
+                    .await?;
                 Ok(entries([
                     ("added", spaces_with_notices(paired.added)),
                     ("askAdmins", space_ids(&paired.ask_admins)),
@@ -337,7 +339,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.challengePairing" => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let drawn = request.challenge().await?;
                 Ok(entries([("positions", positions(drawn))]))
             }))
@@ -378,10 +381,12 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.acceptPairing" => {
             let id = request_id(args)?;
             let answers = answers(args)?;
+            let spaces = super::account::spaces(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 let paired = request
-                    .accept([answers[0].as_str(), answers[1].as_str()])
+                    .accept_with([answers[0].as_str(), answers[1].as_str()], &spaces)
                     .await?;
                 Ok(entries([
                     ("added", spaces_with_notices(paired.added)),
@@ -392,7 +397,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         _ => {
             let id = request_id(args)?;
             Ok(pairing.start(move |_| async move {
-                let request = IncomingPairing::find(&db.inner, id).ok_or_else(expired)?;
+                let request =
+                    IncomingPairing::find(&db.inner, id).ok_or_else(|| expired(&db, id))?;
                 request.decline().await?;
                 Ok(Value::Null)
             }))
@@ -400,11 +406,8 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
     }
 }
 
-/// A request that is no longer open.
-fn expired() -> Failed {
-    crate::error::Error::new(
-        crate::error::ErrorCode::PairingExpired,
-        crate::texts::error::PAIRING_EXPIRED,
-    )
-    .into()
+/// The request `id` that is no longer open, with the reason the device
+/// keeps for it.
+fn expired(db: &Db, id: [u8; 16]) -> Failed {
+    crate::mailbox::ended(&mut crate::db::lock(&db.inner), id).into()
 }

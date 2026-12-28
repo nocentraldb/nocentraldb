@@ -4,7 +4,8 @@
 //!
 //! An end falls on text when it sits between two characters of text, or
 //! where a block, an HTML tag or a whole inline construct, such as
-//! `**Friday**`, starts or ends; never between a backslash and the
+//! `**Friday**`, starts or ends, a table, its rows and its cells at their
+//! pipes included; never between a backslash and the
 //! character it escapes, inside a delimiter such as `**`, or inside a
 //! link's destination. And the
 //! inline constructs open at the quote's start are the ones open at its
@@ -16,7 +17,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser, Tag};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
 use super::parse::options;
 
@@ -155,6 +156,14 @@ fn layout(markdown: &str) -> (BTreeSet<usize>, Vec<Range<usize>>) {
                     bounds.insert(range.end);
                     inline.push(range);
                 }
+            }
+            // A table's rows and cells end at their closing pipe, past
+            // their last text, and the head's line before its line break.
+            Event::End(
+                TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow | TagEnd::TableCell,
+            ) => {
+                let line = markdown[range.clone()].trim_end_matches(['\n', '\r']);
+                bounds.insert(range.start + line.len());
             }
             Event::HardBreak | Event::SoftBreak | Event::Rule => {
                 bounds.insert(range.start);

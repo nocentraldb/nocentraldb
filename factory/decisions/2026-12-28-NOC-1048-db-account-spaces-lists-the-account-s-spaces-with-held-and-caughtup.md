@@ -1,0 +1,9 @@
+# 2026-12-28 · NOC-1048 · db.account.spaces() lists the account's spaces with held and caughtUp
+
+- Decided by: Carsten, 2026-12-28, on NOC-1048: "Ich stimme der Empfehlung zu"
+- Why: a new device of the account cannot tell when it holds every space the account belongs to, so an app waits on a quiet sync instead. The recommendation the owner agreed to, and the names that carry it out:
+  - Rust `db.account().spaces()`, TypeScript `db.account.spaces()`: the account's app spaces as the account space records them, its membership records of the account's devices, each with `held`, true when this device holds the space; and `caughtUp` (Rust `caught_up`), whether the account space itself has caught up with the relay. RFC 0010 says that an app lists the account's spaces this way.
+  - Both follow `pairingRequests()`: a handle with `current()` and `subscribe()`. Rust: `Account::spaces() -> AccountSpaces`, `current() -> Result<AccountSpaceList, Error>`, `subscribe()` a stream of `AccountSpaceList { spaces: Vec<AccountSpace>, caught_up: bool }`, with `AccountSpace { id: SpaceId, held: bool }`, both `#[non_exhaustive]`. TypeScript: `current()` resolves to `{ spaces: [{ id, held }], caughtUp }`, and `subscribe(listener)` calls the listener with each new list. pm took these names on 2026-12-28; the owner confirms them on the merge card.
+  - The list holds each app space of a membership record of a device the account has not removed, in the order of their ids. `held` is true when this device is a member and holds the space open under the app's model. `caughtUp` is the account space's `initialSyncComplete` with nothing `behind`, and false without a relay or while the copy holds no account space.
+- Instead of: a plain read without `subscribe`, which leaves the app to read again on every sync and space-list change; leaving the app to guess from a quiet sync.
+- Topics: rfc-0010, accounts, sdk

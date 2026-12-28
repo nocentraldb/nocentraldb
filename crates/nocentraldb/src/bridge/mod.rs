@@ -16,7 +16,11 @@
 //! A request is a map `{"id": u64, "call": text, "args": map}`. Its
 //! answer is `{"id": u64, "ok": value}`, or `{"id": u64, "error": {"code":
 //! text, "message": text}}` with RFC 0009's error code (`notFound`,
-//! `invalidValue`, ...). Calls are answered one at a time, in order.
+//! `invalidValue`, ...) and the fields the error sets beside them:
+//! `"fingerprint": text` for `unknownAccount`, and `"position": 1 | 2` and
+//! `"triesLeft": u64` for a wrong typed pairing word, and `"reason":
+//! "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced"` for
+//! `pairingExpired`. Calls are answered one at a time, in order.
 //!
 //! The calls of slice 1:
 //!
@@ -150,6 +154,12 @@
 //! `account.fingerprintWordsMatch` `{"words": [{"position": n, "word":
 //! text}]}` answers whether each word matches at its position.
 //!
+//! The calls of NOC-1048, in `account.rs`: `account.spaces` `{}` answers
+//! the account's spaces, `{"spaces": [{"id": id, "held": bool}],
+//! "caughtUp": bool}`; `account.followSpaces` `{}` answers them too, and
+//! from then on an `accountSpaces` event whenever they change, until the
+//! database closes.
+//!
 //! Under the compiler cfg `ncdb_rich_text`, which every build sets
 //! (NOC-640), the calls of the rich-text editor binding (RFC 0013, "An editor: the binding"; NOC-461),
 //! in `rich_text.rs`: `richText.open` `{"space": id, "collection": text,
@@ -180,7 +190,9 @@
 //! status}` whenever the sync status changed, and `{"event":
 //! "spaceStatus", "space": id, "status": status}` whenever the status of
 //! a space `space.status` asked for changed, and `{"event": "spaces",
-//! "spaces": list}` whenever the list `spaces.follow` asked for changed.
+//! "spaces": list}` whenever the list `spaces.follow` asked for changed,
+//! and `{"event": "accountSpaces", "spaces": spaces}` whenever the
+//! account's spaces `account.followSpaces` asked for changed.
 //!
 //! A value is text, an integer, a float, a boolean, an array,
 //! `{"$add": [..]}` / `{"$remove": [..]}` for a set or a link list,
@@ -195,6 +207,7 @@ mod delete;
 mod erase;
 mod erasures;
 mod events;
+mod failed;
 mod find;
 mod fingerprint;
 mod members;
@@ -216,6 +229,7 @@ mod write;
 
 pub use events::Events;
 use events::{space_list, space_status, sync_status};
+use failed::{Failed, error_of, invalid, lower_camel};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{Databases, VERSION};
 use values::read;
@@ -229,7 +243,6 @@ pub use ncdb_core::cbor;
 use ncdb_core::cbor::{Key, Value};
 
 use crate::db::{Db, OpenOptions};
-use crate::error::{Error, ErrorCode};
 use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::Role;
 use crate::query::Cursor;
@@ -254,37 +267,6 @@ pub struct Bridge {
     /// The rich-text bindings open in the worker (NOC-461).
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
-}
-
-/// Why a call failed: RFC 0009's code, a message and, for
-/// `unknownAccount`, the account's fingerprint as twelve blocks (RFC 0009,
-/// "Errors"; Carsten, 2026-11-12, NOC-274).
-pub(super) struct Failed(String, String, Option<String>);
-
-impl From<Error> for Failed {
-    fn from(error: Error) -> Failed {
-        let fingerprint = error.fingerprint().map(ToString::to_string);
-        Failed(code_name(error.code()), error.to_string(), fingerprint)
-    }
-}
-
-fn invalid(message: impl Into<String>) -> Failed {
-    Failed("invalidValue".into(), message.into(), None)
-}
-
-/// RFC 0009's name of an error code: the variant's name in lower camel
-/// case, as `NotFound` is `notFound`.
-fn code_name(code: ErrorCode) -> String {
-    lower_camel(&format!("{code:?}"))
-}
-
-/// A Rust variant's name in lower camel case, as `NotFound` is `notFound`.
-fn lower_camel(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_lowercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 impl Default for Bridge {
@@ -371,11 +353,7 @@ impl Bridge {
             return delete::delete(self, args).await;
         }
         let Some(db) = self.db.clone() else {
-            return Err(Failed(
-                "closed".into(),
-                "the database is not open".into(),
-                None,
-            ));
+            return Err(Failed::new("closed", "the database is not open"));
         };
         match call {
             "close" => {
@@ -404,6 +382,17 @@ impl Bridge {
             "account.completePairing" => account::complete_pairing(&db, args).await,
             "account.removeMember" => account::remove_member(&db, args).await,
             "account.sign" => account::sign(&db, args),
+            "account.spaces" => account::account_spaces_now(&db),
+            "account.followSpaces" => {
+                let (list, watch) = db.account().spaces().watch();
+                if let Some(events) = &self.events {
+                    *events
+                        .account_spaces
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = Some(watch);
+                }
+                Ok(account::account_spaces(&list))
+            }
             "account.fingerprint" => Ok(fingerprint::fingerprint(&db)),
             "account.fingerprintWordsMatch" => fingerprint::fingerprint_words_match(&db, args),
             name if pairing::CALLS.contains(&name) => match &self.events {
@@ -549,6 +538,7 @@ impl Bridge {
             sync: Arc::new(Mutex::new(sync)),
             spaces: Arc::new(Mutex::new(BTreeMap::new())),
             list: Arc::new(Mutex::new(None)),
+            account_spaces: Arc::new(Mutex::new(None)),
             durability: Arc::new(Mutex::new(durability_watch)),
             view: Arc::new(Mutex::new(view_watch)),
             asks,
@@ -664,18 +654,10 @@ fn entries<'a>(pairs: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
 
 /// An error answer to the request `id`.
 fn failure(id: u64, code: &str, message: &str) -> Value {
-    failure_of(id, &Failed(code.into(), message.into(), None))
+    failure_of(id, &Failed::new(code, message))
 }
 
 /// The answer to request `id` that failed with `failed`.
 pub(super) fn failure_of(id: u64, failed: &Failed) -> Value {
-    let Failed(code, message, fingerprint) = failed;
-    let mut error = vec![
-        ("code", Value::Text(code.clone())),
-        ("message", Value::Text(message.clone())),
-    ];
-    if let Some(fingerprint) = fingerprint {
-        error.push(("fingerprint", Value::Text(fingerprint.clone())));
-    }
-    entries([("id", Value::Unsigned(id)), ("error", entries(error))])
+    entries([("id", Value::Unsigned(id)), ("error", error_of(failed))])
 }

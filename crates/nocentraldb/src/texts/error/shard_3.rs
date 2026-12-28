@@ -85,15 +85,6 @@ pub(crate) fn recovery_code_unreadable(why: impl std::fmt::Display) -> String {
 pub(crate) const CARRY_OVER_TO_SEVERAL_SPACES: &str =
     "these later edits belong to objects that moved to different spaces; carry them over one space at a time";
 
-/// `pairingExpired` (pairingExpired): PairingRequest::completed and
-/// PairingWait::completed (request.completed, wait.completed) when the request
-/// or wait lapsed after 10 minutes or was withdrawn; IncomingPairing::accept or
-/// decline (request.accept, request.decline) when the request is no longer open
-/// at the relay; and Account::pair_through_relay (db.account.pairThroughRelay)
-/// when the new device no longer waits for an answer from this account.
-pub(crate) const PAIRING_EXPIRED: &str =
-    "the pairing request or wait lapsed, or was answered, declined or withdrawn";
-
 /// `keystoreEntryUnreadable` (storageFailed): Opening a database at a path when
 /// its platform keystore entry cannot be read.
 pub(crate) const KEYSTORE_ENTRY_UNREADABLE: &str =
@@ -156,12 +147,26 @@ pub(crate) const PAIRING_ANSWER_REFUSED: &str =
 pub(crate) const SUB_AGENT_NOT_PAIRED: &str =
     "a sub-agent is not paired into an account: its parent agent adds it to the spaces it works in";
 
+/// `devicePairedWithSpaces` (invalidValue): A pairing of a device that names
+/// spaces: db.account.pair, pairThroughRelay or accept with spaces,
+/// IncomingPairing::accept_agent of a device's request (NOC-929).
+pub(crate) const DEVICE_PAIRED_WITH_SPACES: &str =
+    "a device joins the spaces its account administers; only an agent's pairing names spaces";
+
 /// `ioFailed` (storageFull | storageFailed): Opening, when the file system
 /// fails on the database's directory, file or key file: what failed, then the
 /// system's error, never the path.
 pub(crate) fn io_failed(what: impl std::fmt::Display, error: impl std::fmt::Display) -> String {
     format!("{what}: {error}")
 }
+
+/// `pairingAnswered` (pairingExpired): PairingRequest::challenged
+/// (request.challenged) when the request was answered before the new device
+/// learned the positions, and the calls of IncomingPairing (request.challenge,
+/// request.accept, request.decline) when a device of the account answered,
+/// declined or challenged the request.
+pub(crate) const PAIRING_ANSWERED: &str =
+    "another device of this account already took or declined this pairing request; nothing to do on this device";
 
 /// `storedFileNeedsRelay` (unavailable): space.files().keep or
 /// space.files().save of a file this device does not hold, on a database opened
@@ -205,3 +210,10 @@ pub(crate) fn no_such_field_of_object(name: impl std::fmt::Display) -> String {
 /// nothing reaches the relay.
 pub(crate) const IDENTITY_NOT_HEX: &str =
     "an account's identity is 64 hexadecimal digits";
+
+/// `agentSpaceNotHeld` (invalidValue): Pairing an agent with spaces when this
+/// database holds no space of the app's model with that id; nothing is added
+/// (NOC-929).
+pub(crate) fn agent_space_not_held(space: impl std::fmt::Display) -> String {
+    format!("the copy holds no space {space} to add the agent to")
+}

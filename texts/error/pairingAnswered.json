@@ -1,0 +1,7 @@
+{
+  "id": "error.pairingAnswered",
+  "kind": "error",
+  "code": "pairingExpired",
+  "text": "another device of this account already took or declined this pairing request; nothing to do on this device",
+  "when": "PairingRequest::challenged (request.challenged) when the request was answered before the new device learned the positions, and the calls of IncomingPairing (request.challenge, request.accept, request.decline) when a device of the account answered, declined or challenged the request."
+}
