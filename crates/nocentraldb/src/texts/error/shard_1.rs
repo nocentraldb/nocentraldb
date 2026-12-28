@@ -306,6 +306,12 @@ pub(crate) fn not_apairing_answer(why: impl std::fmt::Display) -> String {
     format!("the text is not a pairing answer: {why}")
 }
 
+/// `pairingReplaced` (pairingExpired): The calls of IncomingPairing
+/// (request.challenge, request.accept, request.decline) when the relay closed
+/// the request as replaced: the same new device posted another request.
+pub(crate) const PAIRING_REPLACED: &str =
+    "the new device sent a newer pairing request, which took this one's place; answer the newer request";
+
 /// `signNeedsAccountKey` (notAllowed): Account::sign (db.account.sign) on a
 /// database that holds no account key: an agent's, a sub-agent's, or one
 /// waiting to be paired.
