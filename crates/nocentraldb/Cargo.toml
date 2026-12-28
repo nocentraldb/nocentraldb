@@ -112,7 +112,12 @@ core-foundation = { version = "=0.10.1", default-features = false }
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
-zbus-secret-service-keyring-store = { version = "=1.0.1", default-features = false, features = ["crypto-rust"] }
+# The Secret Service on Linux (NOC-408): the store of
+# zbus-secret-service-keyring-store's upstream pull request #39, carried in
+# src/keys/secret_service/, on secret-service 6 and zbus 6 with the pure-Rust
+# crypto, so no system library is needed to build.
+secret-service = { version = "=6.0.0", features = ["crypto-rust"] }
+zbus = { version = "=6.9.0", default-features = false }
 
 # The sync tests run the relay server on SQLite locally and talk to it as a
 # simulated member would. Natively only: they need sockets and threads.
