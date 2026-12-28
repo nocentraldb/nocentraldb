@@ -94,6 +94,7 @@ mod rich_text_move_lost;
 #[cfg(ncdb_rich_text)]
 mod rich_text_roles;
 mod rotation;
+mod session_ends;
 mod slow_relay;
 mod space_status;
 mod space_status_sync;
