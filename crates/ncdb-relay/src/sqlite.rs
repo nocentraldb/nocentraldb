@@ -42,6 +42,7 @@ mod admission;
 mod controls;
 mod files;
 mod pairing;
+mod person_keys;
 mod schema;
 mod tokens;
 use schema::SCHEMA;
@@ -521,25 +522,7 @@ impl RelayStore for SqliteStore {
         after: Option<SpaceId>,
         limit: u32,
     ) -> Result<Vec<SpaceId>, StoreError> {
-        let connection = self.connection();
-        let mut statement = connection
-            .prepare(
-                "SELECT DISTINCT space FROM person_keys WHERE space > ?1
-                 ORDER BY space LIMIT ?2",
-            )
-            .map_err(failed("person-key spaces"))?;
-        // Every space id is 16 bytes, so an empty blob sorts before all.
-        let after = after.map_or(Vec::new(), |space| space.0.to_vec());
-        let rows = statement
-            .query_map(rusqlite::params![after, limit], |row| {
-                row.get::<_, Vec<u8>>(0)
-            })
-            .map_err(failed("person-key spaces"))?;
-        let mut spaces = Vec::new();
-        for row in rows {
-            spaces.push(SpaceId(array(row.map_err(failed("person-key spaces"))?)?));
-        }
-        Ok(spaces)
+        person_keys::spaces(&self.connection(), after, limit)
     }
 
     async fn person_keys_after(
@@ -548,24 +531,7 @@ impl RelayStore for SqliteStore {
         after: Option<PersonKeyId>,
         limit: u32,
     ) -> Result<Vec<PersonKeyRecord>, StoreError> {
-        let connection = self.connection();
-        // An id is 16 bytes, and SQLite orders blobs byte by byte, so an
-        // empty blob sorts before every id.
-        let after = after.map_or_else(Vec::new, |id| id.0.to_vec());
-        let mut statement = connection
-            .prepare(
-                "SELECT id, generation, writer, wrapped, signature FROM person_keys
-                 WHERE space = ?1 AND id > ?2 ORDER BY id LIMIT ?3",
-            )
-            .map_err(failed("person keys"))?;
-        let rows = statement
-            .query_map(params![space.0, after, limit], record_columns)
-            .map_err(failed("person keys"))?;
-        let mut records = Vec::new();
-        for row in rows {
-            records.push(stored_record(row.map_err(failed("person keys"))?)?);
-        }
-        Ok(records)
+        person_keys::after(&self.connection(), space, after, limit)
     }
 
     async fn person_keys_of(
