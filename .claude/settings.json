@@ -141,7 +141,8 @@
       "Bash(gh api -X PUT repos/nocentraldb/nocentraldb/pulls/*/merge *)",
       "Bash(gh api -X POST repos/nocentraldb/nocentraldb/pulls/*/ccr/ready_for_review)",
       "Bash(git push origin release/*)",
-      "Bash(git push origin v*-beta.*)"
+      "Bash(git push origin v*-beta.*)",
+      "Bash(gh api -X POST repos/nocentraldb/nocentraldb/issues/*/comments *)"
     ]
   }
 }
