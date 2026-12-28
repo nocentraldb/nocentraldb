@@ -35,6 +35,8 @@ pub(crate) mod fake;
 mod follow;
 pub(crate) mod gate;
 mod inline_files;
+mod island_import;
+mod island_reopen;
 mod join;
 mod keys_relay;
 mod large;
