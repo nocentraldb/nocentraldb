@@ -41,6 +41,7 @@ fn a_members_second_request_replaces_its_first() {
         Some(Replaced {
             id: first.id,
             identity: identity(),
+            wait: false,
         })
     );
     let open = block_on(relay.open_requests(Some(identity()))).unwrap();

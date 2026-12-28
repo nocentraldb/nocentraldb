@@ -1,10 +1,10 @@
-//! The suite's rules for a member's new pairing request, which takes the
-//! place of its open request (RFC 0019, "What the relay checks"; owner,
-//! 2026-12-28, NOC-1049): the backend deletes the open request, with its
-//! challenge, and stores the new one in one atomic step, for whichever
-//! account the open one was. The replaced request frees its place before
-//! the new one counts; a full mailbox stores nothing and keeps the open
-//! request. A wait neither replaces nor is replaced.
+//! The suite's rules for a member's new pairing request or wait, which
+//! takes the place of its open request or wait (RFC 0019, "What the relay
+//! checks"; owner, 2026-12-28, NOC-1049): the backend deletes the open one,
+//! with its challenge, and stores the new one in one atomic step, for
+//! whichever account the open one was. The replaced one frees its place
+//! before the new one counts; a full mailbox stores nothing and keeps the
+//! open one.
 //! [`pairing_conformance_suite!`](crate::pairing_conformance_suite) lists
 //! these rules beside the mailbox's.
 
@@ -26,6 +26,15 @@ fn replaced(n: u8, identity: [u8; 32]) -> Opened {
     Opened::Replaced(Replaced {
         id: id(n),
         identity,
+        wait: false,
+    })
+}
+
+fn replaced_wait(n: u8, identity: [u8; 32]) -> Opened {
+    Opened::Replaced(Replaced {
+        id: id(n),
+        identity,
+        wait: true,
     })
 }
 
@@ -133,34 +142,57 @@ where
     );
 }
 
-pub fn a_wait_neither_replaces_nor_is_replaced<B: Backend>(backend: &B)
+pub fn a_new_request_replaces_an_open_wait<B: Backend>(backend: &B)
 where
     B::Store: PairingStore,
 {
     let store = backend.connect();
-    // A request does not replace an open wait.
-    assert_eq!(open(&store, wait(1, ACCOUNT, NOW), NOW), Opened::Opened);
+    assert_eq!(open(&store, wait(1, OTHER, NOW), NOW), Opened::Opened);
     assert_eq!(
-        open(&store, again(1, 2, ACCOUNT, NOW), NOW),
-        Opened::MemberBusy
+        open(&store, again(1, 2, ACCOUNT, NOW + 1), NOW + 1),
+        replaced_wait(1, OTHER)
     );
-    // A wait replaces neither an open request nor an open wait.
-    assert_eq!(open(&store, request(3, ACCOUNT, NOW), NOW), Opened::Opened);
+    assert_eq!(block_on(store.pairing(id(1), NOW + 1)).unwrap(), None);
+    let new = block_on(store.pairing(id(2), NOW + 1)).unwrap().unwrap();
+    assert_eq!((new.wait, new.state), (false, PairingState::Open));
+    // The wait is no longer its member's to answer.
+    let answered = block_on(store.answer_wait(OTHER, member(1), vec![7; 398], NOW + 2));
+    assert_eq!(answered.unwrap(), None);
+}
+
+pub fn a_new_wait_replaces_an_open_request<B: Backend>(backend: &B)
+where
+    B::Store: PairingStore,
+{
+    let store = backend.connect();
+    assert_eq!(open(&store, request(1, ACCOUNT, NOW), NOW), Opened::Opened);
     let waiting = NewPairing {
-        id: id(4),
-        ..wait(3, OTHER, NOW)
+        id: id(2),
+        ..wait(1, OTHER, NOW + 1)
     };
-    assert_eq!(open(&store, waiting, NOW), Opened::MemberBusy);
+    assert_eq!(open(&store, waiting, NOW + 1), replaced(1, ACCOUNT));
+    assert!(
+        block_on(store.open_requests(ACCOUNT, NOW + 1))
+            .unwrap()
+            .is_empty()
+    );
+    let new = block_on(store.pairing(id(2), NOW + 1)).unwrap().unwrap();
+    assert_eq!((new.wait, new.state), (true, PairingState::Open));
+}
+
+pub fn a_new_wait_replaces_an_open_wait<B: Backend>(backend: &B)
+where
+    B::Store: PairingStore,
+{
+    let store = backend.connect();
+    assert_eq!(open(&store, wait(1, ACCOUNT, NOW), NOW), Opened::Opened);
     let waiting = NewPairing {
-        id: id(5),
-        ..wait(1, OTHER, NOW)
+        id: id(2),
+        ..wait(1, ACCOUNT, NOW + 1)
     };
-    assert_eq!(open(&store, waiting, NOW), Opened::MemberBusy);
-    for (n, wait) in [(1, true), (3, false)] {
-        let held = block_on(store.pairing(id(n), NOW)).unwrap().unwrap();
-        assert_eq!((held.wait, held.state), (wait, PairingState::Open));
-    }
-    for n in [2, 4, 5] {
-        assert_eq!(block_on(store.pairing(id(n), NOW)).unwrap(), None);
-    }
+    assert_eq!(open(&store, waiting, NOW + 1), replaced_wait(1, ACCOUNT));
+    assert_eq!(block_on(store.pairing(id(1), NOW + 1)).unwrap(), None);
+    // The new wait is the one an answer reaches.
+    let answered = block_on(store.answer_wait(ACCOUNT, member(1), vec![7; 398], NOW + 2));
+    assert_eq!(answered.unwrap(), Some(id(2)));
 }

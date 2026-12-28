@@ -176,6 +176,7 @@ impl PairingStore for SqliteStore {
             Some((id, identity, false)) => Some(Replaced {
                 id: RequestId(array(id)?),
                 identity: array(identity)?,
+                wait: false,
             }),
         };
         let leaving = replaced.map_or_else(Vec::new, |r| r.id.0.to_vec());

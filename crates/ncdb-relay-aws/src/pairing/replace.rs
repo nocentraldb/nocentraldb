@@ -60,6 +60,7 @@ pub(super) fn replaced(old: &Pairing) -> Opened {
     Opened::Replaced(Replaced {
         id: old.id,
         identity: old.identity,
+        wait: old.wait,
     })
 }
 

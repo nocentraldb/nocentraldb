@@ -50,7 +50,9 @@ macro_rules! pairing_conformance_suite {
             a_new_request_replaces_one_for_another_account,
             a_replaced_request_frees_its_place_in_a_full_mailbox,
             a_full_mailbox_keeps_the_open_request,
-            a_wait_neither_replaces_nor_is_replaced,
+            a_new_request_replaces_an_open_wait,
+            a_new_wait_replaces_an_open_request,
+            a_new_wait_replaces_an_open_wait,
         );
     };
 }
@@ -133,19 +135,20 @@ where
 {
     let store = backend.connect();
     assert_eq!(open(&store, request(1, ACCOUNT, NOW), NOW), Opened::Opened);
-    // A wait of the same member, here or for another account, stores
-    // nothing; a new request takes the open one's place (`replace.rs`).
+    // A new one of the same member, here or for another account, takes the
+    // open one's place (`replace.rs`), so one stays open.
     let mut waiting = wait(1, ACCOUNT, NOW);
     waiting.id = id(3);
-    assert_eq!(open(&store, waiting, NOW), Opened::MemberBusy);
+    assert!(matches!(open(&store, waiting, NOW), Opened::Replaced(_)));
     let mut elsewhere = wait(1, OTHER, NOW);
     elsewhere.id = id(2);
-    assert_eq!(open(&store, elsewhere, NOW), Opened::MemberBusy);
-    assert_eq!(block_on(store.pairing(id(2), NOW)).unwrap(), None);
+    assert!(matches!(open(&store, elsewhere, NOW), Opened::Replaced(_)));
+    assert_eq!(block_on(store.pairing(id(1), NOW)).unwrap(), None);
     assert_eq!(block_on(store.pairing(id(3), NOW)).unwrap(), None);
-    // Once it is answered, it is no longer open.
-    let answer = Close::Answer(vec![0xAA; 398]);
-    assert!(block_on(store.close_request(id(1), ACCOUNT, member(0xD0), answer, NOW)).unwrap());
+    assert!(block_on(store.pairing(id(2), NOW)).unwrap().is_some());
+    // Once it is answered, it is no longer open, and nothing is replaced.
+    let answered = block_on(store.answer_wait(OTHER, member(1), vec![0xAA; 398], NOW)).unwrap();
+    assert_eq!(answered, Some(id(2)));
     let mut later = wait(1, OTHER, NOW + 1);
     later.id = id(4);
     assert_eq!(open(&store, later, NOW + 1), Opened::Opened);

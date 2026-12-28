@@ -134,13 +134,15 @@ pub enum Close {
     Decline,
 }
 
-/// The open request of a member that its new request took the place of.
+/// The open request or wait of a member that its new one took the place of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Replaced {
     /// Its id.
     pub id: RequestId,
     /// The account it was for.
     pub identity: [u8; 32],
+    /// Whether it was a wait, which the account's devices were never shown.
+    pub wait: bool,
 }
 
 /// What opening a request or a wait did.
