@@ -57,6 +57,7 @@ const PR_JOBS = {
   "browser-storage.yml": ["probe"],
   "browser-view.yml": ["should-run", "view", "long"],
   "changes.yml": ["changes"],
+  "linux-secret-service.yml": ["secret-service"],
   "macos-keychain.yml": ["keychain"],
   "ci.yml": [
     "should-run",
@@ -79,6 +80,7 @@ const UNGATED_TYPES = ["opened", "synchronize", "reopened"];
 const OTHER_EVENTS = {
   push: {
     "ci.yml": PR_JOBS["ci.yml"],
+    "linux-secret-service.yml": ["secret-service"],
     "macos-keychain.yml": ["keychain"],
     "relay-deploy.yml": ["build", "deploy"],
     "tauri-build-image.yml": ["publish"],
@@ -92,6 +94,7 @@ const OTHER_EVENTS = {
     "aws-emulator.yml": ["coverage"],
     "browser-storage.yml": ["probe"],
     "browser-view.yml": PR_JOBS["browser-view.yml"],
+    "linux-secret-service.yml": ["secret-service"],
     "macos-keychain.yml": ["keychain"],
     "tauri-build-image.yml": ["publish"],
     "tauri.yml": ["plugin"],
