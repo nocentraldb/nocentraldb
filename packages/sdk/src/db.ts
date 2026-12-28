@@ -467,6 +467,27 @@ export interface Db {
         ) => void,
       ): Stop;
     };
+    /** The account's app spaces as its account space records them, the memberships of the account's devices it has not removed, in the order of their ids, each with `held`: whether this device is a member of the space and holds it open under this app's model, as `spaces.get` opens it. `caughtUp` is whether the account space has caught up with the relay, as its status reads `initialSyncComplete` with nothing `behind`; it is `false` without a relay (RFC 0010, "The account space"; NOC-1048). A new device of the account waits until `caughtUp` is true and every listed space is `held`: then it holds every space the account's devices recorded. A space no device of the account administers arrives only once one of its admins adds this device. The list is empty while the copy holds no account space, and on an agent's database, which keeps none. */
+    spaces(): {
+      /** The list now. */
+      current(): Promise<{
+        readonly spaces: readonly {
+          readonly id: Id;
+          readonly held: boolean;
+        }[];
+        readonly caughtUp: boolean;
+      }>;
+      /** Calls `listener` with the list once the core answered, and again whenever a space is recorded or its record goes, a space arrives or leaves, or `caughtUp` changes. */
+      subscribe(
+        listener: (list: {
+          readonly spaces: readonly {
+            readonly id: Id;
+            readonly held: boolean;
+          }[];
+          readonly caughtUp: boolean;
+        }) => void,
+      ): Stop;
+    };
     /** On a device of the account, with the recovery code the person typed: removes a lost device or an agent of the account from every space this device administers, and renews the account key so that the lost one's is no longer accepted (RFC 0010, "Losing a device"). Gives the spaces it was removed from, each with its notice, the spaces whose admins the app asks, and `accountKeyRenewed`. When another device of the account renewed the account key and this one has not taken the newer key yet, it takes it first, from the account space it holds or after the next sync, waiting a bounded time, and removes the member on top of it. Rejects with `accountKeyNotTaken` only when it cannot take that key in time: the app retries on its own after the next sync, without asking the user. Once 2 minutes have passed since this open database first rejected the member so, it rejects with `removalOverdue` instead, and the app tells the user plainly that the member is not removed yet. On a device whose own record the account space marks removed, which never takes a newer key, it rejects at once with `notAllowed`. Words that are not a recovery code reject with `invalidValue`, a code of another account with `notAllowed`. The words are never logged. */
     removeMember(
       member: string,
