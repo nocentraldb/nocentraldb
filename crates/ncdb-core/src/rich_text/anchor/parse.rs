@@ -521,7 +521,7 @@ pub(super) fn empty_tag(element: &str) -> Option<&str> {
 
 /// Whether `name` is a tag name as CommonMark reads one: an ASCII letter,
 /// then ASCII letters, digits and hyphens.
-fn is_name(name: &str) -> bool {
+pub(super) fn is_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }

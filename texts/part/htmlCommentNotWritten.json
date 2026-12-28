@@ -1,0 +1,6 @@
+{
+  "id": "part.htmlCommentNotWritten",
+  "kind": "part",
+  "text": "HTML is not written (an HTML comment at line {line})",
+  "when": "Why a first document from Markdown is refused, in valueDoesNotFitBecause: the Markdown holds an HTML comment, `<!-- … -->`, which the core does not write; the line it starts on, counted from 1 (NOC-1053)."
+}
