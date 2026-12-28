@@ -323,9 +323,7 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
             | Trouble::RejectAll(code)
             | Trouble::RejectThenEpochChanged(code),
             "push",
-        ) => {
-            rejected(request, req, code)
-        }
+        ) => rejected(request, req, code),
         (Trouble::RateLimited(secs), "push") => {
             Some(error("rate_limited", vec![(4, Value::Unsigned(secs))]))
         }

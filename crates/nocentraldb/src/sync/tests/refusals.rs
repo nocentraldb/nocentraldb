@@ -41,13 +41,16 @@ async fn refused_with(trouble: Trouble, title: &str) -> Vec<String> {
     refused.into_iter().map(|(_, refusal)| refusal.0).collect()
 }
 
-/// The codes stored once a relay answered the upload of a large change,
-/// and the push of every other change, with `code`: the genesis goes up
-/// inline, the task of 30 KiB through an upload.
-async fn upload_refused(code: &'static str) -> Vec<String> {
-    let stored = refused_with(Trouble::RejectAll(code), &"x".repeat(30 * 1024)).await;
-    assert_eq!(stored.len(), 2, "the genesis and the large task");
-    stored
+/// Asserts that a relay that answers the upload of a large change, and
+/// the push of every other change, with `code` gets as many changes
+/// refused with `code` as one that refuses them all inline: the task of
+/// 30 KiB goes up through an upload, the other changes inline.
+async fn assert_upload_refused_as_inline(code: &'static str) {
+    let inline = stored(code).await;
+    assert_all(&inline, code);
+    let uploaded = refused_with(Trouble::RejectAll(code), &"x".repeat(30 * 1024)).await;
+    assert_all(&uploaded, code);
+    assert_eq!(uploaded.len(), inline.len(), "the large task is refused");
 }
 
 /// Asserts that every stored code is `expected`, and shows an overlong
@@ -88,12 +91,10 @@ async fn an_overlong_code_is_stored_as_unknown_error() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_answered_with_unknown_space_is_refused_as_an_inline_push_is() {
-    assert_all(&stored("unknown_space").await, "unknown_space");
-    assert_all(&upload_refused("unknown_space").await, "unknown_space");
+    assert_upload_refused_as_inline("unknown_space").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_answered_with_not_allowed_is_refused_as_an_inline_push_is() {
-    assert_all(&stored("not_allowed").await, "not_allowed");
-    assert_all(&upload_refused("not_allowed").await, "not_allowed");
+    assert_upload_refused_as_inline("not_allowed").await;
 }
