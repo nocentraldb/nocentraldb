@@ -74,6 +74,29 @@ pub(crate) struct Pairing {
     requests: Arc<Mutex<BTreeMap<u64, Arc<Held>>>>,
     /// The open requests of the mailbox, while the SDK follows them.
     followed: Arc<Mutex<Option<Followed>>>,
+    /// Set when the session closes its database: the calls still running
+    /// end then, and with them the handles of the database they hold
+    /// (NOC-1060).
+    closed: Arc<Closed>,
+}
+
+/// Whether the session closed its database, and the calls that wait for
+/// it.
+#[derive(Default)]
+struct Closed {
+    flag: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl Closed {
+    /// Resolves once the session closed its database.
+    async fn wait(&self) {
+        let notified = self.notify.notified();
+        if self.flag.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        notified.await;
+    }
 }
 
 /// A request or a wait this database posted.
@@ -121,6 +144,19 @@ fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Pairing {
+    /// The session closes its database: the calls still running end, and
+    /// the requests and waits it posted and the open requests it follows
+    /// are let go, each with the handle of the database it holds. A
+    /// request stays open at the relay until it lapses.
+    pub(super) fn close(&self) {
+        self.closed
+            .flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.closed.notify.notify_waiters();
+        guard(&self.requests).clear();
+        guard(&self.followed).take();
+    }
+
     /// Starts the call `make` gives with its number, and answers `{"later":
     /// n}`.
     fn start<F, Fut>(&self, make: F) -> Value
@@ -142,7 +178,17 @@ impl Pairing {
             }
         };
         let finished = finish.clone();
-        let started = mailbox::spawn(move || async move { finished(make(n).await) });
+        let closed = self.closed.clone();
+        // A call still running when the session closes its database is
+        // dropped, with the database it holds, so the database closes and
+        // stops syncing at once instead of when the call would end, as a
+        // pairing request does after 10 minutes (NOC-1060).
+        let started = mailbox::spawn(move || async move {
+            tokio::select! {
+                result = make(n) => finished(result),
+                () = closed.wait() => {}
+            }
+        });
         if !started {
             finish(Err(invalid(crate::texts::bridge::PAIRING_NOT_STARTED)));
         }
