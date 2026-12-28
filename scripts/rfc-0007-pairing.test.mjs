@@ -85,6 +85,7 @@ test("every pairing message the relay reads or writes has its row in RFC 0007", 
     "withdrawn",
     "lapsed",
     "challenged",
+    "replaced",
   ]) {
     types.delete(reason);
   }
