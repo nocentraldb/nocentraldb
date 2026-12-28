@@ -132,6 +132,15 @@ mod tests {
     }
 
     #[test]
+    fn a_relay_s_replaced_is_a_pairing_expired_replaced() {
+        let mut reasons = Reasons::default();
+        reasons.keep([1; 16], "replaced");
+        let error = reasons.of([1; 16]).error();
+        assert_eq!(error.code(), ErrorCode::PairingExpired);
+        assert_eq!(error.reason(), Some("replaced"));
+    }
+
+    #[test]
     fn only_the_last_few_reasons_are_kept() {
         let mut reasons = Reasons::default();
         for id in 0..=KEPT as u8 {
