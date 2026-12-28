@@ -361,6 +361,7 @@ impl<'a, T: Transport> Session<'a, T> {
                 }
                 continue;
             }
+            let idle = self.idle();
             tokio::select! {
                 answer = self.recv() => self.live(answer?)?,
                 changed = wake.changed() => match changed {
@@ -369,13 +370,29 @@ impl<'a, T: Transport> Session<'a, T> {
                 },
                 () = until(deadline) => {}
                 () = pairing.notified() => {}
-                () = time::sleep(IDLE) => {
+                () = time::sleep(idle) => {
                     let req = self.req();
                     self.send(wire::ping(req)).await?;
                     self.ask(req).await?;
                 }
             }
         }
+    }
+
+    /// How long the session waits without a message before it sends
+    /// `ping`: [`IDLE`], or what a test set.
+    fn idle(&self) -> Duration {
+        #[cfg(test)]
+        {
+            if let Some(idle) = self
+                .db
+                .upgrade()
+                .and_then(|inner| lock(&inner).sync.as_ref().and_then(|sync| sync.idle))
+            {
+                return idle;
+            }
+        }
+        IDLE
     }
 
     /// Pull, push and subscribe one space (RFC 0007, "Island mode"), with

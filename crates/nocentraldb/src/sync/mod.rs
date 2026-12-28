@@ -299,6 +299,11 @@ pub(crate) struct SyncState {
     /// The largest message the relay sent this member, in bytes.
     #[cfg(test)]
     pub(crate) largest_received: usize,
+    /// How long a session waits without a message before it sends `ping`,
+    /// when a test sets it longer than `session::IDLE` (NOC-1057), so that
+    /// the ping does not start a sync round the test waits for.
+    #[cfg(test)]
+    pub(crate) idle: Option<std::time::Duration>,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -368,6 +373,8 @@ impl SyncState {
             largest_sent: 0,
             #[cfg(test)]
             largest_received: 0,
+            #[cfg(test)]
+            idle: None,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,
@@ -446,6 +453,14 @@ impl Inner {
     /// How many changes syncing folded that the log did not hold.
     pub(crate) fn sync_folds(&self) -> u64 {
         self.sync.as_ref().map_or(0, |s| s.folds)
+    }
+
+    /// Sets how long a session waits without a message before it sends
+    /// `ping`, from its next wait on.
+    pub(crate) fn set_sync_idle(&mut self, idle: std::time::Duration) {
+        if let Some(sync) = self.sync.as_mut() {
+            sync.idle = Some(idle);
+        }
     }
 
     /// Whether the subscription to `space` caught up in this connection.
