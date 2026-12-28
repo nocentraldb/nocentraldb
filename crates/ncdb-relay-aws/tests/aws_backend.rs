@@ -4,7 +4,7 @@
 //! resumes across runs (NOC-293), appends from
 //! several handles with frames on both sides of the line, the reserved
 //! epoch item, the limit of one transaction for an append and for a put
-//! of person-key records, and the pairing mailbox's TTL
+//! of person-key records (NOC-1060), and the pairing mailbox's TTL
 //! and its eight places under opens from several handles (RFC 0019, "In
 //! the backend"; NOC-731). Ignored unless an AWS
 //! Emulator runs on this machine (docs/aws-emulator.md); the CI job
