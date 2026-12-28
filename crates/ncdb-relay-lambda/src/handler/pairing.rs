@@ -69,6 +69,10 @@ where
                 let live = sealed.clone();
                 let posted = relay.request_pairing(member, identity, sealed).await;
                 if let Some(posted) = self.posted(call, req, posted).await {
+                    if let Some(replaced) = posted.replaced {
+                        let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
+                        self.to_followers(call, replaced.identity, closed).await;
+                    }
                     let message = wire::pairing_request(
                         posted.id,
                         member,

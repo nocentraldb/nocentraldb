@@ -65,6 +65,10 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
                     blocking(async move { relay.request_pairing(member, identity, sealed).await })
                         .await;
                 if let Some(posted) = self.posted(req, posted).await {
+                    if let Some(replaced) = posted.replaced {
+                        let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
+                        self.shared.hub.to_followers(replaced.identity, &closed);
+                    }
                     let message = wire::pairing_request(
                         posted.id,
                         member,
