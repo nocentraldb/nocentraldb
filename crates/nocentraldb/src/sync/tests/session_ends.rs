@@ -78,6 +78,15 @@ async fn a_pull_that_does_not_move_the_cursor_names_its_positions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_fails_names_its_size_and_the_failure_but_not_its_url() {
+    let line = first_end(Trouble::RefuseDownloads).await;
+    assert_eq!(
+        line,
+        "session ended at pull: a download of 30000 bytes failed: Status(403)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_too_large_to_read_names_the_connection_error() {
     let line = first_end(Trouble::Huge).await;
     assert!(
