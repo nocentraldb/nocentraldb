@@ -65,7 +65,7 @@ pub(crate) mod time;
 mod time_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod tls;
-mod trace;
+pub(crate) mod trace;
 mod transport;
 pub(crate) mod wire;
 
