@@ -79,10 +79,12 @@ export const FORMAT_FILES = [
   "crates/ncdb-relay/src/wire.rs",
   "crates/ncdb-relay/src/wire/file.rs",
   "crates/ncdb-relay/src/wire/pairing.rs",
+  "crates/ncdb-relay/src/wire/person_keys.rs",
   "crates/ncdb-relay/src/record.rs",
   "crates/ncdb-relay-aws/src/item.rs",
   "crates/nocentraldb/src/sync/wire.rs",
   "crates/nocentraldb/src/sync/wire/pairing.rs",
+  "crates/nocentraldb/src/sync/wire/person_keys.rs",
   "crates/nocentraldb/src/sync/wire/files.rs",
   // The texts carried between devices: the invitation, the erasure request
   // and its sign-off.
@@ -112,6 +114,7 @@ export const LINE_RULES = [
       "crates/ncdb-core/src/view/joined.rs",
       "crates/ncdb-core/src/view/origin.rs",
       "crates/ncdb-core/src/view/pairing_challenges.rs",
+      "crates/ncdb-core/src/view/pairing_spaces.rs",
       "crates/ncdb-core/src/view/pending_links.rs",
       "crates/ncdb-core/src/view/pending_moves.rs",
       "crates/ncdb-core/src/view/person_key_records.rs",

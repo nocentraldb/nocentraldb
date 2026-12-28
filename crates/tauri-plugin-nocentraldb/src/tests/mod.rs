@@ -6,6 +6,7 @@ mod commands;
 mod delete;
 mod host;
 mod origin;
+mod pair_agent;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

@@ -18,16 +18,21 @@ use super::wire::{self, Answer};
 use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod added_during_ask;
 pub(super) mod admission;
 mod files;
+mod io;
 mod join;
 mod loads;
 mod mailbox;
 mod person_keys;
+mod sending;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod stalled_send;
 mod upload;
 
+use sending::running;
 use upload::{Retries, Uploaded};
 
 /// A member sends `ping` after this long without a message (RFC 0007,
@@ -90,7 +95,8 @@ struct Session<'a, T: Transport> {
     /// The subscriptions, by the request id that opened them.
     subscriptions: BTreeMap<u64, SpaceId>,
     subscribed: BTreeSet<SpaceId>,
-    /// Spaces whose live entries left a gap, to pull again.
+    /// Spaces whose entries left a gap, to pull again in the next round,
+    /// which runs at once.
     gaps: BTreeSet<SpaceId>,
     /// Whether every space was pulled, pushed and subscribed once.
     progress: bool,
@@ -112,6 +118,10 @@ struct Session<'a, T: Transport> {
     /// The spaces whose genesis the relay did not admit on this
     /// connection: nothing more of them goes up until the next (NOC-984).
     not_admitted: BTreeSet<SpaceId>,
+    /// Whether the relay added the member to a space during this round,
+    /// after the round took its list of spaces: the round runs again
+    /// before the session waits (NOC-1021).
+    added: bool,
 }
 
 /// How long after a fetch that left a named person key missing the
@@ -142,15 +152,6 @@ fn with<R>(db: &Weak<Mutex<Inner>>, f: impl FnOnce(&mut Inner) -> R) -> Result<R
     Ok(result)
 }
 
-/// Whether the session may go on: the app has not paused syncing since
-/// it opened.
-fn running(inner: &Inner) -> Result<(), End> {
-    match inner.sync.as_ref().is_some_and(|sync| sync.halted) {
-        true => Err(End::Paused),
-        false => Ok(()),
-    }
-}
-
 /// One connection to the relay at `url`, served until it ends.
 pub(super) async fn session(
     db: &Weak<Mutex<Inner>>,
@@ -169,22 +170,7 @@ pub(super) async fn session(
         }
         _ => return lost(),
     };
-    let mut session = Session {
-        ws,
-        db,
-        epoch: [0; 16],
-        next_req: 0,
-        subscriptions: BTreeMap::new(),
-        subscribed: BTreeSet::new(),
-        gaps: BTreeSet::new(),
-        progress: false,
-        refetch: BTreeMap::new(),
-        uploads: Retries::default(),
-        files: files::FileUploads::default(),
-        due: Instant::now(),
-        mailbox: mailbox::Mailbox::default(),
-        not_admitted: BTreeSet::new(),
-    };
+    let mut session = Session::new(ws, db);
     if let Err(end) = session.authenticate().await {
         return end;
     }
@@ -197,7 +183,28 @@ pub(super) async fn session(
     }
 }
 
-impl<T: Transport> Session<'_, T> {
+impl<'a, T: Transport> Session<'a, T> {
+    /// A session over `ws` that has not authenticated yet.
+    fn new(ws: T, db: &'a Weak<Mutex<Inner>>) -> Self {
+        Session {
+            ws,
+            db,
+            epoch: [0; 16],
+            next_req: 0,
+            subscriptions: BTreeMap::new(),
+            subscribed: BTreeSet::new(),
+            gaps: BTreeSet::new(),
+            progress: false,
+            refetch: BTreeMap::new(),
+            uploads: Retries::default(),
+            files: files::FileUploads::default(),
+            due: Instant::now(),
+            mailbox: mailbox::Mailbox::default(),
+            not_admitted: BTreeSet::new(),
+            added: false,
+        }
+    }
+
     /// hello, challenge, auth, welcome.
     async fn authenticate(&mut self) -> Result<(), End> {
         self.send(wire::hello()).await?;
@@ -256,6 +263,7 @@ impl<T: Transport> Session<'_, T> {
         let mut push = false;
         loop {
             self.mailbox().await?;
+            self.added = false;
             let gaps = std::mem::take(&mut self.gaps);
             for space in with(self.db, |inner| apply::spaces(inner))? {
                 if !self.subscribed.contains(&space) {
@@ -345,6 +353,22 @@ impl<T: Transport> Session<'_, T> {
                     .flatten()
                     .min()
             })?;
+            // A space the relay added the member to during the round, and a
+            // gap an answer left during it, as the download links of a
+            // subscription's large entries do, are synced by the next round
+            // at once: on an idle connection the session would otherwise
+            // wait for its next ping (NOC-1021, NOC-1057). Each round takes
+            // every gap, so a space it no longer syncs keeps none.
+            if self.added || !self.gaps.is_empty() {
+                // A local write during the round is pushed by the next one,
+                // so a run of rounds cannot hold it back.
+                if wake.has_changed().unwrap_or(false) {
+                    wake.mark_unchanged();
+                    push = true;
+                }
+                continue;
+            }
+            let idle = self.idle();
             tokio::select! {
                 answer = self.recv() => self.live(answer?)?,
                 changed = wake.changed() => match changed {
@@ -353,13 +377,29 @@ impl<T: Transport> Session<'_, T> {
                 },
                 () = until(deadline) => {}
                 () = pairing.notified() => {}
-                () = time::sleep(IDLE) => {
+                () = time::sleep(idle) => {
                     let req = self.req();
                     self.send(wire::ping(req)).await?;
                     self.ask(req).await?;
                 }
             }
         }
+    }
+
+    /// How long the session waits without a message before it sends
+    /// `ping`: [`IDLE`], or what a test set.
+    fn idle(&self) -> Duration {
+        #[cfg(test)]
+        {
+            if let Some(idle) = self
+                .db
+                .upgrade()
+                .and_then(|inner| lock(&inner).sync.as_ref().and_then(|sync| sync.idle))
+            {
+                return idle;
+            }
+        }
+        IDLE
     }
 
     /// Pull, push and subscribe one space (RFC 0007, "Island mode"), with
@@ -599,7 +639,7 @@ impl<T: Transport> Session<'_, T> {
     /// subscribe to are ignored: a relay sends them only by mistake, and
     /// folding them would make that space one the database syncs. A space
     /// the member was added to is synced by [`Session::serve`] next, as a
-    /// space named in `welcome` is.
+    /// space named in `welcome` is, before it waits again.
     fn live(&mut self, answer: Answer) -> Result<(), End> {
         let Some(answer) = self.mailbox_answer(answer)? else {
             return Ok(());
@@ -607,6 +647,7 @@ impl<T: Transport> Session<'_, T> {
         if let Answer::Added { space } = answer {
             if with(self.db, |inner| apply::added(inner, space))?.map_err(|_| lost())? {
                 self.subscribed.remove(&space);
+                self.added = true;
             }
             return Ok(());
         }
@@ -636,65 +677,5 @@ impl<T: Transport> Session<'_, T> {
             self.gaps.insert(space);
         }
         Ok(())
-    }
-
-    fn req(&mut self) -> u64 {
-        self.next_req += 1;
-        self.next_req
-    }
-
-    /// Sends `message`, unless the app paused syncing meanwhile, and sets
-    /// its answer due [`ANSWER`] from now. A send that does not complete by
-    /// then, as on a connection whose packets are dropped once its send
-    /// buffer is full, is a lost connection.
-    async fn send(&mut self, message: Vec<u8>) -> Result<(), End> {
-        let inner = self.db.upgrade().ok_or(End::Dropped)?;
-        running(&lock(&inner))?;
-        drop(inner);
-        self.due = Instant::now() + ANSWER;
-        match time::timeout(ANSWER, self.ws.send(message)).await {
-            Ok(Ok(())) => Ok(()),
-            _ => Err(lost()),
-        }
-    }
-
-    /// What is left of the bound of the last message sent.
-    fn left(&self) -> Duration {
-        self.due.saturating_duration_since(Instant::now())
-    }
-
-    /// The answer to the request `req`; what arrives before it is handled
-    /// as a message the relay sent on its own. A relay that does not
-    /// answer within [`ANSWER`] of the request's send is a lost connection.
-    async fn ask(&mut self, req: u64) -> Result<Answer, End> {
-        let left = self.left();
-        let answer = async {
-            loop {
-                let answer = self.recv().await?;
-                if answer.req() == Some(req) {
-                    return Ok(answer);
-                }
-                self.live(answer)?;
-            }
-        };
-        time::timeout(left, answer)
-            .await
-            .unwrap_or_else(|_| Err(lost()))
-    }
-
-    /// The next message, within [`ANSWER`] of the last send.
-    async fn answer_in_time(&mut self) -> Result<Answer, End> {
-        let left = self.left();
-        time::timeout(left, self.recv())
-            .await
-            .unwrap_or_else(|_| Err(lost()))
-    }
-
-    /// The next message from the relay.
-    async fn recv(&mut self) -> Result<Answer, End> {
-        match self.ws.recv().await {
-            Some(bytes) => wire::decode(&bytes).map_err(|_| lost()),
-            None => Err(lost()),
-        }
     }
 }

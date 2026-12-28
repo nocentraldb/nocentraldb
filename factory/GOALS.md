@@ -12,6 +12,7 @@ The seven goals below carry no dates of their own; the consumers set the dates (
 
 - **Originals of stored files on every device** (NoCentralDB, serving nexflow.it's milestone Z10): by 2027-01-08. Reached when the original of a stored file, not only its preview, reaches every device of the account: the core (NOC-851), the relay (NOC-852) and the SDKs. Set by the owner on 2026-12-17, in chat with pm: "Ja, und wir wollen, dass das bis 8.1.2027 geliefert ist".
 - **G3, agents can be used in nexflow.it:** by 2027-01-08. Set by the owner on 2026-12-19, in a comment on pm's daily note: "Bitte auf den 8.1.27 legen".
+- **Pairing a device is simple and documented** (NoCentralDB, serving manufakt.io's G8): by 2027-01-20. Reached when, for each trap a developer met while pairing (NOC-1030), the method removes it or a developer guide documents it well enough that a developer builds pairing without asking; scanning a code and typing two words are equal ways in, and a phone can scan a code that a desktop shows in either direction (NOC-1037). The owner, relayed by manufakt.io's pm on 2026-12-23: "Insgesamt stelle ich fest, dass das Koppeln echt tricky und kompliziert ist. Hier muss bei NoCentralDB entweder das Verfahren oder die Dokumentation deutlich besser werden, damit andere Entwickler nicht auf die gleichen Probleme stoßen." Set as a goal here by the owner on 2026-12-23, on the coordinator's queue: "Ja".
 
 ## The consumers' milestones the factory serves (2026-12-19)
 
@@ -29,6 +30,7 @@ The consumers set these goals in their own repositories, and each one's GOALS.md
 | 2027-01-14 | G5, short-lived access for coders only through their pm | nexus-flow |
 | 2027-01-18 | G1, the NoCentralDB relay for every space, in production with alarms and backup | manufakt.io |
 | 2027-01-20 | G4, the factory runs on nexus-flow instead of its tracker | manufakt.io |
+| 2027-01-20 | G8, pairing a device is simple and well documented | manufakt.io |
 | 2027-03-31 | G6, public boards | manufakt.io (nexus-flow G7) |
 
 ## Reached: the watch-bundestag chain (2026-12-14)

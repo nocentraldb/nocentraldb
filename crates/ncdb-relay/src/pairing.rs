@@ -20,7 +20,7 @@ use crate::relay::Relay;
 use crate::store::StoreError;
 use crate::store::pairing::{
     Challenge, Challenged, Close, Lapsed, NewPairing, Opened, Pairing, PairingState, PairingStore,
-    RequestId, StoredRecord,
+    Replaced, RequestId, StoredRecord,
 };
 
 /// How long a request or a wait lives at the relay from when it accepted
@@ -37,6 +37,10 @@ pub struct Posted {
     pub posted_at: u64,
     /// When it lapses, in milliseconds since the Unix epoch.
     pub until: u64,
+    /// The member's open request or wait it took the place of, if any (RFC
+    /// 0019, "What the relay checks"): for a request, its mailbox's
+    /// followers learn that it closed with the reason `"replaced"`.
+    pub replaced: Option<Replaced>,
 }
 
 /// A refusal of a request or a wait: its code, and for `rate_limited` of a
@@ -165,7 +169,9 @@ impl<S: PairingStore> Relay<S> {
     /// `request-pairing`: posts `member`'s sealed request to the account's
     /// mailbox. Sealed bytes of another length than 317 are `malformed`; an
     /// account the relay does not serve, or whose record it does not hold,
-    /// is `unknown_mailbox`; the limits answer `rate_limited`.
+    /// is `unknown_mailbox`; the limits answer `rate_limited`. It takes the
+    /// place of the member's open request or wait, whichever account that
+    /// was for, and says which in [`Posted::replaced`].
     pub async fn request_pairing(
         &self,
         member: MemberId,
@@ -183,7 +189,8 @@ impl<S: PairingStore> Relay<S> {
 
     /// `wait-pairing`: `member` waits for an answer from the account. It
     /// needs no record, since nothing is sealed to it; an account the relay
-    /// does not serve is `unknown_mailbox`.
+    /// does not serve is `unknown_mailbox`. It takes the place of the
+    /// member's open request or wait, as `request-pairing` does.
     pub async fn wait_pairing(
         &self,
         member: MemberId,
@@ -379,10 +386,11 @@ impl<S: PairingStore> Relay<S> {
         let now = self.clock();
         let mut id = [0; 16];
         getrandom::fill(&mut id).map_err(|_| ErrorCode::Unavailable)?;
-        let posted = Posted {
+        let mut posted = Posted {
             id: RequestId(id),
             posted_at: now,
             until: now.saturating_add(PAIRING_LIFETIME),
+            replaced: None,
         };
         let new = NewPairing {
             id: posted.id,
@@ -394,6 +402,10 @@ impl<S: PairingStore> Relay<S> {
         };
         match self.store().open_pairing(new, now).await? {
             Opened::Opened => Ok(posted),
+            Opened::Replaced(replaced) => {
+                posted.replaced = Some(replaced);
+                Ok(posted)
+            }
             Opened::MemberBusy => Err(ErrorCode::RateLimited.into()),
             Opened::MailboxFull { oldest_until } => Err(PairingError {
                 code: ErrorCode::RateLimited,

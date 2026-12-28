@@ -64,6 +64,10 @@ pub enum NoticeCode {
     /// Objects were moved to another space, from `Space::move_objects`
     /// (RFC 0016, "The SDK call and its notice").
     ObjectMoved,
+    /// The agent was added to a space chosen for it, from
+    /// `Account::pair_agent`, once per space (Carsten, 2026-12-13,
+    /// NOC-929).
+    AgentAdded,
 }
 
 impl Notice {
@@ -83,6 +87,10 @@ impl Notice {
     pub(crate) const AGENT_PAIRED: Notice = Notice {
         code: NoticeCode::AgentPaired,
         text: crate::texts::notice::AGENT_PAIRED,
+    };
+    pub(crate) const AGENT_ADDED: Notice = Notice {
+        code: NoticeCode::AgentAdded,
+        text: crate::texts::notice::AGENT_ADDED,
     };
     pub(crate) const ACCOUNT_LINKED: Notice = Notice {
         code: NoticeCode::AccountLinked,

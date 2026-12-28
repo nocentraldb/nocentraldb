@@ -26,8 +26,8 @@
 //! requests and waits that lapsed, every second.
 //!
 //! **What this does not do yet**, refused with one of RFC 0007's codes:
-//! a `keys` or `person-keys` answer that does not fit into one message
-//! answers `too_large`. It serves plain
+//! a page of `keys` or `person-keys` whose one entry or record does not
+//! fit into one message answers `too_large`. It serves plain
 //! WebSocket, so it binds only a loopback address: TLS is left to a proxy
 //! on the same host (see the crate's README). Its subscriptions wake
 //! only on pushes to this server process, and its pairing messages reach
@@ -49,8 +49,15 @@ use tokio::sync::Semaphore;
 use connection::Shared;
 use hub::Hub;
 
+// The crate's own tests use the server's test client, which names the
+// crate.
+#[cfg(test)]
+extern crate self as ncdb_relay_server;
+
 mod accept;
 mod connection;
+#[cfg(test)]
+mod hold;
 mod http;
 mod hub;
 pub mod local;
@@ -58,6 +65,8 @@ mod page;
 mod pairing;
 mod prefixed;
 mod subscription;
+#[cfg(test)]
+mod welcome_tests;
 
 pub use ncdb_relay::wire;
 pub use ncdb_relay::wire::{MAX_INLINE, MAX_MESSAGE, MAX_PUSH, VERSIONS};

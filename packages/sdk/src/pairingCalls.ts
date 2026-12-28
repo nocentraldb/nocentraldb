@@ -14,13 +14,12 @@ import type {
   PairingWait,
 } from "./account.ts";
 import type { Cbor } from "./cbor.ts";
-import { NcError } from "./error.ts";
+import { type Failure, ncError } from "./failure.ts";
 import type { Invitation, Notice } from "./members.ts";
 
 type Id = string;
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
-type Failure = { code: string; message: string; ids?: string[] };
 type Later = { later?: number; ok?: Cbor; error?: Failure };
 type Waiter = { resolve: (value: Cbor) => void; reject: (e: unknown) => void };
 type Added = {
@@ -34,8 +33,7 @@ const laterOf = (ask: Ask) => {
   const early = new Map<number, Later>();
   const settle = ({ resolve, reject }: Waiter, result: Later) => {
     if (result.error === undefined) return resolve(result.ok ?? null);
-    const { code, message, ids } = result.error;
-    reject(new NcError(code, message, ids ?? []));
+    reject(ncError(result.error));
   };
   return {
     ask: async (call: string, args: Record<string, unknown>) => {
@@ -66,6 +64,22 @@ type Shown = {
 };
 
 type Pair = readonly [number, number];
+
+/** The spaces chosen for an agent, each with its role, a role left out making it a writer (RFC 0009, "Accounts and devices"; NOC-929). */
+type Spaces = readonly {
+  readonly space: Id;
+  readonly role?: "reader" | "writer" | "admin";
+}[];
+
+/** The `spaces` argument of a pairing call as the bridge takes it, left out when the app named none. */
+export const spacesArg = (spaces: Spaces | undefined) =>
+  spaces === undefined
+    ? {}
+    : {
+        spaces: spaces.map(({ space, role }) =>
+          role === undefined ? { space } : { space, role },
+        ),
+      };
 type Challenge = {
   readonly positions: Pair;
   readonly words: readonly [string, string];
@@ -89,10 +103,14 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
         })) as unknown as { positions: number[] };
         return Object.freeze([...positions]) as unknown as Pair;
       },
-      accept: async (answers: readonly [string, string]) =>
+      accept: async (
+        answers: readonly [string, string],
+        options?: { spaces?: Spaces },
+      ) =>
         (await later.ask("account.acceptPairing", {
           request,
           answers: [answers[0], answers[1]],
+          ...spacesArg(options?.spaces),
         })) as unknown as Added,
       decline: async () => {
         await later.ask("account.declinePairing", { request });
@@ -160,13 +178,16 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
     pairThroughRelay: async ({
       kind,
       invitation,
+      spaces,
     }: {
       kind: "device" | "agent";
       invitation: Invitation;
+      spaces?: Spaces;
     }) =>
       (await later.ask("account.pairThroughRelay", {
         kind,
         invitation: String(invitation),
+        ...spacesArg(spaces),
       })) as unknown as Added,
     pairingRequests: () => ({
       current,

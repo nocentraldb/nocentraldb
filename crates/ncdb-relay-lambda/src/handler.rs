@@ -249,7 +249,8 @@ where
     }
 
     /// Sends an answer, or the relay core's error. An answer that does not
-    /// fit into one message is `too_large`: RFC 0007 pages none of these.
+    /// fit into one message is `too_large`: the pages of `keys` and
+    /// `person-keys` hold at least one entry or record, however large.
     async fn answer(&self, call: &mut Call<'_>, req: u64, answer: Result<Vec<u8>, ErrorCode>) {
         match answer {
             Ok(bytes) if bytes.len() <= MAX_MESSAGE => self.send(call, bytes).await,
@@ -337,13 +338,15 @@ where
         .await;
     }
 
-    /// The connection acts as `member` from now on.
+    /// The connection acts as `member` from now on. It is stored as the
+    /// member's before the member's spaces are read, so a push that adds
+    /// the member is in the read or finds the connection to send `added`
+    /// (RFC 0007, "Subscribe"). That `added` can reach the member before
+    /// `welcome`, when the push posts it between the store and the post of
+    /// `welcome`; the SDK then connects again and gets the space in the
+    /// next `welcome`.
     async fn welcome(&self, call: &mut Call<'_>, connection: Connection, member: MemberId) {
         call.line.member = Some(member);
-        let store = self.relay.store();
-        let (Ok(epoch), Ok(spaces)) = (store.epoch().await, store.members_of(member).await) else {
-            return self.refuse(call, None, ErrorCode::Unavailable).await;
-        };
         let stage = Stage::Member(member);
         if self
             .connections
@@ -359,6 +362,10 @@ where
         {
             return self.refuse(call, None, ErrorCode::Unavailable).await;
         }
+        let store = self.relay.store();
+        let (Ok(epoch), Ok(spaces)) = (store.epoch().await, store.members_of(member).await) else {
+            return self.refuse(call, None, ErrorCode::Unavailable).await;
+        };
         let spaces: Vec<[u8; 16]> = spaces.iter().map(|s| s.0).collect();
         self.send(call, wire::welcome(&member.0, &epoch.0, &spaces))
             .await;
@@ -416,9 +423,10 @@ where
                 let answer = keys.map(|keys| wire::keys(req, space, &keys));
                 self.answer(call, req, answer).await
             }
-            Request::PersonKeys { req, space } => {
-                let records = relay.person_keys(member, space).await;
-                let answer = records.map(|records| wire::person_keys(req, space, &records));
+            Request::PersonKeys { req, space, after } => {
+                let page = relay.person_keys_page(member, space, after).await;
+                let answer =
+                    page.map(|page| wire::person_keys(req, space, &page.records, page.next));
                 self.answer(call, req, answer).await
             }
             Request::PutPersonKeys {

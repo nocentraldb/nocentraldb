@@ -20,6 +20,11 @@ pub(crate) mod browser;
 mod file;
 #[cfg(target_os = "macos")]
 mod keychain;
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+mod secret_service;
 pub(crate) mod store;
 
 use std::path::PathBuf;

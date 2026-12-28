@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeSpacesIsAList",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "spaces is a list of maps, each with a space id and an optional role",
+  "when": "The bridge, on a request from the TypeScript SDK: account.pair, account.pairThroughRelay or account.acceptPairing given spaces that are not such a list (NOC-1004)."
+}

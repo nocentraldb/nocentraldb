@@ -1,0 +1,7 @@
+{
+  "id": "error.agentSpaceNamedTwice",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the space {space} is named twice among the agent's spaces",
+  "when": "Pairing an agent with spaces (Account::pair_agent and its relay and mailbox forms) when a space is named more than once; nothing is added (NOC-929)."
+}

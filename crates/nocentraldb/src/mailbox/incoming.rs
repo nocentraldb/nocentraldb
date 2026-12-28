@@ -16,14 +16,14 @@ use ncdb_core::mailbox as core;
 use ncdb_core::view::PairingChallengeRecord;
 use zeroize::Zeroizing;
 
-use super::{Message, Received, ask, decline_unseen, forget_challenge, refused, state};
+use super::{Message, Received, ask, decline_unseen, ended, forget_challenge, refused_for, state};
 use crate::date::Timestamp;
 use crate::db::{Db, Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::handle::Shared;
 use crate::id::SpaceId;
 use crate::keys;
-use crate::members::{Invitation, Notice};
+use crate::members::{Invitation, Notice, Role};
 use crate::pairing::{Account, PairKind};
 use crate::sync::wire::Answer;
 
@@ -287,7 +287,7 @@ impl IncomingPairing {
                 return Err(challenged_already());
             }
             if !state(&mut inner)?.incoming.contains_key(&id) {
-                return Err(expired());
+                return Err(ended(&mut inner, id));
             }
             let record = PairingChallengeRecord {
                 request: id,
@@ -337,7 +337,7 @@ impl IncomingPairing {
             decline_unseen(&mut inner, id);
             return Err(challenged_already());
         }
-        Err(refused(&code))
+        Err(refused_for(&mut inner, id, &code))
     }
 
     /// Pairs the new device, with the two words the person typed from its
@@ -363,12 +363,47 @@ impl IncomingPairing {
     /// succeeds.
     ///
     /// A word that does not match fails with `InvalidValue`, naming which of
-    /// the two it is, first or second, never a word, and the request stays
+    /// the two it is, first or second, never a word, with
+    /// [`Error::position`] and [`Error::tries_left`] set, and the request stays
     /// open for a corrected answer, up to three pairs of words: the third
     /// pair that does not match declines the request and fails with
     /// `PairingDeclined`. A request no longer open is `PairingExpired`.
     pub async fn accept(&self, answers: [&str; 2]) -> Result<PairedThroughRelay, Error> {
+        self.accept_with(answers, &[]).await
+    }
+
+    /// Pairs the agent of this request, as [`IncomingPairing::accept`]
+    /// does, and adds it to each of `spaces` with its role once the relay
+    /// took the answer, as [`Account::pair_agent`] takes them (RFC 0019,
+    /// "In the SDK"; Carsten, 2026-12-13, NOC-929); `added` holds one
+    /// `AgentAdded` notice per space it added. The spaces are checked as
+    /// `pair_agent` checks them, once the words matched and before the
+    /// answer is sent: a space where this device is no admin fails with
+    /// `NotAllowed`, and a space it does not hold, the account space, or a
+    /// space named twice with `InvalidValue`; the request stays open, and
+    /// nothing is added or answered. A request of a device with spaces
+    /// fails with `InvalidValue` the same way. The device keeps the spaces
+    /// with the add it owes, so that an add that still fails is tried again,
+    /// with the same spaces and roles, on the next open of the database and
+    /// the next connection to the relay.
+    pub async fn accept_agent(
+        &self,
+        answers: [&str; 2],
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
+        self.accept_with(answers, spaces).await
+    }
+
+    /// [`IncomingPairing::accept`] with the spaces chosen for an agent.
+    pub(crate) async fn accept_with(
+        &self,
+        answers: [&str; 2],
+        spaces: &[(SpaceId, Role)],
+    ) -> Result<PairedThroughRelay, Error> {
         let id = self.received.id;
+        // Closing the request forgets its challenge: a closed request is
+        // `PairingExpired` before it could look unchallenged.
+        self.still_open()?;
         let kept = {
             let mut inner = lock(&self.db);
             let kept = inner.view.pairing_challenge(id);
@@ -390,7 +425,6 @@ impl IncomingPairing {
             self.answer(None).await?;
             return Err(not_restored());
         };
-        self.still_open()?;
         let words = invitation.fingerprint().words();
         let wrong = kept
             .positions
@@ -411,11 +445,13 @@ impl IncomingPairing {
                 self.answer(None).await?;
                 return Err(declined_after_tries());
             }
-            let which = if which == 0 { "first" } else { "second" };
+            let name = if which == 0 { "first" } else { "second" };
+            let position = if which == 0 { 1 } else { 2 };
             return Err(Error::new(
                 ErrorCode::InvalidValue,
-                crate::texts::error::pairing_word_wrong(which),
-            ));
+                crate::texts::error::pairing_word_wrong(name),
+            )
+            .with_wrong_word(position, ATTEMPTS - count));
         }
         // The answer goes out first, and the new device is added only once
         // the relay took it, as the one-scan way does (Carsten, 2026-12-19,
@@ -424,7 +460,7 @@ impl IncomingPairing {
             inner: self.db.clone(),
         };
         let account = db.account();
-        let prepared = account.prepare(self.received.kind, &invitation)?;
+        let prepared = account.prepare(self.received.kind, &invitation, spaces)?;
         let identity = {
             let inner = lock(&self.db);
             match &inner.account {
@@ -447,12 +483,23 @@ impl IncomingPairing {
         // Before the answer goes out, the device keeps the add it will owe
         // the new member, so that a failed add or a restart after the relay
         // took the answer is tried again (pm, 2026-12-19, NOC-935).
-        let marked = lock(&self.db)
-            .view
-            .mark_pairing_answered(id, crate::clock::now_millis())
-            .map_err(storage)?;
+        let marked = {
+            let mut inner = lock(&self.db);
+            let chosen: Vec<_> = spaces
+                .iter()
+                .map(|(space, role)| (space.0.0, (*role).into()))
+                .collect();
+            inner
+                .view
+                .keep_pairing_spaces(id, &chosen)
+                .map_err(storage)?;
+            inner
+                .view
+                .mark_pairing_answered(id, crate::clock::now_millis())
+                .map_err(storage)?
+        };
         if !marked {
-            return Err(expired());
+            return Err(ended(&mut lock(&self.db), id));
         }
         // A lost connection leaves the mark: whether the relay took the
         // answer is not known, and the words matched.
@@ -472,7 +519,7 @@ impl IncomingPairing {
             }
             Some(code) => {
                 forget_challenge(&mut lock(&self.db), id);
-                return Err(refused(code));
+                return Err(refused_for(&mut lock(&self.db), id, code));
             }
         }
         // The add stays owed until it succeeds: an add that still fails
@@ -513,14 +560,14 @@ impl IncomingPairing {
         let open = state(&mut inner)?.incoming.contains_key(&self.received.id);
         match open {
             true => Ok(()),
-            false => Err(expired()),
+            false => Err(ended(&mut inner, self.received.id)),
         }
     }
 
     /// Sends the sealed answer, or the decline, and closes the request here.
     async fn answer(&self, sealed: Option<Vec<u8>>) -> Result<(), Error> {
         match self.send_answer(sealed).await? {
-            Some(code) => Err(refused(&code)),
+            Some(code) => Err(refused_for(&mut lock(&self.db), self.received.id, &code)),
             None => Ok(()),
         }
     }
@@ -534,6 +581,11 @@ impl IncomingPairing {
         if let Some(sync) = inner.sync.as_mut()
             && sync.mailbox.incoming.remove(&id).is_some()
         {
+            // The relay took this device's answer or decline: a later call
+            // finds the request answered.
+            if !matches!(answer, Answer::Error { .. }) {
+                sync.mailbox.closed.keep(id, "answered");
+            }
             inner.status.notify();
         }
         Ok(match answer {
@@ -541,13 +593,6 @@ impl IncomingPairing {
             _ => None,
         })
     }
-}
-
-fn expired() -> Error {
-    Error::new(
-        ErrorCode::PairingExpired,
-        crate::texts::error::PAIRING_EXPIRED,
-    )
 }
 
 fn challenged_already() -> Error {

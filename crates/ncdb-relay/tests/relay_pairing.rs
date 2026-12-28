@@ -88,13 +88,9 @@ fn sealed_bytes_of_another_length_are_malformed() {
     assert_eq!(sent, Err(ErrorCode::Malformed));
 }
 
-#[test]
-fn a_member_holds_one_open_request_or_wait() {
-    let (relay, _dir) = followed();
-    block_on(relay.wait_pairing(member(NEW), identity())).unwrap();
-    let again = block_on(relay.request_pairing(member(NEW), identity(), sealed_request(1)));
-    assert_eq!(again, Err(rate_limited(None)));
-}
+// A member's second request or wait is no longer refused with
+// `rate_limited`: it replaces the member's open one, and the relay accepts it
+// (RFC 0019, "What the relay checks"). `relay_replace.rs` tests that.
 
 #[test]
 fn a_ninth_open_one_waits_until_the_oldest_lapses() {
