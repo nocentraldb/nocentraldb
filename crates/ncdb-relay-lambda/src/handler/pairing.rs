@@ -69,7 +69,7 @@ where
                 let live = sealed.clone();
                 let posted = relay.request_pairing(member, identity, sealed).await;
                 if let Some(posted) = self.posted(call, req, posted).await {
-                    if let Some(replaced) = posted.replaced {
+                    if let Some(replaced) = posted.replaced.filter(|r| !r.wait) {
                         let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
                         self.to_followers(call, replaced.identity, closed).await;
                     }
@@ -86,7 +86,14 @@ where
             PairingRequest::WaitPairing { identity, .. } => {
                 self.sweep(call, identity).await;
                 let posted = relay.wait_pairing(member, identity).await;
-                self.posted(call, req, posted).await;
+                let replaced = self
+                    .posted(call, req, posted)
+                    .await
+                    .and_then(|p| p.replaced);
+                if let Some(replaced) = replaced.filter(|r| !r.wait) {
+                    let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
+                    self.to_followers(call, replaced.identity, closed).await;
+                }
             }
             PairingRequest::AnswerPairing { id, sealed, .. } => {
                 let Some(following) = self.following(call, req).await else {

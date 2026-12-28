@@ -65,7 +65,7 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
                     blocking(async move { relay.request_pairing(member, identity, sealed).await })
                         .await;
                 if let Some(posted) = self.posted(req, posted).await {
-                    if let Some(replaced) = posted.replaced {
+                    if let Some(replaced) = posted.replaced.filter(|r| !r.wait) {
                         let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
                         self.shared.hub.to_followers(replaced.identity, &closed);
                     }
@@ -82,7 +82,11 @@ impl<S: TokenUrls + PairingStore + FileTokenUrls + 'static> Connection<S> {
             PairingRequest::WaitPairing { identity, .. } => {
                 let posted =
                     blocking(async move { relay.wait_pairing(member, identity).await }).await;
-                self.posted(req, posted).await;
+                let replaced = self.posted(req, posted).await.and_then(|p| p.replaced);
+                if let Some(replaced) = replaced.filter(|r| !r.wait) {
+                    let closed = wire::pairing_closed(replaced.id, Closed::Replaced);
+                    self.shared.hub.to_followers(replaced.identity, &closed);
+                }
             }
             PairingRequest::AnswerPairing {
                 id: request,

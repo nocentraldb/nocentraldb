@@ -37,9 +37,9 @@ pub struct Posted {
     pub posted_at: u64,
     /// When it lapses, in milliseconds since the Unix epoch.
     pub until: u64,
-    /// The member's open request it took the place of, if any (RFC 0019,
-    /// "What the relay checks"): its mailbox's followers learn that it
-    /// closed with the reason `"replaced"`.
+    /// The member's open request or wait it took the place of, if any (RFC
+    /// 0019, "What the relay checks"): for a request, its mailbox's
+    /// followers learn that it closed with the reason `"replaced"`.
     pub replaced: Option<Replaced>,
 }
 
@@ -170,8 +170,8 @@ impl<S: PairingStore> Relay<S> {
     /// mailbox. Sealed bytes of another length than 317 are `malformed`; an
     /// account the relay does not serve, or whose record it does not hold,
     /// is `unknown_mailbox`; the limits answer `rate_limited`. It takes the
-    /// place of the member's open request, whichever account that was for,
-    /// and says which in [`Posted::replaced`]; an open wait refuses it.
+    /// place of the member's open request or wait, whichever account that
+    /// was for, and says which in [`Posted::replaced`].
     pub async fn request_pairing(
         &self,
         member: MemberId,
@@ -189,7 +189,8 @@ impl<S: PairingStore> Relay<S> {
 
     /// `wait-pairing`: `member` waits for an answer from the account. It
     /// needs no record, since nothing is sealed to it; an account the relay
-    /// does not serve is `unknown_mailbox`.
+    /// does not serve is `unknown_mailbox`. It takes the place of the
+    /// member's open request or wait, as `request-pairing` does.
     pub async fn wait_pairing(
         &self,
         member: MemberId,
