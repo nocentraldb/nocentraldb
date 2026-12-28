@@ -223,6 +223,8 @@ mod rich_text_edit_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_field_tests;
 #[cfg(all(test, ncdb_rich_text))]
+mod rich_text_from_markdown_html_tests;
+#[cfg(all(test, ncdb_rich_text))]
 mod rich_text_from_markdown_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod rich_text_move_tests;
