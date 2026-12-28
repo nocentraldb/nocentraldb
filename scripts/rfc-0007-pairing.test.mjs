@@ -107,7 +107,7 @@ test("RFC 0007 has a section on the pairing mailbox with its limits and lifetime
   assert.match(text, /\*\*10 minutes\*\*/);
   assert.match(
     text,
-    /"answered"`, `"declined"`, `"withdrawn"`, `"lapsed"` or `"challenged"`/,
+    /"answered"`, `"declined"`, `"withdrawn"`, `"replaced"`, `"lapsed"` or `"challenged"`/,
   );
   assert.match(text, /0019-pairing-through-the-relay\.md/);
 });
