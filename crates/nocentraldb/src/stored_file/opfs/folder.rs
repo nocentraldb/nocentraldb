@@ -100,6 +100,14 @@ pub(super) async fn access(
     let mut tries = 0;
     loop {
         match awaited(file.create_sync_access_handle()).await {
+            // A handle that comes after the store was given up is the next
+            // owner's: it is let go before anything writes through it.
+            Ok(handle) if given_up() => {
+                handle
+                    .unchecked_into::<FileSystemSyncAccessHandle>()
+                    .close();
+                return Err(given_up_error());
+            }
             Ok(handle) => return Ok(handle.unchecked_into()),
             // A store given up asks no longer: its tab handed the database
             // on, and the handle is the next owner's to take.

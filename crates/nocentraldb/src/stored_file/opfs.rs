@@ -511,6 +511,12 @@ impl Opfs {
         let mut failed = None;
         let mut renamed = Vec::new();
         for op in ops {
+            // A tab that gave its database up changes no more files: the
+            // step that runs may end, as a crash there would leave it, and
+            // none after it starts.
+            if self.is_closed() {
+                return Err(given_up_error());
+            }
             let id = op.entry();
             let done = match op {
                 Op::Rename { entry, to, file } => {
@@ -607,6 +613,9 @@ impl Opfs {
             created
         };
         for (created_id, name, bytes) in created {
+            if self.is_closed() {
+                return Err(given_up_error());
+            }
             match create_file(folder, &name, &bytes, &|| self.is_closed()).await {
                 Ok(opened) => {
                     let shared = self.state();
