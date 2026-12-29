@@ -73,6 +73,7 @@ type Meta =
   | { readonly wait: readonly Waiting[] }
   | {
       readonly settled: { batch: number; index: number };
+      /** Where its embed went, in the transaction's document. */
       readonly at?: number;
     };
 
@@ -102,20 +103,54 @@ const mapped = (
     }));
   }
   const { batch, index } = meta.settled;
+  const from = waiting.find((w) => w.batch === batch && w.index === index)?.pos;
   const rest = waiting.filter((w) => w.batch !== batch || w.index !== index);
   const at = meta.at;
   if (at === undefined) return rest;
-  return rest.map((w) =>
-    w.pos > at || (w.pos === at && w.batch === batch && w.index > index)
-      ? { ...w, pos: w.pos + 1 }
-      : w,
-  );
+  // The files of the same paste that waited at the same place go round
+  // the embed, the earlier ones before it and the later ones after it;
+  // every other place maps through the transaction, which may have added
+  // a paragraph for the embed.
+  return rest.map((w) => {
+    if (w.batch === batch && w.pos === from) {
+      return { ...w, pos: w.index > index ? at + 1 : at };
+    }
+    return { ...w, pos: tr.mapping.map(w.pos, -1) };
+  });
 };
 
 /** A position in the nearest text to `pos`. */
 const inText = (doc: ProseMirrorNode, pos: number) =>
   Selection.near(doc.resolve(Math.max(0, Math.min(pos, doc.content.size))))
     .from;
+
+/**
+ * Inserts `node` in `tr` at the nearest text to `pos` that allows it, or,
+ * in text that does not, such as a code block, in a new paragraph after
+ * its block, so the block stays whole; answers where the node went, or
+ * null when it found no place.
+ */
+const embedded = (
+  tr: Transaction,
+  pos: number,
+  node: ProseMirrorNode,
+): number | null => {
+  const $pos = tr.doc.resolve(inText(tr.doc, pos));
+  const index = $pos.index();
+  if ($pos.parent.canReplaceWith(index, index, node.type)) {
+    tr.insert($pos.pos, node);
+    return $pos.pos;
+  }
+  const paragraph = tr.doc.type.schema.nodes.paragraph;
+  const depth = $pos.depth;
+  if (paragraph === undefined || depth === 0) return null;
+  const after = $pos.after(depth);
+  const parent = $pos.node(depth - 1);
+  const at = $pos.indexAfter(depth - 1);
+  if (!parent.canReplaceWith(at, at, paragraph)) return null;
+  tr.insert(after, paragraph.create(null, node));
+  return after + 1;
+};
 
 let batches = 0;
 
@@ -148,13 +183,21 @@ const placed = (
         view.dispatch(state.tr.setMeta(key, { settled } satisfies Meta));
         return;
       }
-      const at = inText(state.doc, waiting?.pos ?? state.selection.from);
       const node = type.create({ ...target, alt: file.name });
+      const tr = state.tr;
+      const at = embedded(tr, waiting?.pos ?? state.selection.from, node);
       view.dispatch(
-        state.tr.insert(at, node).setMeta(key, { settled, at } satisfies Meta),
+        tr.setMeta(key, at === null ? { settled } : { settled, at }),
       );
     };
-    place(file).then(settle, () => settle(undefined));
+    // A place that throws at once is a place that fails.
+    let answer: Promise<NcFileTarget | undefined>;
+    try {
+      answer = place(file);
+    } catch (error) {
+      answer = Promise.reject(error);
+    }
+    answer.then(settle, () => settle(undefined));
   });
 };
 
