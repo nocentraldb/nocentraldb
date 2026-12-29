@@ -531,6 +531,7 @@ impl Bridge {
         }
         self.db = None;
         if let Some(events) = self.events.take() {
+            events.pairing.close();
             events.file_jobs.close();
             events.feed.close();
         }
