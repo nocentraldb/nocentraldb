@@ -92,6 +92,18 @@ export interface DbFiles {
   subscribe(listener: (event: NcFileEvent) => void): Stop;
 }
 
+/** The page's document, as far as its visibility goes. */
+type VisiblePage = {
+  visibilityState?: string;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+};
+
+/** Whether the page is hidden; outside a page, such as in Node.js, it never is. */
+const hidden = () =>
+  (globalThis as { document?: VisiblePage }).document?.visibilityState ===
+  "hidden";
+
 /** The space of each file the SDK gave out. */
 const spaces = new WeakMap<NcStoredFile, string>();
 
@@ -153,6 +165,15 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     result.error === undefined
       ? resolve(result.ok ?? null)
       : reject(ncError(result.error));
+  // Counts takeovers: a save or an addition begun before one runs in an old
+  // core whose handles the new core does not know.
+  let generation = 0;
+  const takenOver = () =>
+    new NcError("unavailable", texts.SAVE_ENDED_BY_TAKEOVER);
+  // Keeps that waited when a takeover came while the page was hidden: they
+  // are asked again once it is visible, so that a hidden tab never takes
+  // the database over just to ask again (RFC 0009, "Files").
+  const deferred: Waiter[] = [];
   const ask = async (call: string, args: Record<string, unknown>) => {
     const answer = await asked(call, args);
     const later =
@@ -228,24 +249,35 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
           await ask("files.add", { space: id, bytes, ...meta }),
         ) as NcStoredFile;
       }
-      const adding = await ask("files.addBegin", {
-        space: id,
-        size: bytes.size,
-      });
-      try {
-        for (let at = 0; at < bytes.size; at += PART) {
-          const part = new Uint8Array(
-            await bytes.slice(at, at + PART).arrayBuffer(),
-          );
-          await ask("files.addPart", { adding, bytes: part });
+      // A takeover ends the addition in the old core: it begins again
+      // from the Blob in the new one.
+      for (;;) {
+        const begun = generation;
+        let adding: unknown;
+        try {
+          adding = await ask("files.addBegin", {
+            space: id,
+            size: bytes.size,
+          });
+          for (let at = 0; at < bytes.size; at += PART) {
+            if (begun !== generation) break;
+            const part = new Uint8Array(
+              await bytes.slice(at, at + PART).arrayBuffer(),
+            );
+            await ask("files.addPart", { adding, bytes: part });
+          }
+          if (begun !== generation) continue;
+          return storedFileOf(
+            await ask("files.add", { space: id, adding, ...meta }),
+          ) as NcStoredFile;
+        } catch (error) {
+          if (begun !== generation) continue;
+          if (adding !== undefined) {
+            await ask("files.addAbort", { adding }).catch(() => {});
+          }
+          throw error;
         }
-      } catch (error) {
-        await ask("files.addAbort", { adding }).catch(() => {});
-        throw error;
       }
-      return storedFileOf(
-        await ask("files.add", { space: id, adding, ...meta }),
-      ) as NcStoredFile;
     },
     open: async (file: NcStoredFile): Promise<OpenedFile> => {
       const state = stateOf(await ask("files.open", on(id, file)));
@@ -285,16 +317,21 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
       sink: WritableStream<Uint8Array>,
     ): Promise<void> => {
       const args = on(id, file);
+      const begun = generation;
       const reader = await ask("files.saveOpen", args);
       const writer = sink.getWriter();
       try {
         for (;;) {
+          if (begun !== generation) throw takenOver();
           const chunk = await ask("files.readerNext", { reader });
           if (!(chunk instanceof Uint8Array)) break;
           await writer.write(chunk);
         }
         await writer.close();
-      } catch (error) {
+      } catch (thrown) {
+        // A reader of an old core is gone, and the new core knows its
+        // handle as nothing: the save ended with the takeover.
+        const error = begun !== generation ? takenOver() : thrown;
         await ask("files.readerClose", { reader }).catch(() => {});
         await writer.abort(error).catch(() => {});
         throw error;
@@ -372,25 +409,48 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     return false;
   };
 
-  /** Another tab took the database over: its core follows nothing yet, holds none of the old core's readers, and counts its later calls from 1 again, so no result of the old core may settle a call. A keep that waits is asked again; a save's chunk that waits fails, since its reader is gone. */
+  /** Another tab took the database over: its core follows nothing yet, knows none of the old core's handles, and numbers its later calls anew, so no result of the old core may settle a call. A keep that waits is asked again, once the page is visible; a save or an addition begun before ends with the old core (a Blob's addition begins again). */
   const reopened = () => {
+    generation += 1;
     const pending = [...waiting.values()];
     waiting.clear();
     early.clear();
     for (const waiter of pending) {
-      if (waiter.call === "files.keep") {
-        ask(waiter.call, waiter.args).then(waiter.resolve, waiter.reject);
-      } else {
-        waiter.reject(new NcError("unavailable", texts.SAVE_ENDED_BY_TAKEOVER));
-      }
+      if (waiter.call === "files.keep") deferred.push(waiter);
+      else waiter.reject(takenOver());
     }
+    askAgainWhenVisible();
     for (const { space, file } of followers.values()) {
       ask("files.subscribe", on(space, file)).catch(() => {});
     }
     if (following) ask("files.follow", {}).catch(() => {});
   };
 
+  /** Asks the deferred keeps again, now if the page is visible, else once it is. */
+  const askAgainWhenVisible = () => {
+    if (deferred.length === 0 || listening) return;
+    if (!hidden()) {
+      for (const waiter of deferred.splice(0)) {
+        ask(waiter.call, waiter.args).then(waiter.resolve, waiter.reject);
+      }
+      return;
+    }
+    listening = true;
+    const page = (globalThis as { document?: VisiblePage }).document;
+    const shown = () => {
+      if (hidden()) return;
+      page?.removeEventListener("visibilitychange", shown);
+      listening = false;
+      if (!closed()) askAgainWhenVisible();
+    };
+    page?.addEventListener("visibilitychange", shown);
+  };
+  let listening = false;
+
   const clear = () => {
+    for (const waiter of deferred.splice(0)) {
+      waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
+    }
     followers.clear();
     loadListeners.clear();
     for (const waiter of waiting.values()) {
