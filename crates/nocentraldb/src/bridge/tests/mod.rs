@@ -141,6 +141,32 @@ fn send(bridge: &mut Bridge, id: u64, call: &str, args: Value) -> Value {
     answer
 }
 
+/// The whole answer to `call`, and for one that answered `{"later": n}`
+/// the answer its `fileLater` event brings, `{"ok": ...}` or `{"error":
+/// ...}`.
+fn settled(bridge: &mut Bridge, call: &str, args: Value) -> Value {
+    let answer = send(bridge, 8, call, args);
+    let Some(n) = field(&answer, "ok")
+        .and_then(|ok| field(ok, "later"))
+        .cloned()
+    else {
+        return answer;
+    };
+    let events = bridge.events().expect("an open database");
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(20) {
+        for event in taken(&events) {
+            if field(&event, "event") == Some(&text("fileLater"))
+                && field(&event, "later") == Some(&n)
+            {
+                return event;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{call}: no later result")
+}
+
 /// The `ok` value of a call that must succeed.
 fn ok(bridge: &mut Bridge, call: &str, args: Value) -> Value {
     let answer = send(bridge, 7, call, args);

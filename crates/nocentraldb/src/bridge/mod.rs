@@ -208,6 +208,7 @@ mod erase;
 mod erasures;
 mod events;
 mod failed;
+mod file_jobs;
 mod files;
 mod find;
 mod fingerprint;
@@ -273,6 +274,14 @@ pub struct Bridge {
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
 }
+
+// A native host shares its sessions between threads: the Tauri plugin
+// holds a session behind a lock that requires both.
+#[cfg(not(target_arch = "wasm32"))]
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<Bridge>();
+};
 
 impl Default for Bridge {
     fn default() -> Bridge {
@@ -382,7 +391,17 @@ impl Bridge {
             }
             name if name.starts_with("files.") => {
                 let watches = self.events.as_ref().map(|events| &events.files);
-                files::call(&db, &self.files, &mut self.readers, watches, name, args).await
+                let jobs = self.events.as_ref().map(|events| &events.file_jobs);
+                files::call(
+                    &db,
+                    &self.files,
+                    &mut self.readers,
+                    watches,
+                    jobs,
+                    name,
+                    args,
+                )
+                .await
             }
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
@@ -519,6 +538,7 @@ impl Bridge {
         }
         self.db = None;
         if let Some(events) = self.events.take() {
+            events.file_jobs.close();
             events.feed.close();
         }
         self.cursors.clear();
@@ -560,6 +580,7 @@ impl Bridge {
             session: self.session,
             pairing: pairing::Pairing::default(),
             files: files::Watches::new(self.files.clone()),
+            file_jobs: file_jobs::Jobs::default(),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");

@@ -42,13 +42,41 @@ async fn answer(bridge: &mut Bridge, call: &str, args: Value) -> Value {
     )
     .await
     .unwrap_or_else(|_| panic!("{call} took too long"));
-    cbor::decode(&answer).unwrap()
+    let answer = cbor::decode(&answer).unwrap();
+    // A call that waits answers {"later": n}; its result comes as an event.
+    let Some(n) = field(&answer, "ok")
+        .and_then(|ok| field(ok, "later"))
+        .cloned()
+    else {
+        return answer;
+    };
+    let events = bridge.events().unwrap();
+    let mut found = None;
+    eventually("the later result", || {
+        for event in events.take() {
+            let event = cbor::decode(&event).unwrap();
+            if field(&event, "event") == Some(&text("fileLater"))
+                && field(&event, "later") == Some(&n)
+            {
+                found = Some(event);
+            }
+        }
+        found.is_some()
+    })
+    .await;
+    found.unwrap()
 }
 
 async fn ok(bridge: &mut Bridge, call: &str, args: Value) -> Value {
     let answer = answer(bridge, call, args).await;
     field(&answer, "ok")
-        .unwrap_or_else(|| panic!("{call} failed: {answer:?}"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{call} failed: {:?}",
+                field(&answer, "error")
+                    .map(|e| (field(e, "code").cloned(), field(e, "message").cloned()))
+            )
+        })
         .clone()
 }
 

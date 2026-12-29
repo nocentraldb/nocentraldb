@@ -9,7 +9,7 @@
 use ncdb_core::cbor::Value;
 
 use super::fields::{fields, op, opened_with, write};
-use super::{Bridge, LOCK, as_text, code, field, map, ok, text};
+use super::{Bridge, LOCK, as_text, code, field, map, ok, settled, text};
 
 /// The test model with `tasks.original`, a stored file.
 fn lock() -> String {
@@ -176,8 +176,8 @@ fn keep_of_a_local_file_resolves_and_release_before_its_upload_is_not_allowed() 
     let space = ok(&mut bridge, "spaces.create", map(&[]));
     let file = add(&mut bridge, &space, 1_000);
     assert_eq!(
-        ok(&mut bridge, "files.keep", on(&space, &file)),
-        Value::Null
+        field(&settled(&mut bridge, "files.keep", on(&space, &file)), "ok"),
+        Some(&Value::Null)
     );
     // No relay took the file: this device holds the only copy.
     assert_eq!(

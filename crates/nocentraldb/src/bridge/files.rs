@@ -185,12 +185,67 @@ type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>> + 
 type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>>>>;
 
 /// A file the Rust SDK's `save` writes into `got` as it downloads it,
-/// checked chunk by chunk: the bridge runs the save only while the SDK
-/// asks for bytes and none wait, so `got` holds at most what one step of
-/// the download wrote.
+/// checked chunk by chunk. A job runs the save only while the SDK waits
+/// for bytes and none wait, so `got` holds at most what one step of the
+/// download wrote; between jobs the save rests in `run`. Its result waits
+/// in `result` until `got` is handed out.
 struct Saving {
     got: Arc<Mutex<std::collections::VecDeque<u8>>>,
-    run: Run,
+    run: Arc<Mutex<Option<Run>>>,
+    result: Arc<Mutex<Option<Result<(), crate::Error>>>>,
+    /// Set when the reader is closed: the running job drops the save.
+    cancel: super::file_jobs::Cancel,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// At most `max` of the bytes in `got`.
+fn drained(got: &Mutex<std::collections::VecDeque<u8>>, max: usize) -> Vec<u8> {
+    let mut got = lock(got);
+    let n = got.len().min(max);
+    got.drain(..n).collect()
+}
+
+impl Saving {
+    /// The next chunk at once when one waits, the end or the failure when
+    /// the save is over, or else a job that runs the save until a chunk or
+    /// the end comes.
+    fn next(&self, max: usize, jobs: Option<&super::file_jobs::Jobs>) -> Option<Value> {
+        let chunk = drained(&self.got, max);
+        if !chunk.is_empty() {
+            return Some(Value::Bytes(chunk));
+        }
+        if lock(&self.result).is_some() {
+            return None;
+        }
+        let jobs = jobs?;
+        let (got, run, result) = (self.got.clone(), self.run.clone(), self.result.clone());
+        Some(jobs.start(Some(self.cancel.clone()), move || async move {
+            let mut running = lock(&run).take();
+            if let Some(save) = running.as_mut() {
+                let ended = std::future::poll_fn(|cx| match save.as_mut().poll(cx) {
+                    std::task::Poll::Ready(ended) => std::task::Poll::Ready(Some(ended)),
+                    std::task::Poll::Pending if lock(&got).is_empty() => std::task::Poll::Pending,
+                    std::task::Poll::Pending => std::task::Poll::Ready(None),
+                })
+                .await;
+                match ended {
+                    Some(ended) => *lock(&result) = Some(ended),
+                    None => *lock(&run) = running,
+                }
+            }
+            let chunk = drained(&got, max);
+            if !chunk.is_empty() {
+                return Ok(Value::Bytes(chunk));
+            }
+            match lock(&result).as_ref() {
+                Some(Ok(())) | None => Ok(Value::Null),
+                Some(Err(error)) => Err(Failed::from(error.clone())),
+            }
+        }))
+    }
 }
 
 /// The sink of a [`Saving`].
@@ -223,7 +278,11 @@ impl Readers {
         Value::Unsigned(self.next)
     }
 
-    async fn next(&mut self, args: &Value) -> Result<Value, Failed> {
+    fn next(
+        &mut self,
+        args: &Value,
+        jobs: Option<&super::file_jobs::Jobs>,
+    ) -> Result<Value, Failed> {
         let handle = reader_handle(args)?;
         let max = match get(args, "max") {
             Some(Value::Unsigned(max)) if *max > 0 => usize::try_from(*max).unwrap_or(usize::MAX),
@@ -237,49 +296,15 @@ impl Readers {
         let reader = match reader {
             Reader::Local(reader) => reader,
             Reader::Saving(saving) => {
-                let done = std::future::poll_fn(|cx| {
-                    if !saving
-                        .got
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .is_empty()
-                    {
-                        return std::task::Poll::Ready(None);
-                    }
-                    match saving.run.as_mut().poll(cx) {
-                        std::task::Poll::Ready(result) => std::task::Poll::Ready(Some(result)),
-                        std::task::Poll::Pending => {
-                            let got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
-                            match got.is_empty() {
-                                true => std::task::Poll::Pending,
-                                false => std::task::Poll::Ready(None),
-                            }
-                        }
-                    }
-                })
-                .await;
-                let mut got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
-                let n = got.len().min(max);
-                let chunk: Vec<u8> = got.drain(..n).collect();
-                let more = !got.is_empty();
-                drop(got);
-                return match done {
-                    // The save ended: what it wrote goes out first.
-                    Some(Err(error)) if !more && chunk.is_empty() => {
-                        self.open.remove(&handle);
-                        Err(error.into())
-                    }
-                    Some(Ok(())) if !more && chunk.is_empty() => {
-                        self.open.remove(&handle);
-                        Ok(Value::Null)
-                    }
-                    Some(result) => {
-                        // Kept for the next call, which hands out the rest
-                        // and then the result.
-                        saving.run = Box::pin(std::future::ready(result));
-                        Ok(Value::Bytes(chunk))
-                    }
-                    None => Ok(Value::Bytes(chunk)),
+                if let Some(answer) = saving.next(max, jobs) {
+                    return Ok(answer);
+                }
+                // The save is over and handed out: its end, or its failure.
+                let ended = lock(&saving.result).take();
+                self.open.remove(&handle);
+                return match ended {
+                    Some(Err(error)) => Err(error.into()),
+                    _ => Ok(Value::Null),
                 };
             }
         };
@@ -330,6 +355,7 @@ pub(super) async fn call(
     issued: &Issued,
     readers: &mut Readers,
     watches: Option<&Watches>,
+    jobs: Option<&super::file_jobs::Jobs>,
     name: &str,
     args: &Value,
 ) -> Result<Value, Failed> {
@@ -346,9 +372,16 @@ pub(super) async fn call(
             bytes.extend_from_slice(part);
             return Ok(Value::Null);
         }
-        "files.readerNext" => return readers.next(args).await,
+        "files.readerNext" => return readers.next(args, jobs),
         "files.readerClose" => {
-            readers.open.remove(&reader_handle(args)?);
+            if let Some(Reader::Saving(saving)) = readers.open.remove(&reader_handle(args)?) {
+                saving
+                    .cancel
+                    .store(true, std::sync::atomic::Ordering::Release);
+                if let Some(jobs) = jobs {
+                    jobs.wake();
+                }
+            }
             return Ok(Value::Null);
         }
         _ => {}
@@ -409,7 +442,12 @@ pub(super) async fn call(
             let sink = Got(got.clone());
             let space = space.clone();
             let run: Run = Box::pin(async move { space.files().save(&file, sink).await });
-            Ok(readers.insert(Reader::Saving(Saving { got, run })))
+            Ok(readers.insert(Reader::Saving(Saving {
+                got,
+                run: Arc::new(Mutex::new(Some(run))),
+                result: Arc::new(Mutex::new(None)),
+                cancel: Default::default(),
+            })))
         }
         "files.info" => {
             let info = files.info(&file).await?;
@@ -423,10 +461,21 @@ pub(super) async fn call(
                 ),
             ]))
         }
-        "files.keep" => {
-            files.keep(&file).await?;
-            Ok(Value::Null)
-        }
+        // A keep may wait for as long as the relay does not hold the file,
+        // or the device is offline: it runs on its own.
+        "files.keep" => match jobs {
+            Some(jobs) => {
+                let space = space.clone();
+                Ok(jobs.start(None, move || async move {
+                    space.files().keep(&file).await?;
+                    Ok(Value::Null)
+                }))
+            }
+            None => {
+                files.keep(&file).await?;
+                Ok(Value::Null)
+            }
+        },
         "files.release" => {
             files.release(&file).await?;
             Ok(Value::Null)
