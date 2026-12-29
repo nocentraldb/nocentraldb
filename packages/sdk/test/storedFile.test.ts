@@ -578,3 +578,47 @@ describe("a keep that waits in a hidden page", () => {
     }
   });
 });
+
+describe("a first call that a takeover runs in the new core", () => {
+  test("a save whose saveOpen is answered after reopened goes through", async () => {
+    let next = 0;
+    const { db, space, send } = await opened({
+      "files.saveOpen": () => {
+        // This tab took the database over to send the call.
+        send({ event: "reopened", sync: {} });
+        return 7;
+      },
+      "files.readerNext": () => {
+        next += 1;
+        return next === 1 ? new Uint8Array([4, 2]) : null;
+      },
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    const written: number[] = [];
+    const sink = new WritableStream<Uint8Array>({
+      write: (chunk) => void written.push(...chunk),
+    });
+    await space.files.save(file, sink);
+    expect(written).toEqual([4, 2]);
+    await db.close();
+  });
+
+  test("an addition whose addBegin is answered after reopened is not begun again", async () => {
+    const events: { send?: (event: Record<string, unknown>) => void } = {};
+    let begun = 0;
+    const { db, space, calls, send } = await opened({
+      "files.addBegin": () => {
+        begun += 1;
+        // Bounds the test: an SDK that begins again on every answer would
+        // loop for good.
+        if (begun > 3) throw { code: "invalidValue", message: "begun again" };
+        events.send?.({ event: "reopened", sync: {} });
+        return 1;
+      },
+    });
+    events.send = send;
+    await space.files.add(new Blob([new Uint8Array(10)]));
+    expect(calls.filter((c) => c.call === "files.addBegin")).toHaveLength(1);
+    await db.close();
+  });
+});
