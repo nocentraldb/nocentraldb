@@ -385,8 +385,11 @@ pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState
         .files
         .as_ref()
         .and_then(|store| store.local(space, file.file_id()).ok());
-    // A file that is whole here is whole.
-    if local == Some(Local::Here) {
+    // A file that is whole here, with its row, is whole: the row is what
+    // the store holds, and a file without one was being let go (pm,
+    // 2026-12-29, NOC-853).
+    let recorded = matches!(inner.view.stored_file(space, file.file_id()), Ok(Some(_)));
+    if local == Some(Local::Here) && recorded {
         return FileState::Here;
     }
     if let Some(author) = inner.loads.added.damaged_author(key) {

@@ -316,6 +316,7 @@ async fn download_file(
             return;
         }
         let mut failure: Option<StoreError> = None;
+        let mut held: Option<ncdb_core::file_store::Hold> = None;
         let mut gone = false;
         let got = super::super::get_file(&url, from, size, &mut |bytes| {
             let pushed = with(&db, |inner| {
@@ -344,9 +345,12 @@ async fn download_file(
         }
         let ended = match (failure, got) {
             (Some(error), _) => Err(error),
+            // The file is held from the tidying from its row until its
+            // rename settles below.
             (None, Ok(())) => with(&db, |inner| {
                 let Inner { files, view, .. } = inner;
                 let store = files.as_mut().ok_or(StoreError::NotLocal)?;
+                held = Some(store.hold(space, file.file_id()));
                 download.finish(store, view)
             })
             .unwrap_or(Err(StoreError::NotLocal)),
@@ -379,6 +383,7 @@ async fn download_file(
             (Ok(()), Err(_)) => Err(StoreError::NotLocal),
             (ended, _) => ended,
         };
+        drop(held.take());
         let ended = match (ended, lock) {
             (Ok(()), Some(lock)) => lock.remove().map_err(StoreError::Io),
             (ended, _) => ended,

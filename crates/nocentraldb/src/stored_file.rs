@@ -438,13 +438,18 @@ impl SpaceFiles<'_> {
                 return Err(store_error(error));
             }
         }
-        let finished = {
+        // The file is held from the tidying, in the same locked step that
+        // writes its row, until its rename is done.
+        let (finished, held) = {
             let mut inner = lock(self.space.inner());
             let (store, view) = store(&mut inner)?;
-            add.finish(store, view).map_err(store_error)
+            let finished = add.finish(store, view).map_err(store_error);
+            let held = finished.as_ref().ok().map(|(id, _)| store.hold(space, *id));
+            (finished, held)
         };
         // The rename to the file's name happens before the add answers.
         prepared.settle().await?;
+        drop(held);
         let (id, key) = finished?;
         let mut inner = lock(self.space.inner());
         inner.loads.added.insert(space, id);
