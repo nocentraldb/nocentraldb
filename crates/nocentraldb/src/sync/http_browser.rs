@@ -255,7 +255,12 @@ impl Body {
 impl Drop for Body {
     fn drop(&mut self) {
         if !self.ended {
-            let _ = self.reader.cancel();
+            // The cancel of a body that already broke off rejects; it is
+            // awaited so that no rejection goes unhandled.
+            let cancelled = JsFuture::from(self.reader.cancel());
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = cancelled.await;
+            });
         }
     }
 }
