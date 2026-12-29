@@ -285,6 +285,13 @@ impl Drop for Inner {
             }
         }
         let Some(files) = files else { return };
+        // A browser gives its database up when another tab takes it over,
+        // and the page may still set the file there: its tidying deletes
+        // an unset file 24 hours after it was added instead (NOC-1075).
+        #[cfg(target_arch = "wasm32")]
+        if files.storage().on_opfs().is_some() {
+            return;
+        }
         for (space, id) in gone {
             if view.stored_file_unset(space, id).unwrap_or(false) {
                 let _ = files.remove(view, space, id);

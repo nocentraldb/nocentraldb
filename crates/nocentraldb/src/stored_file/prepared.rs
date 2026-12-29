@@ -109,10 +109,26 @@ mod tidy {
     use super::super::opfs::Opfs;
     use crate::db::Inner;
 
+    /// How long a browser keeps a file that no write set (RFC 0022,
+    /// "Writing"; NOC-1075): another tab, or the page itself after a
+    /// takeover, may still set it meanwhile.
+    const UNSET_KEPT: u64 = 24 * 60 * 60 * 1000;
+
+    /// Whether an unset file added at `added_at` is to go at `now`: 24
+    /// hours after it was added, at once when its version kept no time,
+    /// and also when the device's clock went back more than 24 hours, so
+    /// that nothing stays for ever.
+    fn expired(added_at: Option<u64>, now: u64) -> bool {
+        match added_at {
+            None => true,
+            Some(at) => now.abs_diff(at) > UNSET_KEPT,
+        }
+    }
+
     /// Lists the folder, prepares every name the tidying may touch, and
     /// tidies, beside the calls that run meanwhile; it stops when the
-    /// database is given up. It also deletes the files no write set, as
-    /// a native store does when it opens.
+    /// database is given up. It also deletes the files no write set for 24
+    /// hours.
     pub(super) fn later(db: Weak<Mutex<Inner>>, opfs: Opfs) {
         wasm_bindgen_futures::spawn_local(async move {
             let Ok(listed) = opfs.list().await else {
@@ -140,9 +156,12 @@ mod tidy {
                 let Inner { files, view, .. } = &mut *inner;
                 let Some(store) = files.as_mut() else { return };
                 let _ = store.tidy(view, &listed);
-                if let Ok(unset) = view.unset_stored_files() {
-                    for (space, id) in unset {
-                        let _ = store.remove(view, space, id);
+                if let Ok(unset) = view.unset_stored_files_added() {
+                    let now = crate::clock::now_millis();
+                    for (space, id, added_at) in unset {
+                        if expired(added_at, now) {
+                            let _ = store.remove(view, space, id);
+                        }
                     }
                 }
             }
