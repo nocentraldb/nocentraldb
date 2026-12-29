@@ -53,6 +53,8 @@ mod reports;
 mod delete;
 #[cfg(not(target_arch = "wasm32"))]
 mod shared;
+#[cfg(not(target_arch = "wasm32"))]
+mod stored_files_shared;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod shared_relay;
