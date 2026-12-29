@@ -168,6 +168,7 @@ test("the first tab owns the database, and a second reaches it through the first
   expect((await ask(second.core, "open", { lock: LOCK })).ok).toEqual({
     sync: { connection: "none" },
     identity: IDENTITY,
+    origin: "created",
   });
   expect((await ask(second.core, "spaces.list")).ok).toEqual([]);
   expect(first.log).toEqual(["open", "spaces.list"]);

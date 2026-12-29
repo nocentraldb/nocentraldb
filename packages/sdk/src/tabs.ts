@@ -261,7 +261,7 @@ export const tabCore = async (
         ownOpen?.args.lock === request.args.lock
           ? encode({
               id: request.id,
-              ok: { sync, identity, ...relayOfOwner() },
+              ok: { sync, identity, origin, ...relayOfOwner() },
             })
           : failure(request.id, "modelRefused", texts.ANOTHER_LOCK);
     } else {
@@ -318,7 +318,7 @@ export const tabCore = async (
         if (entry.call === "open") {
           // This tab opened the database itself as it took over.
           const { id: asked } = decode(entry.bytes) as Request;
-          entry.resolve(encode({ id: asked, ok: { sync } }));
+          entry.resolve(encode({ id: asked, ok: { sync, identity, origin } }));
         } else {
           (worker as Core).call(entry.bytes).then(entry.resolve, entry.reject);
         }
