@@ -159,7 +159,9 @@ mod tidy {
                 if let Ok(unset) = view.unset_stored_files_added() {
                     let now = crate::clock::now_millis();
                     for (space, id, added_at) in unset {
-                        if expired(added_at, now) {
+                        // Not one a session holds between its row and its
+                        // name, whose time it is just writing.
+                        if expired(added_at, now) && !store.is_held(space, id) {
                             let _ = store.remove(view, space, id);
                         }
                     }

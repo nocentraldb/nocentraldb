@@ -440,43 +440,62 @@ impl SpaceFiles<'_> {
         }
         // The file is held from the tidying, in the same locked step that
         // writes its row, until its rename is done.
+        // In the same locked step as the finish that writes the file's row:
+        // the row keeps the file's reference and when it was added, so that
+        // another session of the database finds it and a browser's tidying
+        // knows its age (NOC-1075), and the file is held from the tidying
+        // until its rename is done.
+        let media_type = meta
+            .media_type
+            .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
+        let name = meta.name;
         let (finished, held) = {
             let mut inner = lock(self.space.inner());
-            let (store, view) = store(&mut inner)?;
-            let finished = add.finish(store, view).map_err(store_error);
-            let held = finished.as_ref().ok().map(|(id, _)| store.hold(space, *id));
+            let holder = Holder::of(&inner, space);
+            let Inner { files, view, .. } = &mut *inner;
+            let store = files.as_mut().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::StorageUnavailable,
+                    crate::texts::error::STORED_FILES_UNAVAILABLE,
+                )
+            })?;
+            let finished = add
+                .finish(store, view)
+                .map_err(store_error)
+                .and_then(|(id, key)| {
+                    let file = File::from_reference(
+                        FileReference {
+                            id,
+                            key,
+                            size: meta.size,
+                            media_type,
+                            name,
+                        },
+                        holder,
+                    );
+                    view.note_stored_file_reference(
+                        space,
+                        id,
+                        &file.reference().encode(),
+                        crate::clock::now_millis(),
+                    )
+                    .map_err(crate::error::storage)?;
+                    Ok(file)
+                });
+            let held = finished
+                .as_ref()
+                .ok()
+                .map(|file| store.hold(space, file.file_id));
             (finished, held)
         };
         // The rename to the file's name happens before the add answers.
         prepared.settle().await?;
         drop(held);
-        let (id, key) = finished?;
-        let mut inner = lock(self.space.inner());
-        inner.loads.added.insert(space, id);
-        let media_type = meta
-            .media_type
-            .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
-        let file = File::from_reference(
-            FileReference {
-                id,
-                key,
-                size: meta.size,
-                media_type,
-                name: meta.name,
-            },
-            Holder::of(&inner, space),
-        );
-        // Until a write sets the file, its row keeps its reference, so that
-        // another session of the database finds it (NOC-1075).
-        inner
-            .view
-            .note_stored_file_reference(
-                space,
-                id,
-                &file.reference().encode(),
-                crate::clock::now_millis(),
-            )
-            .map_err(crate::error::storage)?;
+        let file = finished?;
+        lock(self.space.inner())
+            .loads
+            .added
+            .insert(space, file.file_id);
         Ok(file)
     }
 
