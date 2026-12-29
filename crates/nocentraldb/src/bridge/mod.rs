@@ -377,7 +377,10 @@ impl Bridge {
             name if name.starts_with("space.move") => {
                 moves::call(&db, &self.files, name, args).await
             }
-            name if name.starts_with("files.") => files::call(&db, &self.files, name, args).await,
+            name if name.starts_with("files.") => {
+                let watches = self.events.as_ref().map(|events| &events.files);
+                files::call(&db, &self.files, watches, name, args).await
+            }
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
@@ -552,6 +555,7 @@ impl Bridge {
             asks,
             session: self.session,
             pairing: pairing::Pairing::default(),
+            files: files::Watches::new(self.files.clone()),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");
@@ -586,6 +590,9 @@ impl Bridge {
         let asks = asks::Asks::default();
         // A page opens every database the bridge opens (NOC-757).
         options.page = true;
+        if let Some(policy) = files::policy(args)? {
+            options = options.files(policy);
+        }
         match get(args, "relay") {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {

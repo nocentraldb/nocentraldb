@@ -23,21 +23,32 @@
 //!   null}`, when it was last opened in milliseconds.
 //! - `files.keep`, `files.release`: as the Rust SDK; answer `null`.
 //! - `files.localSize` `{}`: the bytes of every stored file local here.
+//! - `files.subscribe`: answers `null`, and from then on a `{"event":
+//!   "fileState", "space": id, "file": id, "state": state}` event at once
+//!   and whenever the file's state changes, until `files.unsubscribe`.
+//! - `files.follow` `{}`: answers `null`, and from then on a `{"event":
+//!   "fileLoaded", "space": id, "file": file, "state": state}` event for
+//!   each load that finishes or fails, in every space.
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::sync::Mutex;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Waker};
+
+use futures_core::Stream;
 
 use ncdb_core::cbor::{Key, Value};
 
 use super::{Failed, entries, get, invalid, space_id};
 use crate::db::Db;
+use crate::options::FilePolicy;
 use crate::stored_file::{File, FileMeta, FileState};
 
 /// The stored files this session gave out, by space and file id, so that
 /// a file the page names comes back with its key, which never left.
-#[derive(Default)]
-pub(super) struct Issued(Mutex<BTreeMap<(ncdb_core::ids::SpaceId, String), File>>);
+#[derive(Clone, Default)]
+pub(super) struct Issued(Arc<Mutex<BTreeMap<(ncdb_core::ids::SpaceId, String), File>>>);
 
 impl Issued {
     /// `file` as the TypeScript SDK holds it, kept to be named again.
@@ -79,15 +90,22 @@ impl Issued {
     }
 }
 
-/// The `files.*` call `name`.
+/// The `files.*` call `name`; `watches` are the open database's.
 pub(super) async fn call(
     db: &Db,
     issued: &Issued,
+    watches: Option<&Watches>,
     name: &str,
     args: &Value,
 ) -> Result<Value, Failed> {
     if name == "files.localSize" {
         return Ok(Value::Unsigned(db.files().local_size().await?));
+    }
+    if name == "files.follow" {
+        if let Some(watches) = watches {
+            watches.guard().loads = Some(Box::new(db.files().subscribe()));
+        }
+        return Ok(Value::Null);
     }
     let space = db.spaces().get(space_id(args)?).await?;
     let files = space.files();
@@ -128,6 +146,21 @@ pub(super) async fn call(
         }
         "files.release" => {
             files.release(&file).await?;
+            Ok(Value::Null)
+        }
+        "files.subscribe" => {
+            if let Some(watches) = watches {
+                let key = (file.holder().space, file.id().to_owned());
+                let stream = Box::new(files.subscribe(&file));
+                watches.guard().files.insert(key, (file.size(), stream));
+            }
+            Ok(Value::Null)
+        }
+        "files.unsubscribe" => {
+            if let Some(watches) = watches {
+                let key = (file.holder().space, file.id().to_owned());
+                watches.guard().files.remove(&key);
+            }
             Ok(Value::Null)
         }
         other => Err(invalid(crate::texts::bridge::no_such_call(other))),
@@ -186,4 +219,98 @@ pub(super) fn state(state: &FileState, size: u64) -> Value {
     };
     put("state", Value::Text(name.into()));
     Value::Map(map)
+}
+
+/// The file policy `open` asks for: `files: "all"` keeps every stored file
+/// local (RFC 0009, "Files"); left out, the SDK's default.
+pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
+    match get(args, "files") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Text(all)) if all == "all" => Ok(Some(FilePolicy::All)),
+        Some(_) => Err(invalid(crate::texts::bridge::FILES_IS_ALL)),
+    }
+}
+
+type States = Box<dyn Stream<Item = FileState> + Unpin + Send>;
+type Loads = Box<dyn Stream<Item = crate::FileEvent> + Unpin + Send>;
+
+/// The file events the SDK follows: each subscribed file's state and the
+/// database's loads, with the events taken from them and not yet sent.
+#[derive(Clone)]
+pub(super) struct Watches(Arc<Mutex<Followed>>);
+
+#[derive(Default)]
+pub(super) struct Followed {
+    /// Each subscribed file's states, with its size, by space and file id.
+    files: BTreeMap<(ncdb_core::ids::SpaceId, String), (u64, States)>,
+    /// The database's loads, once `files.follow` asked for them.
+    loads: Option<Loads>,
+    /// The events taken from the streams, not yet sent.
+    ready: Vec<Value>,
+    /// How a loaded file goes to the SDK.
+    issued: Issued,
+}
+
+impl Watches {
+    /// The watches of a database whose files go out through `issued`.
+    pub(super) fn new(issued: Issued) -> Watches {
+        Watches(Arc::new(Mutex::new(Followed {
+            issued,
+            ..Followed::default()
+        })))
+    }
+
+    fn guard(&self) -> std::sync::MutexGuard<'_, Followed> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether an event waits; each stream wakes `waker` on its next one.
+    pub(super) fn changed(&self, waker: &Waker) -> bool {
+        let mut followed = self.guard();
+        followed.poll(waker);
+        !followed.ready.is_empty()
+    }
+
+    /// The events since the last take, in order.
+    pub(super) fn take(&self) -> Vec<Value> {
+        let mut followed = self.guard();
+        followed.poll(Waker::noop());
+        std::mem::take(&mut followed.ready)
+    }
+}
+
+impl Followed {
+    /// Moves every event the streams hold into `ready`.
+    fn poll(&mut self, waker: &Waker) {
+        let mut cx = Context::from_waker(waker);
+        let Followed {
+            files,
+            loads,
+            ready,
+            issued,
+        } = self;
+        for ((space, id), (size, states)) in files.iter_mut() {
+            while let std::task::Poll::Ready(Some(now)) = Pin::new(&mut *states).poll_next(&mut cx)
+            {
+                ready.push(entries([
+                    ("event", Value::Text("fileState".into())),
+                    ("space", Value::Text(crate::id::SpaceId(*space).to_string())),
+                    ("file", Value::Text(id.clone())),
+                    ("state", state(&now, *size)),
+                ]));
+            }
+        }
+        if let Some(stream) = loads {
+            while let std::task::Poll::Ready(Some(event)) =
+                Pin::new(&mut *stream).poll_next(&mut cx)
+            {
+                ready.push(entries([
+                    ("event", Value::Text("fileLoaded".into())),
+                    ("space", Value::Text(event.space.to_string())),
+                    ("file", issued.give(&event.file)),
+                    ("state", state(&event.state, event.file.size())),
+                ]));
+            }
+        }
+    }
 }

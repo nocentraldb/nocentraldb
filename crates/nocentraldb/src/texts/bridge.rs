@@ -270,6 +270,11 @@ pub(crate) fn other_lock(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock")
 }
 
+/// `bridgeFilesIsAll` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: open given a files option other than "all".
+pub(crate) const FILES_IS_ALL: &str =
+    "files is \"all\" or left out";
+
 /// `bridgeNotAStoredFile` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a write into an nc.file() field, or a files call, given a
 /// value that is neither a stored file as the bridge gives it out nor null.
