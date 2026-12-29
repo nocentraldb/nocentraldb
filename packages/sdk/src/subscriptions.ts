@@ -9,7 +9,7 @@
 
 import type { Fold, Subscription } from "./connectParts.ts";
 import { Cursor, repoint } from "./query.ts";
-import { same } from "./same.ts";
+import { copyOf, same } from "./same.ts";
 
 /** The cursor of a page, when `value` is a page that has one. */
 const cursorOf = (value: unknown) => {
@@ -56,7 +56,7 @@ export const subscriptionsOf = (closed: () => boolean) => {
         const given = subscription.given;
         if (reopened && given !== undefined && settled(given.value, value))
           return;
-        subscription.given = { value };
+        subscription.given = { value: copyOf(value) };
         (subscription.listener as (value: unknown) => void)(value);
       })
       .catch(() => {})
