@@ -50,10 +50,12 @@ const embed = (alt = "Whiteboard") => ({
 test("stores the object, its field and the alt text, and nothing of the file", () => {
   const { doc, editor } = editorWith({});
   editor.commands.insertContent([{ type: "text", text: "Plan: " }, embed()]);
-  const stored = doc.getXmlFragment("default").toString();
-  expect(stored).toContain(
-    `<ncFile alt="Whiteboard" field="original" id="${IMAGE}" space="${SPACE}"></ncFile>`,
-  );
+  // The Yjs element the core reads, by its name; toString() lowercases it.
+  const paragraph = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+  const stored = paragraph.get(1) as Y.XmlElement;
+  expect(stored.nodeName).toBe("ncFile");
+  expect(stored.getAttributes()).toEqual({ ...TARGET, alt: "Whiteboard" });
+  expect(stored.length).toBe(0);
   expect(editor.getJSON().content?.[0]?.content?.[1]).toEqual(embed());
 });
 
@@ -96,7 +98,7 @@ const paste = (editor: Editor, files: File[]) =>
     handle(
       editor.view,
       {
-        clipboardData: { files },
+        clipboardData: { files, getData: () => "", types: [] },
         preventDefault: () => {},
       } as unknown as ClipboardEvent,
       Slice.empty,
