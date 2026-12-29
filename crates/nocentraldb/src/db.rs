@@ -591,6 +591,7 @@ impl Db {
             },
             relay: options.relay,
             page: options.page,
+            connect_after: options.connect_after,
             save,
         })
     }
@@ -642,6 +643,8 @@ pub(crate) struct Opened {
     relay: Option<crate::relay::Relay>,
     /// Whether a page opened the database (`OpenOptions::page`).
     page: bool,
+    /// The sync's wait before its first attempt (`OpenOptions::connect_after`).
+    connect_after: Option<std::time::Duration>,
     /// The key record that replaces the one of a database waiting to be
     /// paired, which this open recovered the account onto (NOC-710).
     save: Option<Keys>,
@@ -657,6 +660,7 @@ impl Opened {
             db,
             relay,
             page,
+            connect_after,
             save,
         } = self;
         if let Some(keys) = save {
@@ -670,7 +674,7 @@ impl Opened {
         if let Some(relay) = relay {
             #[cfg(test)]
             sync::hold::at_cursors(&db).await;
-            sync::start(&db.inner, relay, page);
+            sync::start(&db.inner, relay, page, connect_after);
         }
         ncdb_core::open_marks::mark("db.sync_start");
         Ok(db)
