@@ -536,3 +536,89 @@ async fn opfs_a_file_no_write_set_for_24_hours_is_deleted_by_the_tidying() {
     );
     assert_eq!(space.files().open(&recent).await.unwrap(), FileState::Here);
 }
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_save_writes_a_file_on_opfs_into_a_sink() {
+    use crate::{Db, FileMeta, OpenOptions};
+    let name = fresh("files");
+    let db = Db::open(OpenOptions::new(&lock()).browser(&name))
+        .await
+        .unwrap();
+    let space = db.spaces().create().await.unwrap();
+    let content: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let file = space
+        .files()
+        .add(
+            std::io::Cursor::new(content.clone()),
+            FileMeta::new(content.len() as u64),
+        )
+        .await
+        .unwrap();
+    let mut sink = Vec::new();
+    space.files().save(&file, &mut sink).await.unwrap();
+    assert_eq!(sink, content);
+    let on = format!("{}/{}", space.id(), file.id());
+    assert!(free(&name, &on).await, "save let its handle go");
+}
+
+#[test]
+#[ignore = "needs the harness's relay: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_file_added_on_opfs_goes_up_and_another_member_reads_it() {
+    use crate::members::{AddMember, Role};
+    use crate::{File, FileMeta, FileState, Value};
+    let name = fresh("files");
+    let a = member(None).await;
+    let b = member(Some(&name)).await;
+    let project = a.spaces().create().await.unwrap();
+    let writer = AddMember {
+        role: Role::Writer,
+        fingerprint: None,
+    };
+    project
+        .members()
+        .add(&b.invitation().await, writer)
+        .await
+        .unwrap();
+    let mut ours: Option<crate::Space> = None;
+    eventually("B holds the space", async || {
+        let Ok(space) = b.spaces().get(project.id()).await else {
+            return false;
+        };
+        ours = Some(space);
+        true
+    })
+    .await;
+    let space = ours.unwrap();
+    // B adds the file on OPFS and sets it; its upload reads it from there.
+    let content: Vec<u8> = (0..200_000u32).map(|i| (i % 241) as u8).collect();
+    let file = space
+        .files()
+        .add(
+            std::io::Cursor::new(content.clone()),
+            FileMeta::new(content.len() as u64).media_type("image/jpeg"),
+        )
+        .await
+        .unwrap();
+    let task = space
+        .create("tasks", [("original", Value::from(file.clone()))])
+        .await
+        .unwrap()
+        .ids[0];
+    let mut theirs: Option<File> = None;
+    eventually("A holds B's task", async || {
+        let Ok(Some(object)) = project.get("tasks", task).await else {
+            return false;
+        };
+        let Ok(Some(file)) = object.get::<File>("original") else {
+            return false;
+        };
+        theirs = Some(file);
+        true
+    })
+    .await;
+    let file = theirs.unwrap();
+    project.files().keep(&file).await.unwrap();
+    assert_eq!(project.files().open(&file).await.unwrap(), FileState::Here);
+    assert_eq!(read_all(&project, &file).await, content);
+}
