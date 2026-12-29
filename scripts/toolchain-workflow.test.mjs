@@ -453,6 +453,52 @@ const checks = [
     },
   },
   {
+    // moon loads each toolchain's plugin from ghcr.io unless the toolchain
+    // names its own. ghcr.io refused moonrepo's packages on 2026-12-29 and
+    // stopped every gate and release, so each plugin moon loads is pinned
+    // to the GitHub release file of the version moon 2.6.5 loads, whose
+    // bytes matched the plugins cached before (NOC-1068).
+    name: "moon loads each toolchain's plugin from its GitHub release file",
+    check: (ctx) => {
+      const pinned = {
+        javascript: "javascript_toolchain-v1.3.2/javascript_toolchain.wasm",
+        node: "node_toolchain-v1.0.5/node_toolchain.wasm",
+        pnpm: "node_depman_toolchain-v1.1.1/node_depman_toolchain.wasm",
+        rust: "rust_toolchain-v1.0.12/rust_toolchain.wasm",
+      };
+      const release = "https://github.com/moonrepo/plugins/releases/download/";
+      for (const [toolchain, file] of Object.entries(pinned)) {
+        assert.equal(
+          ctx.toolchains?.[toolchain]?.plugin,
+          release + file,
+          `.moon/toolchains.yml ${toolchain}.plugin`,
+        );
+      }
+      for (const [toolchain, settings] of Object.entries(ctx.toolchains)) {
+        if (toolchain === "proto") continue;
+        assert.ok(
+          toolchain in pinned,
+          `.moon/toolchains.yml ${toolchain} has no pinned plugin`,
+        );
+        assert.ok(settings?.plugin, `${toolchain} has no plugin`);
+      }
+    },
+    mutants: {
+      "moon loads the JavaScript toolchain from ghcr.io": (ctx) => {
+        delete ctx.toolchains.javascript.plugin;
+      },
+      "moon loads pnpm's toolchain in another version": (ctx) => {
+        ctx.toolchains.pnpm = {
+          plugin:
+            "https://github.com/moonrepo/plugins/releases/download/node_depman_toolchain-v1.1.2/node_depman_toolchain.wasm",
+        };
+      },
+      "a new toolchain loads from ghcr.io": (ctx) => {
+        ctx.toolchains.bun = {};
+      },
+    },
+  },
+  {
     name: "a warm cache downloads nothing and keeps the cached plugins valid",
     check: (ctx) => {
       // Offline, `proto install proto <v>` fails to resolve the version
@@ -464,6 +510,9 @@ const checks = [
       // proto deletes and re-fetches a plugin older than its cache
       // duration, and the restored files keep their old mtimes.
       assert.match(run.githubEnv, /^PROTO_CACHE_DURATION=\d{9,}$/m);
+      // proto's own plugins come from their GitHub release files, not
+      // from ghcr.io (NOC-1068).
+      assert.match(run.githubEnv, /^PROTO_PLUGINS_USE_URL_DIST=1$/m);
       assert.match(run.githubPath, /\/\.proto\/bin$/m);
       assert.match(run.githubPath, /\/\.proto\/shims$/m);
     },
@@ -478,6 +527,8 @@ const checks = [
         ),
       "keeps proto's default plugin cache duration": (ctx) =>
         editScript(ctx, 'echo "PROTO_CACHE_DURATION=', 'echo "UNUSED='),
+      "loads proto's plugins from ghcr.io": (ctx) =>
+        editScript(ctx, 'echo "PROTO_PLUGINS_USE_URL_DIST=', 'echo "UNUSED='),
     },
   },
   {

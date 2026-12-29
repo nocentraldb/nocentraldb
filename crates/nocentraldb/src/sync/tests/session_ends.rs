@@ -5,6 +5,7 @@
 //! content, even when the sync status shows no error (NOC-1060). The test
 //! build keeps the lines of each database, whatever the variable says.
 
+use super::beside::offline;
 use super::fake::{FakeRelay, Trouble};
 use super::support::*;
 use crate::Db;
@@ -78,6 +79,15 @@ async fn a_pull_that_does_not_move_the_cursor_names_its_positions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_fails_names_its_size_and_the_failure_but_not_its_url() {
+    let line = first_end(Trouble::RefuseDownloads).await;
+    assert_eq!(
+        line,
+        "session ended at pull: a download of 30000 bytes failed: Status(403)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_too_large_to_read_names_the_connection_error() {
     let line = first_end(Trouble::Huge).await;
     assert!(
@@ -104,7 +114,15 @@ async fn a_loop_names_itself_as_it_starts_connects_and_is_connected() {
     let lines = trace(&db);
     let (n, _) = split(&lines[0]);
     let said: Vec<&str> = lines.iter().map(|line| split(line).1).collect();
-    assert_eq!(&said[..3], ["started", "connect", "connected"], "{lines:?}");
+    assert_eq!(
+        &said[..3],
+        [
+            "started",
+            "connect",
+            "connected as a device, at a relay epoch it did not know"
+        ],
+        "{lines:?}"
+    );
     assert!(lines.iter().all(|line| split(line).0 == n), "{lines:?}");
 }
 
@@ -118,4 +136,35 @@ async fn two_databases_sync_in_loops_of_different_numbers() {
     let (na, _) = split(&trace(&a)[0]);
     let (nb, _) = split(&trace(&b)[0]);
     assert_ne!(na, nb);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_says_whether_the_relay_epoch_is_the_one_it_knew() {
+    let mut relay = LocalRelay::start().await;
+    let db = open(ME, &relay.url()).await;
+    synced(&db).await;
+    let backup = relay.backup();
+    relay.proxy.cut();
+    offline(&db).await;
+    relay.proxy.restore();
+    synced(&db).await;
+    relay.proxy.cut();
+    offline(&db).await;
+    relay.restore(backup).await;
+    relay.proxy.restore();
+    synced(&db).await;
+    let connected: Vec<String> = trace(&db)
+        .iter()
+        .map(|line| split(line).1)
+        .filter(|what| what.starts_with("connected as "))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        connected,
+        [
+            "connected as a device, at a relay epoch it did not know",
+            "connected as a device, at the relay epoch it knew",
+            "connected as a device, at a relay epoch it did not know",
+        ],
+    );
 }

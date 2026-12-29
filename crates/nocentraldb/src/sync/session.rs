@@ -203,11 +203,17 @@ impl<T: Transport> Session<'_, T> {
         };
         self.epoch = epoch;
         with(self.db, |inner| {
+            let known = inner.sync.as_ref().and_then(|sync| sync.epoch) == Some(epoch);
             apply::welcome(inner, epoch, &spaces)?;
             let sync = inner.sync.as_mut().expect("a database that syncs");
             sync.connection = Connection::Connected;
             sync.error = None;
-            super::trace::held(inner, "connected");
+            let who = super::trace::member_kind(inner);
+            let epoch = match known {
+                true => "the relay epoch it knew",
+                false => "a relay epoch it did not know",
+            };
+            super::trace::held(inner, format_args!("connected as {who}, at {epoch}"));
             for state in inner.spaces.values_mut() {
                 state.person_keys_fetched = false;
             }
@@ -370,12 +376,12 @@ impl<T: Transport> Session<'_, T> {
             match self.ask(req).await? {
                 Answer::Entries { entries, head, .. } => {
                     let empty = entries.is_empty();
-                    let (entries, complete) = large::fetch(entries).await;
+                    let (entries, missed) = large::fetch(entries).await;
                     self.entries(space, entries)?;
                     // A download that failed: the cursor stays before its
                     // entry, and the session backs off and pulls again.
-                    if !complete {
-                        return Err(self.ended("pull", "a download failed"));
+                    if let Some(missed) = missed {
+                        return Err(self.ended("pull", missed));
                     }
                     let cursor = with(self.db, |inner| {
                         apply::heard(inner, space, head);
