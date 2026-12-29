@@ -33,6 +33,12 @@
 //!   out its next bytes, at most `max`, 64 KiB when left out, and `null`
 //!   at the end, where the reader goes; `files.readerClose` `{"reader":
 //!   u64}` drops it. A reader holds plaintext and never leaves the worker.
+//! - `files.saveOpen`: a reader, as `files.readerOpen` answers it, of a
+//!   file local or not: one that is not local is downloaded as
+//!   `files.readerNext` asks for its bytes, each chunk checked before it
+//!   is handed out, and never kept on the device. While the relay cannot
+//!   be reached, or when the download breaks, `files.readerNext` fails
+//!   with `unavailable`; a chunk that does not open with `fileDamaged`.
 //! - `files.subscribe`: answers `null`, and from then on a `{"event":
 //!   "fileState", "space": id, "file": id, "state": state}` event at once
 //!   and whenever the file's state changes, until `files.unsubscribe`.
@@ -149,11 +155,48 @@ fn referred(
     Ok(None)
 }
 
-/// The readers of local files open in this session, by their handle.
+/// The readers open in this session, by their handle: of a local file,
+/// or of a file `save` downloads.
 #[derive(Default)]
 pub(super) struct Readers {
-    open: BTreeMap<u64, crate::FileReader>,
+    open: BTreeMap<u64, Reader>,
     next: u64,
+}
+
+enum Reader {
+    Local(Box<crate::FileReader>),
+    Saving(Saving),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>> + Send>>;
+#[cfg(target_arch = "wasm32")]
+type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>>>>;
+
+/// A file the Rust SDK's `save` writes into `got` as it downloads it,
+/// checked chunk by chunk: the bridge runs the save only while the SDK
+/// asks for bytes and none wait, so `got` holds at most what one step of
+/// the download wrote.
+struct Saving {
+    got: Arc<Mutex<std::collections::VecDeque<u8>>>,
+    run: Run,
+}
+
+/// The sink of a [`Saving`].
+struct Got(Arc<Mutex<std::collections::VecDeque<u8>>>);
+
+impl std::io::Write for Got {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Readers {
@@ -162,17 +205,73 @@ impl Readers {
         self.open.clear();
     }
 
-    fn next(&mut self, args: &Value) -> Result<Value, Failed> {
+    fn insert(&mut self, reader: Reader) -> Value {
+        self.next += 1;
+        self.open.insert(self.next, reader);
+        Value::Unsigned(self.next)
+    }
+
+    async fn next(&mut self, args: &Value) -> Result<Value, Failed> {
         let handle = reader_handle(args)?;
         let max = match get(args, "max") {
             Some(Value::Unsigned(max)) if *max > 0 => usize::try_from(*max).unwrap_or(usize::MAX),
             _ => READ_AT_MOST,
         };
+        let max = max.min(READ_AT_MOST * 16);
         let reader = self
             .open
             .get_mut(&handle)
             .ok_or_else(|| invalid(crate::texts::bridge::no_such_reader(handle)))?;
-        let mut chunk = vec![0; max.min(READ_AT_MOST * 16)];
+        let reader = match reader {
+            Reader::Local(reader) => reader,
+            Reader::Saving(saving) => {
+                let done = std::future::poll_fn(|cx| {
+                    if !saving
+                        .got
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .is_empty()
+                    {
+                        return std::task::Poll::Ready(None);
+                    }
+                    match saving.run.as_mut().poll(cx) {
+                        std::task::Poll::Ready(result) => std::task::Poll::Ready(Some(result)),
+                        std::task::Poll::Pending => {
+                            let got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
+                            match got.is_empty() {
+                                true => std::task::Poll::Pending,
+                                false => std::task::Poll::Ready(None),
+                            }
+                        }
+                    }
+                })
+                .await;
+                let mut got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
+                let n = got.len().min(max);
+                let chunk: Vec<u8> = got.drain(..n).collect();
+                let more = !got.is_empty();
+                drop(got);
+                return match done {
+                    // The save ended: what it wrote goes out first.
+                    Some(Err(error)) if !more && chunk.is_empty() => {
+                        self.open.remove(&handle);
+                        Err(error.into())
+                    }
+                    Some(Ok(())) if !more && chunk.is_empty() => {
+                        self.open.remove(&handle);
+                        Ok(Value::Null)
+                    }
+                    Some(result) => {
+                        // Kept for the next call, which hands out the rest
+                        // and then the result.
+                        saving.run = Box::pin(std::future::ready(result));
+                        Ok(Value::Bytes(chunk))
+                    }
+                    None => Ok(Value::Bytes(chunk)),
+                };
+            }
+        };
+        let mut chunk = vec![0; max];
         let n = loop {
             match reader.read(&mut chunk) {
                 Ok(n) => break n,
@@ -223,7 +322,7 @@ pub(super) async fn call(
     args: &Value,
 ) -> Result<Value, Failed> {
     match name {
-        "files.readerNext" => return readers.next(args),
+        "files.readerNext" => return readers.next(args).await,
         "files.readerClose" => {
             readers.open.remove(&reader_handle(args)?);
             return Ok(Value::Null);
@@ -258,9 +357,14 @@ pub(super) async fn call(
         }
         "files.readerOpen" => {
             let reader = files.reader(&file).await?;
-            readers.next += 1;
-            readers.open.insert(readers.next, reader);
-            Ok(Value::Unsigned(readers.next))
+            Ok(readers.insert(Reader::Local(Box::new(reader))))
+        }
+        "files.saveOpen" => {
+            let got = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+            let sink = Got(got.clone());
+            let space = space.clone();
+            let run: Run = Box::pin(async move { space.files().save(&file, sink).await });
+            Ok(readers.insert(Reader::Saving(Saving { got, run })))
         }
         "files.info" => {
             let info = files.info(&file).await?;
