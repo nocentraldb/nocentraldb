@@ -24,6 +24,12 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import {
+  absolutePositionToRelativePosition,
+  relativePositionToAbsolutePosition,
+  ySyncPluginKey,
+} from "@tiptap/y-tiptap";
+import type * as Y from "yjs";
 
 /** What an embed names: the object's space id and object id, and its file field. */
 export interface NcFileTarget {
@@ -81,12 +87,19 @@ const key = new PluginKey<readonly Waiting[]>("ncFile");
 const mapped = (
   waiting: readonly Waiting[],
   tr: Transaction,
+  remote: (waiting: Waiting) => number | null,
 ): readonly Waiting[] => {
   const meta = tr.getMeta(key) as Meta | undefined;
   if (meta !== undefined && "wait" in meta) return [...waiting, ...meta.wait];
   if (meta === undefined) {
     if (!tr.docChanged) return waiting;
-    return waiting.map((w) => ({ ...w, pos: tr.mapping.map(w.pos, -1) }));
+    // Another member's change rebuilds the blocks it touched, so a place
+    // in them is found again from where it stood in the Y.Doc.
+    const isRemote = tr.getMeta(ySyncPluginKey)?.isChangeOrigin === true;
+    return waiting.map((w) => ({
+      ...w,
+      pos: (isRemote ? remote(w) : null) ?? tr.mapping.map(w.pos, -1),
+    }));
   }
   const { batch, index } = meta.settled;
   const rest = waiting.filter((w) => w.batch !== batch || w.index !== index);
@@ -193,12 +206,60 @@ export const NcFile = Node.create<NcFileOptions>({
 
   addProseMirrorPlugins() {
     const { place } = this.options;
+    // Each waiting file's place in the Y.Doc, taken before the Y.Doc
+    // changes, as y-tiptap takes the selection's.
+    let relative = new Map<string, Y.RelativePosition>();
+    const named = (w: Waiting) => `${w.batch}/${w.index}`;
     return [
       new Plugin({
         key,
         state: {
           init: (): readonly Waiting[] => [],
-          apply: (tr, waiting) => mapped(waiting, tr),
+          apply: (tr, waiting, _old, state) =>
+            mapped(waiting, tr, (w) => {
+              const sync = ySyncPluginKey.getState(state);
+              const at = relative.get(named(w));
+              if (sync === undefined || at === undefined) return null;
+              try {
+                return relativePositionToAbsolutePosition(
+                  sync.doc,
+                  sync.type,
+                  at,
+                  sync.binding.mapping,
+                );
+              } catch {
+                return null;
+              }
+            }),
+        },
+        view: (view) => {
+          const sync = ySyncPluginKey.getState(view.state);
+          if (sync === undefined) return {};
+          // Not in the binding's own writes of this editor's changes, which
+          // run while the editor is ahead of the Y.Doc; nor when the
+          // conversion fails, so a waiting place falls back to mapping.
+          const before = (transaction: Y.Transaction) => {
+            relative = new Map();
+            if (transaction.origin === ySyncPluginKey) return;
+            try {
+              for (const w of key.getState(view.state) ?? []) {
+                relative.set(
+                  named(w),
+                  absolutePositionToRelativePosition(
+                    w.pos,
+                    sync.type,
+                    sync.binding.mapping,
+                  ),
+                );
+              }
+            } catch {
+              relative = new Map();
+            }
+          };
+          sync.doc.on("beforeTransaction", before);
+          return {
+            destroy: () => sync.doc.off("beforeTransaction", before),
+          };
         },
         props: {
           handlePaste: (view, event) => {
