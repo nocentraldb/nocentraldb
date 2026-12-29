@@ -68,6 +68,17 @@ impl PairingWait {
         self.pending.completed().await
     }
 
+    /// [`PairingWait::completed`], which gives up with `None` when `stop`
+    /// resolves before the request closed; once it closed, it finishes.
+    // Only the bridge ends a wait at a close (NOC-1060).
+    #[cfg(any(test, feature = "bridge"))]
+    pub(crate) async fn completed_unless(
+        &self,
+        stop: impl Future<Output = ()>,
+    ) -> Option<Result<Vec<Notice>, Error>> {
+        self.pending.completed_unless(stop).await
+    }
+
     /// Withdraws the wait: the relay deletes it, and
     /// [`PairingWait::completed`] fails with `PairingExpired`. A wait no
     /// longer open is `PairingExpired`.
