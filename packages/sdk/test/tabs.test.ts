@@ -363,6 +363,35 @@ test("a hidden tab that took the database over and calls without a pause gives i
   expect(took).toBeLessThan(3000);
 });
 
+// NOC-1073: the 2 s are a timer's, whatever the clock does meanwhile.
+test("a hidden tab that calls without a pause gives the database up after 2 s also when the clock is set back", async () => {
+  const { tab } = origin();
+  const only = await tab(new Set(["held.call"]));
+  await ask(only.core, "open", { lock: LOCK });
+  only.hide();
+  await settle();
+  void ask(only.core, "held.call");
+  await until(() => only.log.includes("held.call"));
+  const first = only.worker();
+  const now = Date.now;
+  const back = now() - 10_000;
+  const start = now();
+  Date.now = () => now() - (start - back);
+  try {
+    const stop = calling(only.core);
+    await settle();
+    first?.release();
+    for (let i = 0; i < 200 && first?.stopped() !== true; i += 1)
+      await settle();
+    const took = now() - start;
+    await stop();
+    expect(first?.stopped()).toBe(true);
+    expect(took).toBeLessThan(3000);
+  } finally {
+    Date.now = now;
+  }
+});
+
 // NOC-1073: a tab's worker held what a rich-text binding leased, so the
 // binding learns when the tab gives the database up, also when the next
 // owner opens it without a takeover of its own.
