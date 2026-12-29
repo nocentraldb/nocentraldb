@@ -179,6 +179,10 @@ export const tabCore = async (
   const serving = new Set<Promise<unknown>>();
   // This tab is giving the database up: it takes no new call.
   let yielding = false;
+  // This tab's own calls in flight, and, while a hidden tab that took the
+  // database over waits for them, what checks again once one settles.
+  let ownCalls = 0;
+  let idle: (() => void) | undefined;
   const visible = () => platform.page?.visible() ?? true;
   /**
    * The open request `bytes` as this tab's worker gets it: while the page
@@ -351,6 +355,9 @@ export const tabCore = async (
     const message = data as Message;
     switch (message.kind) {
       case "request":
+        // Another tab calls: a hidden tab that waits for its own calls
+        // gives the database up at once, as it did before (NOC-1073).
+        if (idle !== undefined && message.from !== me) giveUp();
         if (worker !== undefined && !yielding)
           void serve(message.from, message.id, message.bytes, message.lock);
         else if (message.to === me)
@@ -458,22 +465,30 @@ export const tabCore = async (
 
   /**
    * Gives the database up once a turn of the event loop passed with none
-   * of this tab's calls in flight (NOC-1073). Until then the tab's own
-   * calls run in its worker, so a call it makes on the answer of the one
-   * before, such as a rich-text binding's write after it renewed its
-   * lease, runs in the same core instead of taking the database over
-   * again. Shown meanwhile, the tab keeps it.
+   * of this tab's own calls in flight, after 2 s at the latest, or at once
+   * when another tab calls (NOC-1073). Until then the tab's own calls run
+   * in its worker, so a call it makes on the answer of the one before,
+   * such as a rich-text binding's write after it renewed its lease, runs
+   * in the same core instead of taking the database over again. The 2 s
+   * are the wait of a core opened while hidden before it connects
+   * (NOC-1063), so such a tab opens no connection either. Shown
+   * meanwhile, the tab keeps it.
    */
   const giveUpWhenIdle = () => {
+    const until = Date.now() + HIDDEN_CONNECT_AFTER;
     const check = () => {
-      if (closed || worker === undefined || yielding || visible()) return;
-      if (serving.size > 0) {
-        void Promise.allSettled([...serving]).then(() => setTimeout(check, 0));
+      if (closed || worker === undefined || yielding || visible()) {
+        idle = undefined;
         return;
       }
+      if (ownCalls > 0 && Date.now() < until) return;
+      idle = undefined;
+      clearTimeout(latest);
       giveUp();
     };
-    setTimeout(check, 0);
+    idle = () => setTimeout(check, 0);
+    const latest = setTimeout(check, HIDDEN_CONNECT_AFTER);
+    idle();
   };
 
   const held = (lock: unknown): Promise<void> | void => {
@@ -637,37 +652,48 @@ export const tabCore = async (
     return shutting;
   };
 
+  /** Runs this tab's own call: in its worker while it owns the database, or through the owner. */
+  const callOwn = async (bytes: Uint8Array): Promise<Uint8Array> => {
+    if (failed) throw failed;
+    const request = decode(bytes) as Request;
+    if (request.call === "open") {
+      openRequest = bytes.slice();
+      ownLock = request.args.lock;
+      openGiven();
+    }
+    if (worker !== undefined && !yielding) {
+      if (
+        request.call === "relay.answer" &&
+        typeof request.args.relay === "string"
+      ) {
+        ownRelay = request.args.relay;
+      }
+      const answer = await track(
+        worker.call(request.call === "open" ? openFor(bytes) : bytes),
+      );
+      if (request.call === "open") {
+        noteSync(answer);
+        ownOpen = request;
+        opened();
+      }
+      return answer;
+    }
+    if (request.call === "close") {
+      void shutDown();
+      return encode({ id: request.id, ok: null });
+    }
+    return send(bytes, request.call);
+  };
+
   return {
     call: async (bytes) => {
-      if (failed) throw failed;
-      const request = decode(bytes) as Request;
-      if (request.call === "open") {
-        openRequest = bytes.slice();
-        ownLock = request.args.lock;
-        openGiven();
+      ownCalls += 1;
+      try {
+        return await callOwn(bytes);
+      } finally {
+        ownCalls -= 1;
+        idle?.();
       }
-      if (worker !== undefined && !yielding) {
-        if (
-          request.call === "relay.answer" &&
-          typeof request.args.relay === "string"
-        ) {
-          ownRelay = request.args.relay;
-        }
-        const answer = await track(
-          worker.call(request.call === "open" ? openFor(bytes) : bytes),
-        );
-        if (request.call === "open") {
-          noteSync(answer);
-          ownOpen = request;
-          opened();
-        }
-        return answer;
-      }
-      if (request.call === "close") {
-        void shutDown();
-        return encode({ id: request.id, ok: null });
-      }
-      return send(bytes, request.call);
     },
     terminate: shutDown,
     listen: events.listen,
