@@ -15,3 +15,5 @@ Each core numbered the cursors it gave the page from 1, so the cursor the app he
 
 ## Fix
 Each core numbers its cursors from a random start, as it does for its file handles, so a cursor from before a takeover names nothing in the new core and fails with `cursorOfAnotherModel`, as RFC 0006 says. The cursor of a live query's page still reads on from the new owner.
+
+The same holds for the other numbers a core gives the page. A pairing call with a request handle from before the takeover is refused, and an answer to a relay or admission ask from before it is ignored.
