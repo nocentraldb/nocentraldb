@@ -28,6 +28,16 @@ export async function storedBytes(db, name) {
         return null;
     }
 }
+export async function storedWrite(db, name, bytes) {
+    let dir = await navigator.storage.getDirectory();
+    for (const part of [".nocentraldb-files", db, ...name.split("/").slice(0, -1)])
+        dir = await dir.getDirectoryHandle(part, { create: true });
+    const file = await dir.getFileHandle(name.split("/").pop(), { create: true });
+    const handle = await file.createSyncAccessHandle();
+    handle.write(bytes, { at: 0 });
+    handle.flush();
+    handle.close();
+}
 export async function storedFree(db, name) {
     const file = await fileOf(db, name);
     try {
@@ -41,6 +51,8 @@ export async function storedFree(db, name) {
 extern "C" {
     #[wasm_bindgen(js_name = storedBytes)]
     fn stored_bytes(db: &str, name: &str) -> js_sys::Promise;
+    #[wasm_bindgen(js_name = storedWrite)]
+    fn stored_write(db: &str, name: &str, bytes: &[u8]) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedFree)]
     fn stored_free(db: &str, name: &str) -> js_sys::Promise;
 }
@@ -328,4 +340,55 @@ async fn opfs_a_stored_file_another_member_added_is_kept_on_opfs_and_released() 
     space.files().release(&file).await.unwrap();
     assert_ne!(space.files().open(&file).await.unwrap(), FileState::Here);
     assert_eq!(on_disk(&name, &on).await, None, "released from OPFS");
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_the_first_file_call_of_an_opening_tidies_what_a_killed_tab_left_behind() {
+    use crate::{Db, FileMeta, FileState, OpenOptions};
+    let name = fresh("files");
+    let content = vec![7u8; 5000];
+    let (space_id, file) = {
+        let db = Db::open(OpenOptions::new(&lock()).browser(&name))
+            .await
+            .unwrap();
+        let space = db.spaces().create().await.unwrap();
+        let file = space
+            .files()
+            .add(
+                std::io::Cursor::new(content.clone()),
+                FileMeta::new(content.len() as u64),
+            )
+            .await
+            .unwrap();
+        space
+            .create("tasks", [("original", crate::Value::from(file.clone()))])
+            .await
+            .unwrap();
+        (space.id(), file)
+    };
+    // A tab killed while it added a file leaves its `.adding` behind.
+    let leftover = format!("{space_id}/{}.adding", "5c".repeat(16));
+    JsFuture::from(stored_write(&name, &leftover, &[1, 2, 3]))
+        .await
+        .unwrap();
+    let db = Db::open(OpenOptions::new(&lock()).browser(&name))
+        .await
+        .unwrap();
+    let space = db.spaces().get(space_id).await.unwrap();
+    assert!(
+        on_disk(&name, &leftover).await.is_some(),
+        "opening touches nothing"
+    );
+    // The first file call answers at once, and the tidying follows it.
+    assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
+    let start = crate::sync::time::Instant::now();
+    while on_disk(&name, &leftover).await.is_some() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "the tidying removed the leftover add"
+        );
+        crate::sync::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(read_all(&space, &file).await, content);
 }
