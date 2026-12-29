@@ -32,6 +32,7 @@ use std::str::FromStr;
 
 use ncdb_core::cbor::Value;
 
+use super::files::Issued;
 use super::values::value_of;
 use super::{Failed, entries, get, invalid, members, object_id, space_id, text};
 use crate::db::Db;
@@ -42,10 +43,15 @@ use crate::object::Object;
 
 /// The calls of this module, by name: `super` hands each call whose name
 /// starts with `space.move` here, and any other such name is no call.
-pub(super) async fn call(db: &Db, call: &str, args: &Value) -> Result<Value, Failed> {
+pub(super) async fn call(
+    db: &Db,
+    files: &Issued,
+    call: &str,
+    args: &Value,
+) -> Result<Value, Failed> {
     match call {
         "space.move" => move_objects(db, args).await,
-        "space.moves.laterEdits" => later_edits(db, args).await,
+        "space.moves.laterEdits" => later_edits(db, files, args).await,
         "space.moves.carryOver" => carry_over(db, args).await,
         "space.moves.conflicts" => conflicts(db, args).await,
         other => Err(invalid(crate::texts::bridge::no_such_call(other))),
@@ -113,9 +119,9 @@ async fn read(db: &Db, object: &Value) -> Result<Object, Failed> {
 }
 
 /// `space.moves.laterEdits`.
-async fn later_edits(db: &Db, args: &Value) -> Result<Value, Failed> {
+async fn later_edits(db: &Db, files: &Issued, args: &Value) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(args)?).await?;
-    Ok(later_edits_of(&space.moves().later_edits().await?))
+    Ok(later_edits_of(&space.moves().later_edits().await?, files))
 }
 
 /// `space.moves.carryOver`.
@@ -162,7 +168,7 @@ async fn conflicts(db: &Db, args: &Value) -> Result<Value, Failed> {
 
 /// Each moved object's later edits, as `space.moves.laterEdits` answers
 /// them.
-pub(super) fn later_edits_of(later: &[LaterEdits]) -> Value {
+pub(super) fn later_edits_of(later: &[LaterEdits], files: &Issued) -> Value {
     Value::Array(
         later
             .iter()
@@ -172,7 +178,13 @@ pub(super) fn later_edits_of(later: &[LaterEdits]) -> Value {
                     ("space", Value::Text(object.moved_to.to_string())),
                     (
                         "edits",
-                        Value::Array(object.edits.iter().map(edit_of).collect()),
+                        Value::Array(
+                            object
+                                .edits
+                                .iter()
+                                .map(|edit| edit_of(edit, files))
+                                .collect(),
+                        ),
                     ),
                 ])
             })
@@ -181,21 +193,27 @@ pub(super) fn later_edits_of(later: &[LaterEdits]) -> Value {
 }
 
 /// One later edit, flat on its kind.
-fn edit_of(edit: &LaterEdit) -> Value {
+fn edit_of(edit: &LaterEdit, files: &Issued) -> Value {
     let mut fields = vec![
         ("id", Value::Text(edit.object.to_string())),
         ("collection", Value::Text(edit.collection.clone())),
         ("change", Value::Text(edit.change.to_string())),
         ("position", Value::Unsigned(edit.position)),
     ];
-    let elements =
-        |elements: &[crate::value::Value]| Value::Array(elements.iter().map(value_of).collect());
+    let elements = |elements: &[crate::value::Value]| {
+        Value::Array(
+            elements
+                .iter()
+                .map(|element| value_of(element, files))
+                .collect(),
+        )
+    };
     let (kind, rest) = match &edit.edit {
         Edit::Set { field, value } => (
             "set",
             vec![
                 ("field", Value::Text(field.clone())),
-                ("value", value_of(value)),
+                ("value", value_of(value, files)),
             ],
         ),
         Edit::Add { field, elements: e } => (

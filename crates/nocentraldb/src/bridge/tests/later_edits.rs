@@ -104,11 +104,14 @@ fn each_later_edit_is_named_by_its_id_change_and_position_and_flat_on_its_kind()
         later(Edit::Restore, 6),
         later(Edit::Other, 7),
     ];
-    let encoded = later_edits_of(&[LaterEdits {
-        id: target,
-        moved_to,
-        edits,
-    }]);
+    let encoded = later_edits_of(
+        &[LaterEdits {
+            id: target,
+            moved_to,
+            edits,
+        }],
+        &crate::bridge::files::Issued::default(),
+    );
 
     let Value::Array(objects) = &encoded else {
         panic!("{encoded:?}")

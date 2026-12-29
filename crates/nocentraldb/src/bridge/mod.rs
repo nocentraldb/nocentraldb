@@ -211,6 +211,9 @@ mod erase;
 mod erasures;
 mod events;
 mod failed;
+mod file_jobs;
+mod file_watches;
+mod files;
 mod find;
 mod fingerprint;
 mod members;
@@ -267,6 +270,10 @@ pub struct Bridge {
     /// worker (RFC 0009, "Queries and indexes").
     cursors: BTreeMap<u64, Cursor>,
     next_cursor: u64,
+    /// The stored files this session gave out, whose keys stay here.
+    files: files::Issued,
+    /// The readers of local stored files open in this session.
+    readers: files::Readers,
     /// The rich-text bindings open in the worker (NOC-461).
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
@@ -301,6 +308,8 @@ impl Bridge {
             events: None,
             cursors: BTreeMap::new(),
             next_cursor: 0,
+            files: files::Issued::default(),
+            readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]
             rich_text: rich_text::Bindings::default(),
         }
@@ -373,7 +382,23 @@ impl Bridge {
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
             "references.throughTraces" => references::through_traces(&db, args).await,
             "references.follow" => references::follow(&db, args).await,
-            name if name.starts_with("space.move") => moves::call(&db, name, args).await,
+            name if name.starts_with("space.move") => {
+                moves::call(&db, &self.files, name, args).await
+            }
+            name if name.starts_with("files.") => {
+                let watches = self.events.as_ref().map(|events| &events.files);
+                let jobs = self.events.as_ref().map(|events| &events.file_jobs);
+                files::call(
+                    &db,
+                    &self.files,
+                    &mut self.readers,
+                    watches,
+                    jobs,
+                    name,
+                    args,
+                )
+                .await
+            }
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
@@ -478,7 +503,7 @@ impl Bridge {
                     members::notice_of(space.leave().await?),
                 )]))
             }
-            "write" => write(&db, owned).await,
+            "write" => write(&db, owned, &self.files).await,
             #[cfg(ncdb_rich_text)]
             "richText.open" => self.rich_text.open(&db, args),
             #[cfg(ncdb_rich_text)]
@@ -495,7 +520,7 @@ impl Bridge {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let collection = text(args, "collection")?;
                 let object = space.get(collection, object_id(args, "id")?).await?;
-                Ok(object.map_or(Value::Null, |object| read(&object)))
+                Ok(object.map_or(Value::Null, |object| read(&object, &self.files)))
             }
             other => Err(invalid(crate::texts::bridge::no_such_call(other))),
         }
@@ -510,9 +535,12 @@ impl Bridge {
         self.db = None;
         if let Some(events) = self.events.take() {
             events.pairing.close();
+            events.file_jobs.close();
             events.feed.close();
         }
         self.cursors.clear();
+        self.files.clear();
+        self.readers.clear();
         #[cfg(not(target_arch = "wasm32"))]
         native::leave(self);
     }
@@ -548,6 +576,8 @@ impl Bridge {
             asks,
             session: self.session,
             pairing: pairing::Pairing::default(),
+            files: file_watches::Watches::new(self.files.clone()),
+            file_jobs: file_jobs::Jobs::default(),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");
@@ -582,6 +612,9 @@ impl Bridge {
         let asks = asks::Asks::default();
         // A page opens every database the bridge opens (NOC-757).
         options.page = true;
+        if let Some(policy) = files::policy(args)? {
+            options = options.files(policy);
+        }
         match get(args, "relay") {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {

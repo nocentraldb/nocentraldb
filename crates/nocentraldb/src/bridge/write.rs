@@ -8,7 +8,11 @@ use ncdb_core::cbor::{Key, Value};
 /// `{"space": id, "ops": [op]}`, written as one change. Each op's tree is
 /// dropped once read, and the transaction takes the values read: the
 /// records are held whole once at a time, not three times (NOC-422).
-pub(super) async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
+pub(super) async fn write(
+    db: &Db,
+    args: Value,
+    files: &super::files::Issued,
+) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(&args)?).await?;
     let model = db.lock().model.clone();
     let Value::Map(mut args) = args else {
@@ -22,7 +26,7 @@ pub(super) async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
         let op = &op;
         let collection = text(op, "collection")?.to_owned();
         let values = match get(op, "values") {
-            Some(Value::Map(map)) => fields(&model, &collection, map)?,
+            Some(Value::Map(map)) => fields(&model, &collection, map, (db, files))?,
             None => Vec::new(),
             Some(_) => return Err(invalid(crate::texts::bridge::VALUES_IS_AMAP)),
         };
@@ -33,6 +37,35 @@ pub(super) async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
             (other, _) => return Err(invalid(crate::texts::bridge::no_such_op(other))),
         };
         parsed.push((kind.to_owned(), collection, id, values));
+    }
+    // The stored files these updates replace or clear stay nameable in
+    // this session, for an undo that writes one back.
+    for (kind, collection, id, values) in &parsed {
+        let (Some(id), "update") = (id, kind.as_str()) else {
+            continue;
+        };
+        let stored = |name: &String| {
+            matches!(
+                model.field(collection, name),
+                Some(ncdb_core::view::Field::Basic(
+                    ncdb_core::basic::BasicValue {
+                        kind: ncdb_core::basic::Kind::StoredFile,
+                    }
+                ))
+            )
+        };
+        if !values.iter().any(|(name, _)| stored(name)) {
+            continue;
+        }
+        if let Some(object) = space.get(collection, *id).await? {
+            for (name, _) in values.iter().filter(|(name, _)| stored(name)) {
+                if let Some(Some(value)) = object.fields().get(name)
+                    && let crate::value::Repr::StoredFile(file) = &value.0
+                {
+                    files.added(file);
+                }
+            }
+        }
     }
     let written = space
         .write(|tx| {
