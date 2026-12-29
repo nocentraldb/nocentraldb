@@ -117,7 +117,9 @@ export const startProxy = async () => {
   let up = true;
   const links = new Set();
   const held = [];
+  let joined = 0;
   const join_ = (inbound) => {
+    joined += 1;
     const outbound = createConnection(target);
     links.add(inbound);
     links.add(outbound);
@@ -153,6 +155,8 @@ export const startProxy = async () => {
         if (!inbound.destroyed) join_(inbound);
       }
     },
+    /** How many connections it has led to the relay. */
+    connections: () => joined,
     cut: () => {
       up = false;
       for (const socket of links) socket.destroy();
