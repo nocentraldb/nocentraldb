@@ -12,13 +12,7 @@ import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
 import { causalOf } from "./causal.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
-import {
-  type Change,
-  type Fold,
-  flatten,
-  randomId,
-  type Subscription,
-} from "./connectParts.ts";
+import { type Change, type Fold, flatten, randomId } from "./connectParts.ts";
 import { type Described, valuesOf } from "./connectValues.ts";
 import { equalToCore } from "./dates.ts";
 import type { Db, open, Page, Space, Tx } from "./db.ts";
@@ -39,11 +33,11 @@ import { relayAskOf } from "./relayAsk.ts";
 import { notify, syncStatusOf } from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
-import { same } from "./same.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { spaceStatuses } from "./spaceStatuses.ts";
 import { recordOps } from "./spaceTx.ts";
 import { guardLoss } from "./storageLost.ts";
+import { subscriptionsOf } from "./subscriptions.ts";
 import type { SyncStatus } from "./sync.ts";
 import { browserPage, type Platform, tabCore } from "./tabs.ts";
 import * as texts from "./texts.ts";
@@ -280,11 +274,10 @@ export const connect = async (
   );
   // The identity of this database, which its cursors carry.
   const identity = {};
-  const subscriptions = new Set<Subscription>();
+  const subscriptions = subscriptionsOf(() => closed);
   const changeListeners = new Set<(change: Change) => void>();
   // Told when another worker took the database over (NOC-647).
   const reopenListeners = new Set<() => void>();
-  let pending: Fold[] = [];
   const heard = (bytes: Uint8Array) => {
     if (closed) return;
     const message = decode(bytes) as {
@@ -333,10 +326,7 @@ export const connect = async (
       }
       spaceList.reopened();
       reports.reopened();
-      for (const subscription of subscriptions) {
-        subscription.reopened = true;
-        rerun(subscription);
-      }
+      subscriptions.reopened();
       replayed = outbox.replayAll().catch(() => {});
       for (const listener of [...reopenListeners]) listener();
       return;
@@ -360,77 +350,7 @@ export const connect = async (
         }
       }
     }
-    if (pending.length === 0) queueMicrotask(flush);
-    pending.push(...message.folds);
-  };
-  // Re-runs, once, every subscription a batch of folds may have changed.
-  const flush = () => {
-    const folds = pending;
-    pending = [];
-    for (const subscription of subscriptions) {
-      if (
-        folds.some(
-          (fold) =>
-            fold.collections.includes(subscription.collection) &&
-            (subscription.space === undefined ||
-              subscription.space === fold.space),
-        )
-      ) {
-        rerun(subscription);
-      }
-    }
-  };
-  // Runs a subscription's read; one that is asked again while it runs runs
-  // once more after it, so a listener sees the newest state and never two
-  // reads at once.
-  const rerun = (subscription: Subscription) => {
-    if (closed || !subscriptions.has(subscription)) return;
-    if (subscription.running) {
-      subscription.again = true;
-      return;
-    }
-    subscription.running = true;
-    const reopened = subscription.reopened;
-    subscription.reopened = false;
-    subscription
-      .read()
-      .then((value) => {
-        if (!subscriptions.has(subscription)) return;
-        const given = subscription.given;
-        if (reopened && given !== undefined && same(given.value, value)) return;
-        subscription.given = { value };
-        (subscription.listener as (value: unknown) => void)(value);
-      })
-      .catch(() => {})
-      .finally(() => {
-        subscription.running = false;
-        if (subscription.again) {
-          subscription.again = false;
-          rerun(subscription);
-        }
-      });
-  };
-  const follow = <T>(
-    collection: string,
-    spaceId: string | undefined,
-    read: () => Promise<T>,
-    listener: (value: T) => void,
-  ) => {
-    const subscription: Subscription = {
-      collection,
-      space: spaceId,
-      read,
-      listener,
-      given: undefined,
-      reopened: false,
-      running: false,
-      again: false,
-    };
-    subscriptions.add(subscription);
-    rerun(subscription);
-    return () => {
-      subscriptions.delete(subscription);
-    };
+    subscriptions.folded(message.folds);
   };
 
   /** A page of `query`, in `spaceId` when it names one. */
@@ -584,7 +504,7 @@ export const connect = async (
       ) => {
         if (queryState(first) !== undefined) {
           const listener = second as (page: Page<unknown>) => void;
-          return follow(
+          return subscriptions.follow(
             collectionOf(first),
             id,
             () => find(first, id),
@@ -593,7 +513,7 @@ export const connect = async (
         }
         const object = second as string;
         const listener = third as (object: unknown) => void;
-        return follow(
+        return subscriptions.follow(
           nameOf(first),
           id,
           () => get(id, first, object),
@@ -649,7 +569,7 @@ export const connect = async (
       },
     },
     subscribe: (query, listener) =>
-      follow(
+      subscriptions.follow(
         collectionOf(query),
         undefined,
         () => find<never>(query),
