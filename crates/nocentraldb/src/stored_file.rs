@@ -8,6 +8,8 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod opfs;
 mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]

@@ -345,3 +345,7 @@ mod delete_tests;
 /// Pairing with one scan through the relay with a native device (NOC-993).
 #[path = "pairing_tests.rs"]
 mod pairing;
+
+/// Stored files on OPFS (NOC-853).
+#[path = "opfs_files_tests.rs"]
+mod opfs_files;
