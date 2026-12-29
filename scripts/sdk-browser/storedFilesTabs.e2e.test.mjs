@@ -764,9 +764,30 @@ test("a download whose owner is hidden midway goes on from its .part in the tab 
         : JSON.stringify(sizes);
     }, "the download is held, and its .part holds what came");
     // The owner's page is hidden, as a phone hides it: it gives the
-    // database up, and its worker lives on.
+    // database up, and its worker lives on, with its download still held
+    // at the relay. The tab taking over opens the `.part` all the same and
+    // goes on from it, before anything is released.
+    const before = proxy.requests.filter((r) => r.kind === "files").length;
     await hide(owner.page);
     await other.page.evaluate(() => window.db.spaces.list());
+    await eventually(async () => {
+      const resumed = proxy.requests
+        .filter((r) => r.kind === "files")
+        .slice(before);
+      if (resumed.length > 0) return true;
+      const kept = await other.page.evaluate(() =>
+        Promise.race([window.kept, Promise.resolve("waiting")]),
+      );
+      return kept === "waiting" ? "no download in the new core yet" : kept;
+    }, "the tab that took over downloads on from the .part");
+    const resumed = proxy.requests
+      .filter((r) => r.kind === "files")
+      .slice(before)
+      .map((r) => r.from);
+    assert.ok(
+      resumed.every((from) => from > 0 && from <= PART),
+      `it went on from its .part: ${JSON.stringify(resumed)}`,
+    );
     proxy.release();
     assert.equal(await other.page.evaluate(() => window.kept), "kept");
     const got = await opened(other.page, setup.space, task);
