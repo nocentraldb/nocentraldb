@@ -431,6 +431,31 @@ pub(crate) enum Answer {
 }
 
 impl Answer {
+    /// The message's type, as a log line names it (NOC-1060).
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Answer::Challenge { .. } => "challenge",
+            Answer::Welcome { .. } => "welcome",
+            Answer::Pushed { .. } => "pushed",
+            Answer::Entries { .. } => "entries",
+            Answer::FileUpload { .. } => "file-upload",
+            Answer::FileFetch { .. } => "file-fetch",
+            Answer::FileCommitted { .. } => "file-commit",
+            Answer::Upload { .. } => "upload",
+            Answer::Added { .. } => "added",
+            Answer::Error { .. } => "error",
+            Answer::Keys { .. } => "keys",
+            Answer::PersonKeys { .. } => "person-keys",
+            Answer::Mailbox { .. } => "mailbox",
+            Answer::PairingPosted { .. } => "pairing-posted",
+            Answer::PairingRequest { .. } => "pairing-request",
+            Answer::PairingChallenge { .. } => "pairing-challenge",
+            Answer::PairingReply { .. } => "pairing-reply",
+            Answer::PairingClosed { .. } => "pairing-closed",
+            Answer::Other { .. } => "another type",
+        }
+    }
+
     /// The request id it answers.
     pub(crate) fn req(&self) -> Option<u64> {
         match self {

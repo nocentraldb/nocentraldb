@@ -144,19 +144,50 @@ impl Pending {
     /// pairing as [`crate::pairing::Account::complete_pairing`] does and
     /// gives its notices.
     pub(super) async fn completed(&self) -> Result<Vec<Notice>, Error> {
+        let outcome = self.ended().await?;
+        self.finish(outcome).await
+    }
+
+    /// [`Pending::completed`], which gives up with `None` when `stop`
+    /// resolves while the request is still open. Once the request closed,
+    /// with an answer above all, it finishes whatever `stop` does: the
+    /// pairing it completes is not cut in half (NOC-1060).
+    // Only the bridge ends a wait at a close (NOC-1060).
+    #[cfg(any(test, feature = "bridge"))]
+    pub(super) async fn completed_unless(
+        &self,
+        stop: impl Future<Output = ()>,
+    ) -> Option<Result<Vec<Notice>, Error>> {
+        let outcome = tokio::select! {
+            outcome = self.ended() => outcome,
+            () = stop => return None,
+        };
+        Some(match outcome {
+            Ok(outcome) => self.finish(outcome).await,
+            Err(error) => Err(error),
+        })
+    }
+
+    /// Waits until the request closed, and gives how.
+    async fn ended(&self) -> Result<Outcome, Error> {
         let mut outcome = self.outcome.clone();
-        let outcome = loop {
+        loop {
             if let Some(outcome) = outcome.borrow_and_update().clone() {
-                break outcome;
+                return Ok(outcome);
             }
             let deadline = self.deadline();
             tokio::select! {
                 changed = outcome.changed() => if changed.is_err() {
-                    break Outcome::Lapsed;
+                    return Ok(Outcome::Lapsed);
                 },
                 () = time::sleep_until(deadline) => self.ask_after().await?,
             }
-        };
+        }
+    }
+
+    /// Completes the pairing with the answer of a request that closed with
+    /// one; any other end fails.
+    async fn finish(&self, outcome: Outcome) -> Result<Vec<Notice>, Error> {
         match outcome {
             Outcome::Answered(sealed) => self.complete(&sealed).await,
             Outcome::Declined => Err(Error::new(
