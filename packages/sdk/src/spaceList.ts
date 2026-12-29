@@ -4,19 +4,19 @@
 // once. Internal: the package's entry does not reach it.
 
 import type { Cbor } from "./cbor.ts";
-import { notify } from "./reports.ts";
+import { listenersOf } from "./same.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
 /** The follower of the space list of one database. */
 export const spaceListOf = <E>(ask: Ask) => {
-  const listeners = new Set<(spaces: E[]) => void>();
+  const listeners = listenersOf<E[]>();
   let newest: E[] | undefined;
   let following = false;
 
   const changed = (raw: unknown) => {
     newest = (Array.isArray(raw) ? raw : []) as E[];
-    notify(listeners, newest);
+    listeners.deliver(newest);
   };
   const follow = () =>
     ask("spaces.follow", {}).then(changed, () => {
@@ -31,7 +31,7 @@ export const spaceListOf = <E>(ask: Ask) => {
         following = true;
         void follow();
       } else if (newest !== undefined) {
-        notify(new Set([listener]), newest);
+        listeners.deliverTo(listener, newest);
       }
       return () => {
         listeners.delete(listener);

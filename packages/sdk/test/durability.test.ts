@@ -246,3 +246,42 @@ test("when the page becomes visible again, the durability is read again", async 
   expect(calls.filter((call) => call === "durability")).toHaveLength(1);
   expect(db.durability.current().storage).toBe("persistent");
 });
+
+// NOC-1063: what a takeover reads again reaches a listener only when it
+// differs from what the listener has.
+test("a takeover that finds the same durability, view and sync status calls no listener again (NOC-1063)", async () => {
+  browser(false);
+  const { core, send } = fake(BEST, { rebuild: null }, { rebuild: null });
+  const db = await connect(core, {
+    model,
+    lock,
+    persistentStorage: "on-request",
+  });
+  const durabilities: unknown[] = [];
+  const views: unknown[] = [];
+  const syncs: unknown[] = [];
+  db.durability.subscribe((given) => durabilities.push(given));
+  db.view.subscribe((given) => views.push(given));
+  db.sync.subscribe((given) => syncs.push(given));
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect([durabilities, views, syncs].map((seen) => seen.length)).toEqual([
+    1, 1, 1,
+  ]);
+  send({ event: "reopened", sync: { connection: "offline" } });
+  await settle();
+  expect(syncs).toHaveLength(2);
+});
+
+test("a subscribe gives the current value at once, also to a function already subscribed (NOC-1063)", async () => {
+  browser(false);
+  const { core } = fake();
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  const listener = (given: unknown) => seen.push(given);
+  db.sync.subscribe(listener);
+  db.sync.subscribe(listener);
+  db.durability.subscribe(listener);
+  db.durability.subscribe(listener);
+  expect(seen).toHaveLength(4);
+});

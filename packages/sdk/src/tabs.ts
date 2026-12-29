@@ -32,49 +32,10 @@ import { type Cbor, decode, encode } from "./cbor.ts";
 import type { Core } from "./connect.ts";
 import { NcError } from "./error.ts";
 import { heldEvents } from "./heldEvents.ts";
+import type { Platform } from "./tabsPlatform.ts";
 import * as texts from "./texts.ts";
 
-/** What a tab reaches the others with; the browser's, or a test's fakes. */
-export interface Platform {
-  /** The Web Locks API, as `navigator.locks` gives it. */
-  locks: {
-    request(
-      name: string,
-      options: { ifAvailable?: boolean; signal?: AbortSignal },
-      callback: (lock: unknown) => Promise<void> | void,
-    ): Promise<unknown>;
-    /** The origin's locks; answered once the lock manager took every step this tab asked for before, such as a release. */
-    query?(): Promise<unknown>;
-  };
-  /** A channel to every other tab of the origin, as `new BroadcastChannel(name)`. */
-  channel(name: string): {
-    postMessage(message: unknown): void;
-    onmessage: ((event: { data: unknown }) => void) | null;
-    close(): void;
-  };
-  /** Starts the worker that runs the core. */
-  startWorker(): Core;
-  /** The page's visibility: hidden from `visibilitychange` or `pagehide`, visible again on `visibilitychange` or `pageshow`. Without it, the page counts as visible. */
-  page?: {
-    visible(): boolean;
-    onVisibility(listener: (visible: boolean) => void): void;
-  };
-}
-
-/** The page's visibility for the tabs layer (NOC-332): hidden on `visibilitychange` or `pagehide`, visible again on `visibilitychange` or `pageshow`. */
-export const browserPage = (): Platform["page"] => {
-  if (typeof document === "undefined" || typeof window === "undefined")
-    return undefined;
-  const visible = () => document.visibilityState !== "hidden";
-  return {
-    visible,
-    onVisibility: (listener) => {
-      document.addEventListener("visibilitychange", () => listener(visible()));
-      window.addEventListener("pagehide", () => listener(false));
-      window.addEventListener("pageshow", () => listener(visible()));
-    },
-  };
-};
+export { browserPage, type Platform } from "./tabsPlatform.ts";
 
 /** What the tabs of one database send each other. */
 type Message =
@@ -93,6 +54,9 @@ type Message =
   | { kind: "who" }
   | { kind: "owner"; tab: string }
   | { kind: "gone"; tab: string; yielded?: boolean };
+
+/** How long, in milliseconds, the core of a tab whose page is hidden waits before it connects (NOC-1063). */
+const HIDDEN_CONNECT_AFTER = 2000;
 
 /** Calls that change the database or its syncing: a tab never sends one twice, since it cannot know whether a lost owner ran it. */
 const CHANGES = new Set([
@@ -176,7 +140,26 @@ export const tabCore = async (
   const serving = new Set<Promise<unknown>>();
   // This tab is giving the database up: it takes no new call.
   let yielding = false;
+  // This tab's own calls in flight, and, while a hidden tab that took the
+  // database over waits for them, what checks again once one settles.
+  let ownCalls = 0;
+  let idle: (() => void) | undefined;
   const visible = () => platform.page?.visible() ?? true;
+  /**
+   * The open request `bytes` as this tab's worker gets it: while the page
+   * is hidden, its core waits before it connects (NOC-1063). A hidden tab
+   * that takes the database over only to answer its calls gives it up
+   * again before then, and so opens no connection it would cut before
+   * its hello; one that keeps it, or is shown, connects.
+   */
+  const openFor = (bytes: Uint8Array): Uint8Array => {
+    if (visible()) return bytes;
+    const request = decode(bytes) as Request;
+    return encode({
+      ...request,
+      args: { ...request.args, connectAfter: HIDDEN_CONNECT_AFTER },
+    });
+  };
 
   // This tab while it follows another.
   let owner: string | undefined;
@@ -333,6 +316,9 @@ export const tabCore = async (
     const message = data as Message;
     switch (message.kind) {
       case "request":
+        // Another tab calls: a hidden tab that waits for its own calls
+        // gives the database up at once, as it did before (NOC-1073).
+        if (idle !== undefined && message.from !== me) giveUp();
         if (worker !== undefined && !yielding)
           void serve(message.from, message.id, message.bytes, message.lock);
         else if (message.to === me)
@@ -402,7 +388,7 @@ export const tabCore = async (
         resolve();
       };
     });
-    const answer = await started.call(openRequest.slice());
+    const answer = await started.call(openFor(openRequest.slice()));
     noteSync(answer);
     const result = decode(answer) as {
       error?: { code: string; message: string };
@@ -435,7 +421,35 @@ export const tabCore = async (
     emit(reopened);
     post({ kind: "event", bytes: reopened });
     // Taken over while hidden, for calls to send: give it up again once they are answered.
-    if (!visible()) giveUp();
+    if (!visible()) giveUpWhenIdle();
+  };
+
+  /**
+   * Gives the database up once a turn of the event loop passed with none
+   * of this tab's own calls in flight, after 2 s at the latest, or at once
+   * when another tab calls (NOC-1073). Until then the tab's own calls run
+   * in its worker, so a call it makes on the answer of the one before,
+   * such as a rich-text binding's write after it renewed its lease, runs
+   * in the same core instead of taking the database over again. The 2 s
+   * are the wait of a core opened while hidden before it connects
+   * (NOC-1063), so such a tab opens no connection either. Shown
+   * meanwhile, the tab keeps it.
+   */
+  const giveUpWhenIdle = () => {
+    // `latest` gives up whatever the clock reads, also when it was set back.
+    const check = (latest = false) => {
+      if (closed || worker === undefined || yielding || visible()) {
+        idle = undefined;
+        return;
+      }
+      if (ownCalls > 0 && !latest) return;
+      idle = undefined;
+      clearTimeout(timer);
+      giveUp();
+    };
+    idle = () => setTimeout(check, 0);
+    const timer = setTimeout(() => check(true), HIDDEN_CONNECT_AFTER);
+    idle();
   };
 
   const held = (lock: unknown): Promise<void> | void => {
@@ -518,6 +532,7 @@ export const tabCore = async (
       };
     });
     stopping?.terminate();
+    for (const listener of [...gaveUp]) listener();
     const releasing = release;
     release = undefined;
     yielding = false;
@@ -541,6 +556,8 @@ export const tabCore = async (
   // What the page writes as it is hidden, such as a rich-text binding's
   // unwritten edits (NOC-648).
   const hooks = new Set<() => Promise<unknown>>();
+  // Told when this tab gives the database up (NOC-1073).
+  const gaveUp = new Set<() => void>();
 
   /** Hidden: the database is given up, or this tab stops waiting for it. */
   const leave = () => {
@@ -596,41 +613,58 @@ export const tabCore = async (
     return shutting;
   };
 
+  /** Runs this tab's own call: in its worker while it owns the database, or through the owner. */
+  const callOwn = async (bytes: Uint8Array): Promise<Uint8Array> => {
+    if (failed) throw failed;
+    const request = decode(bytes) as Request;
+    if (request.call === "open") {
+      openRequest = bytes.slice();
+      ownLock = request.args.lock;
+      openGiven();
+    }
+    if (worker !== undefined && !yielding) {
+      if (
+        request.call === "relay.answer" &&
+        typeof request.args.relay === "string"
+      ) {
+        ownRelay = request.args.relay;
+      }
+      const answer = await track(
+        worker.call(request.call === "open" ? openFor(bytes) : bytes),
+      );
+      if (request.call === "open") {
+        noteSync(answer);
+        ownOpen = request;
+        opened();
+      }
+      return answer;
+    }
+    if (request.call === "close") {
+      void shutDown();
+      return encode({ id: request.id, ok: null });
+    }
+    return send(bytes, request.call);
+  };
+
   return {
     call: async (bytes) => {
-      if (failed) throw failed;
-      const request = decode(bytes) as Request;
-      if (request.call === "open") {
-        openRequest = bytes.slice();
-        ownLock = request.args.lock;
-        openGiven();
+      ownCalls += 1;
+      try {
+        return await callOwn(bytes);
+      } finally {
+        ownCalls -= 1;
+        idle?.();
       }
-      if (worker !== undefined && !yielding) {
-        if (
-          request.call === "relay.answer" &&
-          typeof request.args.relay === "string"
-        ) {
-          ownRelay = request.args.relay;
-        }
-        const answer = await track(worker.call(bytes));
-        if (request.call === "open") {
-          noteSync(answer);
-          ownOpen = request;
-          opened();
-        }
-        return answer;
-      }
-      if (request.call === "close") {
-        void shutDown();
-        return encode({ id: request.id, ok: null });
-      }
-      return send(bytes, request.call);
     },
     terminate: shutDown,
     listen: events.listen,
     onHide: (hook) => {
       hooks.add(hook);
       return () => hooks.delete(hook);
+    },
+    onGaveUp: (listener) => {
+      gaveUp.add(listener);
+      return () => gaveUp.delete(listener);
     },
   };
 };
