@@ -119,6 +119,9 @@ struct State {
     ops: Vec<Op>,
     /// Taken by each settling, so that calls settle one at a time.
     settling: Rc<tokio::sync::Mutex<()>>,
+    /// For each lease, the first failure of a move or remove of a file it
+    /// holds that another call settled; its own settling reports it.
+    missed: BTreeMap<u64, (io::ErrorKind, String)>,
 }
 
 /// A file as the calls see it.
@@ -131,8 +134,8 @@ struct Entry {
     /// The size of a file a call renamed, closed until settling moves it
     /// and opens it under its new name.
     moved: Option<u64>,
-    /// How many leases hold it.
-    leases: usize,
+    /// The leases that hold it.
+    holders: BTreeSet<u64>,
 }
 
 impl Entry {
@@ -168,12 +171,24 @@ impl Op {
 /// dropped.
 pub(crate) struct Lease {
     opfs: Opfs,
+    id: u64,
     entries: Vec<u64>,
 }
 
 impl Lease {
     /// Holds what `other` holds as well, for as long as this lives.
     pub(crate) fn join(&mut self, mut other: Lease) {
+        let shared = self.opfs.state();
+        let mut state = shared.borrow_mut();
+        for id in &other.entries {
+            if let Some(entry) = state.entries.get_mut(id) {
+                entry.holders.remove(&other.id);
+                entry.holders.insert(self.id);
+            }
+        }
+        if let Some(missed) = state.missed.remove(&other.id) {
+            state.missed.entry(self.id).or_insert(missed);
+        }
         self.entries.append(&mut other.entries);
     }
 }
@@ -184,9 +199,10 @@ impl Drop for Lease {
         let mut state = shared.borrow_mut();
         for id in std::mem::take(&mut self.entries) {
             if let Some(entry) = state.entries.get_mut(&id) {
-                entry.leases = entry.leases.saturating_sub(1);
+                entry.holders.remove(&self.id);
             }
         }
+        state.missed.remove(&self.id);
         state.release();
     }
 }
@@ -194,14 +210,15 @@ impl Drop for Lease {
 impl State {
     /// Closes and forgets each entry no lease holds and no settling needs.
     fn release(&mut self) {
-        if !self.ops.is_empty() {
-            return;
-        }
+        let pending: BTreeSet<u64> = self.ops.iter().map(Op::entry).collect();
         let idle: Vec<u64> = self
             .entries
             .iter()
-            .filter(|(_, entry)| {
-                entry.leases == 0 && entry.created.is_none() && entry.moved.is_none()
+            .filter(|(id, entry)| {
+                entry.holders.is_empty()
+                    && entry.created.is_none()
+                    && entry.moved.is_none()
+                    && !pending.contains(id)
             })
             .map(|(id, _)| *id)
             .collect();
@@ -269,6 +286,7 @@ impl Opfs {
             next: 0,
             ops: Vec::new(),
             settling: Rc::new(tokio::sync::Mutex::new(())),
+            missed: BTreeMap::new(),
         })
     }
 
@@ -362,6 +380,12 @@ impl Opfs {
         }
         let mut lease = Lease {
             opfs: self.clone(),
+            id: {
+                let shared = self.state();
+                let mut state = shared.borrow_mut();
+                state.next += 1;
+                state.next
+            },
             entries: Vec::new(),
         };
         for name in names {
@@ -402,7 +426,7 @@ impl Opfs {
                 }
             };
             if let Some(entry) = self.state().borrow_mut().entries.get_mut(&id) {
-                entry.leases += 1;
+                entry.holders.insert(lease.id);
             }
             lease.entries.push(id);
         }
@@ -418,37 +442,65 @@ impl Opfs {
     pub(crate) async fn settle(&self, lease: &Lease) -> io::Result<()> {
         let turns = self.state().borrow().settling.clone();
         let _turn = turns.lock().await;
-        let mine: BTreeSet<u64> = lease.entries.iter().copied().collect();
+        // This call's files, and those no lease holds any longer: a call
+        // cut off before it settled leaves them to the next one.
+        let ours: BTreeSet<u64> = {
+            let shared = self.state();
+            let state = shared.borrow();
+            let mut ours: BTreeSet<u64> = lease.entries.iter().copied().collect();
+            ours.extend(
+                state
+                    .entries
+                    .iter()
+                    .filter(|(_, entry)| entry.holders.is_empty())
+                    .map(|(id, _)| *id),
+            );
+            ours.extend(state.ops.iter().map(Op::entry).filter(|id| {
+                state
+                    .entries
+                    .get(id)
+                    .is_none_or(|entry| entry.holders.is_empty())
+            }));
+            ours
+        };
         let (ops, created) = {
             let shared = self.state();
             let mut state = shared.borrow_mut();
-            let (ours, others) = std::mem::take(&mut state.ops)
+            let (taken, others) = std::mem::take(&mut state.ops)
                 .into_iter()
-                .partition::<Vec<Op>, _>(|op| mine.contains(&op.entry()));
+                .partition::<Vec<Op>, _>(|op| ours.contains(&op.entry()));
             state.ops = others;
-            let created = mine.iter().any(|id| {
+            let created = ours.iter().any(|id| {
                 state
                     .entries
                     .get(id)
                     .is_some_and(|entry| entry.created.is_some())
             });
-            (ours, created)
+            (taken, created)
         };
-        if ops.is_empty() && !created {
-            self.state().borrow_mut().release();
-            return Ok(());
+        let result = match ops.is_empty() && !created {
+            true => Ok(()),
+            false => self.settle_own(ops, &ours, lease.id).await,
+        };
+        let shared = self.state();
+        let mut state = shared.borrow_mut();
+        let missed = state.missed.remove(&lease.id);
+        state.release();
+        match (result, missed) {
+            (Err(error), _) => Err(error),
+            (Ok(()), Some((kind, message))) => Err(io::Error::new(kind, message)),
+            (Ok(()), None) => Ok(()),
         }
-        let result = self.settle_own(ops, &mine).await;
-        self.state().borrow_mut().release();
-        result
     }
 
-    /// Settles `ops`, the records of the files `mine` names.
-    async fn settle_own(&self, ops: Vec<Op>, mine: &BTreeSet<u64>) -> io::Result<()> {
+    /// Settles `ops`, the records of the files `ours` names, for the lease
+    /// `settler`; a failure on a file other leases hold is theirs too.
+    async fn settle_own(&self, ops: Vec<Op>, ours: &BTreeSet<u64>, settler: u64) -> io::Result<()> {
         let folder = self.folder().await?;
         let mut failed = None;
         let mut renamed = Vec::new();
         for op in ops {
+            let id = op.entry();
             let done = match op {
                 Op::Rename { entry, to, file } => {
                     renamed.push(entry);
@@ -460,6 +512,19 @@ impl Opfs {
                 },
             };
             if let Err(error) = done {
+                let shared = self.state();
+                let mut state = shared.borrow_mut();
+                let holders = state
+                    .entries
+                    .get(&id)
+                    .map(|entry| entry.holders.clone())
+                    .unwrap_or_default();
+                for holder in holders.into_iter().filter(|holder| *holder != settler) {
+                    state
+                        .missed
+                        .entry(holder)
+                        .or_insert_with(|| (error.kind(), error.to_string()));
+                }
                 failed.get_or_insert(error);
             }
         }
@@ -469,7 +534,10 @@ impl Opfs {
             let held = {
                 let shared = self.state();
                 let state = shared.borrow();
-                let held = state.entries.get(&id).is_some_and(|entry| entry.leases > 0);
+                let held = state
+                    .entries
+                    .get(&id)
+                    .is_some_and(|entry| !entry.holders.is_empty());
                 match state.closed || !held {
                     true => None,
                     false => state.name_of(id),
@@ -509,7 +577,11 @@ impl Opfs {
             let shared = self.state();
             let mut state = shared.borrow_mut();
             let mut created = Vec::new();
-            for id in mine {
+            for id in ours {
+                // The name is looked for only for a file created in memory.
+                if state.entries.get(id).is_none_or(|e| e.created.is_none()) {
+                    continue;
+                }
                 let Some(name) = state.name_of(*id) else {
                     continue;
                 };
