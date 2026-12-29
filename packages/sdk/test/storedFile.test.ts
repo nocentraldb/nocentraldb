@@ -374,3 +374,77 @@ describe("db.files", () => {
     await db.close();
   });
 });
+
+describe("calls that wait answer later", () => {
+  test("keep resolves with its fileLater event, and fails with an error one", async () => {
+    let n = 0;
+    const { db, space, send } = await opened({
+      "files.keep": () => {
+        n += 1;
+        return { later: n };
+      },
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    const kept = space.files.keep(file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    send({ event: "fileLater", later: 1, ok: null });
+    await expect(kept).resolves.toBeUndefined();
+    const refused = space.files.keep(file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    send({
+      event: "fileLater",
+      later: 2,
+      error: { code: "unavailable", message: "no relay" },
+    });
+    await expect(refused).rejects.toMatchObject({ code: "unavailable" });
+    await db.close();
+  });
+
+  test("a save takes a chunk that comes later", async () => {
+    let next = 0;
+    const { db, space, send } = await opened({
+      "files.readerNext": () => {
+        next += 1;
+        if (next === 1) return { later: 1 };
+        return null;
+      },
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    const written: number[] = [];
+    const sink = new WritableStream<Uint8Array>({
+      write: (chunk) => void written.push(...chunk),
+    });
+    const saved = space.files.save(file, sink);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    send({ event: "fileLater", later: 1, ok: new Uint8Array([8, 9]) });
+    await saved;
+    expect(written).toEqual([8, 9]);
+    await db.close();
+  });
+});
+
+describe("a Blob added in parts", () => {
+  test("names its size first", async () => {
+    const { db, space, calls } = await opened();
+    await space.files.add(new Blob([new Uint8Array(10)]));
+    expect(calls.find((c) => c.call === "files.addBegin")?.args).toEqual({
+      space: SPACE,
+      size: 10,
+    });
+    await db.close();
+  });
+
+  test("whose read fails is given up in the core", async () => {
+    const { db, space, calls } = await opened();
+    const broken = new Blob([new Uint8Array(10)]);
+    broken.slice = () => {
+      throw new Error("the file went away");
+    };
+    await expect(space.files.add(broken)).rejects.toThrow("the file went away");
+    expect(calls.at(-1)).toEqual({
+      call: "files.addAbort",
+      args: { adding: 1 },
+    });
+    await db.close();
+  });
+});
