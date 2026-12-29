@@ -23,7 +23,7 @@
 //! up to a bound; then the call fails with `storageFailed`.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::rc::Rc;
 
@@ -115,8 +115,10 @@ struct State {
     names: BTreeMap<String, u64>,
     entries: BTreeMap<u64, Entry>,
     next: u64,
-    /// What the calls since the last settling recorded, in order.
+    /// What the calls recorded that they have not settled yet, in order.
     ops: Vec<Op>,
+    /// Taken by each settling, so that calls settle one at a time.
+    settling: Rc<tokio::sync::Mutex<()>>,
 }
 
 /// A file as the calls see it.
@@ -139,16 +141,27 @@ impl Entry {
     }
 }
 
-/// A rename or remove a call recorded, with the file it acts on.
+/// A rename or remove a call recorded, with the entry and the file it
+/// acts on.
 enum Op {
     Rename {
+        entry: u64,
         to: String,
         file: FileSystemFileHandle,
     },
     Remove {
+        entry: u64,
         name: String,
         file: Option<FileSystemFileHandle>,
     },
+}
+
+impl Op {
+    fn entry(&self) -> u64 {
+        match self {
+            Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
+        }
+    }
 }
 
 /// Keeps the handles of the names it was prepared for open until it is
@@ -217,6 +230,14 @@ impl State {
         }
     }
 
+    /// The name the entry `id` has now.
+    fn name_of(&self, id: u64) -> Option<String> {
+        self.names
+            .iter()
+            .find(|(_, entry)| **entry == id)
+            .map(|(name, _)| name.clone())
+    }
+
     /// The entry `name` names, a new absent one if none does.
     fn entry_or_new(&mut self, name: &str) -> u64 {
         if let Some(id) = self.names.get(name) {
@@ -247,6 +268,7 @@ impl Opfs {
             entries: BTreeMap::new(),
             next: 0,
             ops: Vec::new(),
+            settling: Rc::new(tokio::sync::Mutex::new(())),
         })
     }
 
@@ -387,23 +409,52 @@ impl Opfs {
         Ok(lease)
     }
 
-    /// Does what the calls since the last settling recorded: their renames
-    /// and removes in order, then writes each file they created and opens
-    /// it. A file that cannot be written fails it, with `storageFull`'s
-    /// kind when the quota is full.
+    /// Does what the call that holds `lease` recorded: its renames and
+    /// removes in order, then writes each file it created and opens it. A
+    /// file that cannot be written fails it, with `storageFull`'s kind when
+    /// the quota is full. Calls settle one at a time, and each settles only
+    /// the records of the files its lease holds, so that each learns the
+    /// outcome of its own and none answers before its own moves are done.
     pub(crate) async fn settle(&self, lease: &Lease) -> io::Result<()> {
-        let _ = lease;
-        if self.state().borrow().ops.is_empty() && !self.has_created() {
+        let turns = self.state().borrow().settling.clone();
+        let _turn = turns.lock().await;
+        let mine: BTreeSet<u64> = lease.entries.iter().copied().collect();
+        let (ops, created) = {
+            let shared = self.state();
+            let mut state = shared.borrow_mut();
+            let (ours, others) = std::mem::take(&mut state.ops)
+                .into_iter()
+                .partition::<Vec<Op>, _>(|op| mine.contains(&op.entry()));
+            state.ops = others;
+            let created = mine.iter().any(|id| {
+                state
+                    .entries
+                    .get(id)
+                    .is_some_and(|entry| entry.created.is_some())
+            });
+            (ours, created)
+        };
+        if ops.is_empty() && !created {
             self.state().borrow_mut().release();
             return Ok(());
         }
+        let result = self.settle_own(ops, &mine).await;
+        self.state().borrow_mut().release();
+        result
+    }
+
+    /// Settles `ops`, the records of the files `mine` names.
+    async fn settle_own(&self, ops: Vec<Op>, mine: &BTreeSet<u64>) -> io::Result<()> {
         let folder = self.folder().await?;
-        let ops = std::mem::take(&mut self.state().borrow_mut().ops);
         let mut failed = None;
+        let mut renamed = Vec::new();
         for op in ops {
             let done = match op {
-                Op::Rename { to, file } => move_file(&folder, &file, &to).await,
-                Op::Remove { name, file } => match file {
+                Op::Rename { entry, to, file } => {
+                    renamed.push(entry);
+                    move_file(&folder, &file, &to).await
+                }
+                Op::Remove { name, file, .. } => match file {
                     Some(_) => remove(&folder, &name).await,
                     None => Ok(()),
                 },
@@ -412,59 +463,76 @@ impl Opfs {
                 failed.get_or_insert(error);
             }
         }
-        // The files the calls renamed, opened again under their new names
+        // The files this call renamed, opened again under their new names
         // for the leases that hold them.
-        let moved: Vec<(String, u64, bool)> = {
-            let shared = self.state();
-            let state = shared.borrow();
-            state
-                .names
-                .iter()
-                .filter_map(|(name, id)| {
-                    let entry = state.entries.get(id)?;
-                    entry.moved.map(|_| (name.clone(), *id, entry.leases > 0))
-                })
-                .collect()
-        };
-        for (name, id, held) in moved {
+        for id in renamed {
+            let held = {
+                let shared = self.state();
+                let state = shared.borrow();
+                let held = state.entries.get(&id).is_some_and(|entry| entry.leases > 0);
+                match state.closed || !held {
+                    true => None,
+                    false => state.name_of(id),
+                }
+            };
             let file = match held {
-                true => match open_file(&folder, &name).await {
+                Some(name) => match open_file(&folder, &name).await {
                     Ok(file) => file,
                     Err(error) => {
                         failed.get_or_insert(error);
                         None
                     }
                 },
-                false => None,
+                None => None,
             };
             let shared = self.state();
             let mut state = shared.borrow_mut();
-            if let Some(entry) = state.entries.get_mut(&id) {
-                entry.moved = None;
-                entry.file = file;
+            let entry = match state.closed {
+                true => None,
+                false => state.entries.get_mut(&id),
+            };
+            match entry {
+                Some(entry) => {
+                    entry.moved = None;
+                    entry.file = file;
+                }
+                // Given up meanwhile: nothing may keep a handle open.
+                None => {
+                    if let Some((_, handle)) = file {
+                        handle.close();
+                    }
+                }
             }
         }
-        // The files the calls created, under the names they have now.
+        // The files this call created, under the names they have now.
         let created: Vec<(String, Vec<u8>)> = {
             let shared = self.state();
             let mut state = shared.borrow_mut();
-            let State { names, entries, .. } = &mut *state;
-            names
-                .iter()
-                .filter_map(|(name, id)| {
-                    let entry = entries.get_mut(id)?;
-                    entry.created.take().map(|bytes| (name.clone(), bytes))
-                })
-                .collect()
+            let mut created = Vec::new();
+            for id in mine {
+                let Some(name) = state.name_of(*id) else {
+                    continue;
+                };
+                if let Some(bytes) = state.entries.get_mut(id).and_then(|e| e.created.take()) {
+                    created.push((name, bytes));
+                }
+            }
+            created
         };
         for (name, bytes) in created {
             match create_file(&folder, &name, &bytes).await {
                 Ok(opened) => {
                     let shared = self.state();
                     let mut state = shared.borrow_mut();
-                    let id = state.entry_or_new(&name);
-                    if let Some(entry) = state.entries.get_mut(&id) {
-                        entry.file = Some(opened);
+                    match state.closed {
+                        true => opened.1.close(),
+                        false => {
+                            let id = state.entry_or_new(&name);
+                            match state.entries.get_mut(&id) {
+                                Some(entry) => entry.file = Some(opened),
+                                None => opened.1.close(),
+                            }
+                        }
                     }
                 }
                 Err(error) => {
@@ -472,19 +540,10 @@ impl Opfs {
                 }
             }
         }
-        self.state().borrow_mut().release();
         match failed {
             Some(error) => Err(error),
             None => Ok(()),
         }
-    }
-
-    fn has_created(&self) -> bool {
-        self.state()
-            .borrow()
-            .entries
-            .values()
-            .any(|entry| entry.created.is_some())
     }
 
     /// Every name the folder holds, at the moment each is listed.

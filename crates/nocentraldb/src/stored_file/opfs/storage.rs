@@ -95,6 +95,11 @@ impl Storage for OpfsStorage {
             .get_mut(&id)
             .filter(|entry| entry.exists())
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        // What `from` holds is durable before it takes the new name, as
+        // the store's contract asks (natively `sync_all`).
+        if let Some((_, handle)) = &entry.file {
+            handle.flush().map_err(js_error)?;
+        }
         // A rename needs the file closed: settling moves it and opens it
         // again under its new name. A file still in memory just takes it.
         let file = match entry.file.take() {
@@ -119,6 +124,7 @@ impl Storage for OpfsStorage {
         state.entry_or_new(from);
         if let Some(file) = file {
             state.ops.push(Op::Rename {
+                entry: id,
                 to: to.to_owned(),
                 file,
             });
@@ -129,7 +135,7 @@ impl Storage for OpfsStorage {
     fn remove(&mut self, name: &str) -> io::Result<()> {
         let shared = self.0.state();
         let mut state = shared.borrow_mut();
-        let id = state.entry_or_new(name);
+        let id = *state.names.get(name).ok_or_else(|| not_prepared(name))?;
         let file = state.entries.get_mut(&id).and_then(|entry| {
             entry.created = None;
             entry.moved = None;
@@ -139,6 +145,7 @@ impl Storage for OpfsStorage {
             })
         });
         state.ops.push(Op::Remove {
+            entry: id,
             name: name.to_owned(),
             file,
         });
