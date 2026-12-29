@@ -7,7 +7,7 @@
 
 import type { Cbor } from "./cbor.ts";
 import type { Durability, ViewStatus } from "./durability.ts";
-import { notify } from "./reports.ts";
+import { listenersOf } from "./same.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
@@ -64,8 +64,8 @@ export const reportsOf = (
 ) => {
   let durability = durabilityOf(opened.durability);
   let view = viewOf(opened.view);
-  const durabilityListeners = new Set<(durability: Durability) => void>();
-  const viewListeners = new Set<(view: ViewStatus) => void>();
+  const durabilityListeners = listenersOf<Durability>();
+  const viewListeners = listenersOf<ViewStatus>();
 
   const durabilityChanged = (raw: unknown) => {
     durability = durabilityOf(
@@ -73,7 +73,7 @@ export const reportsOf = (
       durability.waitingForTab,
       durability.droppedEdits,
     );
-    notify(durabilityListeners, durability);
+    durabilityListeners.deliver(durability);
   };
   /** An entry of the outbox in the page this tab dropped (NOC-655). */
   const dropped = (edit: Durability["droppedEdits"][number]) => {
@@ -81,16 +81,16 @@ export const reportsOf = (
       ...durability,
       droppedEdits: [...durability.droppedEdits, edit],
     };
-    notify(durabilityListeners, durability);
+    durabilityListeners.deliver(durability);
   };
   const waitingChanged = (waitingForTab: boolean) => {
     if (waitingForTab === durability.waitingForTab) return;
     durability = { ...durability, waitingForTab };
-    notify(durabilityListeners, durability);
+    durabilityListeners.deliver(durability);
   };
   const viewChanged = (raw: unknown) => {
     view = viewOf(raw);
-    notify(viewListeners, view);
+    viewListeners.deliver(view);
   };
   /** Asks the core to read again whether the browser keeps the copy. */
   const refresh = () =>
@@ -138,7 +138,7 @@ export const reportsOf = (
       current: () => durability,
       subscribe: (listener: (durability: Durability) => void) => {
         durabilityListeners.add(listener);
-        notify(new Set([listener]), durability);
+        durabilityListeners.deliverTo(listener, durability);
         return () => {
           durabilityListeners.delete(listener);
         };
@@ -149,7 +149,7 @@ export const reportsOf = (
       current: () => view,
       subscribe: (listener: (view: ViewStatus) => void) => {
         viewListeners.add(listener);
-        notify(new Set([listener]), view);
+        viewListeners.deliverTo(listener, view);
         return () => {
           viewListeners.delete(listener);
         };

@@ -59,11 +59,14 @@ const plain = (value: object) => {
  * a listener that joined late, or whose first value is still to come, is
  * never skipped.
  */
-export const listenersOf = <T>() => {
+export const listenersOf = <T>(equal: (a: T, b: T) => boolean = same) => {
   const given = new Map<(value: T) => void, { value: T } | undefined>();
-  const deliver = (listener: (value: T) => void, value: T) => {
+  const deliver = (listener: (value: T) => void, value: T, always = false) => {
     const last = given.get(listener);
-    if (!given.has(listener) || (last !== undefined && same(last.value, value)))
+    if (
+      !given.has(listener) ||
+      (!always && last !== undefined && equal(last.value, value))
+    )
       return;
     given.set(listener, { value });
     try {
@@ -82,9 +85,10 @@ export const listenersOf = <T>() => {
     clear() {
       given.clear();
     },
-    /** Gives `value` to each listener that does not have it yet. */
-    deliver(value: T) {
-      for (const listener of [...given.keys()]) deliver(listener, value);
+    /** Gives `value` to each listener that does not have it yet; with `always`, to each listener. */
+    deliver(value: T, always = false) {
+      for (const listener of [...given.keys()])
+        deliver(listener, value, always);
     },
     /** Gives `value` to `listener`, when it does not have it yet. */
     deliverTo: deliver,
