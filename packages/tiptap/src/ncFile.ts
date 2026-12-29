@@ -13,9 +13,16 @@
 // Pasting or dropping files calls the app's `place` for each, which
 // creates the file's object where the app chooses and answers the target;
 // the editor embeds it with the file's name as its alt text, or nothing
-// when `place` answers nothing.
+// when `place` answers nothing. A paste whose HTML has text is the
+// editor's, and moving content of the editor never calls `place`.
 import { mergeAttributes, Node } from "@tiptap/core";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import {
+  Plugin,
+  PluginKey,
+  Selection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 /** What an embed names: the object's space id and object id, and its file field. */
@@ -30,7 +37,12 @@ export interface NcFileOptions {
   render: (
     target: NcFileTarget,
   ) => globalThis.Node | undefined | Promise<globalThis.Node | undefined>;
-  /** Creates the object of a pasted or dropped file and answers its target; nothing embeds nothing. */
+  /**
+   * Creates the object of a pasted or dropped file and answers its target;
+   * nothing embeds nothing. When it fails the editor embeds nothing and the
+   * app tells the person. An editor closed or rebuilt before the answer
+   * embeds nothing either, and the object it created stays without an embed.
+   */
   place: (file: File) => Promise<NcFileTarget | undefined>;
 }
 
@@ -43,29 +55,111 @@ const attribute = (name: string) => ({
   }),
 });
 
-/** Embeds what `place` answers for each of `files`, at the selection as each answer comes. */
+/** Where a pasted or dropped file's embed goes until `place` answers. */
+interface Waiting {
+  readonly batch: number;
+  readonly index: number;
+  readonly pos: number;
+}
+
+/** What a transaction tells the plugin: files that wait, or one that is settled. */
+type Meta =
+  | { readonly wait: readonly Waiting[] }
+  | {
+      readonly settled: { batch: number; index: number };
+      readonly at?: number;
+    };
+
+const key = new PluginKey<readonly Waiting[]>("ncFile");
+
+/**
+ * Maps each waiting file's place through `tr`. A person's typing at a
+ * waiting place goes after it, so the embed lands where the file was
+ * pasted; an embed inserted there keeps the later files of its paste after
+ * it, so a paste's files keep their order whichever answers first.
+ */
+const mapped = (
+  waiting: readonly Waiting[],
+  tr: Transaction,
+): readonly Waiting[] => {
+  const meta = tr.getMeta(key) as Meta | undefined;
+  if (meta !== undefined && "wait" in meta) return [...waiting, ...meta.wait];
+  if (meta === undefined) {
+    if (!tr.docChanged) return waiting;
+    return waiting.map((w) => ({ ...w, pos: tr.mapping.map(w.pos, -1) }));
+  }
+  const { batch, index } = meta.settled;
+  const rest = waiting.filter((w) => w.batch !== batch || w.index !== index);
+  const at = meta.at;
+  if (at === undefined) return rest;
+  return rest.map((w) =>
+    w.pos > at || (w.pos === at && w.batch === batch && w.index > index)
+      ? { ...w, pos: w.pos + 1 }
+      : w,
+  );
+};
+
+/** A position in the nearest text to `pos`. */
+const inText = (doc: ProseMirrorNode, pos: number) =>
+  Selection.near(doc.resolve(Math.max(0, Math.min(pos, doc.content.size))))
+    .from;
+
+let batches = 0;
+
+/**
+ * Asks `place` for each of `files` and embeds each answer where the files
+ * were pasted or dropped, given in `tr`, which this dispatches; the
+ * person's cursor stays where they put it.
+ */
 const placed = (
   view: EditorView,
+  tr: Transaction,
+  pos: number,
   files: File[],
   place: NcFileOptions["place"],
 ) => {
-  for (const file of files) {
-    place(file).then(
-      (target) => {
-        if (target === undefined || view.isDestroyed) return;
-        const type = view.state.schema.nodes.ncFile;
-        if (type === undefined) return;
-        const node = type.create({ ...target, alt: file.name });
-        view.dispatch(view.state.tr.replaceSelectionWith(node));
-      },
-      () => {},
-    );
-  }
+  const batch = ++batches;
+  const wait = files.map((_, index) => ({ batch, index, pos }));
+  view.dispatch(tr.setMeta(key, { wait } satisfies Meta));
+  files.forEach((file, index) => {
+    const settle = (target: NcFileTarget | undefined) => {
+      if (view.isDestroyed) return;
+      const state = view.state;
+      const type = state.schema.nodes.ncFile;
+      const waiting = key
+        .getState(state)
+        ?.find((w) => w.batch === batch && w.index === index);
+      const settled = { batch, index };
+      // A binding that turned read-only meanwhile gets no embed.
+      if (target === undefined || type === undefined || !view.editable) {
+        view.dispatch(state.tr.setMeta(key, { settled } satisfies Meta));
+        return;
+      }
+      const at = inText(state.doc, waiting?.pos ?? state.selection.from);
+      const node = type.create({ ...target, alt: file.name });
+      view.dispatch(
+        state.tr.insert(at, node).setMeta(key, { settled, at } satisfies Meta),
+      );
+    };
+    place(file).then(settle, () => settle(undefined));
+  });
 };
 
 /** The files of a paste or a drop. */
 const filesOf = (data: DataTransfer | null | undefined): File[] =>
   Array.from(data?.files ?? []);
+
+/**
+ * Whether a paste's HTML has text: Word and Excel put the text with a
+ * picture of it, and the text is what the person copied. An image copied
+ * in a browser has HTML with only an `<img>`.
+ */
+const hasText = (data: DataTransfer | null | undefined) => {
+  const html = data?.getData("text/html") ?? "";
+  if (html === "") return false;
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  return (body.textContent ?? "").trim() !== "";
+};
 
 /** The embed node: `space`, `id`, `field` and `alt`, and nothing of the file. */
 export const NcFile = Node.create<NcFileOptions>({
@@ -101,15 +195,27 @@ export const NcFile = Node.create<NcFileOptions>({
     const { place } = this.options;
     return [
       new Plugin({
+        key,
+        state: {
+          init: (): readonly Waiting[] => [],
+          apply: (tr, waiting) => mapped(waiting, tr),
+        },
         props: {
           handlePaste: (view, event) => {
             const files = filesOf(event.clipboardData);
-            if (files.length === 0) return false;
+            if (files.length === 0 || hasText(event.clipboardData)) {
+              return false;
+            }
             event.preventDefault();
-            placed(view, files, place);
+            // As a paste does, the files replace what is selected now.
+            const tr = view.state.tr.deleteSelection();
+            placed(view, tr, tr.selection.from, files, place);
             return true;
           },
-          handleDrop: (view, event) => {
+          handleDrop: (view, event, _slice, moved) => {
+            // Moving content of this editor, an embed among it, is the
+            // editor's: a browser may add an image file to such a drag.
+            if (moved || view.dragging !== null) return false;
             const files = filesOf(event.dataTransfer);
             if (files.length === 0) return false;
             event.preventDefault();
@@ -118,14 +224,12 @@ export const NcFile = Node.create<NcFileOptions>({
               left: event.clientX,
               top: event.clientY,
             });
-            if (at !== null) {
-              view.dispatch(
-                view.state.tr.setSelection(
-                  TextSelection.create(view.state.doc, at.pos),
-                ),
-              );
-            }
-            placed(view, files, place);
+            const { state } = view;
+            const pos = inText(state.doc, at?.pos ?? state.selection.from);
+            const tr = state.tr.setSelection(
+              Selection.near(state.doc.resolve(pos)),
+            );
+            placed(view, tr, pos, files, place);
             return true;
           },
         },
@@ -161,10 +265,10 @@ export const NcFile = Node.create<NcFileOptions>({
           fallback();
           shown.then((resolved) => {
             if (now !== asked) return;
-            if (resolved === undefined) fallback();
+            if (resolved == null) fallback();
             else dom.replaceChildren(resolved);
           }, fallback);
-        } else if (shown === undefined) {
+        } else if (shown == null) {
           fallback();
         } else {
           dom.replaceChildren(shown);

@@ -162,7 +162,7 @@ const pasteWith = (editor: Editor, files: File[], html: string) =>
 
 /** A drop of `files` at document position `pos`, `moved` when it moves content of this editor. */
 const drop = (editor: Editor, files: File[], pos: number, moved = false) => {
-  editor.view.posAtCoords = () => ({ pos, inside: -1 });
+  editor.view.posAtCoords = () => ({ pos, inside: -1, affinity: 0 });
   return editor.view.someProp("handleDrop", (handle) =>
     handle(
       editor.view,
