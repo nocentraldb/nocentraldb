@@ -202,3 +202,11 @@ test("a requestPairing held while no tab owned the database is posted once, by t
   request.completed.catch(() => {});
   request.challenged.catch(() => {});
 });
+
+test("a following tab reads the account's origin from the owner", async () => {
+  const { tab } = origin();
+  await tab();
+  const second = await tab();
+  expect(second.db.account.identity).toBe(IDENTITY);
+  expect(second.db.account.origin).toBe("created");
+});

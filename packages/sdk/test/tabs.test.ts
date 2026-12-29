@@ -61,7 +61,11 @@ const fakeWorker = (log: string[], hold: Set<string>) => {
         case "open":
           return encode({
             id,
-            ok: { sync: { connection: "none" }, identity: IDENTITY },
+            ok: {
+              sync: { connection: "none" },
+              identity: IDENTITY,
+              origin: "created",
+            },
           });
         case "spaces.list":
           return encode({ id, ok: [] });
@@ -211,13 +215,12 @@ test("when the owner closes, the next tab opens the database with its own reques
       (event) => (event as { event: string }).event === "reopened",
     ),
   );
-  // With the account its open answered, which names no origin here
-  // (NOC-1070).
+  // With the account its open answered (NOC-1070).
   expect(second.heard).toContainEqual({
     event: "reopened",
     sync: { connection: "none" },
     identity: IDENTITY,
-    origin: null,
+    origin: "created",
   });
 });
 
@@ -277,7 +280,7 @@ test("closing a follower ends only its own connection", async () => {
   expect((await ask(first.core, "spaces.list")).ok).toEqual([]);
 });
 
-test("a follower's open names the owner's relay, which serves every tab, and the account's identity", async () => {
+test("a follower's open names the owner's relay, which serves every tab, and the account's identity and origin", async () => {
   const { tab } = origin();
   const first = await tab();
   await ask(first.core, "open", { lock: LOCK, relay: "ws://owner" });
@@ -289,7 +292,24 @@ test("a follower's open names the owner's relay, which serves every tab, and the
   expect(answer.ok).toEqual({
     sync: { connection: "none" },
     identity: IDENTITY,
+    origin: "created",
     relay: "ws://owner",
+  });
+});
+
+test("an open held while no tab owned the database names the account its own core answered as it takes over", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  const second = await tab();
+  second.hide();
+  first.hide();
+  await settle();
+  const answer = await ask(second.core, "open", { lock: LOCK });
+  expect(answer.ok).toEqual({
+    sync: { connection: "none" },
+    identity: IDENTITY,
+    origin: "created",
   });
 });
 
