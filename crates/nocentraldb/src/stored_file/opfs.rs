@@ -442,12 +442,16 @@ impl Opfs {
     pub(crate) async fn settle(&self, lease: &Lease) -> io::Result<()> {
         let turns = self.state().borrow().settling.clone();
         let _turn = turns.lock().await;
+        // Before any record is taken: a folder not found leaves them all
+        // to a later settling.
+        let folder = self.folder().await?;
+        let mine: BTreeSet<u64> = lease.entries.iter().copied().collect();
         // This call's files, and those no lease holds any longer: a call
         // cut off before it settled leaves them to the next one.
         let ours: BTreeSet<u64> = {
             let shared = self.state();
             let state = shared.borrow();
-            let mut ours: BTreeSet<u64> = lease.entries.iter().copied().collect();
+            let mut ours = mine.clone();
             ours.extend(
                 state
                     .entries
@@ -480,7 +484,7 @@ impl Opfs {
         };
         let result = match ops.is_empty() && !created {
             true => Ok(()),
-            false => self.settle_own(ops, &ours, lease.id).await,
+            false => self.settle_own(&folder, ops, &ours, &mine, lease.id).await,
         };
         let shared = self.state();
         let mut state = shared.borrow_mut();
@@ -494,9 +498,17 @@ impl Opfs {
     }
 
     /// Settles `ops`, the records of the files `ours` names, for the lease
-    /// `settler`; a failure on a file other leases hold is theirs too.
-    async fn settle_own(&self, ops: Vec<Op>, ours: &BTreeSet<u64>, settler: u64) -> io::Result<()> {
-        let folder = self.folder().await?;
+    /// `settler`, which holds `mine`. It reports only a failure on a file
+    /// of `mine`; one on a file other leases hold is theirs, and one on a
+    /// file a cut-off call left goes to no call.
+    async fn settle_own(
+        &self,
+        folder: &FileSystemDirectoryHandle,
+        ops: Vec<Op>,
+        ours: &BTreeSet<u64>,
+        mine: &BTreeSet<u64>,
+        settler: u64,
+    ) -> io::Result<()> {
         let mut failed = None;
         let mut renamed = Vec::new();
         for op in ops {
@@ -504,10 +516,10 @@ impl Opfs {
             let done = match op {
                 Op::Rename { entry, to, file } => {
                     renamed.push(entry);
-                    move_file(&folder, &file, &to).await
+                    move_file(folder, &file, &to).await
                 }
                 Op::Remove { name, file, .. } => match file {
-                    Some(_) => remove(&folder, &name).await,
+                    Some(_) => remove(folder, &name).await,
                     None => Ok(()),
                 },
             };
@@ -525,7 +537,9 @@ impl Opfs {
                         .entry(holder)
                         .or_insert_with(|| (error.kind(), error.to_string()));
                 }
-                failed.get_or_insert(error);
+                if mine.contains(&id) {
+                    failed.get_or_insert(error);
+                }
             }
         }
         // The files this call renamed, opened again under their new names
@@ -544,10 +558,12 @@ impl Opfs {
                 }
             };
             let file = match held {
-                Some(name) => match open_file(&folder, &name).await {
+                Some(name) => match open_file(folder, &name).await {
                     Ok(file) => file,
                     Err(error) => {
-                        failed.get_or_insert(error);
+                        if mine.contains(&id) {
+                            failed.get_or_insert(error);
+                        }
                         None
                     }
                 },
@@ -573,7 +589,7 @@ impl Opfs {
             }
         }
         // The files this call created, under the names they have now.
-        let created: Vec<(String, Vec<u8>)> = {
+        let created: Vec<(u64, String, Vec<u8>)> = {
             let shared = self.state();
             let mut state = shared.borrow_mut();
             let mut created = Vec::new();
@@ -586,13 +602,13 @@ impl Opfs {
                     continue;
                 };
                 if let Some(bytes) = state.entries.get_mut(id).and_then(|e| e.created.take()) {
-                    created.push((name, bytes));
+                    created.push((*id, name, bytes));
                 }
             }
             created
         };
-        for (name, bytes) in created {
-            match create_file(&folder, &name, &bytes).await {
+        for (created_id, name, bytes) in created {
+            match create_file(folder, &name, &bytes).await {
                 Ok(opened) => {
                     let shared = self.state();
                     let mut state = shared.borrow_mut();
@@ -608,7 +624,9 @@ impl Opfs {
                     }
                 }
                 Err(error) => {
-                    failed.get_or_insert(error);
+                    if mine.contains(&created_id) {
+                        failed.get_or_insert(error);
+                    }
                 }
             }
         }
