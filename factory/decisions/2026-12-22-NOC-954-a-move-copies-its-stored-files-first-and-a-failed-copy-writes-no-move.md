@@ -1,6 +1,6 @@
 # 2026-12-22 · NOC-954 · A move copies its stored files first, and a failed copy writes no move
 
-- Decided by: pm, 2026-12-22, NOC-954
+- Decided by: pm, 2026-12-22, NOC-954; item 8 by pm, 2026-12-29, NOC-954
 - Why: RFC 0022, "Moving and copying an object", has the SDK ask `file-copy` for each stored file before it writes the move. pm settled what it left open:
   1. The move's own checks (role, stopped space, the objects, a move back) come before any copy. A copy the relay refuses, a relay out of reach, a connection that ends while the move waits, or a copy that keeps failing on the way leaves the move unwritten, and `space.move` fails: `file_quota` as `fileQuota`, `not_member`, `removed_member` and `not_allowed` as `notAllowed`, no relay as `unavailable`. `ErrorCode::FileQuota` is new in Rust, owner-confirmed under NOC-1013; RFC 0009 already lists `fileQuota`.
   2. A file whose upload is open in the old space goes up first, with the push's logic, and is copied then. One whose upload the relay refused ends the move at once with that refusal (`fileQuota`, `notAllowed`, `fileTooLarge`), and one the upload gave up on as `unavailable`.
@@ -9,5 +9,6 @@
   5. A move back keeps its refusal (`notAllowed`, NOC-581), checked before any copy.
   6. The copies go one after another, not in parallel: the session waits for one answer at a time, and a copy is one round trip with no bytes.
   7. A file set on a moved object while the copies run is copied once more before the move is written; set again, the move gives up as `unavailable`.
+  8. A move never waits without a bound while the connection stays up: when the relay did not admit the genesis of either space, the move ends at once as `unavailable`, with a text that says so, and an upload of its file that fails on the way as many times in a row as a copy may, with nothing going up, ends it as a copy that keeps failing does. A pause, or a connection that ends while a copy is asked, ends the move as a lost connection.
 - Instead of: a second change in the new space that waits for the copy; a hard link between the two stores; copies in parallel.
 - Topics: rfc-0022, rfc-0016, rfc-0009, files

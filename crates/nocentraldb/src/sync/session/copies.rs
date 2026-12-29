@@ -18,9 +18,12 @@
 //! asked again a few times, then ends the move as `unavailable`. A
 //! connection that ends ends every move that waits (`file_copies`).
 
+use std::collections::VecDeque;
+
 use ncdb_core::ids::SpaceId;
 use ncdb_core::sealed_file::FileId;
 
+use super::super::super::run::FIRST;
 use super::super::super::time::Instant;
 use super::super::super::transport::Transport;
 use super::super::super::wire::{self, Answer};
@@ -52,78 +55,109 @@ enum Upload {
     Failed(Failure),
 }
 
+/// The copies `copy_files` holds out of the database while it asks, in
+/// order. Dropped with copies in it, because the session stopped while it
+/// asked, as when syncing pauses or the connection ends, it ends each as
+/// a lost connection.
+struct Waiting(VecDeque<CopyWanted>);
+
+impl Waiting {
+    /// Answers the first copy.
+    fn answer(&mut self, answer: Result<(), Failure>) {
+        if let Some(wanted) = self.0.pop_front() {
+            let _ = wanted.reply.send(answer);
+        }
+    }
+
+    /// Moves the first copy to `kept`, to wait.
+    fn keep(&mut self, kept: &mut Waiting) {
+        kept.0.extend(self.0.pop_front());
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        connection_ended(self.0.drain(..));
+    }
+}
+
 impl<T: Transport> Session<'_, T> {
     /// Serves the copies a move waits for whose file the old space's store
     /// holds committed; the others wait for their upload, or end with it.
+    /// A copy of a space the relay did not admit ends at once. The copies
+    /// it holds while it asks end as a lost connection if the session
+    /// stops meanwhile, as when syncing pauses (`Waiting`).
     pub(super) async fn copy_files(&mut self) -> Result<(), End> {
         let copies = with(self.db, |inner| std::mem::take(&mut inner.loads.copies))?;
         #[cfg(test)]
         let hold = with(self.db, |inner| inner.loads.copy_test.hold)?;
         #[cfg(not(test))]
         let hold = false;
-        let mut kept = Vec::new();
-        let mut queue = copies.into_iter();
-        while let Some(mut wanted) = queue.next() {
+        let mut queue = Waiting(copies.into());
+        let mut kept = Waiting(VecDeque::new());
+        while let Some(wanted) = queue.0.front() {
             let key = (wanted.from, wanted.to, wanted.id);
+            let (id, to, tries) = (wanted.id, wanted.to, wanted.tries);
             // A move that was dropped waits for nothing.
             if wanted.reply.is_closed() {
                 self.files.copies.cleared(key);
+                queue.0.pop_front();
                 continue;
             }
             if hold || self.files.copies.waiting(key, Instant::now()) {
-                kept.push(wanted);
+                queue.keep(&mut kept);
                 continue;
             }
-            match with(self.db, |inner| upload(inner, &self.files, &wanted))? {
+            // Its copy or upload would wait for the whole connection.
+            if self.not_admitted.contains(&wanted.from) || self.not_admitted.contains(&to) {
+                let text = crate::texts::error::MOVE_FILES_NOT_ADMITTED.to_owned();
+                queue.answer(Err((ErrorCode::Unavailable, text)));
+                continue;
+            }
+            match with(self.db, |inner| upload(inner, &self.files, wanted))? {
                 Upload::Committed => {}
                 Upload::Open => {
-                    kept.push(wanted);
+                    queue.keep(&mut kept);
                     continue;
                 }
                 Upload::Failed(failure) => {
-                    let _ = wanted.reply.send(Err(failure));
+                    queue.answer(Err(failure));
                     continue;
                 }
             }
-            let copied = match self.copy(&wanted).await {
-                Ok(copied) => copied,
-                Err(end) => {
-                    connection_ended(std::iter::once(wanted).chain(queue).chain(kept));
-                    return Err(end);
-                }
-            };
-            let id = wanted.id;
-            let answer = match copied {
+            let answer = match self.copy(wanted).await? {
                 Copied::Done => Ok(()),
                 Copied::Refused(failure) => Err(failure),
-                Copied::NoSpace(_) if with(self.db, |inner| no_genesis(inner, wanted.to))? => {
+                Copied::NoSpace(_) if with(self.db, |inner| no_genesis(inner, to))? => {
                     self.files.copies.refused(key);
-                    kept.push(wanted);
+                    queue.keep(&mut kept);
                     continue;
                 }
                 Copied::NoSpace(code) => Err((
                     ErrorCode::Unavailable,
                     crate::texts::error::move_file_not_copied(id, code),
                 )),
-                Copied::Later(code, _) if wanted.tries >= AGAIN => Err((
+                Copied::Later(code, _) if tries >= AGAIN => Err((
                     ErrorCode::Unavailable,
                     crate::texts::error::move_file_not_copied(id, code),
                 )),
                 Copied::Later(_, retry_after) => {
-                    wanted.tries += 1;
                     self.files.copies.refused(key);
                     if let Some(secs) = retry_after {
                         let wait = std::time::Duration::from_secs(secs);
                         self.files.copies.at_least(key, wait);
                     }
-                    kept.push(wanted);
+                    if let Some(wanted) = queue.0.front_mut() {
+                        wanted.tries += 1;
+                    }
+                    queue.keep(&mut kept);
                     continue;
                 }
             };
             self.files.copies.cleared(key);
-            let _ = wanted.reply.send(answer);
+            queue.answer(answer);
         }
-        with(self.db, |inner| inner.loads.copies.extend(kept))?;
+        with(self.db, |inner| inner.loads.copies.extend(kept.0.drain(..)))?;
         Ok(())
     }
 
@@ -194,6 +228,16 @@ fn upload(inner: &Inner, files: &FileUploads, wanted: &CopyWanted) -> Upload {
     let code = match files.refused.get(&(space, id)) {
         Some(code) => code.as_str(),
         None if inner.loads.quota.contains(&space) => "file_quota",
+        // Failed on the way as many times in a row as a copy may, with
+        // nothing going up: it ends as a copy that keeps failing does.
+        None if files
+            .retries
+            .wait(space)
+            .is_some_and(|wait| wait >= FIRST * 2u32.pow(AGAIN)) =>
+        {
+            let text = crate::texts::error::move_file_upload_stuck(id);
+            return Upload::Failed((ErrorCode::Unavailable, text));
+        }
         None => return Upload::Open,
     };
     let as_code = match code {

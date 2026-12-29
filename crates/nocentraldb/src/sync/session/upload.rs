@@ -67,6 +67,12 @@ impl<K: Ord + Copy> Retries<K> {
         }
     }
 
+    /// The wait that led to `space`'s last refusal, which doubles with
+    /// each refusal in a row.
+    pub(super) fn wait(&self, space: K) -> Option<Duration> {
+        self.0.get(&space).map(|(_, wait)| *wait)
+    }
+
     /// When the next wait ends.
     pub(super) fn next(&self) -> Option<Instant> {
         self.0.values().filter_map(|(at, _)| *at).min()
