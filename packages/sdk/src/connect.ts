@@ -40,6 +40,7 @@ import { relayAskOf } from "./relayAsk.ts";
 import { notify, syncStatusOf } from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
+import { same } from "./same.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { spaceStatuses } from "./spaceStatuses.ts";
 import { recordOps } from "./spaceTx.ts";
@@ -325,7 +326,10 @@ export const connect = async (
       }
       spaceList.reopened();
       reports.reopened();
-      for (const subscription of subscriptions) rerun(subscription);
+      for (const subscription of subscriptions) {
+        subscription.reopened = true;
+        rerun(subscription);
+      }
       replayed = outbox.replayAll().catch(() => {});
       for (const listener of [...reopenListeners]) listener();
       return;
@@ -379,8 +383,17 @@ export const connect = async (
       return;
     }
     subscription.running = true;
+    const reopened = subscription.reopened;
+    subscription.reopened = false;
     subscription
-      .run()
+      .read()
+      .then((value) => {
+        if (!subscriptions.has(subscription)) return;
+        const given = subscription.given;
+        if (reopened && given !== undefined && same(given.value, value)) return;
+        subscription.given = { value };
+        (subscription.listener as (value: unknown) => void)(value);
+      })
       .catch(() => {})
       .finally(() => {
         subscription.running = false;
@@ -390,15 +403,19 @@ export const connect = async (
         }
       });
   };
-  const follow = (
+  const follow = <T>(
     collection: string,
     spaceId: string | undefined,
-    run: () => Promise<void>,
+    read: () => Promise<T>,
+    listener: (value: T) => void,
   ) => {
     const subscription: Subscription = {
       collection,
       space: spaceId,
-      run,
+      read,
+      listener,
+      given: undefined,
+      reopened: false,
       running: false,
       again: false,
     };
@@ -560,14 +577,20 @@ export const connect = async (
       ) => {
         if (queryState(first) !== undefined) {
           const listener = second as (page: Page<unknown>) => void;
-          return follow(collectionOf(first), id, async () =>
-            listener(await find(first, id)),
+          return follow(
+            collectionOf(first),
+            id,
+            () => find(first, id),
+            listener,
           );
         }
         const object = second as string;
         const listener = third as (object: unknown) => void;
-        return follow(nameOf(first), id, async () =>
-          listener(await get(id, first, object)),
+        return follow(
+          nameOf(first),
+          id,
+          () => get(id, first, object),
+          listener,
         );
       }) as Space["subscribe"],
     };
@@ -619,8 +642,11 @@ export const connect = async (
       },
     },
     subscribe: (query, listener) =>
-      follow(collectionOf(query), undefined, async () =>
-        listener(await find(query)),
+      follow(
+        collectionOf(query),
+        undefined,
+        () => find<never>(query),
+        listener,
       ),
     invitation: async () => ownInvitation(await ask("invitation", {})),
     member,
