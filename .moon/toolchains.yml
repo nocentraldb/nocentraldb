@@ -6,10 +6,20 @@
 # installs it (scripts/toolchain-workflow.test.mjs holds the two equal).
 proto:
   version: "0.63.2"
+# Each toolchain loads its plugin from the GitHub release file of the
+# version moon 2.6.5 loads by default, not from ghcr.io: ghcr.io refused
+# moonrepo's packages on 2026-12-29 and stopped every gate and release.
+# The files' SHA-256 matched the plugins moon had cached from ghcr.io
+# before (NOC-1068). A moon upgrade updates these with it
+# (scripts/toolchain-workflow.test.mjs holds them).
 javascript:
+  plugin: "https://github.com/moonrepo/plugins/releases/download/javascript_toolchain-v1.3.2/javascript_toolchain.wasm"
   packageManager: pnpm
   inferTasksFromScripts: false
   syncPackageManagerField: false
-node: {}
-pnpm: {}
-rust: {}
+node:
+  plugin: "https://github.com/moonrepo/plugins/releases/download/node_toolchain-v1.0.5/node_toolchain.wasm"
+pnpm:
+  plugin: "https://github.com/moonrepo/plugins/releases/download/node_depman_toolchain-v1.1.1/node_depman_toolchain.wasm"
+rust:
+  plugin: "https://github.com/moonrepo/plugins/releases/download/rust_toolchain-v1.0.12/rust_toolchain.wasm"
