@@ -1,0 +1,6 @@
+{
+  "id": "ts.pairingLostByTakeover",
+  "kind": "ts",
+  "text": "another tab took the database over and cannot follow this pairing request; start pairing again on the new device",
+  "when": "PairingRequest::challenged, PairingRequest::completed, PairingWait::completed and withdraw (request.challenged, request.completed, wait.completed, withdraw()) of a request or wait posted before another tab took the database over, when the database is not paired to the account it was for; thrown with the code pairingExpired, reason \"lapsed\"."
+}

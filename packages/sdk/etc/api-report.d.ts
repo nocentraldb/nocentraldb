@@ -186,6 +186,7 @@ export interface Space {
     };
     version(ids: readonly Id[]): Promise<import("./causal.ts").Version>;
     compare(a: import("./causal.ts").Version, b: import("./causal.ts").Version): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
+    readonly files: import("./files.ts").SpaceFiles;
     readonly status: {
         current(): SpaceStatus;
         subscribe(listener: (status: SpaceStatus) => void): Stop;
@@ -281,6 +282,7 @@ export interface Db {
         isConfirmed(change: string): Promise<boolean>;
         confirmed(change: string): Promise<void>;
     };
+    readonly files: import("./files.ts").DbFiles;
     readonly durability: {
         current(): Durability;
         subscribe(listener: (durability: Durability) => void): Stop;
@@ -390,6 +392,7 @@ interface OpenOptions {
     persistentStorage?: "on-open" | "on-request";
     ifStorageLost?: "refuse" | "open-empty";
     pairing?: "request";
+    files?: "all";
     recover?: string;
     admission?: (identity: string) => Promise<string>;
     core?: NativeCore;
@@ -500,6 +503,66 @@ export declare class NcError extends Error {
         readonly reason?: "lapsed" | "withdrawn" | "answered" | "notWaiting" | "replaced";
     });
 }
+// file: files.d.ts
+type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
+type Stop = () => void;
+export interface NcStoredFile {
+    readonly id: string;
+    readonly name?: string;
+    readonly type: string;
+    readonly size: number;
+}
+export type NcFileState = "here" | "remote" | "fetching" | "waiting" | "erased" | "damaged";
+export interface NcFileInfo {
+    readonly size: number;
+    readonly local: boolean;
+    readonly lastOpened?: Date;
+}
+export interface NcFileEvent {
+    readonly space: string;
+    readonly file: NcStoredFile;
+    readonly state: NcFileState;
+}
+interface OpenedFile {
+    readonly state: NcFileState;
+    readonly size: number;
+    readonly received?: number;
+    readonly author?: string;
+    bytes(): Promise<Uint8Array>;
+    blob(): Promise<Blob>;
+    stream(): ReadableStream<Uint8Array>;
+}
+export interface SpaceFiles {
+    add(bytes: Uint8Array | Blob, options?: {
+        name?: string;
+        type?: string;
+    }): Promise<NcStoredFile>;
+    open(file: NcStoredFile): Promise<OpenedFile>;
+    keep(file: NcStoredFile): Promise<void>;
+    release(file: NcStoredFile): Promise<void>;
+    info(file: NcStoredFile): Promise<NcFileInfo>;
+    save(file: NcStoredFile, sink: WritableStream<Uint8Array>): Promise<void>;
+    subscribe(file: NcStoredFile, listener: (state: NcFileState) => void): Stop;
+}
+export interface DbFiles {
+    localSize(): Promise<number>;
+    subscribe(listener: (event: NcFileEvent) => void): Stop;
+}
+export declare const storedFileOf: (raw: unknown) => NcStoredFile | undefined;
+export declare const storedFileToCore: (file: unknown) => {
+    $file: string;
+    space: string;
+} | undefined;
+export declare const filesOf: (asked: Ask, closed: () => boolean) => {
+    space: (id: string) => SpaceFiles;
+    db: DbFiles;
+    heard: (message: {
+        event?: string;
+    }) => boolean;
+    reopened: () => void;
+    clear: () => void;
+};
+export {};
 // file: index.d.ts
 export declare function name(): string;
 export type { RecoveryCode } from "./account.ts";
@@ -509,6 +572,7 @@ export type { Db, Page, Query, Space, Tx } from "./db.ts";
 export type { Durability } from "./durability.ts";
 export type { RichTextBinding, RichTextStatus, Vocabulary, } from "./editor.ts";
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
+export type { NcFileEvent, NcFileInfo, NcFileState, NcStoredFile, } from "./files.ts";
 export type { KnownNames } from "./known.ts";
 export type { LaterEdit } from "./later.ts";
 export type { Invitation, Notice } from "./members.ts";
@@ -606,6 +670,7 @@ export {};
 // file: nc.d.ts
 import { edit } from "./anchored.ts";
 import type { Query } from "./db.ts";
+import type { NcStoredFile } from "./files.ts";
 import { fromMarkdown } from "./markdown.ts";
 interface Value<T = unknown, D extends boolean = false> {
     readonly "nc.reads": T;
@@ -743,9 +808,14 @@ export declare const richText: ((options?: {
     fromMarkdown: typeof fromMarkdown;
     edit: typeof edit;
 };
-export declare const file: (options?: {
-    inline?: boolean;
-}) => Field<InlineFile>;
+export declare const file: {
+    (options: {
+        inline: true;
+    }): Field<InlineFile>;
+    (options?: {
+        inline?: false;
+    }): Field<NcStoredFile>;
+};
 export declare const stream: () => Field<never>;
 export declare const reach: (..._args: unknown[]) => Named;
 export declare const view: (..._args: unknown[]) => Named;
@@ -819,6 +889,8 @@ export interface SpaceStatus {
     readonly missingPersonKeys: number;
     readonly provisionalErasures: readonly ProvisionalErasure[];
     readonly onlyMember: boolean;
+    readonly filesWaiting: number;
+    readonly fileQuota: boolean;
 }
 interface ProvisionalErasure {
     readonly change: string;

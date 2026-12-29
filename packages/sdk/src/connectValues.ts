@@ -15,13 +15,19 @@ import { Anchored } from "./anchored.ts";
 import { fromCore, toCore } from "./dates.ts";
 import { SetElements } from "./elements.ts";
 import { NcError } from "./error.ts";
+import { storedFileOf, storedFileToCore } from "./files.ts";
 import { Markdown } from "./markdown.ts";
 import * as texts from "./texts.ts";
 
 /** The model's collections as `nc.model` describes them: each field's type, and a set's element type. */
 export type Described = Record<
   string,
-  { fields: Record<string, { type: string; of?: { type: string } }> }
+  {
+    fields: Record<
+      string,
+      { type: string; inline?: boolean; of?: { type: string } }
+    >;
+  }
 >;
 
 const REF = "ncdb/ref";
@@ -109,6 +115,14 @@ export const valuesOf = (described: Described, richText: () => boolean) => {
         texts.notASafeInteger(collection, field),
       );
     }
+    if (kind === FILE && type?.inline !== true) {
+      const file = storedFileToCore(written);
+      if (file !== undefined) return file;
+      throw new NcError(
+        "invalidValue",
+        texts.notAStoredFile(collection, field),
+      );
+    }
     if (kind === FILE) return inlineFile(collection, field, written);
     const sent = toCore(kind, collection, field, written);
     return typeof sent === "string" ? sent.normalize("NFC") : sent;
@@ -121,6 +135,9 @@ export const valuesOf = (described: Described, richText: () => boolean) => {
       const id = object[name];
       if (field.type === REF && typeof id === "string") {
         object[name] = { space: object.$space, id };
+      }
+      if (field.type === FILE && field.inline !== true) {
+        object[name] = storedFileOf(object[name]) ?? object[name];
       }
     }
     return fromCore(fields, object);

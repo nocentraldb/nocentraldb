@@ -47,6 +47,10 @@ pub struct Events {
     /// Pairing through the mailbox: the calls that run on their own, and
     /// the open requests the SDK follows (NOC-732).
     pub(super) pairing: super::pairing::Pairing,
+    /// The stored files whose state the SDK follows, and the loads.
+    pub(super) files: super::file_watches::Watches,
+    /// The stored-file calls that run on their own.
+    pub(super) file_jobs: super::file_jobs::Jobs,
 }
 
 /// How often the events look again for the relay's answers that another
@@ -123,6 +127,8 @@ impl Events {
             ])));
         }
         messages.extend(self.pairing.take());
+        messages.extend(self.files.take().iter().map(cbor::encode));
+        messages.extend(self.file_jobs.take());
         for ask in self.asks.take(self.session) {
             messages.push(cbor::encode(&ask));
         }
@@ -222,6 +228,8 @@ impl Events {
             || guard(&self.view).changed(cx.waker())
             || self.asks.changed(self.session, cx)
             || self.pairing.changed(cx.waker())
+            || self.files.changed(cx.waker())
+            || self.file_jobs.changed(cx.waker())
             || self
                 .spaces()
                 .values()
@@ -418,5 +426,7 @@ pub(super) fn space_status(status: &SpaceStatus) -> Value {
             ),
         ),
         ("onlyMember", Value::Bool(status.only_member)),
+        ("filesWaiting", Value::Unsigned(status.files_waiting)),
+        ("fileQuota", Value::Bool(status.file_quota)),
     ])
 }
