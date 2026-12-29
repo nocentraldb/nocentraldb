@@ -42,6 +42,12 @@ pub struct OpenOptions {
     /// Tauri app, through the bridge: its reconnects wait at most 5 s
     /// (Carsten, 2026-12-02, NOC-757).
     pub(crate) page: bool,
+    /// How long the sync waits before its first attempt to reach the
+    /// relay: a tab that took the database over while its page was hidden
+    /// asks for it, so that one which gives the database up again soon
+    /// opens no connection (NOC-1063). The network returning ends the
+    /// wait at once.
+    pub(crate) connect_after: Option<std::time::Duration>,
 }
 
 impl OpenOptions {
@@ -63,6 +69,7 @@ impl OpenOptions {
             recover: None,
             plugins: Vec::new(),
             page: false,
+            connect_after: None,
             joins_account: false,
             sub_agent: false,
             #[cfg(target_arch = "wasm32")]

@@ -49,6 +49,7 @@ mod middleman;
 mod move_back;
 mod move_objects;
 mod moves;
+mod connect_after;
 mod network_back;
 mod newest_model;
 mod origin;

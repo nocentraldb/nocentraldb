@@ -21,8 +21,11 @@
 //! The calls of slice 1:
 //!
 //! - `open` `{"lock": text, "inMemory": bool, "name": text?, "relay":
-//!   text | true?}`: opens the database, in memory or, in the browser, at a name
-//!   on OPFS. Answers `{"sync": status}`, the first sync status (below).
+//!   text | true?, "connectAfter": u64?}`: opens the database, in memory or,
+//!   in the browser, at a name on OPFS. Answers `{"sync": status}`, the
+//!   first sync status (below). `connectAfter` is how many milliseconds
+//!   the sync waits before its first attempt, which a tab that took the
+//!   database over while its page was hidden asks for (NOC-1063).
 //!   A second `open` fails with `invalidValue`.
 //! - `close` `{}`: drops the database; any later call but `open` fails
 //!   with `closed`. Answers `null`.
@@ -596,6 +599,9 @@ impl Bridge {
                 asks.hold(self.session, asks::RELAY);
             }
             _ => {}
+        }
+        if let Some(Value::Unsigned(millis)) = get(args, "connectAfter") {
+            options.connect_after = Some(std::time::Duration::from_millis(*millis));
         }
         if let Some(Value::Bool(true)) = get(args, "pairing") {
             options = options.pairing();
