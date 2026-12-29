@@ -12,6 +12,7 @@
 
 import { NcError } from "./error.ts";
 import { type Failure, ncError } from "./failure.ts";
+import { listenersOf } from "./same.ts";
 import * as texts from "./texts.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -172,8 +173,20 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     new NcError("unavailable", texts.SAVE_ENDED_BY_TAKEOVER);
   // Keeps that waited when a takeover came while the page was hidden: they
   // are asked again once it is visible, so that a hidden tab never takes
-  // the database over just to ask again (RFC 0009, "Files").
+  // the database over just to ask again: a tab waits for the database only
+  // while it is visible or has calls to send (RFC 0006, "The browser").
   const deferred: Waiter[] = [];
+  // Blob additions that a takeover ended while the page was hidden: they
+  // begin again once it is visible, for the same reason.
+  const restarts: (() => void)[] = [];
+  /** Resolves now if the page is visible, else once it is or the database closes. */
+  const visible = () =>
+    hidden()
+      ? new Promise<void>((resolve) => {
+          restarts.push(resolve);
+          askAgainWhenVisible();
+        })
+      : Promise.resolve();
   const ask = async (call: string, args: Record<string, unknown>) => {
     const answer = await asked(call, args);
     const later =
@@ -198,7 +211,7 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     {
       space: string;
       file: NcStoredFile;
-      listeners: Set<(state: NcFileState) => void>;
+      listeners: ReturnType<typeof listenersOf<NcFileState>>;
     }
   >();
   const loadListeners = new Set<(event: NcFileEvent) => void>();
@@ -269,12 +282,18 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
             );
             await ask("files.addPart", { adding, bytes: part });
           }
-          if (begun !== generation) continue;
+          if (begun !== generation) {
+            await visible();
+            continue;
+          }
           return storedFileOf(
             await ask("files.add", { space: id, adding, ...meta }),
           ) as NcStoredFile;
         } catch (error) {
-          if (begun !== generation) continue;
+          if (begun !== generation) {
+            await visible();
+            continue;
+          }
           if (adding !== undefined) {
             await ask("files.addAbort", { adding }).catch(() => {});
           }
@@ -350,7 +369,7 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
       const key = `${id}/${file.id}`;
       let followed = followers.get(key);
       if (followed === undefined) {
-        followed = { space: id, file, listeners: new Set() };
+        followed = { space: id, file, listeners: listenersOf<NcFileState>() };
         followers.set(key, followed);
         ask("files.subscribe", args).catch(() => {});
       }
@@ -358,7 +377,7 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
       const held = followed;
       return () => {
         held.listeners.delete(listener);
-        if (held.listeners.size === 0 && followers.get(key) === held) {
+        if (held.listeners.size() === 0 && followers.get(key) === held) {
           followers.delete(key);
           if (!closed()) ask("files.unsubscribe", args).catch(() => {});
         }
@@ -396,7 +415,10 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     if (message.event === "fileState") {
       const state = stateOf(event.state).state;
       const followed = followers.get(`${event.space}/${event.file}`);
-      for (const listener of followed?.listeners ?? []) listener(state);
+      // Only a state that differs: after a takeover the new core answers
+      // the subscribe with the state it has, mostly the one a listener
+      // heard last.
+      followed?.listeners.deliver(state);
       return true;
     }
     if (message.event === "fileLoaded") {
@@ -413,7 +435,7 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     return false;
   };
 
-  /** Another tab took the database over: its core follows nothing yet, knows none of the old core's handles, and numbers its later calls anew, so no result of the old core may settle a call. A keep that waits is asked again, once the page is visible; a save or an addition begun before ends with the old core (a Blob's addition begins again). */
+  /** Another tab took the database over: its core follows nothing yet, knows none of the old core's handles, and numbers its later calls anew, so no result of the old core may settle a call. A keep that waits is asked again, once the page is visible; a save or an addition begun before ends with the old core (a Blob's addition begins again, once the page is visible). */
   const reopened = () => {
     generation += 1;
     const pending = [...waiting.values()];
@@ -432,11 +454,12 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
 
   /** Asks the deferred keeps again, now if the page is visible, else once it is. */
   const askAgainWhenVisible = () => {
-    if (deferred.length === 0 || listening) return;
+    if ((deferred.length === 0 && restarts.length === 0) || listening) return;
     if (!hidden()) {
       for (const waiter of deferred.splice(0)) {
         ask(waiter.call, waiter.args).then(waiter.resolve, waiter.reject);
       }
+      for (const restart of restarts.splice(0)) restart();
       return;
     }
     listening = true;
@@ -455,6 +478,8 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     for (const waiter of deferred.splice(0)) {
       waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
     }
+    // Each begins again and fails, as the database is closed.
+    for (const restart of restarts.splice(0)) restart();
     followers.clear();
     loadListeners.clear();
     for (const waiter of waiting.values()) {
