@@ -429,11 +429,18 @@ impl SpaceFiles<'_> {
             if read == 0 {
                 break;
             }
-            let mut inner = lock(self.space.inner());
-            let (store, _) = store(&mut inner)?;
-            if let Err(error) = add.push(store, &buf[..read]) {
-                let _ = add.abort(store);
-                drop(inner);
+            let pushed = {
+                let mut inner = lock(self.space.inner());
+                let (store, _) = store(&mut inner)?;
+                add.push(store, &buf[..read])
+            };
+            if let Err(error) = pushed {
+                {
+                    let mut inner = lock(self.space.inner());
+                    if let Ok((store, _)) = store(&mut inner) {
+                        let _ = add.abort(store);
+                    }
+                }
                 let _ = prepared.settle().await;
                 return Err(store_error(error));
             }

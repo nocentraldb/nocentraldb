@@ -47,10 +47,13 @@ const FIRST_PAUSE: Duration = Duration::from_millis(10);
 /// only its number, so that the database stays `Send` as on every target.
 pub(crate) struct Opfs(u64);
 
+/// A store's state in the registry, with how many handles of it are alive.
+type Registered = (Rc<RefCell<State>>, usize);
+
 thread_local! {
     /// The state of each store of this worker, with how many handles of it
     /// are alive.
-    static STATES: RefCell<BTreeMap<u64, (Rc<RefCell<State>>, usize)>> =
+    static STATES: RefCell<BTreeMap<u64, Registered>> =
         const { RefCell::new(BTreeMap::new()) };
 }
 

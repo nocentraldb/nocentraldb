@@ -27,6 +27,12 @@ pub(crate) struct Prepared {
     held: Option<(super::opfs::Opfs, super::opfs::Lease)>,
 }
 
+impl Prepared {
+    /// Lets the call's handles go without settling, for a call that
+    /// changed nothing in the store.
+    pub(crate) fn release(self) {}
+}
+
 /// Prepares the store of the database `inner` for a call that touches
 /// `names`.
 pub(crate) async fn prepare(
