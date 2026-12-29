@@ -281,3 +281,44 @@ fn a_subscribed_file_reports_its_state_until_it_is_unsubscribed() {
         "the database's loads, reported as fileLoaded events"
     );
 }
+
+#[test]
+fn a_reader_hands_out_a_local_file_in_chunks_until_null() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 150_000);
+    let reader = ok(&mut bridge, "files.readerOpen", on(&space, &file));
+    let mut read = Vec::new();
+    loop {
+        match ok(
+            &mut bridge,
+            "files.readerNext",
+            map(&[("reader", reader.clone()), ("max", Value::Unsigned(40_000))]),
+        ) {
+            Value::Bytes(chunk) => {
+                assert!(
+                    !chunk.is_empty() && chunk.len() <= 40_000,
+                    "{}",
+                    chunk.len()
+                );
+                read.extend(chunk);
+            }
+            Value::Null => break,
+            other => panic!("bytes or null: {other:?}"),
+        }
+    }
+    assert_eq!(read, bytes(150_000));
+    assert_eq!(
+        ok(
+            &mut bridge,
+            "files.readerClose",
+            map(&[("reader", reader.clone())])
+        ),
+        Value::Null
+    );
+    assert_eq!(
+        code(&mut bridge, "files.readerNext", map(&[("reader", reader)])),
+        "invalidValue",
+        "a closed reader is gone"
+    );
+}
