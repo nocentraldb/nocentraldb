@@ -173,3 +173,32 @@ fn a_file_this_session_cleared_or_replaced_writes_back_as_an_undo() {
         "invalidValue"
     );
 }
+
+#[test]
+fn a_file_of_a_deleted_object_writes_back_into_another() {
+    let dir = Dir::new("files-deleted");
+    let databases = Databases::with_key_files(&dir.0);
+    let mut first = session(&databases);
+    let space = ok(&mut first, "spaces.create", map(&[]));
+    let file = add(&mut first, &space, 6);
+    let task = set(&mut first, &space, None, &file);
+    let delete = map(&[
+        ("op", text("delete")),
+        ("collection", text("tasks")),
+        ("id", task),
+    ]);
+    ok(
+        &mut first,
+        "write",
+        map(&[
+            ("space", space.clone()),
+            ("ops", Value::Array(vec![delete])),
+        ]),
+    );
+    // Another page, which never named the file, writes it into a new task:
+    // the deleted object still refers to it.
+    let mut second = session(&databases);
+    let other = set(&mut second, &space, None, &file);
+    let read = super::fields::fields(&mut second, &space, "tasks", &other);
+    assert_eq!(field(&read, "original"), Some(&file));
+}

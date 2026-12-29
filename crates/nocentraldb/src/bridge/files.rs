@@ -25,7 +25,10 @@
 //!   answers its handle; `files.addPart` `{"adding": u64, "bytes": bytes}`
 //!   appends its next bytes; `files.add` with `"adding"` in place of
 //!   `"bytes"` seals what the parts held, so the SDK reads a `Blob` part by
-//!   part and the page never holds the whole file.
+//!   part and the page never holds the whole file. `files.addBegin` takes
+//!   the file's `"size"` and refuses one above 1 GiB at once; a part beyond
+//!   it is refused, and `files.addAbort` `{"adding": u64}` drops an
+//!   addition the page gave up.
 //! - `files.open`: answers `{"state": text, "size": u64, "received": u64?,
 //!   "author": id?}`, the state as RFC 0009 names it.
 //! - `files.read`: the bytes of a local file, checked against its
@@ -169,9 +172,16 @@ fn referred(
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
     next: u64,
-    /// The files the SDK adds in parts, by their handle: the space and
-    /// the bytes so far.
-    adding: BTreeMap<u64, (ncdb_core::ids::SpaceId, Vec<u8>)>,
+    /// The files the SDK adds in parts, by their handle.
+    adding: BTreeMap<u64, Adding>,
+}
+
+/// A file the SDK adds in parts: its space, the size `files.addBegin`
+/// named, and the bytes so far, which never pass that size.
+struct Adding {
+    space: ncdb_core::ids::SpaceId,
+    size: u64,
+    bytes: Vec<u8>,
 }
 
 enum Reader {
@@ -185,12 +195,67 @@ type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>> + 
 type Run = Pin<Box<dyn std::future::Future<Output = Result<(), crate::Error>>>>;
 
 /// A file the Rust SDK's `save` writes into `got` as it downloads it,
-/// checked chunk by chunk: the bridge runs the save only while the SDK
-/// asks for bytes and none wait, so `got` holds at most what one step of
-/// the download wrote.
+/// checked chunk by chunk. A job runs the save only while the SDK waits
+/// for bytes and none wait, so `got` holds at most what one step of the
+/// download wrote; between jobs the save rests in `run`. Its result waits
+/// in `result` until `got` is handed out.
 struct Saving {
     got: Arc<Mutex<std::collections::VecDeque<u8>>>,
-    run: Run,
+    run: Arc<Mutex<Option<Run>>>,
+    result: Arc<Mutex<Option<Result<(), crate::Error>>>>,
+    /// Set when the reader is closed: the running job drops the save.
+    cancel: super::file_jobs::Cancel,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// At most `max` of the bytes in `got`.
+fn drained(got: &Mutex<std::collections::VecDeque<u8>>, max: usize) -> Vec<u8> {
+    let mut got = lock(got);
+    let n = got.len().min(max);
+    got.drain(..n).collect()
+}
+
+impl Saving {
+    /// The next chunk at once when one waits, the end or the failure when
+    /// the save is over, or else a job that runs the save until a chunk or
+    /// the end comes.
+    fn next(&self, max: usize, jobs: Option<&super::file_jobs::Jobs>) -> Option<Value> {
+        let chunk = drained(&self.got, max);
+        if !chunk.is_empty() {
+            return Some(Value::Bytes(chunk));
+        }
+        if lock(&self.result).is_some() {
+            return None;
+        }
+        let jobs = jobs?;
+        let (got, run, result) = (self.got.clone(), self.run.clone(), self.result.clone());
+        Some(jobs.start(Some(self.cancel.clone()), move || async move {
+            let mut running = lock(&run).take();
+            if let Some(save) = running.as_mut() {
+                let ended = std::future::poll_fn(|cx| match save.as_mut().poll(cx) {
+                    std::task::Poll::Ready(ended) => std::task::Poll::Ready(Some(ended)),
+                    std::task::Poll::Pending if lock(&got).is_empty() => std::task::Poll::Pending,
+                    std::task::Poll::Pending => std::task::Poll::Ready(None),
+                })
+                .await;
+                match ended {
+                    Some(ended) => *lock(&result) = Some(ended),
+                    None => *lock(&run) = running,
+                }
+            }
+            let chunk = drained(&got, max);
+            if !chunk.is_empty() {
+                return Ok(Value::Bytes(chunk));
+            }
+            match lock(&result).as_ref() {
+                Some(Ok(())) | None => Ok(Value::Null),
+                Some(Err(error)) => Err(Failed::from(error.clone())),
+            }
+        }))
+    }
 }
 
 /// The sink of a [`Saving`].
@@ -223,7 +288,11 @@ impl Readers {
         Value::Unsigned(self.next)
     }
 
-    async fn next(&mut self, args: &Value) -> Result<Value, Failed> {
+    fn next(
+        &mut self,
+        args: &Value,
+        jobs: Option<&super::file_jobs::Jobs>,
+    ) -> Result<Value, Failed> {
         let handle = reader_handle(args)?;
         let max = match get(args, "max") {
             Some(Value::Unsigned(max)) if *max > 0 => usize::try_from(*max).unwrap_or(usize::MAX),
@@ -237,49 +306,15 @@ impl Readers {
         let reader = match reader {
             Reader::Local(reader) => reader,
             Reader::Saving(saving) => {
-                let done = std::future::poll_fn(|cx| {
-                    if !saving
-                        .got
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .is_empty()
-                    {
-                        return std::task::Poll::Ready(None);
-                    }
-                    match saving.run.as_mut().poll(cx) {
-                        std::task::Poll::Ready(result) => std::task::Poll::Ready(Some(result)),
-                        std::task::Poll::Pending => {
-                            let got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
-                            match got.is_empty() {
-                                true => std::task::Poll::Pending,
-                                false => std::task::Poll::Ready(None),
-                            }
-                        }
-                    }
-                })
-                .await;
-                let mut got = saving.got.lock().unwrap_or_else(|p| p.into_inner());
-                let n = got.len().min(max);
-                let chunk: Vec<u8> = got.drain(..n).collect();
-                let more = !got.is_empty();
-                drop(got);
-                return match done {
-                    // The save ended: what it wrote goes out first.
-                    Some(Err(error)) if !more && chunk.is_empty() => {
-                        self.open.remove(&handle);
-                        Err(error.into())
-                    }
-                    Some(Ok(())) if !more && chunk.is_empty() => {
-                        self.open.remove(&handle);
-                        Ok(Value::Null)
-                    }
-                    Some(result) => {
-                        // Kept for the next call, which hands out the rest
-                        // and then the result.
-                        saving.run = Box::pin(std::future::ready(result));
-                        Ok(Value::Bytes(chunk))
-                    }
-                    None => Ok(Value::Bytes(chunk)),
+                if let Some(answer) = saving.next(max, jobs) {
+                    return Ok(answer);
+                }
+                // The save is over and handed out: its end, or its failure.
+                let ended = lock(&saving.result).take();
+                self.open.remove(&handle);
+                return match ended {
+                    Some(Err(error)) => Err(error.into()),
+                    _ => Ok(Value::Null),
                 };
             }
         };
@@ -330,6 +365,7 @@ pub(super) async fn call(
     issued: &Issued,
     readers: &mut Readers,
     watches: Option<&Watches>,
+    jobs: Option<&super::file_jobs::Jobs>,
     name: &str,
     args: &Value,
 ) -> Result<Value, Failed> {
@@ -339,16 +375,43 @@ pub(super) async fn call(
             let Some(Value::Bytes(part)) = get(args, "bytes") else {
                 return Err(invalid(crate::texts::bridge::ADD_TAKES_BYTES));
             };
-            let (_, bytes) = readers
+            let adding = readers
                 .adding
                 .get_mut(&handle)
                 .ok_or_else(|| invalid(crate::texts::bridge::no_such_addition(handle)))?;
-            bytes.extend_from_slice(part);
+            if (adding.bytes.len() + part.len()) as u64 > adding.size {
+                return Err(invalid(crate::texts::bridge::part_beyond_size(adding.size)));
+            }
+            adding.bytes.extend_from_slice(part);
             return Ok(Value::Null);
         }
-        "files.readerNext" => return readers.next(args).await,
+        // The page gave the addition up, as when reading its Blob failed.
+        "files.addAbort" => {
+            readers.adding.remove(&adding_handle(args)?);
+            return Ok(Value::Null);
+        }
+        // By the space and the id alone: a file whose field another device
+        // replaced since no longer resolves, and its watch must still go.
+        "files.unsubscribe" => {
+            if let (Some(watches), Some(Value::Text(id)), Ok(space)) = (
+                watches,
+                get(args, "file").and_then(|file| get(file, "$file")),
+                space_id(get(args, "file").unwrap_or(&Value::Null)),
+            ) {
+                watches.guard().files.remove(&(space.0, id.clone()));
+            }
+            return Ok(Value::Null);
+        }
+        "files.readerNext" => return readers.next(args, jobs),
         "files.readerClose" => {
-            readers.open.remove(&reader_handle(args)?);
+            if let Some(Reader::Saving(saving)) = readers.open.remove(&reader_handle(args)?) {
+                saving
+                    .cancel
+                    .store(true, std::sync::atomic::Ordering::Release);
+                if let Some(jobs) = jobs {
+                    jobs.wake();
+                }
+            }
             return Ok(Value::Null);
         }
         _ => {}
@@ -365,10 +428,25 @@ pub(super) async fn call(
     let space = db.spaces().get(space_id(args)?).await?;
     let files = space.files();
     if name == "files.addBegin" {
+        let Some(Value::Unsigned(size)) = get(args, "size") else {
+            return Err(invalid(crate::texts::bridge::ADD_BEGIN_TAKES_SIZE));
+        };
+        if *size > crate::stored_file::LARGEST {
+            return Err(crate::Error::new(
+                crate::ErrorCode::FileTooLarge,
+                crate::texts::error::stored_file_too_large(crate::stored_file::LARGEST, *size),
+            )
+            .into());
+        }
         readers.next += 1;
-        readers
-            .adding
-            .insert(readers.next, (space.id().0, Vec::new()));
+        readers.adding.insert(
+            readers.next,
+            Adding {
+                space: space.id().0,
+                size: *size,
+                bytes: Vec::new(),
+            },
+        );
         return Ok(Value::Unsigned(readers.next));
     }
     if name == "files.add" {
@@ -377,7 +455,9 @@ pub(super) async fn call(
             Some(_) => {
                 let handle = adding_handle(args)?;
                 match readers.adding.remove(&handle) {
-                    Some((held, bytes)) if held == space.id().0 => Some(bytes),
+                    Some(adding) if adding.space == space.id().0 => {
+                        Some((adding.bytes, adding.size))
+                    }
                     Some(other) => {
                         readers.adding.insert(handle, other);
                         return Err(invalid(crate::texts::bridge::no_such_addition(handle)));
@@ -386,7 +466,12 @@ pub(super) async fn call(
                 }
             }
         };
-        let (bytes, meta) = added(args, parts)?;
+        let declared = parts.as_ref().map(|(_, size)| *size);
+        let (bytes, mut meta) = added(args, parts.map(|(bytes, _)| bytes))?;
+        // Sealed at the size files.addBegin named: fewer bytes are refused.
+        if let Some(size) = declared {
+            meta.size = size;
+        }
         let file = files.add(bytes.as_slice(), meta).await?;
         issued.added(&file);
         return Ok(issued.give(&file));
@@ -409,7 +494,12 @@ pub(super) async fn call(
             let sink = Got(got.clone());
             let space = space.clone();
             let run: Run = Box::pin(async move { space.files().save(&file, sink).await });
-            Ok(readers.insert(Reader::Saving(Saving { got, run })))
+            Ok(readers.insert(Reader::Saving(Saving {
+                got,
+                run: Arc::new(Mutex::new(Some(run))),
+                result: Arc::new(Mutex::new(None)),
+                cancel: Default::default(),
+            })))
         }
         "files.info" => {
             let info = files.info(&file).await?;
@@ -423,10 +513,21 @@ pub(super) async fn call(
                 ),
             ]))
         }
-        "files.keep" => {
-            files.keep(&file).await?;
-            Ok(Value::Null)
-        }
+        // A keep may wait for as long as the relay does not hold the file,
+        // or the device is offline: it runs on its own.
+        "files.keep" => match jobs {
+            Some(jobs) => {
+                let space = space.clone();
+                Ok(jobs.start(None, move || async move {
+                    space.files().keep(&file).await?;
+                    Ok(Value::Null)
+                }))
+            }
+            None => {
+                files.keep(&file).await?;
+                Ok(Value::Null)
+            }
+        },
         "files.release" => {
             files.release(&file).await?;
             Ok(Value::Null)
@@ -436,13 +537,6 @@ pub(super) async fn call(
                 let key = (file.holder().space, file.id().to_owned());
                 let stream = Box::new(files.subscribe(&file));
                 watches.guard().files.insert(key, (file.size(), stream));
-            }
-            Ok(Value::Null)
-        }
-        "files.unsubscribe" => {
-            if let Some(watches) = watches {
-                let key = (file.holder().space, file.id().to_owned());
-                watches.guard().files.remove(&key);
             }
             Ok(Value::Null)
         }

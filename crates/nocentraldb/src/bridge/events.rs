@@ -49,6 +49,8 @@ pub struct Events {
     pub(super) pairing: super::pairing::Pairing,
     /// The stored files whose state the SDK follows, and the loads.
     pub(super) files: super::files::Watches,
+    /// The stored-file calls that run on their own.
+    pub(super) file_jobs: super::file_jobs::Jobs,
 }
 
 /// How often the events look again for the relay's answers that another
@@ -126,6 +128,7 @@ impl Events {
         }
         messages.extend(self.pairing.take());
         messages.extend(self.files.take().iter().map(cbor::encode));
+        messages.extend(self.file_jobs.take());
         for ask in self.asks.take(self.session) {
             messages.push(cbor::encode(&ask));
         }
@@ -226,6 +229,7 @@ impl Events {
             || self.asks.changed(self.session, cx)
             || self.pairing.changed(cx.waker())
             || self.files.changed(cx.waker())
+            || self.file_jobs.changed(cx.waker())
             || self
                 .spaces()
                 .values()

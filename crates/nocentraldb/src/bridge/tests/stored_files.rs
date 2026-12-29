@@ -9,7 +9,7 @@
 use ncdb_core::cbor::Value;
 
 use super::fields::{fields, op, opened_with, write};
-use super::{Bridge, LOCK, as_text, code, field, map, ok, text};
+use super::{Bridge, LOCK, as_text, code, field, map, ok, settled, text};
 
 /// The test model with `tasks.original`, a stored file.
 fn lock() -> String {
@@ -176,8 +176,8 @@ fn keep_of_a_local_file_resolves_and_release_before_its_upload_is_not_allowed() 
     let space = ok(&mut bridge, "spaces.create", map(&[]));
     let file = add(&mut bridge, &space, 1_000);
     assert_eq!(
-        ok(&mut bridge, "files.keep", on(&space, &file)),
-        Value::Null
+        field(&settled(&mut bridge, "files.keep", on(&space, &file)), "ok"),
+        Some(&Value::Null)
     );
     // No relay took the file: this device holds the only copy.
     assert_eq!(
@@ -330,7 +330,7 @@ fn a_file_added_in_parts_seals_what_the_parts_held() {
     let adding = ok(
         &mut bridge,
         "files.addBegin",
-        map(&[("space", space.clone())]),
+        map(&[("space", space.clone()), ("size", Value::Unsigned(200_000))]),
     );
     let whole = bytes(200_000);
     for part in whole.chunks(64 * 1024) {
@@ -369,5 +369,57 @@ fn a_file_added_in_parts_seals_what_the_parts_held() {
             map(&[("adding", adding), ("bytes", Value::Bytes(vec![1]))]),
         ),
         "invalidValue"
+    );
+}
+
+#[test]
+fn an_addition_in_parts_takes_its_size_first_and_holds_no_more() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let begin = |size: u64| map(&[("space", space.clone()), ("size", Value::Unsigned(size))]);
+    // Above 1 GiB, refused before a byte arrives.
+    assert_eq!(
+        code(&mut bridge, "files.addBegin", begin((1 << 30) + 1)),
+        "fileTooLarge"
+    );
+    let adding = ok(&mut bridge, "files.addBegin", begin(10));
+    let part = |len: usize| {
+        map(&[
+            ("adding", adding.clone()),
+            ("bytes", Value::Bytes(vec![1; len])),
+        ])
+    };
+    ok(&mut bridge, "files.addPart", part(6));
+    assert_eq!(
+        code(&mut bridge, "files.addPart", part(5)),
+        "invalidValue",
+        "a part beyond the size is refused"
+    );
+    // An addition the page gives up is dropped.
+    assert_eq!(
+        ok(
+            &mut bridge,
+            "files.addAbort",
+            map(&[("adding", adding.clone())])
+        ),
+        Value::Null
+    );
+    assert_eq!(code(&mut bridge, "files.addPart", part(1)), "invalidValue");
+}
+
+#[test]
+fn unsubscribe_needs_only_the_space_and_the_id() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    // A file no field refers to and no add returned here.
+    let gone = map(&[
+        ("$file", text(&"cd".repeat(32))),
+        ("space", space.clone()),
+        ("size", Value::Unsigned(1)),
+        ("type", text("image/jpeg")),
+    ]);
+    assert_eq!(
+        ok(&mut bridge, "files.unsubscribe", on(&space, &gone)),
+        Value::Null
     );
 }
