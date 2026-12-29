@@ -235,3 +235,97 @@ async fn opfs_a_stored_file_added_in_a_browser_reads_back_and_stays_across_a_reo
     assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
     assert_eq!(read_all(&space, &file).await, content);
 }
+
+/// A database of a fresh member of the harness's account, syncing with
+/// its relay: on OPFS at `browser`, else in memory.
+async fn member(browser: Option<&str>) -> crate::Db {
+    use ed25519_dalek::SigningKey;
+    let lock = lock();
+    let options = crate::OpenOptions::new(&lock).relay(super::sync::RELAY);
+    let (signing, agreement) = (*crate::keys::random(), *crate::keys::random());
+    let account = SigningKey::from_bytes(&super::sync::ACCOUNT);
+    let opened = match browser {
+        Some(name) => {
+            let keys = crate::keys::Keys::of_account(
+                crate::keys::Secrets::new(signing, agreement),
+                account,
+            );
+            crate::browser::open::open_as(options.browser(name), name, keys).await
+        }
+        None => crate::Db::open_as(options.in_memory(), signing, agreement, account).await,
+    };
+    opened.expect("a database with a relay opens in the browser")
+}
+
+/// Waits until `done` holds, for up to 20 seconds.
+async fn eventually(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    let start = crate::sync::time::Instant::now();
+    while !done().await {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "{what}: not in time"
+        );
+        crate::sync::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+#[test]
+#[ignore = "needs the harness's relay: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_stored_file_another_member_added_is_kept_on_opfs_and_released() {
+    use crate::members::{AddMember, Role};
+    use crate::{File, FileMeta, FileState, Value};
+    let name = fresh("files");
+    let a = member(None).await;
+    let b = member(Some(&name)).await;
+    let project = a.spaces().create().await.unwrap();
+    let writer = AddMember {
+        role: Role::Writer,
+        fingerprint: None,
+    };
+    project
+        .members()
+        .add(&b.invitation().await, writer)
+        .await
+        .unwrap();
+    let content: Vec<u8> = (0..200_000u32).map(|i| (i % 249) as u8).collect();
+    let file = project
+        .files()
+        .add(
+            std::io::Cursor::new(content.clone()),
+            FileMeta::new(content.len() as u64).media_type("image/jpeg"),
+        )
+        .await
+        .unwrap();
+    let task = project
+        .create("tasks", [("original", Value::from(file.clone()))])
+        .await
+        .unwrap()
+        .ids[0];
+    // B holds the task, and its reference, before the bytes.
+    let mut theirs: Option<(crate::Space, File)> = None;
+    eventually("B holds A's task", async || {
+        let Ok(space) = b.spaces().get(project.id()).await else {
+            return false;
+        };
+        let Ok(Some(object)) = space.get("tasks", task).await else {
+            return false;
+        };
+        let Ok(Some(file)) = object.get::<File>("original") else {
+            return false;
+        };
+        theirs = Some((space, file));
+        true
+    })
+    .await;
+    let (space, file) = theirs.unwrap();
+    space.files().keep(&file).await.unwrap();
+    assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
+    assert_eq!(read_all(&space, &file).await, content);
+    let on = format!("{}/{}", project.id(), file.id());
+    assert!(on_disk(&name, &on).await.is_some(), "kept on OPFS");
+    assert_eq!(on_disk(&name, &format!("{on}.part")).await, None);
+
+    space.files().release(&file).await.unwrap();
+    assert_ne!(space.files().open(&file).await.unwrap(), FileState::Here);
+    assert_eq!(on_disk(&name, &on).await, None, "released from OPFS");
+}
