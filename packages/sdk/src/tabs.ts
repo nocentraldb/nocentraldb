@@ -556,6 +556,7 @@ export const tabCore = async (
       };
     });
     stopping?.terminate();
+    for (const listener of [...gaveUp]) listener();
     const releasing = release;
     release = undefined;
     yielding = false;
@@ -579,6 +580,8 @@ export const tabCore = async (
   // What the page writes as it is hidden, such as a rich-text binding's
   // unwritten edits (NOC-648).
   const hooks = new Set<() => Promise<unknown>>();
+  // Told when this tab gives the database up (NOC-1073).
+  const gaveUp = new Set<() => void>();
 
   /** Hidden: the database is given up, or this tab stops waiting for it. */
   const leave = () => {
@@ -671,6 +674,10 @@ export const tabCore = async (
     onHide: (hook) => {
       hooks.add(hook);
       return () => hooks.delete(hook);
+    },
+    onGaveUp: (listener) => {
+      gaveUp.add(listener);
+      return () => gaveUp.delete(listener);
     },
   };
 };
