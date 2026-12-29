@@ -12,6 +12,9 @@ mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "stored_file/unset_reference_tests.rs"]
+mod unset_reference_tests;
 
 pub use reader::FileReader;
 #[cfg(all(test, not(target_arch = "wasm32")))]
