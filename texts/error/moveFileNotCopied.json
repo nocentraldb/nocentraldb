@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFileNotCopied",
+  "kind": "error",
+  "code": "fileQuota | notAllowed | fileTooLarge | unavailable",
+  "text": "the relay did not copy the stored file {id} into the space the object moves to: {code}",
+  "when": "Space::move_objects (space.move), when the relay refuses the copy of a stored file, or its upload: fileQuota for the new space's quota, notAllowed when the member may not read the old space or write the new one, fileTooLarge for a file the relay refused as too large, and unavailable for a code that keeps failing on the way or that a copy asked again would meet again; nothing of the move is written (RFC 0022, \"Moving and copying an object\"; pm, 2026-12-22, NOC-954)."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFileUploadStuck",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the upload of the stored file {id} made no progress after several tries, so the relay cannot copy it into the space the objects move to",
+  "when": "Space::move_objects (space.move) of an object whose stored file has not gone up, when its upload fails on the way several times in a row with nothing going up: the move ends unwritten, as a copy that keeps failing does (pm, 2026-12-29, NOC-954)."
+}

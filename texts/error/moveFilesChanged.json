@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesChanged",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the stored files of the objects changed again while the relay copied them; move them again",
+  "when": "Space::move_objects (space.move), when an object gets a stored file the relay has not copied while the copies run, twice: the move copies the new files once more, then gives up; nothing of the move is written (pm, 2026-12-22, NOC-954)."
+}

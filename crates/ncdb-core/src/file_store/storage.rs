@@ -26,6 +26,23 @@ pub trait Storage {
     fn remove(&mut self, name: &str) -> io::Result<()>;
     /// Every name it holds.
     fn list(&self) -> io::Result<Vec<String>>;
+    /// Writes the bytes of `from` under `to`, which does not exist yet,
+    /// reading on until a read gives none: a read may stop short of the
+    /// buffer before `from` ends.
+    fn copy(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let mut buf = vec![0; 1 << 20];
+        let mut offset = 0;
+        // `to` exists even when `from` is empty.
+        self.append(to, &[])?;
+        loop {
+            let read = self.read(from, offset, &mut buf)?;
+            if read == 0 {
+                return Ok(());
+            }
+            self.append(to, &buf[..read])?;
+            offset += read as u64;
+        }
+    }
 }
 
 /// A store in memory.
@@ -186,6 +203,16 @@ impl Storage for DirectoryStorage {
         let to = self.path(to);
         std::fs::rename(from, &to)?;
         sync_directory(&to)
+    }
+
+    /// `std::fs::copy`, which a file system that can shares the bytes
+    /// until one copy changes, as APFS and btrfs do.
+    fn copy(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let to = self.path(to);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(self.path(from), &to).map(|_| ())
     }
 
     fn remove(&mut self, name: &str) -> io::Result<()> {

@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesNotAdmitted",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the relay did not admit the space the objects move from or to, so it cannot copy their stored files",
+  "when": "Space::move_objects (space.move) of an object that holds a stored file, when the relay refused the genesis of either space and its admission failed (RFC 0015, \"In the SDK\"): the copy would wait for the whole connection, so the move ends at once, unwritten (pm, 2026-12-29, NOC-954)."
+}

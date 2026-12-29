@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesClosed",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the database closed before the relay copied the stored files of the move",
+  "when": "Space::move_objects (space.move), when the database closes while the move waits for the relay to copy its stored files; nothing of the move is written (pm, 2026-12-22, NOC-954)."
+}

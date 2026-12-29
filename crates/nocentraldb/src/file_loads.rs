@@ -54,6 +54,13 @@ pub(crate) struct Loads {
     pub(crate) wanted: BTreeMap<Key, Wanted>,
     /// The URLs `save` waits for.
     pub(crate) urls: Vec<UrlWanted>,
+    /// The copies a move waits for.
+    pub(crate) copies: Vec<crate::file_copies::CopyWanted>,
+    /// What a test sets for the copies: whether the session holds them,
+    /// the relay's code it answers in the relay's place, and how many it
+    /// asked for.
+    #[cfg(test)]
+    pub(crate) copy_test: crate::file_copies::CopyTest,
     /// The downloads running beside the session.
     pub(crate) running: BTreeSet<Key>,
     /// The downloads running: the file's bytes so far and its size.
@@ -127,6 +134,9 @@ impl Loads {
             quota: BTreeSet::new(),
             wanted: BTreeMap::new(),
             urls: Vec::new(),
+            copies: Vec::new(),
+            #[cfg(test)]
+            copy_test: Default::default(),
             running: BTreeSet::new(),
             fetching: BTreeMap::new(),
             missing: BTreeSet::new(),

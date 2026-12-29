@@ -148,7 +148,7 @@ pub(super) async fn parts_relay() -> LocalRelay {
 
 /// Sets what the parts A puts to `relay` do, at whichever of its ports a
 /// part's URL names.
-fn parts(relay: &LocalRelay, mode: Mode) {
+pub(super) fn parts(relay: &LocalRelay, mode: Mode) {
     http_faults::set(relay.addr.port(), mode);
     http_faults::set(relay.proxy.addr.port(), mode);
 }
@@ -160,7 +160,7 @@ fn puts(relay: &LocalRelay) -> Vec<(String, bool)> {
     puts
 }
 
-fn held(relay: &LocalRelay) -> usize {
+pub(super) fn held(relay: &LocalRelay) -> usize {
     http_faults::held(relay.addr.port()) + http_faults::held(relay.proxy.addr.port())
 }
 
