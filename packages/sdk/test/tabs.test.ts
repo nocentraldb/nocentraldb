@@ -66,6 +66,11 @@ const fakeWorker = (
         return new Promise((resolve) => {
           held.push(() => resolve(encode({ id, ok: null })));
         });
+      // Answered in a later task, as a worker's message is.
+      if (call === "later.answered")
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(encode({ id, ok: null })), 5);
+        });
       switch (call) {
         case "open":
           return encode({
@@ -462,6 +467,71 @@ test("a tab that takes the database over while hidden asks its core to wait 2 s 
   expect(second.opens[0]?.lock).toEqual(LOCK);
 });
 
+/** Calls `call` on `core` one after the other, without a pause, until the answered function is called. */
+const calling = (core: Core, call = "later.answered") => {
+  let on = true;
+  const done = (async () => {
+    while (on) await ask(core, call);
+  })();
+  return async () => {
+    on = false;
+    await Promise.race([done, new Promise((r) => setTimeout(r, 500))]);
+  };
+};
+
+// NOC-1073: a hidden tab that took the database over waits for its own
+// calls only: another tab's call ends the wait at once, as the hidden tab
+// gave the database up at once before.
+test("a visible tab that calls without a pause gets the database from a hidden owner that calls without a pause", async () => {
+  const { tab } = origin();
+  const hidden = await tab(new Set(["held.call"]));
+  await ask(hidden.core, "open", { lock: LOCK });
+  hidden.hide();
+  await settle();
+  // A call of the hidden page's own takes the database over, and waits.
+  void ask(hidden.core, "held.call");
+  await until(() => hidden.log.includes("held.call"));
+  const visible = await tab();
+  await ask(visible.core, "open", { lock: LOCK });
+  // The hidden page goes on calling without a pause, too.
+  const stopHidden = calling(hidden.core);
+  await settle();
+  hidden.worker()?.release();
+  await settle();
+  const stopVisible = calling(visible.core);
+  const start = Date.now();
+  for (let i = 0; i < 100 && !visible.log.includes("later.answered"); i += 1)
+    await settle();
+  const took = Date.now() - start;
+  await stopVisible();
+  await stopHidden();
+  expect(visible.log).toContain("later.answered");
+  expect(took).toBeLessThan(1000);
+});
+
+// NOC-1073: and 2 s at the latest, the wait of a core opened while hidden
+// before it connects (NOC-1063), so such a tab opens no connection.
+test("a hidden tab that took the database over and calls without a pause gives it up after 2 s", async () => {
+  const { tab } = origin();
+  const only = await tab(new Set(["held.call"]));
+  await ask(only.core, "open", { lock: LOCK });
+  only.hide();
+  await settle();
+  void ask(only.core, "held.call");
+  await until(() => only.log.includes("held.call"));
+  const first = only.worker();
+  const start = Date.now();
+  const stop = calling(only.core);
+  await settle();
+  first?.release();
+  for (let i = 0; i < 200 && first?.stopped() !== true; i += 1) await settle();
+  const took = Date.now() - start;
+  await stop();
+  expect(first?.stopped()).toBe(true);
+  expect(took).toBeGreaterThanOrEqual(1500);
+  expect(took).toBeLessThan(3000);
+});
+
 // NOC-1073: a tab's worker held what a rich-text binding leased, so the
 // binding learns when the tab gives the database up, also when the next
 // owner opens it without a takeover of its own.
@@ -492,9 +562,7 @@ test("a hidden tab that took the database over runs a call it makes on an answer
   only.hide();
   await settle();
   const first = only.worker();
-  await ask(only.core, "spaces.list").then(() =>
-    ask(only.core, "spaces.list"),
-  );
+  await ask(only.core, "spaces.list").then(() => ask(only.core, "spaces.list"));
   expect(only.log.filter((call) => call === "open")).toEqual(["open", "open"]);
   expect(only.log.filter((call) => call === "spaces.list")).toHaveLength(2);
   expect(only.worker()).not.toBe(first);
