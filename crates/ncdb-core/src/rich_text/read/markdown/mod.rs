@@ -107,6 +107,7 @@ fn block(node: &Node, other_marker: bool) -> String {
     };
     let rendered = match name.as_str() {
         "mention" => mention::of(node).map(|mention| mention.markdown()),
+        "ncFile" => super::embed::markdown(node),
         "paragraph" => Some(inline::render(children, BLOCK)),
         "heading" => heading(attrs, children),
         "blockquote" => Some(quote(children)),

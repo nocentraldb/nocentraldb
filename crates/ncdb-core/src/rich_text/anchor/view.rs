@@ -56,7 +56,7 @@ pub(super) type Marks = BTreeSet<Mark>;
 pub(super) enum Atom {
     /// A character and its marks.
     Char(char, Marks),
-    /// An inline node: a hard break or a mention.
+    /// An inline node: a hard break, a mention or an embed.
     Node(Block),
     /// Something the view does not show as itself; equal to nothing.
     Opaque,
@@ -72,7 +72,7 @@ pub(super) enum Content {
     Blocks(Vec<Block>),
     /// Inline content, as a paragraph, heading or code block holds it.
     Inline(Vec<Atom>),
-    /// Nothing, as a rule, a hard break or a mention.
+    /// Nothing, as a rule, a hard break, a mention or an embed.
     Leaf,
     /// Something the view does not show as itself; equal to nothing.
     Opaque,
@@ -298,8 +298,10 @@ fn element_of<T: ReadTxn>(
         old.block.content = Content::Blocks(children.iter().map(|c| c.block.clone()).collect());
         old.children = children;
     } else if element.len(txn) == 0
-        && (matches!(name.as_str(), "horizontalRule" | "hardBreak" | "mention")
-            || (writable(&name, nodes) && element.attributes(txn).next().is_none()))
+        && (matches!(
+            name.as_str(),
+            "horizontalRule" | "hardBreak" | "mention" | "ncFile"
+        ) || (writable(&name, nodes) && element.attributes(txn).next().is_none()))
     {
         old.block.content = Content::Leaf;
     }
@@ -353,6 +355,27 @@ fn attrs<T: ReadTxn>(
                     _ => return None,
                 };
             }
+        }
+        // An embed (RFC 0022, "Images in rich text"): its object, its
+        // field and its alt text, which Markdown writes as an image.
+        "ncFile" => {
+            for key in ["space", "id"] {
+                match get(key) {
+                    Some(Any::String(id)) if is_id(&id) => out.insert(key, id.to_string()),
+                    _ => return None,
+                };
+            }
+            match get("field") {
+                Some(Any::String(field)) if crate::rich_text::read::embed::is_field(&field) => {
+                    out.insert("field", field.to_string())
+                }
+                _ => return None,
+            };
+            match get("alt") {
+                Some(Any::String(alt)) => out.insert("alt", alt.to_string()),
+                None => out.insert("alt", String::new()),
+                Some(_) => return None,
+            };
         }
         _ => {}
     }
@@ -417,7 +440,7 @@ fn inline<T: ReadTxn>(txn: &T, element: &XmlElementRef, code: bool) -> (Vec<Atom
                 // a declared name stays opaque.
                 let old = element_of(txn, inner, child, &BTreeSet::new());
                 let leaf = matches!(old.block.content, Content::Leaf)
-                    && matches!(old.block.name.as_str(), "hardBreak" | "mention");
+                    && matches!(old.block.name.as_str(), "hardBreak" | "mention" | "ncFile");
                 match leaf && !code {
                     true => {
                         atoms.push(Atom::Node(old.block));
