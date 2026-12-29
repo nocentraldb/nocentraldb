@@ -441,7 +441,6 @@ impl Answer {
             Answer::FileUpload { .. } => "file-upload",
             Answer::FileFetch { .. } => "file-fetch",
             Answer::FileCommitted { .. } => "file-commit",
-            Answer::FileCopied { .. } => "file-copy",
             Answer::Upload { .. } => "upload",
             Answer::Added { .. } => "added",
             Answer::Error { .. } => "error",
