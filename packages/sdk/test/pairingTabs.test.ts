@@ -67,14 +67,19 @@ const fakeLocks = (): Platform["locks"] => {
 };
 
 /** A worker that answers like the bridge, one call after the other: a later call answers `{later: n}`, counted from 1, and `answer` sends its result as an event. */
-const fakeWorker = (log: string[]) => {
+const fakeWorker = (log: string[], opens: Record<string, unknown>[] = []) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   let next = 0;
   const waiting: { n: number; call: string }[] = [];
   let line: Promise<unknown> = Promise.resolve();
   const answerOf = async (bytes: Uint8Array) => {
-    const { id, call } = decode(bytes) as { id: number; call: string };
+    const { id, call, args } = decode(bytes) as {
+      id: number;
+      call: string;
+      args: Record<string, unknown>;
+    };
     log.push(call);
+    if (call === "open") opens.push(args);
     if (call === "open") {
       // Opening takes a while, as a worker's open of its storage does.
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -128,6 +133,7 @@ const origin = () => {
   /** A tab; `pairingHold` shortens how long its hidden page keeps the database for a pairing call. */
   const tab = async (pairingHold?: number) => {
     const log: string[] = [];
+    const opens: Record<string, unknown>[] = [];
     let worker: ReturnType<typeof fakeWorker> | undefined;
     let visible = true;
     const watchers: ((visible: boolean) => void)[] = [];
@@ -144,7 +150,7 @@ const origin = () => {
           Platform["channel"]
         >,
       startWorker: () => {
-        worker = fakeWorker(log);
+        worker = fakeWorker(log, opens);
         return worker.core;
       },
       ...(pairingHold === undefined ? {} : { pairingHold }),
@@ -154,7 +160,7 @@ const origin = () => {
       visible = false;
       for (const watcher of watchers) watcher(false);
     };
-    return { db, core, log, worker: () => worker, hide };
+    return { db, core, log, opens, worker: () => worker, hide };
   };
   return { tab };
 };
@@ -333,4 +339,22 @@ test("a hidden page whose app asks again after each lapse gives the database up 
   expect(took).toBeGreaterThanOrEqual(250);
   expect(took).toBeLessThan(1500);
   expect(first.worker()?.stopped()).toBe(true);
+});
+
+// NOC-1071 with NOC-1063: a hidden page's core waits 2 s before it
+// connects, and a pairing call keeps its database past them, so that core
+// connects and the request reaches the relay.
+test("a pairing call keeps a hidden page's database past the 2 s its core waits before it connects", async () => {
+  const { tab } = origin();
+  const only = await tab();
+  only.hide();
+  await until(() => only.worker()?.stopped() === true);
+  const asked = only.db.account.requestPairing({ identity: IDENTITY });
+  asked.catch(() => {});
+  await until(() => only.log.includes("account.requestPairing"));
+  const taken = only.worker();
+  expect(only.opens.at(-1)?.connectAfter).toBe(2000);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(taken?.stopped()).toBe(false);
+  expect(only.worker()).toBe(taken);
 });
