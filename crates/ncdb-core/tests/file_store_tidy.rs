@@ -158,3 +158,137 @@ fn tidying_from_an_older_listing_keeps_what_was_written_since() {
     assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Here);
     assert!(view.stored_file(SPACE, reference.id).unwrap().is_some());
 }
+
+/// A storage whose renames wait until the test applies them, as a
+/// browser's do until its call settles.
+#[derive(Default)]
+struct Deferred {
+    inner: MemoryStorage,
+    renames: Vec<(String, String)>,
+    /// How many removes succeed before every later one fails.
+    removes_left: Option<usize>,
+}
+
+impl Deferred {
+    fn apply(&mut self) {
+        for (from, to) in std::mem::take(&mut self.renames) {
+            self.inner.rename(&from, &to).unwrap();
+        }
+    }
+}
+
+impl Storage for Deferred {
+    fn size(&self, name: &str) -> std::io::Result<Option<u64>> {
+        self.inner.size(name)
+    }
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(name, offset, buf)
+    }
+    fn append(&mut self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+        self.inner.append(name, bytes)
+    }
+    fn truncate(&mut self, name: &str, len: u64) -> std::io::Result<()> {
+        self.inner.truncate(name, len)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> std::io::Result<()> {
+        self.renames.push((from.to_owned(), to.to_owned()));
+        Ok(())
+    }
+    fn remove(&mut self, name: &str) -> std::io::Result<()> {
+        if let Some(left) = &mut self.removes_left {
+            if *left == 0 {
+                return Err(std::io::Error::other("the page gave the database up"));
+            }
+            *left -= 1;
+        }
+        self.inner.remove(name)
+    }
+    fn list(&self) -> std::io::Result<Vec<String>> {
+        self.inner.list()
+    }
+}
+
+#[test]
+fn an_add_between_its_row_and_its_name_is_kept_by_a_tidying_while_held() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::untidied(Deferred::default());
+    let bytes = vec![3u8; 2 * CHUNK + 9];
+    let mut add = store.add(SPACE, bytes.len() as u64).unwrap();
+    add.push(&mut store, &bytes).unwrap();
+    let (id, _) = add.finish(&mut store, &mut view).unwrap();
+    // The row is written, the rename not done yet: the add's caller holds
+    // the file until it is.
+    let held = store.hold(SPACE, id);
+    let listed = store.storage().list().unwrap();
+    store.tidy(&mut view, &listed).unwrap();
+    assert!(
+        view.stored_file(SPACE, id).unwrap().is_some(),
+        "the row stays"
+    );
+    store.storage_mut().apply();
+    drop(held);
+    let listed = store.storage().list().unwrap();
+    store.tidy(&mut view, &listed).unwrap();
+    assert!(view.stored_file(SPACE, id).unwrap().is_some());
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+}
+
+#[test]
+fn a_download_between_its_row_and_its_name_is_kept_by_a_tidying_while_held() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::untidied(Deferred::default());
+    let (sealed, reference) = sealed(CHUNK + 3);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed.bytes).unwrap();
+    download.finish(&mut store, &mut view).unwrap();
+    let held = store.hold(SPACE, reference.id);
+    let listed = store.storage().list().unwrap();
+    store.tidy(&mut view, &listed).unwrap();
+    store.storage_mut().apply();
+    drop(held);
+    let listed = store.storage().list().unwrap();
+    store.tidy(&mut view, &listed).unwrap();
+    assert!(view.stored_file(SPACE, reference.id).unwrap().is_some());
+    assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Here);
+}
+
+#[test]
+fn a_tidying_that_stops_after_its_first_removal_removes_nothing_a_change_names() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    let mut store = FileStore::untidied(Deferred::default());
+    // A file a download made whole, with its row.
+    let (sealed_file, reference) = sealed(30);
+    let mut download = store.download(SPACE, &reference).unwrap();
+    download.push(&mut store, &sealed_file.bytes).unwrap();
+    download.finish(&mut store, &mut view).unwrap();
+    store.storage_mut().apply();
+    // Two leftovers of killed adds; every remove after the first fails.
+    for nonce in [[0x21; 16], [0x22; 16]] {
+        store
+            .storage_mut()
+            .append(&layout::adding(SPACE, nonce), &[1])
+            .unwrap();
+    }
+    store.storage_mut().removes_left = Some(1);
+    let listed = store.storage().list().unwrap();
+    store.tidy(&mut view, &listed).unwrap();
+    assert!(view.stored_file(SPACE, reference.id).unwrap().is_some());
+    assert_eq!(store.local(SPACE, reference.id).unwrap(), Local::Here);
+    let left = store
+        .storage()
+        .list()
+        .unwrap()
+        .into_iter()
+        .filter(|name| layout::is_adding(name))
+        .count();
+    assert_eq!(
+        left, 1,
+        "the leftover it could not remove stays for the next tidying"
+    );
+}
