@@ -168,3 +168,60 @@ async fn opfs_a_name_no_call_prepared_is_an_error_and_the_folder_lists_its_files
     expected.sort();
     assert_eq!(opfs.list().await.unwrap(), expected);
 }
+
+const LOCK: &str = include_str!("../../tests/model/model.lock.json");
+
+/// The bytes of `file`, read through the SDK.
+async fn read_all(space: &crate::Space, file: &crate::File) -> Vec<u8> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    space
+        .files()
+        .reader(file)
+        .await
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    bytes
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_stored_file_added_in_a_browser_reads_back_and_stays_across_a_reopen() {
+    use crate::{Db, FileMeta, FileState, OpenOptions};
+    let name = fresh("files");
+    let content: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let (space_id, file) = {
+        let db = Db::open(OpenOptions::new(LOCK).browser(&name))
+            .await
+            .unwrap();
+        let space = db.spaces().create().await.unwrap();
+        let meta = FileMeta::new(content.len() as u64)
+            .name("whiteboard.jpg")
+            .media_type("image/jpeg");
+        let file = space
+            .files()
+            .add(std::io::Cursor::new(content.clone()), meta)
+            .await
+            .unwrap();
+        space
+            .create("tasks", [("original", crate::Value::from(file.clone()))])
+            .await
+            .unwrap();
+        assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
+        assert_eq!(read_all(&space, &file).await, content);
+        let on = format!("{}/{}", space.id(), file.id());
+        assert!(
+            on_disk(&name, &on).await.is_some(),
+            "the sealed file lies in the database's folder"
+        );
+        (space.id().clone(), file)
+    };
+    // A second opening holds it as the first left it.
+    let db = Db::open(OpenOptions::new(LOCK).browser(&name))
+        .await
+        .unwrap();
+    let space = db.spaces().get(space_id).await.unwrap();
+    assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
+    assert_eq!(read_all(&space, &file).await, content);
+}
