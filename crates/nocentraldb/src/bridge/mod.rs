@@ -517,6 +517,7 @@ impl Bridge {
         }
         self.db = None;
         if let Some(events) = self.events.take() {
+            events.pairing.close();
             events.feed.close();
         }
         self.cursors.clear();

@@ -12,6 +12,20 @@ use std::fmt::Display;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, Weak};
 
+/// Every line the loops of the test process wrote, or would have written,
+/// also once their database is gone, as `stopped` is.
+#[cfg(test)]
+static WRITTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The lines the loops of the test process wrote so far.
+#[cfg(test)]
+pub(crate) fn written() -> Vec<String> {
+    WRITTEN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
 use crate::db::{Inner, lock};
 
 /// The loops started in this process so far.
@@ -30,6 +44,11 @@ fn on() -> bool {
 
 /// Writes `line`, which names its loop, to stderr when tracing is on.
 pub(super) fn write(line: &str) {
+    #[cfg(test)]
+    WRITTEN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(line.to_owned());
     if on() {
         eprintln!("nocentraldb sync: {line}");
     }
