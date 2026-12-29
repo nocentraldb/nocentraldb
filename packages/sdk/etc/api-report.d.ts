@@ -819,6 +819,8 @@ export interface SpaceStatus {
     readonly missingPersonKeys: number;
     readonly provisionalErasures: readonly ProvisionalErasure[];
     readonly onlyMember: boolean;
+    readonly filesWaiting: number;
+    readonly fileQuota: boolean;
 }
 interface ProvisionalErasure {
     readonly change: string;

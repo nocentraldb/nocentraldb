@@ -69,6 +69,8 @@ export const spaceStatusOf = (raw: unknown): SpaceStatus => {
       given.provisionalErasures,
     ).map((erasure) => ({ ...erasure, age: Number(erasure.age) })),
     onlyMember: given.onlyMember === true,
+    filesWaiting: Number(given.filesWaiting ?? 0),
+    fileQuota: given.fileQuota === true,
   };
 };
 
