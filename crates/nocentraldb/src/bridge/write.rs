@@ -38,6 +38,35 @@ pub(super) async fn write(
         };
         parsed.push((kind.to_owned(), collection, id, values));
     }
+    // The stored files these updates replace or clear stay nameable in
+    // this session, for an undo that writes one back.
+    for (kind, collection, id, values) in &parsed {
+        let (Some(id), "update") = (id, kind.as_str()) else {
+            continue;
+        };
+        let stored = |name: &String| {
+            matches!(
+                model.field(collection, name),
+                Some(ncdb_core::view::Field::Basic(
+                    ncdb_core::basic::BasicValue {
+                        kind: ncdb_core::basic::Kind::StoredFile,
+                    }
+                ))
+            )
+        };
+        if !values.iter().any(|(name, _)| stored(name)) {
+            continue;
+        }
+        if let Some(object) = space.get(collection, *id).await? {
+            for (name, _) in values.iter().filter(|(name, _)| stored(name)) {
+                if let Some(Some(value)) = object.fields().get(name)
+                    && let crate::value::Repr::StoredFile(file) = &value.0
+                {
+                    files.added(file);
+                }
+            }
+        }
+    }
     let written = space
         .write(|tx| {
             for (kind, collection, id, values) in parsed {
