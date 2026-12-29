@@ -225,3 +225,45 @@ test("its types are RFC 0009's", async () => {
     number | undefined
   >();
 });
+
+// NOC-1063: a takeover asks the new core for each space's status again; a
+// listener that reads the database on each call would otherwise take a
+// hidden tab's database over again and again.
+test("a takeover that finds the same status, an erasure older, does not call the listener again; a new one does (NOC-1063)", async () => {
+  const erasure = {
+    change: CHANGE,
+    age: 1500,
+    canUndo: true,
+    performer: "ab".repeat(32),
+    notice: { code: "erasurePending", text: "Personal data was erased." },
+  };
+  let status: Record<string, unknown> = {
+    ...NEW,
+    provisionalErasures: [erasure],
+  };
+  const { core } = fake();
+  const call = core.call;
+  let listener: ((event: Uint8Array) => void) | undefined;
+  const listen = core.listen;
+  core.listen = (given) => {
+    listener = given;
+    listen(given);
+  };
+  core.call = async (bytes) => {
+    const { id, call: name } = decode(bytes) as { id: number; call: string };
+    if (name === "space.status") return encode({ id, ok: status });
+    return call(bytes);
+  };
+  const db = await connect(core, { model, lock });
+  const project = await db.spaces.create();
+  const seen: { behind: number }[] = [];
+  project.status.subscribe((given) => seen.push(given));
+  status = { ...status, provisionalErasures: [{ ...erasure, age: 2500 }] };
+  listener?.(encode({ event: "reopened", sync: { connection: "none" } }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(seen).toHaveLength(1);
+  status = { ...status, behind: 3 };
+  listener?.(encode({ event: "reopened", sync: { connection: "none" } }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(seen.map((given) => given.behind)).toEqual([0, 3]);
+});
