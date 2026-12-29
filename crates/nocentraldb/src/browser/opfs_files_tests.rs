@@ -392,3 +392,99 @@ async fn opfs_the_first_file_call_of_an_opening_tidies_what_a_killed_tab_left_be
     }
     assert_eq!(read_all(&space, &file).await, content);
 }
+
+/// Opens `name` again, makes its first file call, and waits until its
+/// tidying ended: it removes the leftover add `marker` of `space` last
+/// put there.
+async fn reopened_and_tidied(name: &str, space: crate::SpaceId, file: &crate::File) -> crate::Db {
+    use crate::{Db, OpenOptions};
+    let marker = format!("{space}/{}.adding", "6d".repeat(16));
+    JsFuture::from(stored_write(name, &marker, &[9]))
+        .await
+        .unwrap();
+    let db = Db::open(OpenOptions::new(&lock()).browser(name))
+        .await
+        .unwrap();
+    let handle = db.spaces().get(space).await.unwrap();
+    let _ = handle.files().open(file).await.unwrap();
+    let start = crate::sync::time::Instant::now();
+    while on_disk(name, &marker).await.is_some() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "the tidying ended"
+        );
+        crate::sync::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    db
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_file_added_before_a_takeover_is_written_after_it_and_stays() {
+    use crate::{Db, FileMeta, FileState, OpenOptions};
+    let name = fresh("files");
+    let content = vec![5u8; 9_000];
+    // The page adds an image, then another tab takes the database over
+    // before the page's write: this core is given up.
+    let (space_id, file) = {
+        let db = Db::open(OpenOptions::new(&lock()).browser(&name))
+            .await
+            .unwrap();
+        let space = db.spaces().create().await.unwrap();
+        let file = space
+            .files()
+            .add(
+                std::io::Cursor::new(content.clone()),
+                FileMeta::new(content.len() as u64),
+            )
+            .await
+            .unwrap();
+        (space.id(), file)
+    };
+    let db = reopened_and_tidied(&name, space_id, &file).await;
+    let space = db.spaces().get(space_id).await.unwrap();
+    assert_eq!(space.files().open(&file).await.unwrap(), FileState::Here);
+    space
+        .create("tasks", [("original", crate::Value::from(file.clone()))])
+        .await
+        .unwrap();
+    assert_eq!(read_all(&space, &file).await, content);
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_file_no_write_set_for_24_hours_is_deleted_by_the_tidying() {
+    use crate::{Db, FileMeta, FileState, OpenOptions};
+    let name = fresh("files");
+    let (space_id, old, recent) = {
+        let db = Db::open(OpenOptions::new(&lock()).browser(&name))
+            .await
+            .unwrap();
+        let space = db.spaces().create().await.unwrap();
+        let files = space.files();
+        let old = files
+            .add(std::io::Cursor::new(vec![1u8; 700]), FileMeta::new(700))
+            .await
+            .unwrap();
+        let recent = files
+            .add(std::io::Cursor::new(vec![2u8; 800]), FileMeta::new(800))
+            .await
+            .unwrap();
+        // The first was added 25 hours ago.
+        let at = crate::clock::now_millis() - 25 * 3_600_000;
+        crate::db::lock(&db.inner)
+            .view
+            .note_stored_file_reference(space.id().0, old.file_id(), &old.reference().encode(), at)
+            .unwrap();
+        (space.id(), old, recent)
+    };
+    let db = reopened_and_tidied(&name, space_id, &recent).await;
+    let space = db.spaces().get(space_id).await.unwrap();
+    assert_ne!(space.files().open(&old).await.unwrap(), FileState::Here);
+    assert_eq!(
+        on_disk(&name, &format!("{space_id}/{}", old.id())).await,
+        None,
+        "its sealed bytes are gone"
+    );
+    assert_eq!(space.files().open(&recent).await.unwrap(), FileState::Here);
+}
