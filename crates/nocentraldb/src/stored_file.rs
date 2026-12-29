@@ -507,6 +507,21 @@ mod tests {
     use ncdb_core::sealed_file::FileId;
 
     use super::File;
+    use crate::error::ErrorCode;
+    use ncdb_core::file_store::StoreError;
+
+    /// Only a full disk or quota tells the app to free space (RFC 0009,
+    /// `storageFull`): a full store gives it as the database does.
+    #[test]
+    fn a_full_disk_or_quota_in_the_store_is_storage_full() {
+        use std::io::{Error, ErrorKind};
+        for kind in [ErrorKind::StorageFull, ErrorKind::QuotaExceeded] {
+            let error = super::store_error(StoreError::Io(Error::from(kind)));
+            assert_eq!(error.code(), ErrorCode::StorageFull, "{kind:?}");
+        }
+        let broken = super::store_error(StoreError::Io(Error::from(ErrorKind::Other)));
+        assert_eq!(broken.code(), ErrorCode::StorageFailed);
+    }
 
     #[test]
     fn a_reference_with_an_empty_name_reads_as_a_file_without_a_name() {
