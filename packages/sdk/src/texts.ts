@@ -74,6 +74,10 @@ export const fingerprintPositionOutside = (position: unknown): string =>
 export const notATimestamp = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a valid Date from the year 1 to 9999`;
 
+/** `notAStoredFile` (invalidValue): A write (space.write and its shorthands) into an nc.file() field without inline: true of a value that is not a stored file the SDK gave out, before the core. */
+export const notAStoredFile = (collection: unknown, field: unknown): string =>
+  `${collection}.${field} takes a stored file: one space.files.add returned or a read gave, or null`;
+
 /** `notASafeInteger` (invalidValue): A write of an nc.int() field given a number that is not a safe integer. */
 export const notASafeInteger = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a safe integer, between -(2^53 - 1) and 2^53 - 1`;
@@ -81,10 +85,6 @@ export const notASafeInteger = (collection: unknown, field: unknown): string =>
 /** `indexNamesNoField`: ncdb model build, on a model whose index in the named form has neither a where nor an orderBy field (RFC 0018, "Named equality and order in an index"). */
 export const indexNamesNoField = (collection: unknown, key: unknown): string =>
   `${collection}.${key}: the index names no field; give where, orderBy or both.`;
-
-/** `storedFileNotBuilt`: ncdb model build, on a model with nc.file() without the option inline: a stored file, which RFC 0022 designs and which comes with its build. */
-export const storedFileNotBuilt = (path: unknown): string =>
-  `${path}: nc.file() without inline: true declares a stored file, which is not built yet; with inline: true it holds a file of at most 256 KiB in the log (RFC 0022).`;
 
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
@@ -159,6 +159,9 @@ export const notAView = (collection: unknown, key: unknown): string =>
 
 /** `databaseClosed` (closed): Any call after db.close(), and the calls still waiting when it closes. */
 export const DATABASE_CLOSED = "the database is closed";
+
+/** `storedFileNotGivenOut` (invalidValue): A space.files call given a value that is not a stored file the SDK gave out, before the core. */
+export const STORED_FILE_NOT_GIVEN_OUT = "space.files takes a stored file that space.files.add returned or a read gave";
 
 /** `reservedFieldType`: ncdb model build, on a model with nc.stream, whose field type a later RFC designs. */
 export const reservedFieldType = (path: unknown, type: unknown): string =>

@@ -180,6 +180,8 @@ export interface Space {
     a: import("./causal.ts").Version,
     b: import("./causal.ts").Version,
   ): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
+  /** The stored files of this space (RFC 0009, "Files"). */
+  readonly files: import("./files.ts").SpaceFiles;
   /** What this space holds that a read does not show, as a report (RFC 0009, "Sync and status"). */
   readonly status: {
     /** The report as it is now. */
@@ -371,6 +373,8 @@ export interface Db {
     /** Resolves when the relay holds the change `change`. It may never resolve: the relay can refuse the change, or never be reached. */
     confirmed(change: string): Promise<void>;
   };
+  /** The stored files of every space of this database (RFC 0009, "Files"). */
+  readonly files: import("./files.ts").DbFiles;
   /** What this copy would lose if the browser deleted it now, as a report (RFC 0006, "What the SDK reports"). */
   readonly durability: {
     /** The report as it is now. */

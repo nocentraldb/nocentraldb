@@ -23,9 +23,10 @@ import { type Described, valuesOf } from "./connectValues.ts";
 import { equalToCore } from "./dates.ts";
 import type { Db, open, Page, Space, Tx } from "./db.ts";
 import { reportsOf } from "./durabilityReport.ts";
-import { erasureCallsOf, signOffOf, takeBackOf } from "./eraseCalls.ts";
+import { erasureCallsOf, erasuresOf, signOffOf } from "./eraseCalls.ts";
 import { NcError } from "./error.ts";
 import { type Failure, ncError } from "./failure.ts";
+import { filesOf } from "./files.ts";
 import { lockOutOfDate } from "./lockCheck.ts";
 import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
@@ -252,6 +253,7 @@ export const connect = async (
     (await ask("sync.isConfirmed", { change })) === true;
 
   const statuses = spaceStatuses();
+  const files = filesOf(ask, () => closed);
   /** A handle of the space `id`, with its status, which the core follows from now on. */
   const read = readObjects();
   const handleOf = async (id: Id): Promise<Space> => {
@@ -286,6 +288,7 @@ export const connect = async (
       status?: unknown;
     };
     if (message.event === "sync") return synced(message.status);
+    if (files.heard(message)) return;
     if (accountEvent(account, message)) return;
     if (message.event === "admission") return admitted(message);
     if (message.event === "relay") return relayAsked(message);
@@ -325,6 +328,7 @@ export const connect = async (
         );
       }
       spaceList.reopened();
+      files.reopened();
       accountReopened(account);
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
@@ -545,13 +549,8 @@ export const connect = async (
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;
         },
-      erasures: {
-        list: async () =>
-          (await ask("erasures.list", { space: id })) as unknown as Awaited<
-            ReturnType<Space["erasures"]["list"]>
-          >,
-        takeBack: takeBackOf(ask, id),
-      },
+      erasures: erasuresOf(ask, id),
+      files: files.space(id),
       status: statuses.reportOf(id, () => closed),
       get: (collection, object) => get(id, collection, object) as never,
       find: (query) => find(query, id),
@@ -665,6 +664,7 @@ export const connect = async (
     },
     account: Object.assign(account, { signOff: signOffOf(ask) }),
     ...erasureCallsOf(ask, read),
+    files: files.db,
     durability: reports.durability,
     view: reports.view,
     close: async () => {
@@ -682,6 +682,7 @@ export const connect = async (
         spaceList.clear();
         reports.clear();
         statuses.clear();
+        files.clear();
         for (const waiter of syncWaiters) {
           waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
         }

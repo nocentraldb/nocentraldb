@@ -1,0 +1,7 @@
+{
+  "id": "ts.storedFileNotGivenOut",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "space.files takes a stored file that space.files.add returned or a read gave",
+  "when": "A space.files call given a value that is not a stored file the SDK gave out, before the core."
+}
