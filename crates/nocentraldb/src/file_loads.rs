@@ -459,7 +459,7 @@ fn connected(inner: &Inner) -> Result<(), Error> {
 
 fn not_written(error: std::io::Error) -> Error {
     Error::new(
-        ErrorCode::StorageFailed,
+        crate::stored_file::io_code(&error),
         crate::texts::error::stored_file_not_written(error),
     )
 }

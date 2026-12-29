@@ -157,7 +157,7 @@ pub(crate) fn open_store(
     held: Option<&crate::delete::Held>,
     view: &mut ncdb_core::view::View,
 ) -> Result<(Option<Store>, Added), Error> {
-    let failed = |error: StoreError| Error::new(ErrorCode::StorageFailed, error.to_string());
+    let failed = super::store_error;
     let Some(database) = database else {
         let store = FileStore::new(AnyStorage::memory(), view).map_err(failed)?;
         return Ok((Some(store), Added::default()));

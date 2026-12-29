@@ -317,13 +317,25 @@ pub(crate) fn remove(
     Ok(())
 }
 
-/// The error a store's failure gives the app.
+/// `storageFull` for a write the disk or the quota had no room for,
+/// `storageFailed` for any other failure of the file system.
+pub(crate) fn io_code(error: &io::Error) -> ErrorCode {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ErrorCode::StorageFull,
+        _ => ErrorCode::StorageFailed,
+    }
+}
+
+/// The error a store's failure gives the app: `storageFull` when the disk
+/// or the quota is full, as for the database (RFC 0009).
 pub(crate) fn store_error(error: StoreError) -> Error {
     let code = match &error {
         StoreError::TooLarge => ErrorCode::FileTooLarge,
         StoreError::Length => ErrorCode::InvalidValue,
         StoreError::NotLocal => ErrorCode::FileNotLocal,
         StoreError::Damaged(_) => ErrorCode::FileDamaged,
+        StoreError::Io(error) => io_code(error),
+        StoreError::View(error) if error.is_full() => ErrorCode::StorageFull,
         _ => ErrorCode::StorageFailed,
     };
     Error::new(code, error.to_string())
