@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgePartBeyondSize",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "this part goes beyond the {size} bytes files.addBegin named",
+  "when": "The bridge, on a request from the TypeScript SDK: files.addPart with bytes that would make the addition longer than the size files.addBegin named."
+}

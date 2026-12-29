@@ -344,6 +344,38 @@ impl View {
             .transpose()
     }
 
+    /// Every object field whose write referred to the file `id` in
+    /// `space`: live references first, then in the order their writes
+    /// arrived on this device. A field's value names the file's reference,
+    /// with its key, while its reference is live. Empty for a file no write
+    /// in the view referred to.
+    pub fn file_places(&self, space: SpaceId, id: FileId) -> Result<Vec<ReferencedFile>, Error> {
+        let mut select = self.conn.prepare(
+            "SELECT collection, object_id, field FROM file_references
+             WHERE space_id = ?1 AND file_id = ?2
+             ORDER BY live DESC, folded, collection, object_id, field",
+        )?;
+        let rows = select.query_map(params![space.0, id.0], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut places = Vec::new();
+        for row in rows {
+            let (collection, object, field) = row?;
+            places.push(ReferencedFile {
+                space,
+                collection,
+                object: object_id(object)?,
+                field,
+                file: id,
+            });
+        }
+        Ok(places)
+    }
+
     /// Every live reference to a stored file this device does not hold, in
     /// the order of space, collection, object and field.
     pub fn referenced_files_not_held(&self) -> Result<Vec<ReferencedFile>, Error> {

@@ -1,0 +1,6 @@
+{
+  "id": "ts.pairingDoneBeforeTakeover",
+  "kind": "ts",
+  "text": "this device was paired before another tab took the database over; nothing to do on this device",
+  "when": "PairingRequest::challenged and withdraw (request.challenged, withdraw()) of a request or wait posted before another tab took the database over, when the database is now paired to the account it was for; thrown with the code pairingExpired, reason \"answered\"."
+}

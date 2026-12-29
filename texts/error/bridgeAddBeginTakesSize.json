@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeAddBeginTakesSize",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "files.addBegin takes the file's size in bytes",
+  "when": "The bridge, on a request from the TypeScript SDK: files.addBegin without the size of the file to add."
+}
