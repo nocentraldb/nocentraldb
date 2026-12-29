@@ -45,13 +45,15 @@ cd "$(dirname "$0")/.."
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"
 export PROTO_CACHE_DURATION="$CACHE_DURATION"
 # proto loads its built-in plugins (node, pnpm, moon, proto, schema) from
-# their GitHub release files, in the versions it pins, instead of from
-# ghcr.io, which refused moonrepo's packages on 2026-12-29 (NOC-1068).
-export PROTO_PLUGINS_USE_URL_DIST=1
+# moonrepo's new name, titon, on ghcr.io, in the versions it pins:
+# moonrepo renamed its GitHub organisation to titon on 2026-12-28, and
+# ghcr.io/moonrepo/*, where proto looks by default, stopped serving
+# (NOC-1068).
+export PROTO_BUILTIN_REGISTRY_NAMESPACE=titon
 echo "$PROTO_HOME/bin" >>"$GITHUB_PATH"
 echo "$PROTO_HOME/shims" >>"$GITHUB_PATH"
 echo "PROTO_CACHE_DURATION=$CACHE_DURATION" >>"$GITHUB_ENV"
-echo "PROTO_PLUGINS_USE_URL_DIST=1" >>"$GITHUB_ENV"
+echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >>"$GITHUB_ENV"
 
 # retry WHAT COMMAND...: runs COMMAND up to ATTEMPTS times, waiting longer
 # after each failure. Its output is shown and kept in $LOG.
@@ -100,7 +102,7 @@ if [[ "$(installed_version)" != "$PROTO_VERSION" ]]; then
 		echo "::error title=Toolchain install failed::proto has no release for $(uname -sm)"
 		exit 1
 	fi
-	url="https://github.com/moonrepo/proto/releases/download/v$PROTO_VERSION/proto_cli-$target.tar.xz"
+	url="https://github.com/titon/proto/releases/download/v$PROTO_VERSION/proto_cli-$target.tar.xz"
 	archive="$(mktemp -d)"
 	if ! retry "Downloading proto $PROTO_VERSION" \
 		curl --fail --location --silent --show-error --output "$archive/proto.tar.xz" "$url"; then
