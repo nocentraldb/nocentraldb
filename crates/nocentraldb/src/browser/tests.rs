@@ -353,3 +353,7 @@ mod opfs_files;
 /// Calls that settle side by side on OPFS (NOC-853).
 #[path = "opfs_settle_tests.rs"]
 mod opfs_settle;
+
+/// A store of stored files given up while its calls still run (NOC-853).
+#[path = "opfs_give_up_tests.rs"]
+mod opfs_give_up;

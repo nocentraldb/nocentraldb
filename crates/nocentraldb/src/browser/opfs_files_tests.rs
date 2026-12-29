@@ -44,6 +44,9 @@ export async function storedRemove(db, name) {
         dir = await dir.getDirectoryHandle(part);
     await dir.removeEntry(name.split("/").pop());
 }
+export async function storedHold(db, name) {
+    return (await fileOf(db, name)).createSyncAccessHandle();
+}
 export async function storedFree(db, name) {
     const file = await fileOf(db, name);
     try {
@@ -61,6 +64,8 @@ extern "C" {
     fn stored_write(db: &str, name: &str, bytes: &[u8]) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedRemove)]
     pub(super) fn stored_remove(db: &str, name: &str) -> js_sys::Promise;
+    #[wasm_bindgen(js_name = storedHold)]
+    pub(super) fn stored_hold(db: &str, name: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedFree)]
     fn stored_free(db: &str, name: &str) -> js_sys::Promise;
 }
@@ -192,7 +197,7 @@ async fn opfs_a_name_no_call_prepared_is_an_error_and_the_folder_lists_its_files
 const LOCK: &str = include_str!("../../tests/model/model.lock.json");
 
 /// The test model with `tasks.original`, a stored file.
-fn lock() -> String {
+pub(super) fn lock() -> String {
     LOCK.replacen(
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
         r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
