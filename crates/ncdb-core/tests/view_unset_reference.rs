@@ -124,3 +124,33 @@ fn a_database_from_before_the_columns_gains_them_and_its_unset_files_have_no_ref
         vec![(SPACE, F, None)]
     );
 }
+
+#[test]
+fn opening_clears_a_reference_an_older_core_left_beside_a_set_file() {
+    let db = TempDb::new("stored-files-reference-heal");
+    {
+        let mut view = View::open(&db.0, &lock()).unwrap();
+        view.note_stored_file_added(SPACE, F, 1000).unwrap();
+        view.note_stored_file_reference(SPACE, F, REFERENCE, NOON)
+            .unwrap();
+    }
+    // An older core sets the file and knows nothing of the two columns.
+    Connection::open(&db.0)
+        .unwrap()
+        .execute_batch("UPDATE stored_files SET unset = 0")
+        .unwrap();
+    let _view = View::open(&db.0, &lock()).unwrap();
+    let (reference, added_at): (Option<Vec<u8>>, Option<i64>) = Connection::open(&db.0)
+        .unwrap()
+        .query_row(
+            "SELECT reference, added_at FROM stored_files WHERE file_id = ?1",
+            [F.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (reference, added_at),
+        (None, None),
+        "no key beside a set file"
+    );
+}
