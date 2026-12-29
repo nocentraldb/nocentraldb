@@ -211,9 +211,13 @@ test("when the owner closes, the next tab opens the database with its own reques
       (event) => (event as { event: string }).event === "reopened",
     ),
   );
+  // With the account its open answered, which names no origin here
+  // (NOC-1070).
   expect(second.heard).toContainEqual({
     event: "reopened",
     sync: { connection: "none" },
+    identity: IDENTITY,
+    origin: null,
   });
 });
 
