@@ -65,6 +65,7 @@ pub(crate) mod time;
 mod time_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod tls;
+mod trace;
 mod transport;
 pub(crate) mod wire;
 
@@ -290,6 +291,12 @@ pub(crate) struct SyncState {
     /// The largest message the relay sent this member, in bytes.
     #[cfg(test)]
     pub(crate) largest_received: usize,
+    /// The lines the loop wrote, or would have written, to stderr
+    /// (`trace`; NOC-1060), without their prefix.
+    #[cfg(test)]
+    pub(crate) trace: Vec<String>,
+    /// The number of this database's sync loop in the process (`trace`).
+    pub(crate) loop_id: u64,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -357,6 +364,9 @@ impl SyncState {
             largest_sent: 0,
             #[cfg(test)]
             largest_received: 0,
+            #[cfg(test)]
+            trace: Vec::new(),
+            loop_id: 0,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,

@@ -60,6 +60,9 @@ pub enum Trouble {
     /// Every `upload` is answered with a URL of the fake's S3, which
     /// refuses the first `n` PUTs with 403 and takes the others.
     RefuseUploads(usize),
+    /// Every pull: one entry of 30,000 bytes as a download link of the
+    /// fake's S3, which refuses every request with 403.
+    RefuseDownloads,
 }
 
 /// A fake relay on a free local port.
@@ -120,6 +123,7 @@ async fn s3(trouble: Trouble, puts: Arc<AtomicUsize>) -> SocketAddr {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let refuse = match trouble {
         Trouble::RefuseUploads(n) => n,
+        Trouble::RefuseDownloads => usize::MAX,
         _ => 0,
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
@@ -296,6 +300,29 @@ fn answer(request: &Value, trouble: Trouble, s3: SocketAddr) -> Option<Value> {
                     (3, field(request, 3).clone()),
                     (4, Value::Array(vec![entry])),
                     (5, Value::Unsigned(5)),
+                ],
+            ))
+        }
+        (Trouble::RefuseDownloads, "pull") => {
+            let link = map(vec![
+                (
+                    1,
+                    Value::Text(format!("http://{s3}/downloads/x?X-Amz-Signature=secret")),
+                ),
+                (2, Value::Unsigned(30_000)),
+            ]);
+            let entry = map(vec![
+                (1, Value::Unsigned(1)),
+                (2, Value::Unsigned(0)),
+                (3, link),
+            ]);
+            Some(message(
+                "entries",
+                req,
+                &[
+                    (3, field(request, 3).clone()),
+                    (4, Value::Array(vec![entry])),
+                    (5, Value::Unsigned(1)),
                 ],
             ))
         }

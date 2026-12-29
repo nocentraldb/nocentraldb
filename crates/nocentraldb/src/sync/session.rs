@@ -19,6 +19,7 @@ use super::{Connection, again, apply, finalize, large, merge, pages};
 use crate::db::{Inner, lock};
 
 pub(super) mod admission;
+mod ended;
 mod join;
 mod mailbox;
 mod person_keys;
@@ -27,6 +28,7 @@ mod sending;
 mod stalled_send;
 mod upload;
 
+use ended::{ended, lost};
 use sending::{running, sending};
 use upload::{Retries, Uploaded};
 
@@ -119,16 +121,6 @@ struct Session<'a, T: Transport> {
 /// person-key store").
 const REFETCH: Duration = Duration::from_millis(250);
 
-/// The connection ended. An error code that stops syncing is reported by
-/// [`Session::failed`]; whether the session made progress is filled in
-/// when it ends.
-fn lost() -> End {
-    End::Lost {
-        progress: false,
-        retry_after: None,
-    }
-}
-
 /// Runs `f` on the database, unless it was dropped or the app paused
 /// syncing, and tells the followers of the sync status.
 fn with<R>(db: &Weak<Mutex<Inner>>, f: impl FnOnce(&mut Inner) -> R) -> Result<R, End> {
@@ -156,7 +148,10 @@ pub(super) async fn session(
             });
             return lost();
         }
-        _ => return lost(),
+        Ok(Err(transport::Unopened::Failed)) => {
+            return ended(db, "connect", "the WebSocket handshake failed");
+        }
+        Err(_) => return ended(db, "connect", "no handshake within the connect bound"),
     };
     let mut session = Session {
         ws,
@@ -192,7 +187,7 @@ impl<T: Transport> Session<'_, T> {
         let (relay_id, nonce) = match self.answer_in_time().await? {
             Answer::Challenge { relay_id, nonce } => (relay_id, nonce),
             Answer::Error { code, .. } => return Err(self.failed(code)),
-            _ => return Err(lost()),
+            other => return Err(self.ended("hello", format!("answered with {}", other.kind()))),
         };
         let digest = wire::auth_digest(&relay_id, &nonce);
         let auth = with(self.db, |inner| {
@@ -204,20 +199,27 @@ impl<T: Transport> Session<'_, T> {
         let (epoch, spaces) = match self.answer_in_time().await? {
             Answer::Welcome { epoch, spaces } => (epoch, spaces),
             Answer::Error { code, .. } => return Err(self.failed(code)),
-            _ => return Err(lost()),
+            other => return Err(self.ended("auth", format!("answered with {}", other.kind()))),
         };
         self.epoch = epoch;
         with(self.db, |inner| {
+            let known = inner.sync.as_ref().and_then(|sync| sync.epoch) == Some(epoch);
             apply::welcome(inner, epoch, &spaces)?;
             let sync = inner.sync.as_mut().expect("a database that syncs");
             sync.connection = Connection::Connected;
             sync.error = None;
+            let who = super::trace::member_kind(inner);
+            let epoch = match known {
+                true => "the relay epoch it knew",
+                false => "a relay epoch it did not know",
+            };
+            super::trace::held(inner, format_args!("connected as {who}, at {epoch}"));
             for state in inner.spaces.values_mut() {
                 state.person_keys_fetched = false;
             }
             Ok(())
         })?
-        .map_err(|_: ncdb_core::view::Error| lost())
+        .map_err(|error: ncdb_core::view::Error| self.ended("welcome", error))
     }
 
     /// Records an error the relay ended the connection with.
@@ -374,12 +376,12 @@ impl<T: Transport> Session<'_, T> {
             match self.ask(req).await? {
                 Answer::Entries { entries, head, .. } => {
                     let empty = entries.is_empty();
-                    let (entries, complete) = large::fetch(entries).await;
+                    let (entries, missed) = large::fetch(entries).await;
                     self.entries(space, entries)?;
                     // A download that failed: the cursor stays before its
                     // entry, and the session backs off and pulls again.
-                    if !complete {
-                        return Err(lost());
+                    if let Some(missed) = missed {
+                        return Err(self.ended("pull", missed));
                     }
                     let cursor = with(self.db, |inner| {
                         apply::heard(inner, space, head);
@@ -392,7 +394,12 @@ impl<T: Transport> Session<'_, T> {
                     // for again and again: the relay is not serving the
                     // range, so the session ends and backs off.
                     if cursor == after {
-                        return Err(lost());
+                        return Err(self.ended(
+                            "pull",
+                            format!(
+                                "the page did not move the cursor (after {after}, head {head})"
+                            ),
+                        ));
                     }
                 }
                 // A space the relay does not hold yet: the push of its
@@ -420,10 +427,11 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         }
         let pages::Bounds { mut after, through } =
-            with(self.db, |inner| pages::bounds(inner, space))?.map_err(|_| lost())?;
+            with(self.db, |inner| pages::bounds(inner, space))?
+                .map_err(|error| self.ended("push", error))?;
         'read: loop {
             let page = with(self.db, |inner| pages::next(inner, space, after, through))?
-                .map_err(|_| lost())?;
+                .map_err(|error| self.ended("push", error))?;
             for (batch_ids, batch) in page.pushes {
                 let req = self.req();
                 match &batch[..] {
@@ -451,15 +459,17 @@ impl<T: Transport> Session<'_, T> {
                                 None => Ok(stopped),
                             }
                         })?
-                        .map_err(|_| lost())?;
+                        .map_err(|error| self.ended("pushed", error))?;
                         match stopped {
                             Some(code) if code == apply::TOO_EARLY => return Ok(()),
-                            Some(_) => return Err(lost()),
+                            Some(code) => {
+                                return Err(self.ended("push", format!("refused with {code}")));
+                            }
                             None => {}
                         }
                         let first = batch_ids[0];
                         match with(self.db, |inner| again::genesis_pushed(inner, space, first))?
-                            .map_err(|_| lost())?
+                            .map_err(|error| self.ended("pushed", error))?
                         {
                             again::Genesis::NotAdmitted => {
                                 self.not_admitted.insert(space);
@@ -469,7 +479,7 @@ impl<T: Transport> Session<'_, T> {
                                 // The changes it unblocked lie before
                                 // `after`: the push reads from its start.
                                 after = with(self.db, |inner| pages::bounds(inner, space))?
-                                    .map_err(|_| lost())?
+                                    .map_err(|error| self.ended("push", error))?
                                     .after;
                                 continue 'read;
                             }
@@ -527,7 +537,7 @@ impl<T: Transport> Session<'_, T> {
                         apply::stop(inner, space, code);
                         Ok::<(), ncdb_core::view::Error>(())
                     })?
-                    .map_err(|_| lost())
+                    .map_err(|error| self.ended("removal", error))
                 }
                 // No subscription while the relay does not hold the space.
                 "unknown_space" => Ok(()),
@@ -541,10 +551,17 @@ impl<T: Transport> Session<'_, T> {
                     self.gaps.remove(&space);
                     with(self.db, |inner| apply::compacted(inner, space))
                 }
-                _ => Err(End::Lost {
-                    progress: false,
-                    retry_after: retry_after.map(Duration::from_secs),
-                }),
+                _ => {
+                    let why = match retry_after {
+                        Some(seconds) => format!("{code}, retry after {seconds} s"),
+                        None => code.clone(),
+                    };
+                    self.ended("answer", why);
+                    Err(End::Lost {
+                        progress: false,
+                        retry_after: retry_after.map(Duration::from_secs),
+                    })
+                }
             },
             _ => Ok(()),
         }
@@ -561,7 +578,9 @@ impl<T: Transport> Session<'_, T> {
             return Ok(());
         };
         if let Answer::Added { space } = answer {
-            if with(self.db, |inner| apply::added(inner, space))?.map_err(|_| lost())? {
+            if with(self.db, |inner| apply::added(inner, space))?
+                .map_err(|error| self.ended("added", error))?
+            {
                 self.subscribed.remove(&space);
             }
             return Ok(());
@@ -581,8 +600,8 @@ impl<T: Transport> Session<'_, T> {
     }
 
     fn entries(&mut self, space: SpaceId, entries: Vec<wire::Entry>) -> Result<(), End> {
-        let gap =
-            with(self.db, |inner| apply::entries(inner, space, entries))?.map_err(|_| lost())?;
+        let gap = with(self.db, |inner| apply::entries(inner, space, entries))?
+            .map_err(|error| self.ended("entries", error))?;
         if gap {
             self.gaps.insert(space);
         }
@@ -605,7 +624,8 @@ impl<T: Transport> Session<'_, T> {
         self.due = Instant::now() + ANSWER;
         match time::timeout(ANSWER, self.ws.send(message)).await {
             Ok(Ok(())) => Ok(()),
-            _ => Err(lost()),
+            Ok(Err(_)) => Err(self.ended("send", self.ws.why())),
+            Err(_) => Err(self.ended("send", "not sent within the answer bound")),
         }
     }
 
@@ -628,17 +648,22 @@ impl<T: Transport> Session<'_, T> {
                 self.live(answer)?;
             }
         };
-        time::timeout(left, answer)
-            .await
-            .unwrap_or_else(|_| Err(lost()))
+        match time::timeout(left, answer).await {
+            Ok(answer) => answer,
+            Err(_) => Err(self.ended(
+                &format!("answer to request {req}"),
+                "none within the answer bound",
+            )),
+        }
     }
 
     /// The next message, within [`ANSWER`] of the last send.
     async fn answer_in_time(&mut self) -> Result<Answer, End> {
         let left = self.left();
-        time::timeout(left, self.recv())
-            .await
-            .unwrap_or_else(|_| Err(lost()))
+        match time::timeout(left, self.recv()).await {
+            Ok(answer) => answer,
+            Err(_) => Err(self.ended("answer", "none within the answer bound")),
+        }
     }
 
     /// The next message from the relay.
@@ -646,9 +671,14 @@ impl<T: Transport> Session<'_, T> {
         match self.ws.recv().await {
             Some(bytes) => {
                 sending::received(self.db, &bytes);
-                wire::decode(&bytes).map_err(|_| lost())
+                wire::decode(&bytes).map_err(|_| {
+                    self.ended(
+                        "recv",
+                        format!("unreadable message of {} bytes", bytes.len()),
+                    )
+                })
             }
-            None => Err(lost()),
+            None => Err(self.ended("recv", self.ws.why())),
         }
     }
 }
