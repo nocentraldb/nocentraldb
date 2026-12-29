@@ -54,6 +54,23 @@ const plain = (value: object) => {
 };
 
 /**
+ * A copy of `value` the app cannot reach, to compare a later value with:
+ * a listener may sort or extend what it was given in place. Arrays, plain
+ * objects, dates and bytes are copied; any other object, such as a
+ * cursor, is kept as itself, as `same` compares it.
+ */
+export const copyOf = <T>(value: T): T => {
+  if (typeof value !== "object" || value === null) return value;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (value instanceof Uint8Array) return value.slice() as T;
+  if (Array.isArray(value)) return value.map(copyOf) as T;
+  if (!plain(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, copyOf(item)]),
+  ) as T;
+};
+
+/**
  * The listeners of a report, each with the value it was last given: a
  * value is delivered to a listener only when it differs from that one, so
  * a listener that joined late, or whose first value is still to come, is
@@ -68,7 +85,7 @@ export const listenersOf = <T>(equal: (a: T, b: T) => boolean = same) => {
       (!always && last !== undefined && equal(last.value, value))
     )
       return;
-    given.set(listener, { value });
+    given.set(listener, { value: copyOf(value) });
     try {
       listener(value);
     } catch {
@@ -90,7 +107,9 @@ export const listenersOf = <T>(equal: (a: T, b: T) => boolean = same) => {
       for (const listener of [...given.keys()])
         deliver(listener, value, always);
     },
-    /** Gives `value` to `listener`, when it does not have it yet. */
-    deliverTo: deliver,
+    /** Gives `value` to `listener`, which subscribed: always, as a subscribe gives the current value. */
+    deliverTo(listener: (value: T) => void, value: T) {
+      deliver(listener, value, true);
+    },
   };
 };
