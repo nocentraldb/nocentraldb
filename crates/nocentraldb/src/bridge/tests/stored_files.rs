@@ -189,3 +189,95 @@ fn keep_of_a_local_file_resolves_and_release_before_its_upload_is_not_allowed() 
         Some(&text("here"))
     );
 }
+
+/// The worker's events since the last take, decoded.
+fn events(bridge: &Bridge) -> Vec<Value> {
+    bridge
+        .events()
+        .expect("an open database")
+        .take()
+        .iter()
+        .map(|bytes| ncdb_core::cbor::decode(bytes).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_space_status_counts_the_files_waiting_for_the_relay() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let status = ok(
+        &mut bridge,
+        "space.status",
+        map(&[("space", space.clone())]),
+    );
+    assert_eq!(field(&status, "filesWaiting"), Some(&Value::Unsigned(0)));
+    assert_eq!(field(&status, "fileQuota"), Some(&Value::Bool(false)));
+
+    let file = add(&mut bridge, &space, 10);
+    write(
+        &mut bridge,
+        &space,
+        vec![op("create", "tasks", None, map(&[("original", file)]))],
+    );
+    let status = ok(
+        &mut bridge,
+        "space.status",
+        map(&[("space", space.clone())]),
+    );
+    assert_eq!(field(&status, "filesWaiting"), Some(&Value::Unsigned(1)));
+}
+
+#[test]
+fn open_takes_files_all_and_refuses_another_policy() {
+    let open = |files: Value| {
+        let mut bridge = Bridge::new();
+        let args = map(&[
+            ("lock", text(&lock())),
+            ("inMemory", Value::Bool(true)),
+            ("files", files),
+        ]);
+        (super::send(&mut bridge, 1, "open", args), bridge)
+    };
+    let (answer, _) = open(text("all"));
+    assert!(field(&answer, "ok").is_some(), "{answer:?}");
+    let (answer, _) = open(text("some"));
+    let error = field(&answer, "error").expect("refused");
+    assert_eq!(field(error, "code"), Some(&text("invalidValue")));
+}
+
+#[test]
+fn a_subscribed_file_reports_its_state_until_it_is_unsubscribed() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 10);
+    events(&bridge);
+    assert_eq!(
+        ok(&mut bridge, "files.subscribe", on(&space, &file)),
+        Value::Null
+    );
+    let reported: Vec<Value> = events(&bridge)
+        .into_iter()
+        .filter(|event| field(event, "event") == Some(&text("fileState")))
+        .collect();
+    assert_eq!(
+        reported,
+        vec![map(&[
+            ("event", text("fileState")),
+            ("file", field(&file, "$file").unwrap().clone()),
+            ("space", space.clone()),
+            (
+                "state",
+                map(&[("size", Value::Unsigned(10)), ("state", text("here"))])
+            ),
+        ])]
+    );
+    assert_eq!(
+        ok(&mut bridge, "files.unsubscribe", on(&space, &file)),
+        Value::Null
+    );
+    assert_eq!(
+        ok(&mut bridge, "files.follow", map(&[])),
+        Value::Null,
+        "the database's loads, reported as fileLoaded events"
+    );
+}
