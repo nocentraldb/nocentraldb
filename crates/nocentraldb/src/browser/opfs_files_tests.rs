@@ -189,6 +189,60 @@ async fn opfs_two_calls_that_settle_at_once_each_learn_the_outcome_of_their_own_
 
 #[test]
 #[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_rename_whose_call_ended_before_it_settled_is_done_by_the_next_call() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file, other) = (named("x.part"), named("x"), named("y"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A call cut off between its rename and its settling, as a dropped
+    // future or an early return is.
+    let cut = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    drop(cut);
+    // Another call settles: it also does what the cut-off call left.
+    let next = opfs.prepare(std::slice::from_ref(&other)).await.unwrap();
+    storage.append(&other, b"z").unwrap();
+    opfs.settle(&next).await.unwrap();
+    drop(next);
+    assert_eq!(on_disk(&db, &file).await.as_deref(), Some(&b"sealed"[..]));
+    assert_eq!(on_disk(&db, &part).await, None);
+    assert!(
+        free(&db, &file).await,
+        "no handle of the renamed file stays"
+    );
+    assert!(free(&db, &other).await, "nor of the other call's file");
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_call_learns_that_a_move_of_its_file_failed_when_another_call_settled_it() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file) = (named("p.part"), named("p"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // The tidying holds the listed `.part` while its download finishes.
+    let tidying = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    let download = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    JsFuture::from(stored_remove(&db, &part)).await.unwrap();
+    let (tidied, downloaded) = tokio::join!(opfs.settle(&tidying), opfs.settle(&download));
+    assert!(tidied.is_err(), "the tidying settled the failed move");
+    assert!(downloaded.is_err(), "the download learns its move failed");
+    drop((tidying, download));
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
 async fn opfs_two_leases_of_one_name_share_its_handle_and_the_last_closes_it() {
     let db = fresh("files");
     let opfs = Opfs::open(&db).await.unwrap();
