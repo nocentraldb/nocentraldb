@@ -1,0 +1,7 @@
+{
+  "id": "ts.notAStoredFile",
+  "kind": "ts",
+  "code": "invalidValue",
+  "text": "{collection}.{field} takes a stored file: one space.files.add returned or a read gave, or null",
+  "when": "A write (space.write and its shorthands) into an nc.file() field without inline: true of a value that is not a stored file the SDK gave out, before the core."
+}

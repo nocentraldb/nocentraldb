@@ -164,8 +164,8 @@ fn referred(
 }
 
 /// The readers open in this session, by their handle: of a local file,
-/// or of a file `save` downloads.
-#[derive(Default)]
+/// or of a file `save` downloads. Their handles, and those of additions,
+/// start at random (`file_jobs::random_start`).
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
     next: u64,
@@ -281,6 +281,16 @@ impl std::io::Write for Got {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+impl Default for Readers {
+    fn default() -> Readers {
+        Readers {
+            open: BTreeMap::new(),
+            next: super::file_jobs::random_start(),
+            adding: BTreeMap::new(),
+        }
     }
 }
 

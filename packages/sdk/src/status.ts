@@ -40,6 +40,10 @@ export interface SpaceStatus {
   readonly provisionalErasures: readonly ProvisionalErasure[];
   /** Whether this member is the space's only member. Recovery restores the account, not its spaces, so losing this device loses the space; an app that must not lose it adds a second member, another person or an agent (RFC 0010, "What it restores"). */
   readonly onlyMember: boolean;
+  /** How many stored files a write set in this space that the relay has not committed yet. Such a file goes up before the change that names it; when the relay refuses it, the change goes up anyway, the file waits and is tried again on the space's next push, and other members read it as `"waiting"` until then (RFC 0022, "On a member"). */
+  readonly filesWaiting: number;
+  /** Whether the relay refused the space's last file upload for the quota, `file_quota` (RFC 0015, "Stored file bytes"). */
+  readonly fileQuota: boolean;
 }
 
 /** A provisional erasure in a space with one account (RFC 0008, "A provisional erasure in a space with one account"). */

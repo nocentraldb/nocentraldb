@@ -180,6 +180,8 @@ export interface Space {
     a: import("./causal.ts").Version,
     b: import("./causal.ts").Version,
   ): Promise<"before" | "after" | "equal" | "concurrent" | "unknown">;
+  /** The stored files of this space (RFC 0009, "Files"). */
+  readonly files: import("./files.ts").SpaceFiles;
   /** What this space holds that a read does not show, as a report (RFC 0009, "Sync and status"). */
   readonly status: {
     /** The report as it is now. */
@@ -371,6 +373,8 @@ export interface Db {
     /** Resolves when the relay holds the change `change`. It may never resolve: the relay can refuse the change, or never be reached. */
     confirmed(change: string): Promise<void>;
   };
+  /** The stored files of every space of this database (RFC 0009, "Files"). */
+  readonly files: import("./files.ts").DbFiles;
   /** What this copy would lose if the browser deleted it now, as a report (RFC 0006, "What the SDK reports"). */
   readonly durability: {
     /** The report as it is now. */
@@ -536,6 +540,8 @@ interface OpenOptions {
   ifStorageLost?: "refuse" | "open-empty";
   /** `"request"`: open a new database to be paired to an account; its invitation carries no certificate yet (RFC 0010). */
   pairing?: "request";
+  /** `"all"`: keep every stored file local, loading each as soon as the member holds its reference. Left out, the SDK loads a stored file only when the app asks for it with `space.files.keep`, and keeps the files this member wrote (RFC 0009, "Files"; RFC 0022, "On a member"). */
+  files?: "all";
   /** The twelve words of a recovery code, as the person typed them: recovers the account onto a new database, or onto one opened with `pairing: "request"` that waits to be paired, whose member key drawn for the pairing it drops, so a pairing answer for it fails with `invalidCertificate` (RFC 0010; NOC-710). Fails with `invalidValue`, and changes nothing, on a database that holds an account, or that waits and was already added to spaces. Never logged. */
   recover?: string;
   /** Fetches an admission from the app's backend for the account's identity, `db.account.identity`, and answers its text, `ncdb-admit-1:...`, or `ncdb-admit-2:...` with a file limit (RFC 0015, "In the SDK"). The SDK calls it when the relay refuses a new space, presents the answer and pushes the space again, once. When that fails, the space stays refused, and its genesis's entry in `space.status.refused` names why: `admission_failed` when the function throws, `admission_invalid` when its text is no admission, `admission_refused` when the relay does not take it. Nothing else of the space goes up then, and on each new connection the SDK pushes the genesis again and calls the function again. The app handles a string, never a key. */

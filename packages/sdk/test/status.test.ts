@@ -33,6 +33,8 @@ const NEW = {
   missingPersonKeys: 0,
   provisionalErasures: [],
   onlyMember: true,
+  filesWaiting: 0,
+  fileQuota: false,
 };
 
 const fake = (status: Record<string, unknown> = NEW) => {
@@ -93,6 +95,8 @@ test("a space comes with its status, read with space.status.current()", async ()
     missingPersonKeys: 0,
     provisionalErasures: [],
     onlyMember: true,
+    filesWaiting: 0,
+    fileQuota: false,
   });
   expect(calls.map(({ call }) => call)).toEqual([
     "open",
