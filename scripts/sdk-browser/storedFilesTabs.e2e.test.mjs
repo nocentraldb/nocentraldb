@@ -555,6 +555,26 @@ const keptByReader = async (page, space, task) => {
   return opened(page, space, task);
 };
 
+/** The sizes of the `.part` files in the database folders of `page`'s origin, as OPFS lists them. */
+const partSizes = (page) =>
+  page.evaluate(async () => {
+    const sizes = [];
+    const walk = async (dir) => {
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "directory") await walk(handle);
+        else if (name.endsWith(".part"))
+          sizes.push((await handle.getFile()).size);
+      }
+    };
+    const root = await navigator.storage.getDirectory();
+    // Before the first file call the store's folder is not there yet.
+    const folder = await root
+      .getDirectoryHandle(".nocentraldb-files")
+      .catch(() => null);
+    if (folder) await walk(folder);
+    return sizes;
+  });
+
 // A sealed file goes to the relay in parts of 8 MiB (RFC 0022, "On the
 // relay"), so a file of 17 MiB has three.
 const THREE_PARTS = 17 * 1024 * 1024;
@@ -674,6 +694,12 @@ test("a download whose owner closes midway goes on from its .part in the tab tha
       () => (proxy.held() > 0 ? true : "not held yet"),
       "the download is held after its first MiB",
     );
+    // Some engines hand the body on later than others: the owner closes
+    // only once its `.part` holds some of what came.
+    await eventually(async () => {
+      const sizes = await partSizes(other.page);
+      return sizes.some((size) => size > 0) ? true : JSON.stringify(sizes);
+    }, "the .part holds the bytes that came");
     await owner.page.close();
     await other.page.evaluate(() => window.db.spaces.list());
     proxy.release();
@@ -690,6 +716,62 @@ test("a download whose owner closes midway goes on from its .part in the tab tha
       resumed.length > 0 && resumed.every((from) => from > 0 && from <= PART),
       `the new core went on from its .part: ${JSON.stringify(resumed)}`,
     );
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
+
+test("a download whose owner is hidden midway goes on from its .part in the tab that takes over", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy, 2);
+  try {
+    const size = 3 * PART;
+    const task = await addAndWriteIn(setup.adders[0].page, setup.space, size);
+    const [owner, other] = setup.reader;
+    await eventually(
+      () =>
+        other.page.evaluate(
+          async ({ space, task }) => {
+            try {
+              const project = await window.db.spaces.get(space);
+              const read = await project.get(window.model.tasks, task);
+              return read?.original ? true : "no task yet";
+            } catch (error) {
+              return error.code ?? String(error);
+            }
+          },
+          { space: setup.space, task },
+        ),
+      "the reader holds the task",
+    );
+    proxy.holdFilesAfter(PART);
+    await other.page.evaluate(
+      async ({ space, task }) => {
+        const project = await window.db.spaces.get(space);
+        const read = await project.get(window.model.tasks, task);
+        window.kept = project.files.keep(read.original).then(
+          () => "kept",
+          (error) => error.code ?? String(error),
+        );
+      },
+      { space: setup.space, task },
+    );
+    await eventually(async () => {
+      const sizes = await partSizes(other.page);
+      return proxy.held() > 0 && sizes.some((size) => size > 0)
+        ? true
+        : JSON.stringify(sizes);
+    }, "the download is held, and its .part holds what came");
+    // The owner's page is hidden, as a phone hides it: it gives the
+    // database up, and its worker lives on.
+    await hide(owner.page);
+    await other.page.evaluate(() => window.db.spaces.list());
+    proxy.release();
+    assert.equal(await other.page.evaluate(() => window.kept), "kept");
+    const got = await opened(other.page, setup.space, task);
+    assert.equal(got.state, "here");
+    assert.deepEqual(got.digest, await digestOf(bytesOf(size)));
   } finally {
     await setup.close();
     await proxy.close();
