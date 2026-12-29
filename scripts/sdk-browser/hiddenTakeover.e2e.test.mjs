@@ -1,17 +1,19 @@
 // A hidden tab that calls the database (NOC-1063). The owner gives the
 // database up when its page is hidden (NOC-332), so each call a hidden
-// tab makes takes it over: a core opened again in a worker, and before this fix a
-// connection to the relay that the tab cut before its hello once the
-// call was answered. A takeover also read the space list again and
-// called the app's `db.spaces` listener with the same list; a listener
-// that reads the database took it over again, and so on, about once a
-// second against a real relay.
+// tab makes takes it over: a core opened again in a worker, and before
+// this fix a connection to the relay that the tab cut, often before its
+// hello, once the call was answered. A takeover also read the
+// subscriptions again and called their listeners with what they already
+// had: a live query, a space's status, the space list. A listener that
+// reads the database took it over again, and so on, about once a second
+// against a real relay.
 //
 // The test: one tab, syncing through a proxy that counts the connections
-// it leads to the relay, and a `db.spaces` listener that reads, as an
-// app's view does. The page is hidden, makes one call, and must settle:
-// a bounded number of takeovers, no new connection, and no further call
-// of the listener. Shown again, it connects at once.
+// it leads to the relay, with a live query of more than one page, a
+// space's status and the space list, each with a listener that reads, as
+// an app's views do. The page is hidden, makes one call, and must
+// settle: a bounded number of takeovers, no new connection, and no
+// further call of a listener. Shown again, it connects at once.
 //
 // How the page is hidden: its visibilityState reads "hidden" and a
 // visibilitychange event fires, as frozen.e2e.test.mjs does, since
@@ -89,7 +91,7 @@ const eventually = async (check, what, within = 15000) => {
   }
 };
 
-test(`a hidden ${engine} tab whose space listener reads settles after one call, and connects at once when shown`, async () => {
+test(`a hidden ${engine} tab whose listeners read settles after one call, and connects at once when shown`, async () => {
   const relay = await startRelay();
   const proxy = await startProxy();
   proxy.lead(relay.url);
@@ -111,20 +113,23 @@ test(`a hidden ${engine} tab whose space listener reads settles after one call, 
           relay: url,
         });
         const project = await window.db.spaces.create();
-        await project.create(window.model.tasks, {
-          title: "one",
-          status: "open",
-          priority: 1,
-        });
+        for (let priority = 0; priority < 30; priority++) {
+          await project.create(window.model.tasks, {
+            title: `task ${priority}`,
+            status: "open",
+            priority,
+          });
+        }
         // Each takeover opens the database in a core again, and says so
         // to the other tabs: the test counts these from beside them.
         window.takeovers = 0;
         new BroadcastChannel("nocentraldb/hidden").onmessage = (message) => {
           if (message.data?.kind === "owner") window.takeovers += 1;
         };
-        // An app's view: each list it is given, it reads again.
+        // An app's views: each one reads the database again whenever its
+        // subscription calls it, as a live query's wrapper does.
         window.reads = 0;
-        window.db.spaces.subscribe(() => {
+        const reads = () => {
           window.reads += 1;
           void window.db.spaces
             .list()
@@ -134,7 +139,14 @@ test(`a hidden ${engine} tab whose space listener reads settles after one call, 
               ),
             )
             .catch(() => {});
-        });
+        };
+        // A page of 10 of 30 tasks: it has a cursor.
+        window.db.subscribe(
+          window.model.tasks.indexes.byPriority.take(10),
+          reads,
+        );
+        project.status.subscribe(reads);
+        window.db.spaces.subscribe(reads);
       },
       { lock, MODEL, url: proxy.url },
     );
