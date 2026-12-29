@@ -11,21 +11,39 @@
 use super::http;
 use super::wire::{Carried, Entry, Listed};
 
+/// A download that failed: the size its link declared, and why.
+pub(super) struct Missed {
+    pub(super) size: u64,
+    pub(super) failed: http::Failed,
+}
+
+impl std::fmt::Display for Missed {
+    /// The size and the failure, never the URL, whose query string signs
+    /// the download (NOC-1060).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a download of {} bytes failed: {:?}",
+            self.size, self.failed
+        )
+    }
+}
+
 /// The entries of `listed` with their frames, in order, up to the first
-/// one whose download failed. Whether every entry came.
-pub(super) async fn fetch(listed: Vec<Listed>) -> (Vec<Entry>, bool) {
+/// one whose download failed, and that failure.
+pub(super) async fn fetch(listed: Vec<Listed>) -> (Vec<Entry>, Option<Missed>) {
     let mut entries = Vec::with_capacity(listed.len());
     for Listed { position, carried } in listed {
         let frame = match carried {
             Carried::Frame(frame) => frame,
             Carried::Download { url, size } => match http::get(&url, size).await {
                 Ok(frame) => frame,
-                Err(_) => return (entries, false),
+                Err(failed) => return (entries, Some(Missed { size, failed })),
             },
         };
         entries.push(Entry { position, frame });
     }
-    (entries, true)
+    (entries, None)
 }
 
 /// The entries of `listed` up to the first one that comes as a download

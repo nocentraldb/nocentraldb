@@ -46,6 +46,9 @@ mod pairing_error_fields;
 mod pair_agent;
 // Runs a relay on a tokio runtime, which wasm32 has none of.
 #[cfg(not(target_arch = "wasm32"))]
+mod pairing_close;
+// Runs a relay on a tokio runtime, which wasm32 has none of.
+#[cfg(not(target_arch = "wasm32"))]
 mod pairing_mailbox;
 mod reports;
 // Native sessions on a directory of the host (RFC 0020).
