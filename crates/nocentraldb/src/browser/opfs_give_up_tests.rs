@@ -76,3 +76,40 @@ async fn opfs_an_open_that_waits_for_another_handle_stops_once_the_store_is_give
         .and_then(|close| wasm_bindgen::JsCast::dyn_into::<js_sys::Function>(close).ok())
         .map(|close| close.call0(&other));
 }
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_settling_cut_by_giving_up_changes_no_file_after_the_step_that_runs() {
+    use super::opfs_files::on_disk;
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (a, b, b_to, c) = (named("a"), named("b.part"), named("b"), named("c"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(&[a.clone(), b.clone()]).await.unwrap();
+    storage.append(&a, b"A").unwrap();
+    storage.append(&b, b"B").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // One call removes `a`, renames `b` and creates `c`, and the store is
+    // given up while its first step runs.
+    let call = opfs
+        .prepare(&[a.clone(), b.clone(), b_to.clone(), c.clone()])
+        .await
+        .unwrap();
+    storage.remove(&a).unwrap();
+    storage.rename(&b, &b_to).unwrap();
+    storage.append(&c, b"C").unwrap();
+    let (settled, ()) = tokio::join!(opfs.settle(&call), async { opfs.close() });
+    assert!(settled.is_err(), "a settling cut short fails");
+    drop(call);
+    // The step that ran when the store was given up may have ended; none
+    // after it changed a file.
+    assert_eq!(
+        on_disk(&db, &b).await.as_deref(),
+        Some(&b"B"[..]),
+        "not renamed"
+    );
+    assert_eq!(on_disk(&db, &b_to).await, None);
+    assert_eq!(on_disk(&db, &c).await, None, "not created");
+}
