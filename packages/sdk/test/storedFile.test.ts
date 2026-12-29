@@ -492,3 +492,89 @@ describe("another tab takes the database over", () => {
     await db.close();
   });
 });
+
+describe("handles of an old core after a takeover", () => {
+  test("a save between two chunks fails with unavailable and aborts its sink", async () => {
+    let next = 0;
+    const { db, space, send } = await opened({
+      "files.readerNext": () => {
+        next += 1;
+        if (next === 1) return new Uint8Array([1]);
+        // Another tab took over; the new core knows no such reader.
+        send({ event: "reopened", sync: {} });
+        throw { code: "invalidValue", message: "no file reader is open" };
+      },
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    let aborted = false;
+    const sink = new WritableStream<Uint8Array>({
+      abort: () => {
+        aborted = true;
+      },
+    });
+    await expect(space.files.save(file, sink)).rejects.toMatchObject({
+      code: "unavailable",
+      message: expect.stringContaining("another tab took the database over"),
+    });
+    expect(aborted).toBe(true);
+    await db.close();
+  });
+
+  test("a Blob's addition begins again from the Blob in the new core", async () => {
+    let parts = 0;
+    const { db, space, calls, send } = await opened({
+      "files.addPart": () => {
+        parts += 1;
+        if (parts === 1) {
+          send({ event: "reopened", sync: {} });
+          throw { code: "invalidValue", message: "no file addition is open" };
+        }
+        return null;
+      },
+    });
+    const file = await space.files.add(new Blob([new Uint8Array(10)]));
+    expect(file.id).toBe(ID);
+    expect(calls.filter((c) => c.call === "files.addBegin")).toHaveLength(2);
+    expect(calls.filter((c) => c.call === "files.addPart")).toHaveLength(2);
+    expect(calls.some((c) => c.call === "files.addAbort")).toBe(false);
+    await db.close();
+  });
+});
+
+describe("a keep that waits in a hidden page", () => {
+  test("is asked again only once the page is visible", async () => {
+    const listeners: (() => void)[] = [];
+    const page = {
+      visibilityState: "hidden",
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.push(listener),
+      removeEventListener: (_: string, listener: () => void) => {
+        listeners.splice(listeners.indexOf(listener), 1);
+      },
+    };
+    (globalThis as { document?: unknown }).document = page;
+    try {
+      const { db, space, calls, send } = await opened({
+        "files.keep": () => ({ later: 1 }),
+      });
+      const file = await space.files.add(new Uint8Array(5));
+      const kept = space.files.keep(file);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Hidden: a takeover asks nothing, so a hidden tab never takes the
+      // database over just to ask again.
+      send({ event: "reopened", sync: {} });
+      send({ event: "reopened", sync: {} });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls.filter((c) => c.call === "files.keep")).toHaveLength(1);
+      page.visibilityState = "visible";
+      for (const listener of [...listeners]) listener();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls.filter((c) => c.call === "files.keep")).toHaveLength(2);
+      send({ event: "fileLater", later: 1, ok: null });
+      await kept;
+      await db.close();
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
+  });
+});
