@@ -144,6 +144,8 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
   type Waiter = {
     resolve: (value: unknown) => void;
     reject: (e: unknown) => void;
+    call: string;
+    args: Record<string, unknown>;
   };
   const waiting = new Map<number, Waiter>();
   const early = new Map<number, Later>();
@@ -163,8 +165,9 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     return new Promise<unknown>((resolve, reject) => {
       const result = early.get(later);
       early.delete(later);
-      if (result === undefined) waiting.set(later, { resolve, reject });
-      else settle({ resolve, reject }, result);
+      const waiter = { resolve, reject, call, args };
+      if (result === undefined) waiting.set(later, waiter);
+      else settle(waiter, result);
     });
   };
 
@@ -369,8 +372,18 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     return false;
   };
 
-  /** Another tab took the database over: its core follows nothing yet. */
+  /** Another tab took the database over: its core follows nothing yet, holds none of the old core's readers, and counts its later calls from 1 again, so no result of the old core may settle a call. A keep that waits is asked again; a save's chunk that waits fails, since its reader is gone. */
   const reopened = () => {
+    const pending = [...waiting.values()];
+    waiting.clear();
+    early.clear();
+    for (const waiter of pending) {
+      if (waiter.call === "files.keep") {
+        ask(waiter.call, waiter.args).then(waiter.resolve, waiter.reject);
+      } else {
+        waiter.reject(new NcError("unavailable", texts.SAVE_ENDED_BY_TAKEOVER));
+      }
+    }
     for (const { space, file } of followers.values()) {
       ask("files.subscribe", on(space, file)).catch(() => {});
     }

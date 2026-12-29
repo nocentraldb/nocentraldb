@@ -100,6 +100,9 @@ export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
 export const setElementModified = (path: unknown): string =>
   `${path}: a set's element takes no modifiers; put them on the set.`;
 
+/** `saveEndedByTakeover` (unavailable): space.files.save of a file that downloads, when another tab takes the database over before the download ends; the sink is aborted. */
+export const SAVE_ENDED_BY_TAKEOVER = "another tab took the database over while the file was being saved: save it again";
+
 /** `edgeFieldTakesEndName`: ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, "The form"). */
 export const edgeFieldTakesEndName = (collection: unknown, field: unknown): string =>
   `${collection}.${field}: the field takes the name of an end of the edge; name it otherwise.`;
