@@ -4,11 +4,11 @@
 // pairing that waits would end each time the person switches away, such as
 // to another app on a phone. While one of these calls waits, the hidden
 // page keeps the database and serves the other tabs, as an owner does, and
-// gives it up once the last one ended, or once its time is over: a request
-// lapses at the relay 10 minutes after it was posted, and the calls that
-// wait on it are asked only after the relay took it. The time is read
-// from the clock, so a page frozen past it gives the database up as soon
-// as it runs again. Other calls that wait for the relay, such as
+// gives it up once the last one ended, or 10 minutes after the page was
+// hidden at the latest, the time a request lives at the relay, also when
+// the app asks again after each lapse; shown again, the count starts
+// anew. The time is read from the clock, so a page frozen past it gives
+// the database up as soon as it runs again. Other calls that wait for the relay, such as
 // `files.keep`, which can wait for days, never keep a hidden page's
 // database. Internal: the package's entry does not reach it.
 
@@ -27,33 +27,29 @@ const PAIRING = new Set([
   "account.declinePairing",
 ]);
 
-/** How long a pairing call keeps a hidden page's database at most: the 10 minutes a request lives. */
+/** How long a hidden page keeps the database for its pairing calls at most, counted from when it was hidden: the 10 minutes a request lives (Carsten, 2026-12-29, NOC-1071). */
 export const PAIRING_HOLD = 10 * 60_000;
 
-/** The pairing calls a worker is waiting on; `ended` runs once the last of them ended or its time is over. */
+/** The pairing calls a worker is waiting on; `ended` runs once none of them keeps the database any longer: the last one ended, or the page has been hidden for `hold`. */
 export const pairingWaitsOf = (hold: number, ended: () => void) => {
-  // By the number the worker answered, until when each keeps the database.
-  const waits = new Map<number, number>();
+  // The numbers the worker answered the calls with that still wait.
+  const waits = new Set<number>();
+  // Until when the hidden page keeps the database; none while it is shown.
+  let until: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** Runs `ended` once the page had its turn with none left: the call that ends lets the SDK ask the next one, such as pairingCompleted after requestPairing, in the tasks it runs at once. */
+  /** Whether a pairing call keeps the database: one waits, and the page has not been hidden for `hold` yet. The time is read from the clock, so a page frozen past it gives the database up as soon as it runs again. */
+  const waiting = () =>
+    waits.size > 0 && (until === undefined || Date.now() < until);
+  /** Runs `ended` once the page had its turn with nothing keeping the database: the call that ends lets the SDK ask the next one, such as pairingCompleted after requestPairing, in the tasks it runs at once. */
   const end = () => {
-    if (waits.size > 0) return;
+    if (waiting()) return;
     setTimeout(() => {
-      if (waits.size === 0) ended();
+      if (!waiting()) ended();
     }, 0);
   };
-  const arm = () => {
+  const stopTimer = () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    if (waits.size === 0) return;
-    const first = Math.min(...waits.values());
-    timer = setTimeout(expire, Math.max(0, first - Date.now()));
-  };
-  const expire = () => {
-    const now = Date.now();
-    for (const [n, until] of waits) if (until <= now) waits.delete(n);
-    arm();
-    end();
   };
   return {
     /** Counts `call`, whose answer is `answer`, if it is a pairing call that waits: its `later` event comes after its answer, as the worker sends them in order. */
@@ -63,9 +59,7 @@ export const pairingWaitsOf = (hold: number, ended: () => void) => {
         (bytes) => {
           const later = (decode(bytes) as { ok?: { later?: unknown } } | null)
             ?.ok?.later;
-          if (typeof later !== "number") return;
-          waits.set(later, Date.now() + hold);
-          arm();
+          if (typeof later === "number") waits.add(later);
         },
         () => {},
       );
@@ -77,15 +71,27 @@ export const pairingWaitsOf = (hold: number, ended: () => void) => {
         return;
       }
       if (!waits.delete(message.later)) return;
-      arm();
       end();
     },
-    /** Whether a pairing call waits. */
-    waiting: () => waits.size > 0,
+    /** The page was hidden: from now on, the pairing calls keep the database for `hold` at most, old ones and new ones alike. */
+    hidden() {
+      if (until !== undefined) return;
+      until = Date.now() + hold;
+      stopTimer();
+      timer = setTimeout(() => {
+        timer = undefined;
+        end();
+      }, hold);
+    },
+    /** The page was shown: a later hide counts anew. */
+    shown() {
+      until = undefined;
+      stopTimer();
+    },
+    waiting,
     /** Forgets every call: the worker stopped. */
     clear() {
       waits.clear();
-      arm();
     },
   };
 };

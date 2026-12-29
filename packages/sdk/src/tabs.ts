@@ -185,6 +185,7 @@ export const tabCore = async (
   const pairing = pairingWaitsOf(platform.pairingHold ?? PAIRING_HOLD, () => {
     if (!closed && worker !== undefined && !visible()) giveUp();
   });
+  if (!visible()) pairing.hidden();
 
   // This tab while it follows another.
   let owner: string | undefined;
@@ -581,8 +582,13 @@ export const tabCore = async (
 
   platform.page?.onVisibility((now) => {
     if (closed) return;
-    if (!now) hide();
-    else queue();
+    if (!now) {
+      pairing.hidden();
+      hide();
+    } else {
+      pairing.shown();
+      queue();
+    }
   });
 
   /** Settles once the lock this tab let go of is free (NOC-830): the request's promise settles once the tab let go, and the release reaches the lock manager in a step of its own, which a query answers only after. */
