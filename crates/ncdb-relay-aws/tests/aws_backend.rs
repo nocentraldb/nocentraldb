@@ -3,7 +3,8 @@
 //! failed append leaves in S3 and the sweep that deletes it, a sweep that
 //! resumes across runs (NOC-293), appends from
 //! several handles with frames on both sides of the line, the reserved
-//! epoch item, the limit of one transaction, and the pairing mailbox's TTL
+//! epoch item, the limit of one transaction for an append and for a put
+//! of person-key records (NOC-1060), and the pairing mailbox's TTL
 //! and its eight places under opens from several handles (RFC 0019, "In
 //! the backend"; NOC-731). Ignored unless an AWS
 //! Emulator runs on this machine (docs/aws-emulator.md); the CI job
@@ -20,7 +21,10 @@ use ncdb_core::change::Kind;
 use ncdb_core::ids::{ChangeId, MemberId, SpaceId};
 use ncdb_relay::conformance::{Backend, block_on};
 use ncdb_relay::store::pairing::{MAILBOX_PLACES, NewPairing, Opened, PairingStore, RequestId};
-use ncdb_relay::store::{AppendOutcome, Effect, MemberRecord, NewEntry, RelayStore};
+use ncdb_relay::store::{
+    AppendOutcome, Effect, MemberRecord, NewEntry, PersonKeyId, PersonKeyPut, PersonKeyRecord,
+    PutOutcome, RelayStore,
+};
 use ncdb_relay_aws::{EPOCH_ITEM, INLINE_LIMIT, SWEEP_ITEM, SweepBudget, SweepOutcome, frame_key};
 
 fn space(n: u8) -> SpaceId {
@@ -341,6 +345,43 @@ fn an_append_beyond_one_transaction_fails_and_appends_nothing() {
     assert_eq!(block_on(store.head(space(1))).unwrap(), None);
     let fits = block_on(store.append(space(1), 0, entries, vec![effect])).unwrap();
     assert_eq!(fits, AppendOutcome::Appended { head: 49 });
+}
+
+/// `n` new person-key records, none replacing a stored one.
+fn person_key_puts(n: u16) -> Vec<PersonKeyPut> {
+    (0..n)
+        .map(|i| {
+            let mut id = [0xB1; 16];
+            id[..2].copy_from_slice(&i.to_be_bytes());
+            PersonKeyPut {
+                record: PersonKeyRecord {
+                    id: PersonKeyId(id),
+                    generation: 1,
+                    writer: MemberId([1; 32]),
+                    wrapped: vec![9; 72],
+                    signature: vec![5; 64],
+                },
+                replaces: None,
+            }
+        })
+        .collect()
+}
+
+/// A put of person-key records is one transaction: 100 records fit, which
+/// is as many as the SDK puts in one request, and 101 store nothing
+/// (NOC-1060). Ignored, as every test here, unless an AWS Emulator runs;
+/// the CI job `aws-emulator` runs it.
+#[test]
+#[ignore = "needs the AWS Emulator"]
+fn a_put_of_100_person_key_records_is_stored_and_101_store_nothing() {
+    let aws = fresh();
+    let store = aws.connect();
+    let too_many = block_on(store.put_person_keys(space(1), person_key_puts(101)));
+    assert!(too_many.is_err(), "{too_many:?}");
+    assert!(block_on(store.person_keys(space(1))).unwrap().is_empty());
+    let fits = block_on(store.put_person_keys(space(1), person_key_puts(100))).unwrap();
+    assert_eq!(fits, PutOutcome::Stored);
+    assert_eq!(block_on(store.person_keys(space(1))).unwrap().len(), 100);
 }
 
 /// A pairing request of member `n` to the account `[0xA1; 32]`, posted at
