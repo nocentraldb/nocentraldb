@@ -70,7 +70,9 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
         let mut inner = lock(inner);
         let mut sync = SyncState::new(wake, back, pause);
         sync.longest = longest;
+        sync.loop_id = super::trace::next_loop();
         inner.sync = Some(sync);
+        super::trace::held(&mut inner, "started");
         // The person-key records no relay took yet, also those of before
         // a reopen, wait to be put (NOC-547). Records that cannot be read
         // are left out; the status names their keys as missing elsewhere.
@@ -88,6 +90,8 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
         ncdb_core::open_marks::mark("sync.cursors");
     }
     let db = Arc::downgrade(&**inner);
+    #[cfg(not(target_arch = "wasm32"))]
+    let id = lock(inner).sync.as_ref().map_or(0, |sync| sync.loop_id);
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest));
     #[cfg(not(target_arch = "wasm32"))]
@@ -103,12 +107,13 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
                     // A stop drops the loop where it waits, which is never
                     // while it holds the database: each step takes it and
                     // lets go of it without waiting in between.
-                    runtime.block_on(async {
+                    let why = runtime.block_on(async {
                         tokio::select! {
-                            () = run(db, relay, signals, longest) => {}
-                            _ = stopped => {}
+                            () = run(db, relay, signals, longest) => "the database is gone",
+                            _ = stopped => "the database closed",
                         }
                     });
+                    super::trace::write(&format!("loop {id} stopped: {why}"));
                     // Work the runtime still runs, such as a name lookup
                     // on its blocking pool, holds nothing of the database
                     // and is not waited for.
@@ -163,6 +168,7 @@ async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Du
         let Some(inner) = db.upgrade() else { return };
         set(&inner, Connection::Connecting, None);
         drop(inner);
+        super::trace::of(&db, "connect");
         let end = tokio::select! {
             end = attempt(&db, &relay, &mut wake) => end,
             () = halted(&db, &mut pause) => End::Paused,
@@ -170,6 +176,7 @@ async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Du
         let (progress, retry_after) = match end {
             End::Dropped => return,
             End::Paused => {
+                super::trace::of(&db, "paused");
                 delay = FIRST;
                 continue;
             }

@@ -38,7 +38,7 @@ use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
 use super::upload::Retries;
-use super::{End, Session, lost, with};
+use super::{End, Session, with};
 use crate::db::Inner;
 
 /// How many parts go up at once, across the files of a push (RFC 0009,
@@ -171,7 +171,7 @@ impl<T: Transport> Session<'_, T> {
     /// the space pushes, and says whether its changes may go up.
     pub(super) async fn upload_files(&mut self, space: SpaceId) -> Result<Files, End> {
         let waiting = with(self.db, |inner| crate::stored_file::waiting(inner, space))?
-            .map_err(|_| lost())?;
+            .map_err(|error| self.ended("files", error))?;
         let files: Vec<FileId> = waiting
             .iter()
             .copied()
@@ -372,7 +372,7 @@ impl<T: Transport> Session<'_, T> {
                 with(self.db, |inner| {
                     inner.view.note_stored_file_committed(space, id)
                 })?
-                .map_err(|_| lost())?;
+                .map_err(|error| self.ended("file-commit", error))?;
                 self.files.hashes.remove(&(space, id));
                 Ok(None)
             }

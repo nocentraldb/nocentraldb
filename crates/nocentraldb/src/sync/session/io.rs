@@ -7,7 +7,7 @@ use super::super::time::{self, Instant};
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
 use super::sending::{self, sending};
-use super::{ANSWER, End, Session, lost};
+use super::{ANSWER, End, Session};
 use crate::db::lock;
 
 impl<T: Transport> Session<'_, T> {
@@ -27,7 +27,8 @@ impl<T: Transport> Session<'_, T> {
         self.due = Instant::now() + ANSWER;
         match time::timeout(ANSWER, self.ws.send(message)).await {
             Ok(Ok(())) => Ok(()),
-            _ => Err(lost()),
+            Ok(Err(_)) => Err(self.ended("send", self.ws.why())),
+            Err(_) => Err(self.ended("send", "not sent within the answer bound")),
         }
     }
 
@@ -50,17 +51,22 @@ impl<T: Transport> Session<'_, T> {
                 self.live(answer)?;
             }
         };
-        time::timeout(left, answer)
-            .await
-            .unwrap_or_else(|_| Err(lost()))
+        match time::timeout(left, answer).await {
+            Ok(answer) => answer,
+            Err(_) => Err(self.ended(
+                &format!("answer to request {req}"),
+                "none within the answer bound",
+            )),
+        }
     }
 
     /// The next message, within [`ANSWER`] of the last send.
     pub(super) async fn answer_in_time(&mut self) -> Result<Answer, End> {
         let left = self.left();
-        time::timeout(left, self.recv())
-            .await
-            .unwrap_or_else(|_| Err(lost()))
+        match time::timeout(left, self.recv()).await {
+            Ok(answer) => answer,
+            Err(_) => Err(self.ended("answer", "none within the answer bound")),
+        }
     }
 
     /// The next message from the relay.
@@ -68,9 +74,14 @@ impl<T: Transport> Session<'_, T> {
         match self.ws.recv().await {
             Some(bytes) => {
                 sending::received(self.db, &bytes);
-                wire::decode(&bytes).map_err(|_| lost())
+                wire::decode(&bytes).map_err(|_| {
+                    self.ended(
+                        "recv",
+                        format!("unreadable message of {} bytes", bytes.len()),
+                    )
+                })
             }
-            None => Err(lost()),
+            None => Err(self.ended("recv", self.ws.why())),
         }
     }
 }
