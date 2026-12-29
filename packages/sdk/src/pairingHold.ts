@@ -5,7 +5,8 @@
 // to another app on a phone. While one of these calls waits, the hidden
 // page keeps the database and serves the other tabs, as an owner does, and
 // gives it up once the last one ended, or once its time is over: a request
-// lapses at the relay 10 minutes after it was posted. The time is read
+// lapses at the relay 10 minutes after it was posted, and the calls that
+// wait on it are asked only after the relay took it. The time is read
 // from the clock, so a page frozen past it gives the database up as soon
 // as it runs again. Other calls that wait for the relay, such as
 // `files.keep`, which can wait for days, never keep a hidden page's
@@ -26,14 +27,21 @@ const PAIRING = new Set([
   "account.declinePairing",
 ]);
 
-/** How long a pairing call keeps a hidden page's database at most: the 10 minutes a request lives, and one more for the relay's clock. */
-export const PAIRING_HOLD = 11 * 60_000;
+/** How long a pairing call keeps a hidden page's database at most: the 10 minutes a request lives. */
+export const PAIRING_HOLD = 10 * 60_000;
 
 /** The pairing calls a worker is waiting on; `ended` runs once the last of them ended or its time is over. */
 export const pairingWaitsOf = (hold: number, ended: () => void) => {
   // By the number the worker answered, until when each keeps the database.
   const waits = new Map<number, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs `ended` once the page had its turn with none left: the call that ends lets the SDK ask the next one, such as pairingCompleted after requestPairing, in the tasks it runs at once. */
+  const end = () => {
+    if (waits.size > 0) return;
+    setTimeout(() => {
+      if (waits.size === 0) ended();
+    }, 0);
+  };
   const arm = () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -45,7 +53,7 @@ export const pairingWaitsOf = (hold: number, ended: () => void) => {
     const now = Date.now();
     for (const [n, until] of waits) if (until <= now) waits.delete(n);
     arm();
-    if (waits.size === 0) ended();
+    end();
   };
   return {
     /** Counts `call`, whose answer is `answer`, if it is a pairing call that waits: its `later` event comes after its answer, as the worker sends them in order. */
@@ -70,7 +78,7 @@ export const pairingWaitsOf = (hold: number, ended: () => void) => {
       }
       if (!waits.delete(message.later)) return;
       arm();
-      if (waits.size === 0) ended();
+      end();
     },
     /** Whether a pairing call waits. */
     waiting: () => waits.size > 0,

@@ -60,7 +60,7 @@ export interface Platform {
     visible(): boolean;
     onVisibility(listener: (visible: boolean) => void): void;
   };
-  /** How long a pairing call keeps a hidden page's database at most, in milliseconds (NOC-1071): PAIRING_HOLD unless a test shortens it. */
+  /** How long a pairing call keeps a hidden page's database at most, in milliseconds (NOC-1071): PAIRING_HOLD, 10 minutes, unless a test shortens it. */
   pairingHold?: number;
 }
 

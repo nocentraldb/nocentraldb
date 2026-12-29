@@ -14,4 +14,4 @@ An app in a browser that pairs a new device (`requestPairing`, `waitForPairing`)
 A hidden page gave the database up at once, so that a visible tab could take it, and the request of a new device lived only in the core of that page.
 
 ## Fix
-While a pairing call waits for the relay, the hidden page keeps the database and serves the other tabs, and gives it up once the last pairing call ended, or at the latest 11 minutes after the core took it, also when the page was frozen past that time. Other calls that wait for the relay, such as keeping a stored file, still let a hidden page give the database up. A reload or a closed tab still ends a pairing.
+While a pairing call waits for the relay, the hidden page keeps the database and serves the other tabs, and gives it up once the last pairing call ended, or at the latest 10 minutes after the core took it, also when the page was frozen past that time. Other calls that wait for the relay, such as keeping a stored file, still let a hidden page give the database up. A reload or a closed tab still ends a pairing.
