@@ -134,3 +134,58 @@ async fn opfs_a_call_learns_that_a_move_of_its_file_failed_when_another_call_set
     assert!(downloaded.is_err(), "the download learns its move failed");
     drop((tidying, download));
 }
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_a_call_renamed_away_is_absent_to_other_calls_until_it_settles() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file, other) = (named("m.part"), named("m"), named("n"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A download renames its `.part` to the file's name; before it
+    // settles, another call ends, and a third prepares the old name, as
+    // the tidying after a takeover does.
+    let download = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    drop(opfs.prepare(std::slice::from_ref(&other)).await.unwrap());
+    let tidying = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    assert_eq!(storage.size(&part).unwrap(), None, "the old name is absent");
+    let settled = opfs.settle(&download).await;
+    assert!(settled.is_ok(), "the move went through: {settled:?}");
+    drop((download, tidying));
+    assert_eq!(on_disk(&db, &file).await.as_deref(), Some(&b"sealed"[..]));
+    assert_eq!(on_disk(&db, &part).await, None);
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_a_call_removed_is_absent_to_other_calls_until_it_settles() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (gone, other) = (named("r"), named("s"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    storage.append(&gone, b"old").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    let release = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    storage.remove(&gone).unwrap();
+    drop(release);
+    drop(opfs.prepare(std::slice::from_ref(&other)).await.unwrap());
+    let later = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    assert_eq!(
+        storage.size(&gone).unwrap(),
+        None,
+        "the removed name is absent"
+    );
+    let settled = opfs.settle(&later).await;
+    assert!(settled.is_ok(), "the remove went through: {settled:?}");
+    drop(later);
+    assert_eq!(on_disk(&db, &gone).await, None);
+}
