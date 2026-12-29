@@ -38,8 +38,9 @@ pub(super) const RELAY: &str = "relay";
 #[derive(Clone, Default)]
 pub(super) struct Asks(Arc<Mutex<State>>);
 
-#[derive(Default)]
 struct State {
+    /// The number of the last ask: from a random start in each core, so an
+    /// answer to an ask of another core names none of this one (NOC-1076).
     next: u64,
     /// The asks' events not sent to a session yet, in order, by kind.
     queued: Vec<(&'static str, Value)>,
@@ -50,6 +51,18 @@ struct State {
     holders: Vec<(u64, &'static str)>,
     /// Who waits for the next queued ask, by session: the events' `wait`.
     wakers: BTreeMap<u64, Waker>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            next: super::start::random_start(),
+            queued: Vec::new(),
+            waiting: BTreeMap::new(),
+            holders: Vec::new(),
+            wakers: BTreeMap::new(),
+        }
+    }
 }
 
 impl State {
