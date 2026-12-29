@@ -220,6 +220,34 @@ async fn opfs_a_rename_whose_call_ended_before_it_settled_is_done_by_the_next_ca
 
 #[test]
 #[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_failed_rename_a_cut_off_call_left_does_not_fail_the_next_call() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file, other) = (named("q.part"), named("q"), named("r"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    let cut = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    drop(cut);
+    // The cut-off call's `.part` goes from OPFS, so its move fails.
+    JsFuture::from(stored_remove(&db, &part)).await.unwrap();
+    let next = opfs.prepare(std::slice::from_ref(&other)).await.unwrap();
+    storage.append(&other, b"z").unwrap();
+    let settled = opfs.settle(&next).await;
+    assert!(
+        settled.is_ok(),
+        "the next call's own write went through: {settled:?}"
+    );
+    drop(next);
+    assert_eq!(on_disk(&db, &other).await.as_deref(), Some(&b"z"[..]));
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
 async fn opfs_a_call_learns_that_a_move_of_its_file_failed_when_another_call_settled_it() {
     let db = fresh("files");
     let opfs = Opfs::open(&db).await.unwrap();
