@@ -192,6 +192,14 @@ pub(crate) fn no_such_index(name: impl std::fmt::Display, collection: impl std::
 pub(crate) const NO_ACCOUNT_SPACE: &str =
     "this database holds no account space";
 
+/// `moveFileUploadStuck` (unavailable): Space::move_objects (space.move) of an
+/// object whose stored file has not gone up, when its upload fails on the way
+/// several times in a row with nothing going up: the move ends unwritten, as a
+/// copy that keeps failing does (pm, 2026-12-29, NOC-954).
+pub(crate) fn move_file_upload_stuck(id: impl std::fmt::Display) -> String {
+    format!("the upload of the stored file {id} made no progress after several tries, so the relay cannot copy it into the space the objects move to")
+}
+
 /// `databaseName` (invalidValue): nc.open in a browser, when the database name
 /// is empty, longer than 64 characters or has another character than a-z, 0-9,
 /// - and _.

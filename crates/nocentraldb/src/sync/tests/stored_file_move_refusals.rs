@@ -273,3 +273,80 @@ async fn several_objects_move_with_each_file_copied_once() {
         assert_eq!(now(new.files().open(&file)).unwrap(), FileState::Here);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_into_a_space_the_relay_did_not_admit_ends_at_once() {
+    let dir = TempDir::new();
+    let url = format!("ws://{}", super::admission::admitting(&dir).await);
+    // The account space and `old`: the admission's two spaces are spent.
+    let options = crate::OpenOptions::new(&lock())
+        .in_memory()
+        .relay(&url)
+        .admission(|identity: String| async move {
+            Ok::<_, std::convert::Infallible>(super::admission::sign_files(&identity, 2))
+        });
+    let a = Db::open_as(options, [A; 32], [A ^ 0x80; 32], account())
+        .await
+        .unwrap();
+    let old = now(a.spaces().create()).unwrap();
+    let task = task_with(&old, &add(&old, 2_000));
+    committed(&old).await;
+    let new = now(a.spaces().create()).unwrap();
+    eventually("the relay refused the new space", || {
+        !new.status().current().refused.is_empty()
+    })
+    .await;
+
+    let refused = ended(move_now(&old, &new, &[task])).await.unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        crate::texts::error::MOVE_FILES_NOT_ADMITTED
+    );
+    nothing_written(&old, &new, task);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_whose_upload_makes_no_progress_ends_after_its_tries() {
+    let relay = parts_relay().await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let (_a, old, new) = spaces(&relay, &b).await;
+    for port in [relay.addr.port(), relay.proxy.addr.port()] {
+        crate::sync::http_faults::set(port, crate::sync::http_faults::Mode::Fail);
+    }
+    let file = add(&old, 2_000);
+    let task = task_with(&old, &file);
+
+    let refused = ended(move_now(&old, &new, &[task])).await.unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        crate::texts::error::move_file_upload_stuck(file.file_id())
+    );
+    nothing_written(&old, &new, task);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_while_the_relay_copies_ends_the_move_as_a_lost_connection() {
+    let relay = parts_relay().await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let (a, old, new) = spaces(&relay, &b).await;
+    let task = task_with(&old, &add(&old, 2_000));
+    committed(&old).await;
+    relay.proxy.stall();
+    let moving = move_now(&old, &new, &[task]);
+    eventually("the copy is asked", || {
+        copy_test(&a, |test| test.asked) == 1
+    })
+    .await;
+    now(a.sync().pause());
+
+    let refused = ended(moving).await.unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        crate::texts::error::MOVE_FILES_CONNECTION_ENDED
+    );
+    relay.proxy.unstall();
+    nothing_written(&old, &new, task);
+}

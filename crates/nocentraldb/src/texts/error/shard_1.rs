@@ -37,6 +37,14 @@ pub(crate) fn value_does_not_fit_because(field: impl std::fmt::Display, collecti
 pub(crate) const TAKE_BACK_NOT_PENDING: &str =
     "the shred is not a provisional erasure of this space that can still be taken back";
 
+/// `moveFilesNotAdmitted` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file, when the relay refused the genesis of
+/// either space and its admission failed (RFC 0015, "In the SDK"): the copy
+/// would wait for the whole connection, so the move ends at once, unwritten
+/// (pm, 2026-12-29, NOC-954).
+pub(crate) const MOVE_FILES_NOT_ADMITTED: &str =
+    "the relay did not admit the space the objects move from or to, so it cannot copy their stored files";
+
 /// `noIndexedDb` (keyStoreUnavailable): nc.open in a browser context without
 /// IndexedDB, where the member's keys live.
 pub(crate) const NO_INDEXED_DB: &str =
