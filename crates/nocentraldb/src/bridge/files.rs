@@ -20,6 +20,11 @@
 //!
 //! - `files.add` `{"space": id, "bytes": bytes, "name": text?, "type":
 //!   text?}`: seals the bytes into the member's store and answers the file.
+//! - `files.addBegin` `{"space": id}`: opens a file to add in parts and
+//!   answers its handle; `files.addPart` `{"adding": u64, "bytes": bytes}`
+//!   appends its next bytes; `files.add` with `"adding"` in place of
+//!   `"bytes"` seals what the parts held, so the SDK reads a `Blob` part by
+//!   part and the page never holds the whole file.
 //! - `files.open`: answers `{"state": text, "size": u64, "received": u64?,
 //!   "author": id?}`, the state as RFC 0009 names it.
 //! - `files.read`: the bytes of a local file, checked against its
@@ -161,6 +166,9 @@ fn referred(
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
     next: u64,
+    /// The files the SDK adds in parts, by their handle: the space and
+    /// the bytes so far.
+    adding: BTreeMap<u64, (ncdb_core::ids::SpaceId, Vec<u8>)>,
 }
 
 enum Reader {
@@ -203,6 +211,7 @@ impl Readers {
     /// Drops every reader, as the database closes.
     pub(super) fn clear(&mut self) {
         self.open.clear();
+        self.adding.clear();
     }
 
     fn insert(&mut self, reader: Reader) -> Value {
@@ -322,6 +331,18 @@ pub(super) async fn call(
     args: &Value,
 ) -> Result<Value, Failed> {
     match name {
+        "files.addPart" => {
+            let handle = adding_handle(args)?;
+            let Some(Value::Bytes(part)) = get(args, "bytes") else {
+                return Err(invalid(crate::texts::bridge::ADD_TAKES_BYTES));
+            };
+            let (_, bytes) = readers
+                .adding
+                .get_mut(&handle)
+                .ok_or_else(|| invalid(crate::texts::bridge::no_such_addition(handle)))?;
+            bytes.extend_from_slice(part);
+            return Ok(Value::Null);
+        }
         "files.readerNext" => return readers.next(args).await,
         "files.readerClose" => {
             readers.open.remove(&reader_handle(args)?);
@@ -340,8 +361,29 @@ pub(super) async fn call(
     }
     let space = db.spaces().get(space_id(args)?).await?;
     let files = space.files();
+    if name == "files.addBegin" {
+        readers.next += 1;
+        readers
+            .adding
+            .insert(readers.next, (space.id().0, Vec::new()));
+        return Ok(Value::Unsigned(readers.next));
+    }
     if name == "files.add" {
-        let (bytes, meta) = added(args)?;
+        let parts = match get(args, "adding") {
+            None => None,
+            Some(_) => {
+                let handle = adding_handle(args)?;
+                match readers.adding.remove(&handle) {
+                    Some((held, bytes)) if held == space.id().0 => Some(bytes),
+                    Some(other) => {
+                        readers.adding.insert(handle, other);
+                        return Err(invalid(crate::texts::bridge::no_such_addition(handle)));
+                    }
+                    None => return Err(invalid(crate::texts::bridge::no_such_addition(handle))),
+                }
+            }
+        };
+        let (bytes, meta) = added(args, parts)?;
         let file = files.add(bytes.as_slice(), meta).await?;
         issued.added(&file);
         return Ok(issued.give(&file));
@@ -405,11 +447,21 @@ pub(super) async fn call(
     }
 }
 
-/// The bytes and the meta of `files.add`.
-fn added(args: &Value) -> Result<(Vec<u8>, FileMeta), Failed> {
+fn adding_handle(args: &Value) -> Result<u64, Failed> {
+    match get(args, "adding") {
+        Some(Value::Unsigned(handle)) => Ok(*handle),
+        _ => Err(invalid(crate::texts::bridge::no_such_addition("?"))),
+    }
+}
+
+/// The bytes and the meta of `files.add`: its `bytes`, or the `parts` of
+/// its addition.
+fn added(args: &Value, parts: Option<Vec<u8>>) -> Result<(Vec<u8>, FileMeta), Failed> {
     let not_one = || invalid(crate::texts::bridge::ADD_TAKES_BYTES);
-    let Some(Value::Bytes(bytes)) = get(args, "bytes") else {
-        return Err(not_one());
+    let bytes = match (parts, get(args, "bytes")) {
+        (Some(parts), None) => parts,
+        (None, Some(Value::Bytes(bytes))) => bytes.clone(),
+        _ => return Err(not_one()),
     };
     let mut meta = FileMeta::new(bytes.len() as u64);
     match get(args, "name") {
@@ -422,7 +474,7 @@ fn added(args: &Value) -> Result<(Vec<u8>, FileMeta), Failed> {
         None | Some(Value::Null) => {}
         Some(_) => return Err(not_one()),
     }
-    Ok((bytes.clone(), meta))
+    Ok((bytes, meta))
 }
 
 /// A point in time in milliseconds, as a read gives one.

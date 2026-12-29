@@ -295,6 +295,14 @@ pub(crate) const NOT_ASTORED_FILE: &str =
 pub(crate) const NOT_APAIRING_REQUEST_ID: &str =
     "a pairing request id is 32 hexadecimal digits";
 
+/// `bridgeNoSuchAddition` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addPart or files.add naming an addition that
+/// files.addBegin did not answer for the space, or that files.add already
+/// sealed.
+pub(crate) fn no_such_addition(adding: impl std::fmt::Display) -> String {
+    format!("no file addition is open under {adding} in this space")
+}
+
 /// `bridgeAddTakesInvitations` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: members.add without its invitations.
 pub(crate) const ADD_TAKES_INVITATIONS: &str =
