@@ -157,6 +157,13 @@ pub(crate) struct Lease {
     entries: Vec<u64>,
 }
 
+impl Lease {
+    /// Holds what `other` holds as well, for as long as this lives.
+    pub(crate) fn join(&mut self, mut other: Lease) {
+        self.entries.append(&mut other.entries);
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         let shared = self.opfs.state();

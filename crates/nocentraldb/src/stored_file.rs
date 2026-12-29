@@ -10,11 +10,13 @@
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod opfs;
+mod prepared;
 mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
 
+pub(crate) use prepared::{Prepared, names_of, prepare};
 pub use reader::FileReader;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use store::AnyStorage;
@@ -383,23 +385,38 @@ impl SpaceFiles<'_> {
             ));
         }
         let space = self.space.id().0;
+        let mut prepared = prepare(self.space.inner(), Vec::new()).await?;
         let mut add = {
             let mut inner = lock(self.space.inner());
             let (store, _) = store(&mut inner)?;
             store.add(space, meta.size).map_err(store_error)?
         };
+        // The file being added, made at once so that its bytes go through
+        // its handle in a browser.
+        let adding = add.name().to_owned();
+        prepared.also(vec![adding.clone()]).await?;
+        if let Err(error) = prepared.create(&adding).await {
+            let mut inner = lock(self.space.inner());
+            if let Ok((store, _)) = store(&mut inner) {
+                let _ = add.abort(store);
+            }
+            return Err(error);
+        }
         let mut buf = vec![0; READ];
         loop {
             let read = match reader.read(&mut buf) {
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    let mut inner = lock(self.space.inner());
-                    if let Ok((store, _)) = store(&mut inner) {
-                        // A file abort leaves behind goes on the next first
-                        // open.
-                        let _ = add.abort(store);
+                    {
+                        let mut inner = lock(self.space.inner());
+                        if let Ok((store, _)) = store(&mut inner) {
+                            // A file abort leaves behind goes on the next
+                            // tidying.
+                            let _ = add.abort(store);
+                        }
                     }
+                    let _ = prepared.settle().await;
                     return Err(Error::new(
                         ErrorCode::InvalidValue,
                         crate::texts::error::stored_file_unreadable(error),
@@ -413,12 +430,20 @@ impl SpaceFiles<'_> {
             let (store, _) = store(&mut inner)?;
             if let Err(error) = add.push(store, &buf[..read]) {
                 let _ = add.abort(store);
+                drop(inner);
+                let _ = prepared.settle().await;
                 return Err(store_error(error));
             }
         }
+        let finished = {
+            let mut inner = lock(self.space.inner());
+            let (store, view) = store(&mut inner)?;
+            add.finish(store, view).map_err(store_error)
+        };
+        // The rename to the file's name happens before the add answers.
+        prepared.settle().await?;
+        let (id, key) = finished?;
         let mut inner = lock(self.space.inner());
-        let (store, view) = store(&mut inner)?;
-        let (id, key) = add.finish(store, view).map_err(store_error)?;
         inner.loads.added.insert(space, id);
         let media_type = meta
             .media_type
@@ -438,6 +463,7 @@ impl SpaceFiles<'_> {
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
         let space = self.space.id().0;
+        let _prepared = prepare(self.space.inner(), names_of(space, file.file_id)).await?;
         let mut inner = lock(self.space.inner());
         held_here_with_store(&mut inner, space, file)?;
         Ok(crate::file_loads::state(&inner, space, file))
@@ -449,6 +475,8 @@ impl SpaceFiles<'_> {
     /// `FileDamaged`.
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
         let space = self.space.id().0;
+        // The reader holds its file's handle for as long as it reads.
+        let prepared = prepare(self.space.inner(), names_of(space, file.file_id)).await?;
         let sealed = {
             let mut inner = lock(self.space.inner());
             held_here(&inner, space, file)?;
@@ -465,7 +493,7 @@ impl SpaceFiles<'_> {
                 .map_err(crate::error::storage)?;
             sealed
         };
-        FileReader::new(self.space.inner().clone(), space, file, sealed)
+        FileReader::new(self.space.inner().clone(), space, file, sealed, prepared)
     }
 
     /// The file's size, whether this device holds it whole, and when this

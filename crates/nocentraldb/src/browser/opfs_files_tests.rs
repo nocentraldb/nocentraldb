@@ -171,6 +171,16 @@ async fn opfs_a_name_no_call_prepared_is_an_error_and_the_folder_lists_its_files
 
 const LOCK: &str = include_str!("../../tests/model/model.lock.json");
 
+/// The test model with `tasks.original`, a stored file.
+fn lock() -> String {
+    LOCK.replacen(
+        r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
+        r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
+        "original": { "rule": 1, "since": 1, "type": "ncdb/file" },"#,
+        1,
+    )
+}
+
 /// The bytes of `file`, read through the SDK.
 async fn read_all(space: &crate::Space, file: &crate::File) -> Vec<u8> {
     use std::io::Read;
@@ -192,7 +202,7 @@ async fn opfs_a_stored_file_added_in_a_browser_reads_back_and_stays_across_a_reo
     let name = fresh("files");
     let content: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     let (space_id, file) = {
-        let db = Db::open(OpenOptions::new(LOCK).browser(&name))
+        let db = Db::open(OpenOptions::new(&lock()).browser(&name))
             .await
             .unwrap();
         let space = db.spaces().create().await.unwrap();
@@ -218,7 +228,7 @@ async fn opfs_a_stored_file_added_in_a_browser_reads_back_and_stays_across_a_reo
         (space.id().clone(), file)
     };
     // A second opening holds it as the first left it.
-    let db = Db::open(OpenOptions::new(LOCK).browser(&name))
+    let db = Db::open(OpenOptions::new(&lock()).browser(&name))
         .await
         .unwrap();
     let space = db.spaces().get(space_id).await.unwrap();
