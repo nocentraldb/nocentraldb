@@ -24,7 +24,12 @@ export type Change = Parameters<Parameters<Db["changes"]["subscribe"]>[0]>[0];
 export type Subscription = {
   collection: string;
   space: string | undefined;
-  run: () => Promise<void>;
+  read: () => Promise<unknown>;
+  listener: (value: never) => void;
+  /** What the listener was last given. */
+  given: { value: unknown } | undefined;
+  /** A takeover asked it again: its next read reaches the listener only when it differs from what the listener has (NOC-1063). */
+  reopened: boolean;
   running: boolean;
   again: boolean;
 };

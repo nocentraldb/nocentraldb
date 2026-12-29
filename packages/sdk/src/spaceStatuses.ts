@@ -6,10 +6,21 @@
 // came. Internal: `connect` keeps one per database.
 
 import type { Space } from "./db.ts";
-import { agedBy, notify, spaceStatusOf } from "./reports.ts";
+import { agedBy, spaceStatusOf } from "./reports.ts";
+import { listenersOf, same } from "./same.ts";
 import type { SpaceStatus } from "./status.ts";
 
 type Id = string;
+
+/** Whether two statuses are the same report: a provisional erasure's age growing with the clock is no change (NOC-742). */
+const sameStatus = (a: SpaceStatus, b: SpaceStatus) =>
+  same(withoutAges(a), withoutAges(b));
+const withoutAges = (status: SpaceStatus) => ({
+  ...status,
+  provisionalErasures: status.provisionalErasures.map(
+    ({ age: _, ...erasure }) => erasure,
+  ),
+});
 
 /** The statuses of the spaces a database has handles of. */
 export const spaceStatuses = () => {
@@ -18,7 +29,7 @@ export const spaceStatuses = () => {
     {
       status: SpaceStatus;
       at: number;
-      listeners: Set<(status: SpaceStatus) => void>;
+      listeners: ReturnType<typeof listenersOf<SpaceStatus>>;
     }
   >();
   return {
@@ -29,20 +40,20 @@ export const spaceStatuses = () => {
         entries.set(id, {
           status: spaceStatusOf(raw),
           at: Date.now(),
-          listeners: new Set(),
+          listeners: listenersOf<SpaceStatus>(sameStatus),
         });
       } else {
         entry.status = spaceStatusOf(raw);
         entry.at = Date.now();
       }
     },
-    /** A `spaceStatus` event of `id`: keeps the status and calls its listeners. */
-    changed(id: Id, raw: unknown) {
+    /** A `spaceStatus` event of `id`: keeps the status and calls its listeners. `reasked` when a takeover asked the new core for it: then only the listeners whose last status differs are called (NOC-1063). */
+    changed(id: Id, raw: unknown, reasked = false) {
       const entry = entries.get(id);
       if (entry === undefined) return;
       entry.status = spaceStatusOf(raw);
       entry.at = Date.now();
-      notify(entry.listeners, entry.status);
+      entry.listeners.deliver(entry.status, !reasked);
     },
     /** The spaces with a status, to ask the core again after a reopen. */
     ids: () => [...entries.keys()],
@@ -59,7 +70,7 @@ export const spaceStatuses = () => {
         const entry = entries.get(id);
         if (entry === undefined || closed()) return () => {};
         entry.listeners.add(listener);
-        listener(entry.status);
+        entry.listeners.deliverTo(listener, entry.status);
         return () => {
           entry.listeners.delete(listener);
         };
