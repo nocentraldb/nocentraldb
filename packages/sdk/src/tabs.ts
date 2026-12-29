@@ -439,7 +439,27 @@ export const tabCore = async (
     emit(reopened);
     post({ kind: "event", bytes: reopened });
     // Taken over while hidden, for calls to send: give it up again once they are answered.
-    if (!visible()) giveUp();
+    if (!visible()) giveUpWhenIdle();
+  };
+
+  /**
+   * Gives the database up once a turn of the event loop passed with none
+   * of this tab's calls in flight (NOC-1073). Until then the tab's own
+   * calls run in its worker, so a call it makes on the answer of the one
+   * before, such as a rich-text binding's write after it renewed its
+   * lease, runs in the same core instead of taking the database over
+   * again. Shown meanwhile, the tab keeps it.
+   */
+  const giveUpWhenIdle = () => {
+    const check = () => {
+      if (closed || worker === undefined || yielding || visible()) return;
+      if (serving.size > 0) {
+        void Promise.allSettled([...serving]).then(() => setTimeout(check, 0));
+        return;
+      }
+      giveUp();
+    };
+    setTimeout(check, 0);
   };
 
   const held = (lock: unknown): Promise<void> | void => {
