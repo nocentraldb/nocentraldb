@@ -42,12 +42,74 @@ const RETRIES: u32 = 8;
 const FIRST_PAUSE: Duration = Duration::from_millis(10);
 
 /// The store of one database on OPFS, shared by its storage and its
-/// leases.
-#[derive(Clone)]
-pub(crate) struct Opfs(Rc<RefCell<State>>);
+/// leases. Its state holds JavaScript objects, which stay in the worker
+/// that made them: it lives in this thread's registry, and the store holds
+/// only its number, so that the database stays `Send` as on every target.
+pub(crate) struct Opfs(u64);
+
+thread_local! {
+    /// The state of each store of this worker, with how many handles of it
+    /// are alive.
+    static STATES: RefCell<BTreeMap<u64, (Rc<RefCell<State>>, usize)>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
+impl Opfs {
+    fn register(state: State) -> Opfs {
+        STATES.with(|states| {
+            let mut states = states.borrow_mut();
+            let id = states.keys().next_back().map_or(1, |last| last + 1);
+            states.insert(id, (Rc::new(RefCell::new(state)), 1));
+            Opfs(id)
+        })
+    }
+
+    fn state(&self) -> Rc<RefCell<State>> {
+        STATES.with(|states| {
+            Rc::clone(
+                &states
+                    .borrow()
+                    .get(&self.0)
+                    .expect("a store that is alive")
+                    .0,
+            )
+        })
+    }
+}
+
+impl Clone for Opfs {
+    fn clone(&self) -> Opfs {
+        STATES.with(|states| {
+            if let Some((_, count)) = states.borrow_mut().get_mut(&self.0) {
+                *count += 1;
+            }
+        });
+        Opfs(self.0)
+    }
+}
+
+impl Drop for Opfs {
+    /// The last handle of a store forgets its state; its leases are gone
+    /// by then, and each closed its handles.
+    fn drop(&mut self) {
+        STATES.with(|states| {
+            let mut states = states.borrow_mut();
+            if let Some((_, count)) = states.get_mut(&self.0) {
+                *count -= 1;
+                if *count == 0 {
+                    states.remove(&self.0);
+                }
+            }
+        });
+    }
+}
 
 struct State {
-    folder: FileSystemDirectoryHandle,
+    /// The database's name, and its folder once a call found it.
+    name: String,
+    folder: Option<FileSystemDirectoryHandle>,
+    /// Whether this opening's tidying has begun.
+    tidying: bool,
     /// Each prepared name, and the entry it names now.
     names: BTreeMap<String, u64>,
     entries: BTreeMap<u64, Entry>,
@@ -97,7 +159,8 @@ pub(crate) struct Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        let mut state = self.opfs.0.borrow_mut();
+        let shared = self.opfs.state();
+        let mut state = shared.borrow_mut();
         for id in std::mem::take(&mut self.entries) {
             if let Some(entry) = state.entries.get_mut(&id) {
                 entry.leases = entry.leases.saturating_sub(1);
@@ -166,22 +229,71 @@ fn not_prepared(name: &str) -> io::Error {
 }
 
 impl Opfs {
-    /// The store of the database `name`, in `.nocentraldb-files/<name>`,
-    /// creating the folder.
-    pub(crate) async fn open(name: &str) -> io::Result<Opfs> {
-        let mut folder = root().await?;
-        for part in layout::browser_directory(name).split('/') {
-            folder = directory(&folder, part, true).await?.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "no folder for stored files")
-            })?;
-        }
-        Ok(Opfs(Rc::new(RefCell::new(State {
-            folder,
+    /// The store of the database `name`, in `.nocentraldb-files/<name>`;
+    /// nothing on OPFS is touched until the first call.
+    pub(crate) fn new(name: &str) -> Opfs {
+        Opfs::register(State {
+            name: name.to_owned(),
+            folder: None,
+            tidying: false,
             names: BTreeMap::new(),
             entries: BTreeMap::new(),
             next: 0,
             ops: Vec::new(),
-        }))))
+        })
+    }
+
+    /// The store of the database `name`, its folder found or created.
+    #[cfg(test)]
+    pub(crate) async fn open(name: &str) -> io::Result<Opfs> {
+        let opfs = Opfs::new(name);
+        opfs.folder().await?;
+        Ok(opfs)
+    }
+
+    /// The database's folder, created when it is not there yet.
+    async fn folder(&self) -> io::Result<FileSystemDirectoryHandle> {
+        if let Some(folder) = self.state().borrow().folder.clone() {
+            return Ok(folder);
+        }
+        let name = self.state().borrow().name.clone();
+        let mut folder = root().await?;
+        for part in layout::browser_directory(&name).split('/') {
+            folder = directory(&folder, part, true).await?.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "no folder for stored files")
+            })?;
+        }
+        self.state().borrow_mut().folder = Some(folder.clone());
+        Ok(folder)
+    }
+
+    /// Whether this is the first call of the opening, whose tidying is to
+    /// begin after it; true only once.
+    pub(crate) fn begin_tidying(&self) -> bool {
+        !std::mem::replace(&mut self.state().borrow_mut().tidying, true)
+    }
+
+    /// Creates `name` empty on OPFS, where it was prepared as absent, and
+    /// opens it, so that the writes of an add or a download that follow
+    /// go through its handle instead of into memory.
+    pub(crate) async fn create(&self, name: &str) -> io::Result<()> {
+        let absent = {
+            let shared = self.state();
+            let state = shared.borrow();
+            !state.entry(name)?.exists()
+        };
+        if !absent {
+            return Ok(());
+        }
+        let folder = self.folder().await?;
+        let opened = create_file(&folder, name, &[]).await?;
+        let shared = self.state();
+        let mut state = shared.borrow_mut();
+        match state.entry_mut(name) {
+            Ok(entry) if !entry.exists() => entry.file = Some(opened),
+            _ => opened.1.close(),
+        }
+        Ok(())
     }
 
     /// The synchronous storage the core's store works on.
@@ -198,14 +310,15 @@ impl Opfs {
             entries: Vec::new(),
         };
         for name in names {
-            let known = self.0.borrow().names.get(name).copied();
+            let known = self.state().borrow().names.get(name).copied();
             let id = match known {
                 Some(id) => id,
                 None => {
-                    let folder = self.0.borrow().folder.clone();
+                    let folder = self.folder().await?;
                     let file = open_file(&folder, name).await?;
                     // Another call may have prepared it meanwhile.
-                    let mut state = self.0.borrow_mut();
+                    let shared = self.state();
+                    let mut state = shared.borrow_mut();
                     match state.names.get(name).copied() {
                         Some(id) => {
                             if let Some((_, handle)) = file {
@@ -223,7 +336,7 @@ impl Opfs {
                     }
                 }
             };
-            if let Some(entry) = self.0.borrow_mut().entries.get_mut(&id) {
+            if let Some(entry) = self.state().borrow_mut().entries.get_mut(&id) {
                 entry.leases += 1;
             }
             lease.entries.push(id);
@@ -236,8 +349,12 @@ impl Opfs {
     /// it. A file that cannot be written fails it, with `storageFull`'s
     /// kind when the quota is full.
     pub(crate) async fn settle(&self) -> io::Result<()> {
-        let ops = std::mem::take(&mut self.0.borrow_mut().ops);
-        let folder = self.0.borrow().folder.clone();
+        if self.state().borrow().ops.is_empty() && !self.has_created() {
+            self.state().borrow_mut().release();
+            return Ok(());
+        }
+        let folder = self.folder().await?;
+        let ops = std::mem::take(&mut self.state().borrow_mut().ops);
         let mut failed = None;
         for op in ops {
             let done = match op {
@@ -254,7 +371,8 @@ impl Opfs {
         // The files the calls renamed, opened again under their new names
         // for the leases that hold them.
         let moved: Vec<(String, u64, bool)> = {
-            let state = self.0.borrow();
+            let shared = self.state();
+            let state = shared.borrow();
             state
                 .names
                 .iter()
@@ -275,7 +393,8 @@ impl Opfs {
                 },
                 false => None,
             };
-            let mut state = self.0.borrow_mut();
+            let shared = self.state();
+            let mut state = shared.borrow_mut();
             if let Some(entry) = state.entries.get_mut(&id) {
                 entry.moved = None;
                 entry.file = file;
@@ -283,7 +402,8 @@ impl Opfs {
         }
         // The files the calls created, under the names they have now.
         let created: Vec<(String, Vec<u8>)> = {
-            let mut state = self.0.borrow_mut();
+            let shared = self.state();
+            let mut state = shared.borrow_mut();
             let State { names, entries, .. } = &mut *state;
             names
                 .iter()
@@ -296,7 +416,8 @@ impl Opfs {
         for (name, bytes) in created {
             match create_file(&folder, &name, &bytes).await {
                 Ok(opened) => {
-                    let mut state = self.0.borrow_mut();
+                    let shared = self.state();
+                    let mut state = shared.borrow_mut();
                     let id = state.entry_or_new(&name);
                     if let Some(entry) = state.entries.get_mut(&id) {
                         entry.file = Some(opened);
@@ -307,16 +428,24 @@ impl Opfs {
                 }
             }
         }
-        self.0.borrow_mut().release();
+        self.state().borrow_mut().release();
         match failed {
             Some(error) => Err(error),
             None => Ok(()),
         }
     }
 
+    fn has_created(&self) -> bool {
+        self.state()
+            .borrow()
+            .entries
+            .values()
+            .any(|entry| entry.created.is_some())
+    }
+
     /// Every name the folder holds, at the moment each is listed.
     pub(crate) async fn list(&self) -> io::Result<Vec<String>> {
-        let folder = self.0.borrow().folder.clone();
+        let folder = self.folder().await?;
         let mut names = Vec::new();
         for (space, kind) in entries(&folder).await? {
             if kind != "directory" {
@@ -342,7 +471,8 @@ pub(crate) struct OpfsStorage(Opfs);
 
 impl Storage for OpfsStorage {
     fn size(&self, name: &str) -> io::Result<Option<u64>> {
-        let state = self.0.0.borrow();
+        let shared = self.0.state();
+        let state = shared.borrow();
         let entry = state.entry(name)?;
         if let Some(bytes) = &entry.created {
             return Ok(Some(bytes.len() as u64));
@@ -357,7 +487,8 @@ impl Storage for OpfsStorage {
     }
 
     fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        let state = self.0.0.borrow();
+        let shared = self.0.state();
+        let state = shared.borrow();
         let entry = state.entry(name)?;
         if let Some(bytes) = &entry.created {
             let start = (offset as usize).min(bytes.len());
@@ -377,7 +508,8 @@ impl Storage for OpfsStorage {
     }
 
     fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        let mut state = self.0.0.borrow_mut();
+        let shared = self.0.state();
+        let mut state = shared.borrow_mut();
         let entry = state.entry_mut(name)?;
         if let Some((_, handle)) = &entry.file {
             let at = FileSystemReadWriteOptions::new();
@@ -398,7 +530,8 @@ impl Storage for OpfsStorage {
     }
 
     fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
-        let mut state = self.0.0.borrow_mut();
+        let shared = self.0.state();
+        let mut state = shared.borrow_mut();
         let entry = state.entry_mut(name)?;
         if let Some(bytes) = &mut entry.created {
             bytes.truncate(len as usize);
@@ -411,7 +544,8 @@ impl Storage for OpfsStorage {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
-        let mut state = self.0.0.borrow_mut();
+        let shared = self.0.state();
+        let mut state = shared.borrow_mut();
         let id = *state.names.get(from).ok_or_else(|| not_prepared(from))?;
         let entry = state
             .entries
@@ -450,7 +584,8 @@ impl Storage for OpfsStorage {
     }
 
     fn remove(&mut self, name: &str) -> io::Result<()> {
-        let mut state = self.0.0.borrow_mut();
+        let shared = self.0.state();
+        let mut state = shared.borrow_mut();
         let id = state.entry_or_new(name);
         let file = state.entries.get_mut(&id).and_then(|entry| {
             entry.created = None;
