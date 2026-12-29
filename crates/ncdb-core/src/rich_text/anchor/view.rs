@@ -372,7 +372,9 @@ fn attrs<T: ReadTxn>(
                 _ => return None,
             };
             match get("alt") {
-                Some(Any::String(alt)) => out.insert("alt", alt.to_string()),
+                // As Markdown writes it, a line break as a space, so that an
+                // edit around the embed sees it unchanged.
+                Some(Any::String(alt)) => out.insert("alt", alt.replace(['\n', '\r'], " ")),
                 None => out.insert("alt", String::new()),
                 Some(_) => return None,
             };

@@ -112,3 +112,37 @@ fn a_file_node_without_its_names_reads_as_a_tag() {
     let read = markdown(&state);
     assert!(read.starts_with("<ncFile"), "{read}");
 }
+
+#[test]
+fn a_line_break_in_an_alt_text_writes_as_a_space_and_keeps_the_paragraph_whole() {
+    let state = doc::state(vec![p(vec![
+        t("Plan: "),
+        file("line one\n\nline two\r\nend"),
+    ])]);
+    let read = markdown(&state);
+    assert_eq!(
+        read,
+        format!("Plan: ![line one  line two  end](ncdb:{SPACE}/{ID}/original)")
+    );
+    let written = first(&read).unwrap_or_else(|| panic!("refused: {read}"));
+    let state = doc::fold(&[written]);
+    assert_eq!(
+        markdown(&state),
+        read,
+        "the space reads back as the alt text, in one paragraph"
+    );
+}
+
+#[test]
+fn a_title_is_dropped_as_a_link_s_title_is() {
+    let markdown_in = format!("![Plan](ncdb:{SPACE}/{ID}/original \"The plan\")");
+    let written = first(&markdown_in).expect("written as the embed");
+    let state = doc::fold(&[written]);
+    assert_eq!(tree(&state), tree(&doc::state(vec![p(vec![file("Plan")])])));
+    let link = "[Plan](https://example.com \"The plan\")";
+    let written = first(link).expect("a link");
+    assert!(
+        !markdown(&doc::fold(&[written])).contains("The plan"),
+        "a link drops its title too"
+    );
+}

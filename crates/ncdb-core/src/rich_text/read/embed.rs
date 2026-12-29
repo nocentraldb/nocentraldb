@@ -52,10 +52,15 @@ const SPECIAL: &str = "\\[]*_`<>&!~|";
 
 /// `alt` with each character inline Markdown may read as more than text
 /// escaped, so that it reads back as the same text and nothing else, and
-/// stays readable for an agent.
+/// stays readable for an agent. A line break writes as a space: an empty
+/// line would end the paragraph, and one break a table row.
 fn escaped(alt: &str) -> String {
     let mut out = String::with_capacity(alt.len());
     for c in alt.chars() {
+        if matches!(c, '\n' | '\r') {
+            out.push(' ');
+            continue;
+        }
         if SPECIAL.contains(c) {
             out.push('\\');
         }
