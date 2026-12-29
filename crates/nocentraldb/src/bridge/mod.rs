@@ -605,6 +605,15 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
+/// `options` with the recovery words `open` names as `"recover"`, if any:
+/// kept in this file, which the owner reviews (scripts/lib/owner-reserved.mjs).
+fn recovering(options: crate::db::OpenOptions, args: &Value) -> crate::db::OpenOptions {
+    match get(args, "recover") {
+        Some(Value::Text(words)) => options.recover(words),
+        _ => options,
+    }
+}
+
 fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     match value {
         Value::Map(map) => map.get(&Key::Text(key.into())),

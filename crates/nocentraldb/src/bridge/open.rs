@@ -4,7 +4,7 @@
 
 use ncdb_core::cbor::Value;
 
-use super::{Bridge, Failed, asks, files, get, invalid, text};
+use super::{Bridge, Failed, asks, files, get, invalid, recovering, text};
 use crate::db::{Db, OpenOptions};
 
 impl Bridge {
@@ -42,9 +42,7 @@ impl Bridge {
         if let Some(Value::Bool(true)) = get(args, "pairing") {
             options = options.pairing();
         }
-        if let Some(Value::Text(words)) = get(args, "recover") {
-            options = options.recover(words);
-        }
+        options = recovering(options, args);
         if let Some(Value::Bool(true)) = get(args, "admission") {
             options.admission = Some(asks.fetch());
             asks.hold(self.session, asks::ADMISSION);
