@@ -212,3 +212,7 @@ async fn read(response: &Response, size: u64) -> Result<Vec<u8>, Failed> {
     }
     Ok(body)
 }
+
+#[cfg(test)]
+#[path = "http_browser_tests.rs"]
+mod tests;
