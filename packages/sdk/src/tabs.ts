@@ -110,6 +110,9 @@ const CHANGES = new Set([
   "account.pair",
   "account.completePairing",
   "account.removeMember",
+  "account.pairThroughRelay",
+  "account.challengePairing",
+  "account.acceptPairing",
 ]);
 
 type Request = { id: number; call: string; args: Record<string, Cbor> };
@@ -169,6 +172,9 @@ export const tabCore = async (
   let sync: Cbor = null;
   // The account's identity this tab's own open answered (RFC 0015).
   let identity: Cbor = null;
+  // How the database came to that account, as the same answer gave it
+  // (NOC-586).
+  let origin: Cbor = null;
   // The calls this tab's worker is answering, its own and the others'.
   const serving = new Set<Promise<unknown>>();
   // This tab is giving the database up: it takes no new call.
@@ -214,11 +220,12 @@ export const tabCore = async (
     const message = decode(bytes) as {
       event?: string;
       status?: Cbor;
-      ok?: { sync?: Cbor; identity?: Cbor };
+      ok?: { sync?: Cbor; identity?: Cbor; origin?: Cbor };
     };
     if (message.event === "sync") sync = message.status ?? null;
     else if (message.ok?.sync !== undefined) sync = message.ok.sync;
     if (message.ok?.identity !== undefined) identity = message.ok.identity;
+    if (message.ok?.origin !== undefined) origin = message.ok.origin;
   };
 
   const workerEvent = (bytes: Uint8Array) => {
@@ -272,7 +279,7 @@ export const tabCore = async (
         ownOpen?.args.lock === request.args.lock
           ? encode({
               id: request.id,
-              ok: { sync, identity, ...relayOfOwner() },
+              ok: { sync, identity, origin, ...relayOfOwner() },
             })
           : failure(request.id, "modelRefused", texts.ANOTHER_LOCK);
     } else {
@@ -329,7 +336,7 @@ export const tabCore = async (
         if (entry.call === "open") {
           // This tab opened the database itself as it took over.
           const { id: asked } = decode(entry.bytes) as Request;
-          entry.resolve(encode({ id: asked, ok: { sync } }));
+          entry.resolve(encode({ id: asked, ok: { sync, identity, origin } }));
         } else {
           (worker as Core).call(entry.bytes).then(entry.resolve, entry.reject);
         }
@@ -434,8 +441,15 @@ export const tabCore = async (
     opened();
     post({ kind: "owner", tab: me });
     ownerIs(me);
-    // Every tab re-reads what it follows from the new owner.
-    const reopened = encode({ event: "reopened", sync, ...relayOfOwner() });
+    // Every tab re-reads what it follows from the new owner, and learns the
+    // account its core answered (NOC-1070).
+    const reopened = encode({
+      event: "reopened",
+      sync,
+      identity,
+      origin,
+      ...relayOfOwner(),
+    });
     emit(reopened);
     post({ kind: "event", bytes: reopened });
     // Taken over while hidden, for calls to send: give it up again once they are answered.

@@ -319,7 +319,7 @@ export const connect = async (
         );
       }
       spaceList.reopened();
-      accountReopened(account);
+      accountReopened(account, message);
       reports.reopened();
       subscriptions.reopened();
       replayed = outbox.replayAll().catch(() => {});

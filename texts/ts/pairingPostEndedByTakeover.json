@@ -1,0 +1,7 @@
+{
+  "id": "ts.pairingPostEndedByTakeover",
+  "kind": "ts",
+  "code": "unavailable",
+  "text": "the database changed tabs again while this pairing call waited for the relay; call it again once a tab holds the database",
+  "when": "db.account.requestPairing, db.account.waitForPairing and IncomingPairing's decline (request.decline()), asked again after another tab took the database over, when a further takeover ends them again."
+}
