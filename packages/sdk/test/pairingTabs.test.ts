@@ -274,3 +274,30 @@ test("a call that waits for the relay but is not a pairing call does not keep a 
   first.hide();
   await until(() => second.log.includes("open"));
 });
+
+test("a page hidden before its pairing request is answered keeps the database for the calls that follow it", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  const second = await tab();
+  const asked = first.db.account.requestPairing({ identity: IDENTITY });
+  await until(() => first.log.includes("account.requestPairing"));
+  first.hide();
+  await settle();
+  first.worker()?.answer("account.requestPairing", {
+    ok: { request: 1, until: UNTIL },
+  });
+  const request = await asked;
+  request.challenged.catch(() => {});
+  await until(() => first.log.includes("account.pairingCompleted"));
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  expect(second.log).not.toContain("open");
+  first.worker()?.answer("account.pairingCompleted", {
+    ok: { notices: [], identity: IDENTITY, origin: "paired" },
+  });
+  first.worker()?.answer("account.pairingChallenged", {
+    error: { code: "pairingExpired", message: "answered", reason: "answered" },
+  });
+  expect(await request.completed).toEqual({ notices: [] });
+  await until(() => second.log.includes("open"));
+});
