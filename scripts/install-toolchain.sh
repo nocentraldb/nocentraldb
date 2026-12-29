@@ -44,9 +44,14 @@ cd "$(dirname "$0")/.."
 
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"
 export PROTO_CACHE_DURATION="$CACHE_DURATION"
+# proto loads its built-in plugins (node, pnpm, moon, proto, schema) from
+# their GitHub release files, in the versions it pins, instead of from
+# ghcr.io, which refused moonrepo's packages on 2026-12-29 (NOC-1068).
+export PROTO_PLUGINS_USE_URL_DIST=1
 echo "$PROTO_HOME/bin" >>"$GITHUB_PATH"
 echo "$PROTO_HOME/shims" >>"$GITHUB_PATH"
 echo "PROTO_CACHE_DURATION=$CACHE_DURATION" >>"$GITHUB_ENV"
+echo "PROTO_PLUGINS_USE_URL_DIST=1" >>"$GITHUB_ENV"
 
 # retry WHAT COMMAND...: runs COMMAND up to ATTEMPTS times, waiting longer
 # after each failure. Its output is shown and kept in $LOG.
