@@ -20,6 +20,9 @@ pub(super) struct RunningSet {
     pub(super) next: u64,
     pub(super) files: BTreeMap<(SpaceId, FileId), u64>,
     pub(super) adding: BTreeSet<String>,
+    /// Each file a caller holds between its row and its name, with how
+    /// many hold it.
+    pub(super) held: BTreeMap<(SpaceId, FileId), usize>,
 }
 
 /// Takes a download's file out of the running set when the download ends,
@@ -77,6 +80,39 @@ impl Drop for AddGuard {
     fn drop(&mut self) {
         if let Ok(mut set) = self.running.lock() {
             set.adding.remove(&self.name);
+        }
+    }
+}
+
+/// Keeps a file out of the tidying while it lives: a caller holds it from
+/// the add or download that wrote its row until its rename is done, which
+/// in a browser is when the call settles ([`super::FileStore::hold`]).
+pub struct Hold {
+    running: Running,
+    file: (SpaceId, FileId),
+}
+
+impl Hold {
+    pub(super) fn new(running: &Running, file: (SpaceId, FileId)) -> Hold {
+        if let Ok(mut set) = running.lock() {
+            *set.held.entry(file).or_default() += 1;
+        }
+        Hold {
+            running: Arc::clone(running),
+            file,
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Ok(mut set) = self.running.lock()
+            && let Some(count) = set.held.get_mut(&self.file)
+        {
+            *count -= 1;
+            if *count == 0 {
+                set.held.remove(&self.file);
+            }
         }
     }
 }
