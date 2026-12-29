@@ -416,14 +416,36 @@ describe("subscriptions", () => {
     expect(second?.priority).toBe(2);
   });
 
-  test("a takeover calls the listener with a page that has a cursor, which belongs to the new core (NOC-1063)", async () => {
-    const { core, reopen } = fake((r) =>
-      r.call === "find" ? page(1, 7) : undefined,
+  test("a takeover that finds the same page with a new cursor does not call the listener, and its cursor reads on from the new core (NOC-1063)", async () => {
+    let cursor = 7;
+    const { core, requests, reopen } = fake((r) =>
+      r.call === "find" ? page(1, cursor) : undefined,
     );
     const db = await connect(core, { model, lock });
     const pages: Page<unknown>[] = [];
     db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
     await settle();
+    cursor = 9;
+    reopen();
+    await settle();
+    expect(pages.length).toBe(1);
+    const held = pages[0]?.cursor;
+    expect(held).toBeDefined();
+    if (held === undefined) return;
+    await db.find(model.tasks.indexes.byPriority.after(held));
+    expect(finds(requests).at(-1)?.args.query).toMatchObject({ after: 9 });
+  });
+
+  test("a takeover that finds the same items, now with no further page, calls the listener (NOC-1063)", async () => {
+    let cursor: number | null = 7;
+    const { core, reopen } = fake((r) =>
+      r.call === "find" ? page(1, cursor) : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const pages: Page<unknown>[] = [];
+    db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
+    await settle();
+    cursor = null;
     reopen();
     await settle();
     expect(pages.length).toBe(2);
