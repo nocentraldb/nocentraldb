@@ -23,12 +23,13 @@
 
 mod copy;
 pub mod layout;
+mod running;
 mod storage;
+mod tidy;
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
@@ -42,6 +43,7 @@ use crate::sealed_file::{
 };
 use crate::texts;
 use crate::view::{self, View};
+use running::{AddGuard, Running, RunningGuard};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use storage::DirectoryStorage;
@@ -137,18 +139,6 @@ pub struct FileStore<S> {
     running: Running,
 }
 
-/// The files a download is running for, shared with each download so that
-/// it leaves the set when it is dropped.
-type Running = Arc<Mutex<RunningSet>>;
-
-/// Each running download's file, with the token of the download that holds
-/// it, so that a download frees only its own place.
-#[derive(Default)]
-struct RunningSet {
-    next: u64,
-    files: BTreeMap<(SpaceId, FileId), u64>,
-}
-
 /// A download of one stored file into the store, begun or resumed by
 /// [`FileStore::download`].
 pub struct StoreDownload {
@@ -157,38 +147,6 @@ pub struct StoreDownload {
     download: Download,
     over: bool,
     running: RunningGuard,
-}
-
-/// Takes a download's file out of the running set when the download ends,
-/// once, and only while the entry is its own.
-struct RunningGuard {
-    running: Running,
-    file: (SpaceId, FileId),
-    token: u64,
-    released: bool,
-}
-
-impl RunningGuard {
-    /// Takes the file out of the running set: the download is over. A guard
-    /// that released before, or whose entry another download holds now,
-    /// does nothing.
-    fn release(&mut self) {
-        if self.released {
-            return;
-        }
-        self.released = true;
-        if let Ok(mut running) = self.running.lock()
-            && running.files.get(&self.file) == Some(&self.token)
-        {
-            running.files.remove(&self.file);
-        }
-    }
-}
-
-impl Drop for RunningGuard {
-    fn drop(&mut self) {
-        self.release();
-    }
 }
 
 /// The downloads running in the stores of one database, which every
@@ -213,23 +171,15 @@ impl<S: Storage> FileStore<S> {
         Downloads(self.running.clone())
     }
 
-    /// A store over `storage`. It removes every file being added that a
-    /// crash or a killed app left behind: no write can name one.
-    pub fn new(mut storage: S, view: &mut View) -> Result<FileStore<S>, StoreError> {
-        for name in storage.list()? {
-            if layout::is_adding(&name) {
-                storage.remove(&name)?;
-            }
-        }
-        for (space, id, sealed_size) in view.stored_file_records()? {
-            if storage.size(&layout::file(space, id))? != Some(sealed_size) {
-                view.forget_stored_file(space, id)?;
-            }
-        }
-        Ok(FileStore {
-            storage,
-            running: Running::default(),
-        })
+    /// A store over `storage`, tidied as it opens ([`FileStore::tidy`]): it
+    /// removes every file being added that a crash or a killed app left
+    /// behind, since no write can name one, every file under its own name
+    /// without a row, and forgets every row whose file is not there whole.
+    pub fn new(storage: S, view: &mut View) -> Result<FileStore<S>, StoreError> {
+        let mut store = FileStore::untidied(storage);
+        let listed = store.storage.list()?;
+        store.tidy(view, &listed)?;
+        Ok(store)
     }
 
     /// Begins adding a file of `size` bytes to `space`: draws its file key
@@ -243,9 +193,11 @@ impl<S: Storage> FileStore<S> {
     pub fn add(&mut self, space: SpaceId, size: u64) -> Result<StoreAdd, StoreError> {
         let key = FileKey::generate();
         let sealer = Sealer::new(&key, size).map_err(|TooLarge| StoreError::TooLarge)?;
+        let name = layout::adding(space, *keys::random::<16>());
         Ok(StoreAdd {
             space,
-            name: layout::adding(space, *keys::random::<16>()),
+            _guard: AddGuard::new(&self.running, &name),
+            name,
             sealer,
             key,
             sealed_size: Layout::of(size).map_or(0, |layout| layout.sealed_size()),
@@ -453,6 +405,8 @@ impl<S: Storage> FileStore<S> {
 /// (`space.files.add`).
 pub struct StoreAdd {
     space: SpaceId,
+    /// Keeps the tidying from removing the file while the add runs.
+    _guard: AddGuard,
     name: String,
     sealer: Sealer,
     key: FileKey,

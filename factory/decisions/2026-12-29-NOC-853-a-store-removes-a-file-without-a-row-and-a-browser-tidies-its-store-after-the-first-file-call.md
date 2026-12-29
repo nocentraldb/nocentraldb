@@ -1,0 +1,6 @@
+# 2026-12-29 · NOC-853 · A store removes a file without a row, and a browser tidies its store after the first file call, beside running work
+
+- Decided by: pm, 2026-12-29, NOC-853, under RFC 0022
+- Why: a release killed after its row went and before its file did leaves a file under its own name without a row. Nothing is lost by removing it, since a row is written before a file takes its name, so such a file was being let go; the tidying removes it on every target, in the same core call that removes a leftover `.adding` and forgets a row without its file. Natively a store tidies as it opens. In a browser a hidden page may take the database over for a single call, so opening must not list every file: the first file call checks only its own file and row and answers, and the tidying runs after it, in the background, once per opening, and stops when the database is given up. It works from a listing taken at any time and never touches a file the store is adding or downloading, so it can run beside an add or a download.
+- Instead of: tidying as the browser opens, which a note archive of thousands of images would pay at every takeover; keeping a file without a row as local.
+- Topics: rfc-0022, files, browser
