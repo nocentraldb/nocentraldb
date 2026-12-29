@@ -423,3 +423,49 @@ fn unsubscribe_needs_only_the_space_and_the_id() {
         Value::Null
     );
 }
+
+/// Two cores of one database, as before and after another tab takes it
+/// over: each numbers its readers, additions and later calls from a
+/// random start below 2^48, so a handle of one core is unknown to the other
+/// and never names a file there.
+#[test]
+fn handles_of_one_core_are_unknown_to_another() {
+    let mut old = opened_with(&lock());
+    let mut new = opened_with(&lock());
+    let space = ok(&mut old, "spaces.create", map(&[]));
+    let file = add(&mut old, &space, 10);
+    let reader = ok(&mut old, "files.readerOpen", on(&space, &file));
+    let space_new = ok(&mut new, "spaces.create", map(&[]));
+    let file_new = add(&mut new, &space_new, 10);
+    ok(&mut new, "files.readerOpen", on(&space_new, &file_new));
+    assert_eq!(
+        code(&mut new, "files.readerNext", map(&[("reader", reader)])),
+        "invalidValue"
+    );
+
+    let begin = |space: &Value| map(&[("space", space.clone()), ("size", Value::Unsigned(4))]);
+    let adding = ok(&mut old, "files.addBegin", begin(&space));
+    ok(&mut new, "files.addBegin", begin(&space_new));
+    assert_eq!(
+        code(
+            &mut new,
+            "files.addPart",
+            map(&[("adding", adding), ("bytes", Value::Bytes(vec![1]))]),
+        ),
+        "invalidValue"
+    );
+
+    let later = |bridge: &mut Bridge, space: &Value, file: &Value| {
+        let kept = ok(bridge, "files.keep", on(space, file));
+        match field(&kept, "later") {
+            Some(Value::Unsigned(n)) => *n,
+            other => panic!("a later number: {other:?}"),
+        }
+    };
+    let (a, b) = (
+        later(&mut old, &space, &file),
+        later(&mut new, &space_new, &file_new),
+    );
+    assert_ne!(a, b, "two cores never count their later calls alike");
+    assert!(a < 1 << 48 && b < 1 << 48, "JavaScript holds them exactly");
+}
