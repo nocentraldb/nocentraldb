@@ -436,19 +436,19 @@ export const tabCore = async (
    * meanwhile, the tab keeps it.
    */
   const giveUpWhenIdle = () => {
-    const until = Date.now() + HIDDEN_CONNECT_AFTER;
-    const check = () => {
+    // `latest` gives up whatever the clock reads, also when it was set back.
+    const check = (latest = false) => {
       if (closed || worker === undefined || yielding || visible()) {
         idle = undefined;
         return;
       }
-      if (ownCalls > 0 && Date.now() < until) return;
+      if (ownCalls > 0 && !latest) return;
       idle = undefined;
-      clearTimeout(latest);
+      clearTimeout(timer);
       giveUp();
     };
     idle = () => setTimeout(check, 0);
-    const latest = setTimeout(check, HIDDEN_CONNECT_AFTER);
+    const timer = setTimeout(() => check(true), HIDDEN_CONNECT_AFTER);
     idle();
   };
 
