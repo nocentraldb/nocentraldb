@@ -209,6 +209,7 @@ mod erasures;
 mod events;
 mod failed;
 mod file_jobs;
+mod file_watches;
 mod files;
 mod find;
 mod fingerprint;
@@ -274,14 +275,6 @@ pub struct Bridge {
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
 }
-
-// A native host shares its sessions between threads: the Tauri plugin
-// holds a session behind a lock that requires both.
-#[cfg(not(target_arch = "wasm32"))]
-const _: fn() = || {
-    fn shared<T: Send + Sync>() {}
-    shared::<Bridge>();
-};
 
 impl Default for Bridge {
     fn default() -> Bridge {
@@ -579,7 +572,7 @@ impl Bridge {
             asks,
             session: self.session,
             pairing: pairing::Pairing::default(),
-            files: files::Watches::new(self.files.clone()),
+            files: file_watches::Watches::new(self.files.clone()),
             file_jobs: file_jobs::Jobs::default(),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));

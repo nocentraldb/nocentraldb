@@ -59,9 +59,6 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Waker};
-
-use futures_core::Stream;
 
 use ncdb_core::cbor::{Key, Value};
 
@@ -219,6 +216,18 @@ fn drained(got: &Mutex<std::collections::VecDeque<u8>>, max: usize) -> Vec<u8> {
 }
 
 impl Saving {
+    // In a browser the save is not `Send`, and needs not be: the worker
+    // runs every job on its one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    fn new(got: Arc<Mutex<std::collections::VecDeque<u8>>>, run: Run) -> Saving {
+        Saving {
+            got,
+            run: Arc::new(Mutex::new(Some(run))),
+            result: Arc::new(Mutex::new(None)),
+            cancel: Default::default(),
+        }
+    }
+
     /// The next chunk at once when one waits, the end or the failure when
     /// the save is over, or else a job that runs the save until a chunk or
     /// the end comes.
@@ -364,7 +373,7 @@ pub(super) async fn call(
     db: &Db,
     issued: &Issued,
     readers: &mut Readers,
-    watches: Option<&Watches>,
+    watches: Option<&super::file_watches::Watches>,
     jobs: Option<&super::file_jobs::Jobs>,
     name: &str,
     args: &Value,
@@ -494,12 +503,7 @@ pub(super) async fn call(
             let sink = Got(got.clone());
             let space = space.clone();
             let run: Run = Box::pin(async move { space.files().save(&file, sink).await });
-            Ok(readers.insert(Reader::Saving(Saving {
-                got,
-                run: Arc::new(Mutex::new(Some(run))),
-                result: Arc::new(Mutex::new(None)),
-                cancel: Default::default(),
-            })))
+            Ok(readers.insert(Reader::Saving(Saving::new(got, run))))
         }
         "files.info" => {
             let info = files.info(&file).await?;
@@ -615,89 +619,5 @@ pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Text(all)) if all == "all" => Ok(Some(FilePolicy::All)),
         Some(_) => Err(invalid(crate::texts::bridge::FILES_IS_ALL)),
-    }
-}
-
-type States = Box<dyn Stream<Item = FileState> + Unpin + Send>;
-type Loads = Box<dyn Stream<Item = crate::FileEvent> + Unpin + Send>;
-
-/// The file events the SDK follows: each subscribed file's state and the
-/// database's loads, with the events taken from them and not yet sent.
-#[derive(Clone)]
-pub(super) struct Watches(Arc<Mutex<Followed>>);
-
-#[derive(Default)]
-pub(super) struct Followed {
-    /// Each subscribed file's states, with its size, by space and file id.
-    files: BTreeMap<(ncdb_core::ids::SpaceId, String), (u64, States)>,
-    /// The database's loads, once `files.follow` asked for them.
-    loads: Option<Loads>,
-    /// The events taken from the streams, not yet sent.
-    ready: Vec<Value>,
-    /// How a loaded file goes to the SDK.
-    issued: Issued,
-}
-
-impl Watches {
-    /// The watches of a database whose files go out through `issued`.
-    pub(super) fn new(issued: Issued) -> Watches {
-        Watches(Arc::new(Mutex::new(Followed {
-            issued,
-            ..Followed::default()
-        })))
-    }
-
-    fn guard(&self) -> std::sync::MutexGuard<'_, Followed> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Whether an event waits; each stream wakes `waker` on its next one.
-    pub(super) fn changed(&self, waker: &Waker) -> bool {
-        let mut followed = self.guard();
-        followed.poll(waker);
-        !followed.ready.is_empty()
-    }
-
-    /// The events since the last take, in order.
-    pub(super) fn take(&self) -> Vec<Value> {
-        let mut followed = self.guard();
-        followed.poll(Waker::noop());
-        std::mem::take(&mut followed.ready)
-    }
-}
-
-impl Followed {
-    /// Moves every event the streams hold into `ready`.
-    fn poll(&mut self, waker: &Waker) {
-        let mut cx = Context::from_waker(waker);
-        let Followed {
-            files,
-            loads,
-            ready,
-            issued,
-        } = self;
-        for ((space, id), (size, states)) in files.iter_mut() {
-            while let std::task::Poll::Ready(Some(now)) = Pin::new(&mut *states).poll_next(&mut cx)
-            {
-                ready.push(entries([
-                    ("event", Value::Text("fileState".into())),
-                    ("space", Value::Text(crate::id::SpaceId(*space).to_string())),
-                    ("file", Value::Text(id.clone())),
-                    ("state", state(&now, *size)),
-                ]));
-            }
-        }
-        if let Some(stream) = loads {
-            while let std::task::Poll::Ready(Some(event)) =
-                Pin::new(&mut *stream).poll_next(&mut cx)
-            {
-                ready.push(entries([
-                    ("event", Value::Text("fileLoaded".into())),
-                    ("space", Value::Text(event.space.to_string())),
-                    ("file", issued.give(&event.file)),
-                    ("state", state(&event.state, event.file.size())),
-                ]));
-            }
-        }
     }
 }

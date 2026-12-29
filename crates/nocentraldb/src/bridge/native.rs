@@ -333,3 +333,10 @@ pub(super) fn leave(bridge: &mut Bridge) {
         registry.remove(&name);
     }
 }
+
+// A native host shares its sessions between threads: the Tauri plugin
+// holds a session behind a lock that requires both.
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<Bridge>();
+};
