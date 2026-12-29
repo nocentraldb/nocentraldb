@@ -475,6 +475,11 @@ impl SpaceFiles<'_> {
     /// without a relay answers `Unavailable` for a file it does not hold.
     pub async fn keep(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let wait = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
@@ -499,6 +504,8 @@ impl SpaceFiles<'_> {
             crate::sync::wake(&inner);
             receiver
         };
+        // The load prepares the file's handles itself.
+        drop(prepared);
         match wait.await {
             Ok(result) => result.map_err(failed),
             Err(_) => Err(closed()),
@@ -512,6 +519,18 @@ impl SpaceFiles<'_> {
     /// hold is no error.
     pub async fn release(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
+        let released = self.release_prepared(space, file);
+        // The file goes from OPFS before the release answers.
+        prepared.settle().await?;
+        released
+    }
+
+    fn release_prepared(&self, space: CoreSpaceId, file: &File) -> Result<(), Error> {
         let mut inner = lock(self.space.inner());
         crate::stored_file::held_here_with_store(&mut inner, space, file)?;
         let record = inner
@@ -544,11 +563,17 @@ impl SpaceFiles<'_> {
     /// way `sink` may hold the chunks before.
     pub async fn save(&self, file: &File, mut sink: impl Write) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let local = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             state(&inner, space, file) == FileState::Here
         };
+        drop(prepared);
         if local {
             let mut reader = self.reader(file).await?;
             std::io::copy(&mut reader, &mut sink).map_err(|error| match error.kind() {

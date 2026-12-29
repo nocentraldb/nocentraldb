@@ -10,8 +10,10 @@ use ncdb_core::file_store::layout;
 use ncdb_core::ids::SpaceId;
 use ncdb_core::sealed_file::FileId;
 
+use std::sync::{Arc, Mutex};
+
+use crate::db::Inner;
 use crate::error::Error;
-use crate::handle::Shared;
 
 /// The names of the stored file `id` of `space`: its own, and its
 /// download's.
@@ -27,7 +29,10 @@ pub(crate) struct Prepared {
 
 /// Prepares the store of the database `inner` for a call that touches
 /// `names`.
-pub(crate) async fn prepare(inner: &Shared, names: Vec<String>) -> Result<Prepared, Error> {
+pub(crate) async fn prepare(
+    inner: &Arc<Mutex<Inner>>,
+    names: Vec<String>,
+) -> Result<Prepared, Error> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (inner, names);
@@ -44,7 +49,7 @@ pub(crate) async fn prepare(inner: &Shared, names: Vec<String>) -> Result<Prepar
         };
         let lease = opfs.prepare(&names).await.map_err(io_failed)?;
         if opfs.begin_tidying() {
-            tidy::later(std::sync::Arc::downgrade(inner), opfs.clone());
+            tidy::later(Arc::downgrade(inner), opfs.clone());
         }
         Ok(Prepared {
             held: Some((opfs, lease)),
@@ -99,17 +104,16 @@ fn io_failed(error: std::io::Error) -> Error {
 /// file call (RFC 0022, "When work stops"; pm, 2026-12-29, NOC-853).
 #[cfg(target_arch = "wasm32")]
 mod tidy {
-    use std::sync::Weak;
+    use std::sync::{Mutex, Weak};
 
     use super::super::opfs::Opfs;
     use crate::db::Inner;
-    use crate::handle::Open;
 
     /// Lists the folder, prepares every name the tidying may touch, and
     /// tidies, beside the calls that run meanwhile; it stops when the
     /// database is given up. It also deletes the files no write set, as
     /// a native store does when it opens.
-    pub(super) fn later(db: Weak<Open>, opfs: Opfs) {
+    pub(super) fn later(db: Weak<Mutex<Inner>>, opfs: Opfs) {
         wasm_bindgen_futures::spawn_local(async move {
             let Ok(listed) = opfs.list().await else {
                 return;

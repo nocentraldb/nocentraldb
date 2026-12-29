@@ -134,6 +134,21 @@ impl<T: Transport> Session<'_, T> {
     /// Takes the download of `file` of `space` over, asks for its URL and
     /// starts it beside the session.
     async fn load(&mut self, space: SpaceId, file: File) -> Result<(), End> {
+        // In a browser the download's files are opened first; one that
+        // cannot be opened now waits.
+        let prepared = match self.db.upgrade() {
+            Some(db) => {
+                crate::stored_file::prepare(
+                    &db,
+                    crate::stored_file::names_of(space, file.file_id()),
+                )
+                .await
+            }
+            None => return Err(End::Dropped),
+        };
+        let Ok(prepared) = prepared else {
+            return with(self.db, |inner| inner.loads.later(space, &file, true));
+        };
         let (download, lock) = match with(self.db, |inner| begin(inner, space, &file))? {
             Begun::Download(download, lock) => (download, lock),
             Begun::Here => {
@@ -175,7 +190,14 @@ impl<T: Transport> Session<'_, T> {
         // The download's place among those running goes with it, however
         // it ends, even if it never starts.
         let running = Running(self.db.clone(), key);
-        spawn(download_file(running, file, url, size, *download, lock));
+        // Its `.part` is made now, so that the chunks go through its handle.
+        let part = ncdb_core::file_store::layout::part(space, file.file_id());
+        if prepared.create(&part).await.is_err() {
+            return with(self.db, |inner| inner.loads.later(space, &file, true));
+        }
+        spawn(download_file(
+            running, file, url, size, *download, lock, prepared,
+        ));
         Ok(())
     }
 }
@@ -276,6 +298,7 @@ async fn download_file(
     size: u64,
     mut download: StoreDownload,
     lock: Option<crate::stored_file::PartLock>,
+    prepared: crate::stored_file::Prepared,
 ) {
     let db = running.0.clone();
     let key = running.1;
@@ -350,6 +373,11 @@ async fn download_file(
                 let _ = with(&db, |inner| inner.loads.later(space, &file, true));
                 return;
             }
+        };
+        // The `.part` takes the file's name before the load is reported.
+        let ended = match (ended, prepared.settle().await) {
+            (Ok(()), Err(_)) => Err(StoreError::NotLocal),
+            (ended, _) => ended,
         };
         let ended = match (ended, lock) {
             (Ok(()), Some(lock)) => lock.remove().map_err(StoreError::Io),
