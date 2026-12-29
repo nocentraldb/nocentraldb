@@ -390,6 +390,7 @@ interface OpenOptions {
     persistentStorage?: "on-open" | "on-request";
     ifStorageLost?: "refuse" | "open-empty";
     pairing?: "request";
+    files?: "all";
     recover?: string;
     admission?: (identity: string) => Promise<string>;
     core?: NativeCore;

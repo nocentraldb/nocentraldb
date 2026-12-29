@@ -173,6 +173,7 @@ export const connect = async (
         : { name: options.name ?? "default" }),
       relay: typeof options.relay === "function" ? true : options.relay,
       pairing: options.pairing === "request" ? true : undefined,
+      files: options.files === "all" ? "all" : undefined,
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });
