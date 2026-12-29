@@ -141,3 +141,35 @@ fn a_file_no_field_refers_to_any_longer_is_refused_but_where_it_was_added() {
         "the session that added it"
     );
 }
+
+#[test]
+fn a_file_this_session_cleared_or_replaced_writes_back_as_an_undo() {
+    let dir = Dir::new("files-undo");
+    let databases = Databases::with_key_files(&dir.0);
+    let mut first = session(&databases);
+    let space = ok(&mut first, "spaces.create", map(&[]));
+    let file = add(&mut first, &space, 3);
+    let task = set(&mut first, &space, None, &file);
+    // Another page writes it, so it was not added in this session.
+    let mut second = session(&databases);
+    let other = add(&mut second, &space, 4);
+    let read = super::fields::fields(&mut second, &space, "tasks", &task);
+    let original = field(&read, "original").unwrap().clone();
+
+    // Cleared, then written back.
+    set(&mut second, &space, Some(&task), &Value::Null);
+    set(&mut second, &space, Some(&task), &original);
+    // Replaced, then written back.
+    set(&mut second, &space, Some(&task), &other);
+    set(&mut second, &space, Some(&task), &original);
+    let read = super::fields::fields(&mut second, &space, "tasks", &task);
+    assert_eq!(field(&read, "original"), Some(&original));
+
+    // A page that did not write the change still has to read it again.
+    set(&mut first, &space, Some(&task), &Value::Null);
+    let mut third = session(&databases);
+    assert_eq!(
+        code(&mut third, "files.open", on(&space, &original)),
+        "invalidValue"
+    );
+}

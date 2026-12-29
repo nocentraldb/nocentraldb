@@ -11,7 +11,8 @@
 //! A page after a reload, or another tab's page that took the database
 //! over, names a file as the page that read it did. The files `add`
 //! returned are kept in the session too, since no field may refer to them
-//! yet ([`Issued`]). A file no field refers to any longer, such as a value
+//! yet, and so are those a write of this session replaces or clears, so an
+//! undo can write them back ([`Issued`]). A file no field refers to any longer, such as a value
 //! a later write replaced or an object that moved to another space, is
 //! `invalidValue`: the app reads it again.
 //!
@@ -73,8 +74,10 @@ use crate::stored_file::{File, FileMeta, FileState};
 pub(super) struct Issued(Arc<Mutex<BTreeMap<(ncdb_core::ids::SpaceId, String), File>>>);
 
 impl Issued {
-    /// `file`, which `add` returned, kept to be named again.
-    fn added(&self, file: &File) {
+    /// `file`, which `add` returned or a write of this session replaces or
+    /// clears, kept to be named again: an app that lets the user take back
+    /// a removed image writes the old file again.
+    pub(super) fn added(&self, file: &File) {
         self.0
             .lock()
             .unwrap_or_else(|p| p.into_inner())
