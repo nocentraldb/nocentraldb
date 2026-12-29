@@ -392,3 +392,49 @@ test("a save whose owner closes after its first chunk ends with unavailable, and
   assert.deepEqual(again, await digestOf(bytesOf(size)));
   await context.close();
 });
+
+test("a tab that added a file, was hidden and lost the database to another tab writes the file afterwards", async () => {
+  const context = await browser.newContext();
+  const first = await tab(context);
+  const second = await tab(context);
+  const space = await newSpace(first.page);
+  const size = 150_000;
+  // The first tab owns the database and adds a file, as a phone's file
+  // picker returns one, but writes it only later.
+  await first.page.evaluate(
+    async ({ space, size, BYTES_OF }) => {
+      const bytesOf = new Function(`return ${BYTES_OF}`)();
+      const project = await window.db.spaces.get(space);
+      window.picked = await project.files.add(new Blob([bytesOf(size)]));
+    },
+    { space, size, BYTES_OF },
+  );
+  // It is hidden, so it gives the database up, and the second tab takes
+  // it over with a call of its own.
+  await hide(first.page);
+  await newSpace(second.page);
+  await show(first.page);
+  const written = await first.page.evaluate(async (space) => {
+    const project = await window.db.spaces.get(space);
+    try {
+      const { ids } = await project.create(window.model.tasks, {
+        title: "picked",
+        status: "open",
+        priority: 1,
+        original: window.picked,
+      });
+      return { task: ids[0] };
+    } catch (error) {
+      return { error: error.code ?? String(error) };
+    }
+  }, space);
+  assert.equal(
+    written.error,
+    undefined,
+    `the write went through: ${written.error}`,
+  );
+  const got = await opened(second.page, space, written.task);
+  assert.equal(got.state, "here");
+  assert.deepEqual(got.digest, await digestOf(bytesOf(size)));
+  await context.close();
+});
