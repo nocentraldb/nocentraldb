@@ -448,3 +448,47 @@ describe("a Blob added in parts", () => {
     await db.close();
   });
 });
+
+describe("another tab takes the database over", () => {
+  test("a keep that waits is asked again of the new core, and no old result settles a new call", async () => {
+    const { db, space, calls, send } = await opened({
+      // Each core counts its later calls from 1.
+      "files.keep": () => ({ later: 1 }),
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    let settled = false;
+    const kept = space.files.keep(file).then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    send({ event: "reopened", sync: {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.call === "files.keep")).toHaveLength(2);
+    expect(settled).toBe(false);
+    send({ event: "fileLater", later: 1, ok: null });
+    await kept;
+    expect(settled).toBe(true);
+    await db.close();
+  });
+
+  test("a save whose chunk waits fails with unavailable and aborts its sink", async () => {
+    const { db, space, send } = await opened({
+      "files.readerNext": () => ({ later: 1 }),
+    });
+    const file = await space.files.add(new Uint8Array(5));
+    let aborted = false;
+    const sink = new WritableStream<Uint8Array>({
+      abort: () => {
+        aborted = true;
+      },
+    });
+    const saved = space.files.save(file, sink);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    send({ event: "reopened", sync: {} });
+    await expect(saved).rejects.toMatchObject({ code: "unavailable" });
+    expect(aborted).toBe(true);
+    // A late result of the old core settles nothing.
+    send({ event: "fileLater", later: 1, ok: new Uint8Array([1]) });
+    await db.close();
+  });
+});
