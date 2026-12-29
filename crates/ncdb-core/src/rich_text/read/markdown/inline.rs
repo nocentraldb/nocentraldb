@@ -278,6 +278,10 @@ fn node_inline(out: &mut String, node: &Node, context: Context) {
         out.push_str(&mention.markdown());
         return;
     }
+    if let Some(embed) = super::super::embed::markdown(node) {
+        out.push_str(&embed);
+        return;
+    }
     match name.as_str() {
         "hardBreak" => hard_break(out, context),
         _ => {

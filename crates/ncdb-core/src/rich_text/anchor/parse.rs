@@ -60,6 +60,7 @@ pub(super) fn read(markdown: &str, units: &[Unit], nodes: &BTreeSet<String>) -> 
         links: Vec::new(),
         header: false,
         ncdb: Vec::new(),
+        image: None,
         units: units.to_vec(),
         next: 0,
         offsets: Vec::new(),
@@ -149,6 +150,9 @@ struct Reader<'a> {
     header: bool,
     /// The destinations of the `ncdb:` links that read as no mention.
     ncdb: Vec<String>,
+    /// The embed being read, its object, field and alt text so far: an
+    /// image of an object's file field (RFC 0022, "Images in rich text").
+    image: Option<([String; 3], String)>,
     /// The kept tags, and how many of them the sentinels read so far.
     units: Vec<Unit>,
     next: usize,
@@ -172,6 +176,27 @@ impl Reader<'_> {
         // An empty block tag holds nothing between its two tags.
         if self.tag.is_some() && !matches!(event, Event::InlineHtml(_)) {
             return None;
+        }
+        // An embed's alt text is plain text: escaped punctuation reads as
+        // text, and anything else in it, such as emphasis, is refused.
+        if let Some((names, alt)) = &mut self.image {
+            match event {
+                Event::Text(text) if !text.contains(SENTINEL) => alt.push_str(&text),
+                Event::End(TagEnd::Image) => {
+                    let [space, id, field] = names.clone();
+                    let alt = std::mem::take(alt);
+                    self.image = None;
+                    let attrs = BTreeMap::from([
+                        ("space", space),
+                        ("id", id),
+                        ("field", field),
+                        ("alt", alt),
+                    ]);
+                    self.push_atom(Atom::Node(leaf("ncFile", attrs)));
+                }
+                _ => return None,
+            }
+            return Some(());
         }
         match event {
             Event::InlineHtml(html) => self.inline_html(&html)?,
@@ -266,6 +291,7 @@ impl Reader<'_> {
             Tag::Emphasis => self.marks.push(Mark::Italic),
             Tag::Strong => self.marks.push(Mark::Bold),
             Tag::Strikethrough => self.marks.push(Mark::Strike),
+            Tag::Image { dest_url, .. } => self.image = Some((embed(&dest_url)?, String::new())),
             Tag::Link { dest_url, .. } => {
                 let at = match &self.top().kind {
                     Kind::Inline { atoms, .. } => atoms.len(),
@@ -528,7 +554,22 @@ pub(super) fn is_name(name: &str) -> bool {
 
 /// Whether a node of `name` is one the Markdown writes inline.
 fn is_inline_node(name: &str) -> bool {
-    matches!(name, "hardBreak" | "mention")
+    matches!(name, "hardBreak" | "mention" | "ncFile")
+}
+
+/// The space id, object id and field an image's destination names, when it
+/// is `ncdb:<space id>/<object id>/<field>`, its scheme in any case.
+fn embed(href: &str) -> Option<[String; 3]> {
+    if !is_ncdb(href) {
+        return None;
+    }
+    let mut names = href[5..].split('/');
+    let (space, id, field) = (names.next()?, names.next()?, names.next()?);
+    if names.next().is_some() || !(is_id(space) && is_id(id)) {
+        return None;
+    }
+    crate::rich_text::read::embed::is_field(field)
+        .then(|| [space.to_owned(), id.to_owned(), field.to_owned()])
 }
 
 fn leaf(name: &str, attrs: BTreeMap<&'static str, String>) -> Block {
