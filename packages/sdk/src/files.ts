@@ -173,7 +173,8 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
     new NcError("unavailable", texts.SAVE_ENDED_BY_TAKEOVER);
   // Keeps that waited when a takeover came while the page was hidden: they
   // are asked again once it is visible, so that a hidden tab never takes
-  // the database over just to ask again (RFC 0009, "Files").
+  // the database over just to ask again: a tab waits for the database only
+  // while it is visible or has calls to send (RFC 0006, "The browser").
   const deferred: Waiter[] = [];
   // Blob additions that a takeover ended while the page was hidden: they
   // begin again once it is visible, for the same reason.
