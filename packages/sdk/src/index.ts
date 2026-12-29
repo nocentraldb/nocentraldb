@@ -27,6 +27,13 @@ export type {
 } from "./editor.ts";
 /** An erasure request, its sign-offs and what `db.erase` did (RFC 0009, "Erasing a person"; NOC-406). */
 export type { Erased, ErasureRequest, SignOffs } from "./erase.ts";
+/** A stored file, its state, what the app's cache needs of it, and a finished load (RFC 0009, "Files"; NOC-853). */
+export type {
+  NcFileEvent,
+  NcFileInfo,
+  NcFileState,
+  NcStoredFile,
+} from "./files.ts";
 /** The names an editor declares beyond a rich-text field's vocabulary, its placeholders (NOC-461). */
 export type { KnownNames } from "./known.ts";
 export type { LaterEdit } from "./later.ts";

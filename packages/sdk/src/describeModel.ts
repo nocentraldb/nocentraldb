@@ -180,7 +180,7 @@ const describeType = (path: string, spec: Spec): Record<string, unknown> => {
         ? { type: spec.type }
         : { type: spec.type, options: spec.options };
     case "storedFile":
-      throw new Error(texts.storedFileNotBuilt(path));
+      return { type: "ncdb/file" };
     case "link":
       return { type: spec.type, targets: spec.targets };
     case "richText":

@@ -54,9 +54,10 @@ fn longest(page: bool) -> Duration {
 }
 
 /// Starts syncing the database `inner` with `relay`; `page` says whether
-/// a page opened it (`OpenOptions::page`). Natively, the app's last
+/// a page opened it (`OpenOptions::page`), and `after` how long the first
+/// attempt waits (`OpenOptions::connect_after`). Natively, the app's last
 /// handle stops the thread and waits for it to end (`crate::handle`).
-pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
+pub(crate) fn start(inner: &Shared, relay: Relay, page: bool, after: Option<Duration>) {
     let (wake, receiver) = watch::channel(());
     let (back, returned) = watch::channel(());
     let (pause, paused) = watch::channel(false);
@@ -93,7 +94,7 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
     #[cfg(not(target_arch = "wasm32"))]
     let id = lock(inner).sync.as_ref().map_or(0, |sync| sync.loop_id);
     #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest));
+    wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest, after));
     #[cfg(not(target_arch = "wasm32"))]
     {
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -109,7 +110,7 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
                     // lets go of it without waiting in between.
                     let why = runtime.block_on(async {
                         tokio::select! {
-                            () = run(db, relay, signals, longest) => "the database is gone",
+                            () = run(db, relay, signals, longest, after) => "the database is gone",
                             _ = stopped => "the database closed",
                         }
                     });
@@ -154,12 +155,32 @@ struct Signals {
     pause: watch::Receiver<bool>,
 }
 
-async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Duration) {
+async fn run(
+    db: Weak<Mutex<Inner>>,
+    relay: Relay,
+    signals: Signals,
+    longest: Duration,
+    after: Option<Duration>,
+) {
     let Signals {
         mut wake,
         mut back,
         mut pause,
     } = signals;
+    if let Some(after) = after {
+        // A tab that took the database over while its page was hidden
+        // gives it up again once its calls are answered, usually long
+        // before this (NOC-1063). The network returning, which the SDK
+        // also reports when the page becomes visible, ends the wait, as a
+        // pause does; the loop then waits for a resume as always.
+        let Some(inner) = db.upgrade() else { return };
+        set(&inner, Connection::Connecting, None);
+        drop(inner);
+        super::trace::of(&db, "connect after");
+        if let Slept::Dropped = sleep(after, &db, &mut wake, &mut back, &mut pause).await {
+            return;
+        }
+    }
     let mut delay = FIRST;
     loop {
         if !resumed(&db, &mut pause).await {

@@ -35,7 +35,6 @@ pub(super) struct Jobs(Arc<Mutex<State>>);
 #[cfg(not(target_arch = "wasm32"))]
 type Job = Box<dyn FnOnce() -> std::pin::Pin<Box<dyn Future<Output = ()>>> + Send>;
 
-#[derive(Default)]
 struct State {
     /// Where the jobs run natively: the session's thread, started with the
     /// first job and ended when the database closes.
@@ -48,6 +47,30 @@ struct State {
     /// Each running job's waker, by its number.
     running: BTreeMap<u64, Waker>,
     closed: bool,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            #[cfg(not(target_arch = "wasm32"))]
+            thread: None,
+            next: random_start(),
+            done: Vec::new(),
+            events: None,
+            running: BTreeMap::new(),
+            closed: false,
+        }
+    }
+}
+
+/// Where a core starts numbering its handles and its later calls: at
+/// random below 2^48, so that a handle or a number of one core, which a
+/// page kept across another tab's takeover, is unknown to the next core and
+/// never names something there, and JavaScript holds each number exactly.
+pub(super) fn random_start() -> u64 {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).expect("the platform's secure random generator failed");
+    u64::from_le_bytes(bytes) % (1 << 48)
 }
 
 /// `Send` natively, where jobs run on the session's thread; anything in a
