@@ -391,7 +391,8 @@ impl Opfs {
     /// and removes in order, then writes each file they created and opens
     /// it. A file that cannot be written fails it, with `storageFull`'s
     /// kind when the quota is full.
-    pub(crate) async fn settle(&self) -> io::Result<()> {
+    pub(crate) async fn settle(&self, lease: &Lease) -> io::Result<()> {
+        let _ = lease;
         if self.state().borrow().ops.is_empty() && !self.has_created() {
             self.state().borrow_mut().release();
             return Ok(());

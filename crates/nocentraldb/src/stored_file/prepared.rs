@@ -68,8 +68,8 @@ impl Prepared {
     /// nothing.
     pub(crate) async fn settle(&self) -> Result<(), Error> {
         #[cfg(target_arch = "wasm32")]
-        if let Some((opfs, _)) = &self.held {
-            opfs.settle().await.map_err(io_failed)?;
+        if let Some((opfs, lease)) = &self.held {
+            opfs.settle(lease).await.map_err(io_failed)?;
         }
         Ok(())
     }
@@ -153,7 +153,7 @@ mod tidy {
             }
             names.sort();
             names.dedup();
-            let Ok(_lease) = opfs.prepare(&names).await else {
+            let Ok(lease) = opfs.prepare(&names).await else {
                 return;
             };
             {
@@ -176,7 +176,7 @@ mod tidy {
             if db.upgrade().is_none() {
                 return;
             }
-            let _ = opfs.settle().await;
+            let _ = opfs.settle(&lease).await;
         });
     }
 }

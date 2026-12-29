@@ -38,6 +38,12 @@ export async function storedWrite(db, name, bytes) {
     handle.flush();
     handle.close();
 }
+export async function storedRemove(db, name) {
+    let dir = await navigator.storage.getDirectory();
+    for (const part of [".nocentraldb-files", db, ...name.split("/").slice(0, -1)])
+        dir = await dir.getDirectoryHandle(part);
+    await dir.removeEntry(name.split("/").pop());
+}
 export async function storedFree(db, name) {
     const file = await fileOf(db, name);
     try {
@@ -53,6 +59,8 @@ extern "C" {
     fn stored_bytes(db: &str, name: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedWrite)]
     fn stored_write(db: &str, name: &str, bytes: &[u8]) -> js_sys::Promise;
+    #[wasm_bindgen(js_name = storedRemove)]
+    fn stored_remove(db: &str, name: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedFree)]
     fn stored_free(db: &str, name: &str) -> js_sys::Promise;
 }
@@ -91,7 +99,7 @@ async fn opfs_a_new_file_is_written_into_the_database_s_hidden_folder_as_its_cal
     storage.append(&name, b"de").unwrap();
     assert_eq!(storage.size(&name).unwrap(), Some(5));
     assert_eq!(on_disk(&db, &name).await, None, "not before it settles");
-    opfs.settle().await.unwrap();
+    opfs.settle(&lease).await.unwrap();
     drop(lease);
     assert_eq!(on_disk(&db, &name).await.as_deref(), Some(&b"abcde"[..]));
     assert!(free(&db, &name).await, "the last lease closed its handle");
@@ -102,7 +110,7 @@ async fn opfs_a_new_file_is_written_into_the_database_s_hidden_folder_as_its_cal
     assert_eq!(storage.read(&name, 1, &mut buf).unwrap(), 4);
     assert_eq!(&buf[..4], b"bcde");
     storage.append(&name, b"f").unwrap();
-    opfs.settle().await.unwrap();
+    opfs.settle(&lease).await.unwrap();
     drop(lease);
     assert_eq!(on_disk(&db, &name).await.as_deref(), Some(&b"abcdef"[..]));
 }
@@ -118,7 +126,7 @@ async fn opfs_a_rename_and_a_remove_happen_as_their_call_settles() {
     let mut storage = opfs.storage();
     storage.append(&part, b"sealed").unwrap();
     storage.append(&other, b"x").unwrap();
-    opfs.settle().await.unwrap();
+    opfs.settle(&lease).await.unwrap();
     drop(lease);
 
     let lease = opfs.prepare(&names).await.unwrap();
@@ -128,7 +136,7 @@ async fn opfs_a_rename_and_a_remove_happen_as_their_call_settles() {
     assert_eq!(storage.size(&part).unwrap(), None);
     assert_eq!(storage.size(&file).unwrap(), Some(6));
     assert_eq!(storage.size(&other).unwrap(), None);
-    opfs.settle().await.unwrap();
+    opfs.settle(&lease).await.unwrap();
     // A lease that holds the renamed file reads it under its new name.
     let mut buf = [0; 6];
     assert_eq!(storage.read(&file, 0, &mut buf).unwrap(), 6);
@@ -141,13 +149,53 @@ async fn opfs_a_rename_and_a_remove_happen_as_their_call_settles() {
 
 #[test]
 #[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_two_calls_that_settle_at_once_each_learn_the_outcome_of_their_own_renames() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (a_from, a_to) = (named("a.adding"), named("a"));
+    let (b_from, b_to) = (named("b.adding"), named("b"));
+    let mut storage = opfs.storage();
+    let made = opfs
+        .prepare(&[a_from.clone(), b_from.clone()])
+        .await
+        .unwrap();
+    storage.append(&a_from, b"a").unwrap();
+    storage.append(&b_from, b"b").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // Two adds whose calls run side by side, as `spawn_local` runs them.
+    let a = opfs.prepare(&[a_from.clone(), a_to.clone()]).await.unwrap();
+    let b = opfs.prepare(&[b_from.clone(), b_to.clone()]).await.unwrap();
+    storage.rename(&a_from, &a_to).unwrap();
+    storage.rename(&b_from, &b_to).unwrap();
+    // A's file goes from OPFS behind the store's back, so its move fails.
+    JsFuture::from(stored_remove(&db, &a_from)).await.unwrap();
+    let (settled_b, settled_a) = tokio::join!(opfs.settle(&b), opfs.settle(&a));
+    assert!(
+        settled_b.is_ok(),
+        "B's own move went through: {settled_b:?}"
+    );
+    assert!(settled_a.is_err(), "A learns that its move failed");
+    let mut buf = [0; 1];
+    assert_eq!(
+        storage.read(&b_to, 0, &mut buf).unwrap(),
+        1,
+        "B reads its file"
+    );
+    drop((a, b));
+    assert_eq!(on_disk(&db, &b_to).await.as_deref(), Some(&b"b"[..]));
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
 async fn opfs_two_leases_of_one_name_share_its_handle_and_the_last_closes_it() {
     let db = fresh("files");
     let opfs = Opfs::open(&db).await.unwrap();
     let name = named("h");
     let first = opfs.prepare(std::slice::from_ref(&name)).await.unwrap();
     opfs.storage().append(&name, b"1").unwrap();
-    opfs.settle().await.unwrap();
+    opfs.settle(&first).await.unwrap();
     // A second preparation while the first holds it, as a reader and an
     // info call of the same file do.
     let second = opfs.prepare(std::slice::from_ref(&name)).await.unwrap();
@@ -174,7 +222,7 @@ async fn opfs_a_name_no_call_prepared_is_an_error_and_the_folder_lists_its_files
     for name in &names {
         opfs.storage().append(name, b"z").unwrap();
     }
-    opfs.settle().await.unwrap();
+    opfs.settle(&lease).await.unwrap();
     drop(lease);
     let mut expected = names.to_vec();
     expected.sort();
