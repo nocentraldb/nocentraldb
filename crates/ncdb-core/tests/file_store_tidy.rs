@@ -160,19 +160,20 @@ fn tidying_from_an_older_listing_keeps_what_was_written_since() {
 }
 
 /// A storage whose renames wait until the test applies them, as a
-/// browser's do until its call settles.
+/// browser's do until its call settles: meanwhile the file is under
+/// neither name.
 #[derive(Default)]
 struct Deferred {
     inner: MemoryStorage,
-    renames: Vec<(String, String)>,
+    renames: Vec<(String, Vec<u8>)>,
     /// How many removes succeed before every later one fails.
     removes_left: Option<usize>,
 }
 
 impl Deferred {
     fn apply(&mut self) {
-        for (from, to) in std::mem::take(&mut self.renames) {
-            self.inner.rename(&from, &to).unwrap();
+        for (to, bytes) in std::mem::take(&mut self.renames) {
+            self.inner.append(&to, &bytes).unwrap();
         }
     }
 }
@@ -191,7 +192,13 @@ impl Storage for Deferred {
         self.inner.truncate(name, len)
     }
     fn rename(&mut self, from: &str, to: &str) -> std::io::Result<()> {
-        self.renames.push((from.to_owned(), to.to_owned()));
+        let bytes = self
+            .inner
+            .get(from)
+            .cloned()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        self.inner.remove(from)?;
+        self.renames.push((to.to_owned(), bytes));
         Ok(())
     }
     fn remove(&mut self, name: &str) -> std::io::Result<()> {

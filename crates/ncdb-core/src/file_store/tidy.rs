@@ -26,11 +26,18 @@ impl<S: Storage> FileStore<S> {
         }
     }
 
+    /// Holds the file `id` of `space` out of the tidying until the hold is
+    /// dropped: from the add or download that wrote its row until its
+    /// rename is done.
+    pub fn hold(&self, space: SpaceId, id: FileId) -> super::running::Hold {
+        super::running::Hold::new(&self.running, (space, id))
+    }
+
     /// Tidies the store from `listed`, the names its storage held at some
     /// time before: removes each file being added and each file under its
     /// own name without a row, and forgets each row whose file is not
     /// there whole now. It never touches a file this store or one that
-    /// shares its downloads is adding or downloading, and a name written
+    /// shares its downloads is adding, downloading or holds, and a name written
     /// since the listing is not in it, so it can run beside running work.
     /// A name it cannot remove, such as one a reader holds in a browser,
     /// stays for the next tidying.
@@ -38,7 +45,12 @@ impl<S: Storage> FileStore<S> {
         let (adding, downloading) = match self.running.lock() {
             Ok(running) => (
                 running.adding.clone(),
-                running.files.keys().copied().collect::<BTreeSet<_>>(),
+                running
+                    .files
+                    .keys()
+                    .chain(running.held.keys())
+                    .copied()
+                    .collect::<BTreeSet<_>>(),
             ),
             // A store that cannot tell what is in work touches nothing.
             Err(_) => return Ok(()),
