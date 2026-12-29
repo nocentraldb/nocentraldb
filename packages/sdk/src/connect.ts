@@ -31,9 +31,10 @@ import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
-import { notify, syncStatusOf } from "./reports.ts";
+import { syncStatusOf } from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
+import { listenersOf } from "./same.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { spaceStatuses } from "./spaceStatuses.ts";
 import { recordOps } from "./spaceTx.ts";
@@ -218,7 +219,7 @@ export const connect = async (
   });
   let replayed = outbox.replayAll().catch(() => {});
   const stopWatch = outbox.watch();
-  const syncListeners = new Set<(status: SyncStatus) => void>();
+  const syncListeners = listenersOf<SyncStatus>();
   const spaceList = spaceListOf<SpaceEntry>(ask);
   // Who waits for the next sync status: `db.sync.confirmed`.
   const syncWaiters = new Set<{
@@ -236,7 +237,7 @@ export const connect = async (
   const synced = (raw: unknown) => {
     rawSync = raw;
     sync = syncStatusOf(raw, relay);
-    notify(syncListeners, sync);
+    syncListeners.deliver(sync);
     for (const waiter of [...syncWaiters]) {
       syncWaiters.delete(waiter);
       waiter.resolve();
@@ -262,7 +263,7 @@ export const connect = async (
     (url) => {
       relay = url;
       sync = syncStatusOf(rawSync, relay);
-      notify(syncListeners, sync);
+      syncListeners.deliver(sync);
     },
   );
   // The identity of this database, which its cursors carry.
@@ -313,7 +314,7 @@ export const connect = async (
       synced((message as { sync?: unknown }).sync);
       for (const id of statuses.ids()) {
         ask("space.status", { space: id }).then(
-          (raw) => statuses.changed(id, raw),
+          (raw) => statuses.changed(id, raw, true),
           () => {},
         );
       }
@@ -574,7 +575,7 @@ export const connect = async (
       current: () => sync,
       subscribe: (listener) => {
         syncListeners.add(listener);
-        listener(sync);
+        syncListeners.deliverTo(listener, sync);
         return () => {
           syncListeners.delete(listener);
         };
