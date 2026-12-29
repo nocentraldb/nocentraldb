@@ -260,7 +260,7 @@ const writeOn06 = async (contexts, urls, errors, onMain = false) => {
     // task is readable and its changes confirmed (RFC 0010, "Which spaces a
     // new device joins"). Closed in that window, the phone keeps those
     // records unconfirmed beside its offline write. 0.6.0-beta.4 does too,
-    // more rarely: about one run in 17 here, never alone in CI before.
+    // more rarely.
     assert.ok(
       [1, 2].includes(pending.unconfirmed),
       `the offline write, and the account records if the close came first: ${pending.unconfirmed}`,
