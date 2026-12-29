@@ -12,6 +12,9 @@ mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "stored_file/unset_reference_tests.rs"]
+mod unset_reference_tests;
 
 pub use reader::FileReader;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -409,7 +412,7 @@ impl SpaceFiles<'_> {
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
-        Ok(File::from_reference(
+        let file = File::from_reference(
             FileReference {
                 id,
                 key,
@@ -418,7 +421,19 @@ impl SpaceFiles<'_> {
                 name: meta.name,
             },
             Holder::of(&inner, space),
-        ))
+        );
+        // Until a write sets the file, its row keeps its reference, so that
+        // another session of the database finds it (NOC-1075).
+        inner
+            .view
+            .note_stored_file_reference(
+                space,
+                id,
+                &file.reference().encode(),
+                crate::clock::now_millis(),
+            )
+            .map_err(crate::error::storage)?;
+        Ok(file)
     }
 
     /// The file's state on this member, at once and without the network.
