@@ -132,3 +132,208 @@ test("a file place answers nothing for is not embedded, and a paste without file
   expect(JSON.stringify(editor.getJSON())).not.toContain("ncFile");
   expect(paste(editor, [])).toBeFalsy();
 });
+
+/** A `place` whose answers the test gives, in any order. */
+const deferredPlace = () => {
+  const asked: { file: File; answer: (target?: NcFileTarget) => void }[] = [];
+  const place = (file: File) =>
+    new Promise<NcFileTarget | undefined>((answer) => {
+      asked.push({ file, answer });
+    });
+  return { asked, place };
+};
+
+/** A paste with `files` and the clipboard's `html`. */
+const pasteWith = (editor: Editor, files: File[], html: string) =>
+  editor.view.someProp("handlePaste", (handle) =>
+    handle(
+      editor.view,
+      {
+        clipboardData: {
+          files,
+          getData: (type: string) => (type === "text/html" ? html : ""),
+          types: html === "" ? ["Files"] : ["text/html", "Files"],
+        },
+        preventDefault: () => {},
+      } as unknown as ClipboardEvent,
+      Slice.empty,
+    ),
+  );
+
+/** A drop of `files` at document position `pos`, `moved` when it moves content of this editor. */
+const drop = (editor: Editor, files: File[], pos: number, moved = false) => {
+  editor.view.posAtCoords = () => ({ pos, inside: -1 });
+  return editor.view.someProp("handleDrop", (handle) =>
+    handle(
+      editor.view,
+      {
+        dataTransfer: { files, getData: () => "", types: ["Files"] },
+        clientX: 0,
+        clientY: 0,
+        preventDefault: () => {},
+      } as unknown as DragEvent,
+      Slice.empty,
+      moved,
+    ),
+  );
+};
+
+const photo = (name = "photo.jpg") =>
+  new File([new Uint8Array(3)], name, { type: "image/jpeg" });
+const target = (id: string): NcFileTarget => ({ ...TARGET, id });
+const ID_B = "00000000000000000000000000000002";
+const paragraphs = (editor: Editor) => editor.getJSON().content ?? [];
+
+test("the embed goes where the file was pasted, though the person typed on before place answered", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  editor.commands.insertContent("Before after");
+  editor.commands.setTextSelection(8); // after "Before "
+  pasteWith(editor, [photo()], "");
+  editor.commands.insertContent("typed ");
+  asked[0]?.answer(TARGET);
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    { type: "text", text: "Before " },
+    embed("photo.jpg"),
+    { type: "text", text: "typed after" },
+  ]);
+  // The cursor stays after what the person typed.
+  expect(editor.state.selection.from).toBe(8 + 1 + "typed ".length);
+});
+
+test("text the person selected after the paste is not replaced by the embed", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  editor.commands.insertContent("Keep this text");
+  editor.commands.setTextSelection(1);
+  pasteWith(editor, [photo()], "");
+  editor.commands.setTextSelection({ from: 6, to: 10 }); // "this"
+  asked[0]?.answer(TARGET);
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    embed("photo.jpg"),
+    { type: "text", text: "Keep this text" },
+  ]);
+});
+
+test("text selected at the paste is replaced, as a paste replaces it", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  editor.commands.insertContent("Keep this text");
+  editor.commands.setTextSelection({ from: 6, to: 10 }); // "this"
+  pasteWith(editor, [photo()], "");
+  asked[0]?.answer(TARGET);
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    { type: "text", text: "Keep " },
+    embed("photo.jpg"),
+    { type: "text", text: " text" },
+  ]);
+});
+
+test("several files keep their order, whichever place answers first", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  editor.commands.insertContent("ab");
+  editor.commands.setTextSelection(2);
+  pasteWith(
+    editor,
+    [photo("one.jpg"), photo("two.jpg"), photo("three.jpg")],
+    "",
+  );
+  asked[2]?.answer(target(ID_B));
+  await tick();
+  asked[0]?.answer(TARGET);
+  await tick();
+  asked[1]?.answer(undefined);
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    { type: "text", text: "a" },
+    embed("one.jpg"),
+    { type: "ncFile", attrs: { ...target(ID_B), alt: "three.jpg" } },
+    { type: "text", text: "b" },
+  ]);
+});
+
+test("a paste whose HTML has text is the editor's, though it carries a picture of it", async () => {
+  const placed: File[] = [];
+  const { editor } = editorWith({
+    place: async (file) => {
+      placed.push(file);
+      return TARGET;
+    },
+  });
+  const html = "<table><tr><td>Revenue</td><td>12</td></tr></table>";
+  expect(pasteWith(editor, [photo("image.png")], html)).toBeFalsy();
+  expect(placed).toEqual([]);
+});
+
+test("a paste whose HTML is only an image goes to place", async () => {
+  const placed: File[] = [];
+  const { editor } = editorWith({
+    place: async (file) => {
+      placed.push(file);
+      return TARGET;
+    },
+  });
+  const html = '<meta charset="utf-8"><img src="https://example.com/a.png">';
+  expect(pasteWith(editor, [photo("a.png")], html)).toBe(true);
+  await tick();
+  expect(placed.map((file) => file.name)).toEqual(["a.png"]);
+});
+
+test("a dropped file is embedded where it was dropped", async () => {
+  const { editor } = editorWith({ place: async () => TARGET });
+  editor.commands.insertContent("Drop here");
+  editor.commands.setTextSelection(1);
+  expect(drop(editor, [photo()], 6)).toBe(true); // after "Drop "
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    { type: "text", text: "Drop " },
+    embed("photo.jpg"),
+    { type: "text", text: "here" },
+  ]);
+});
+
+test("a drop outside text is embedded in the nearest text", async () => {
+  const { editor } = editorWith({ place: async () => TARGET });
+  editor.commands.insertContent("Text");
+  expect(drop(editor, [photo()], 0)).toBe(true); // before the paragraph
+  await tick();
+  expect(paragraphs(editor)[0]?.content).toEqual([
+    embed("photo.jpg"),
+    { type: "text", text: "Text" },
+  ]);
+});
+
+test("moving an embed inside the editor does not call place", async () => {
+  const placed: File[] = [];
+  const { editor } = editorWith({
+    place: async (file) => {
+      placed.push(file);
+      return TARGET;
+    },
+  });
+  editor.commands.insertContent([{ type: "text", text: "a" }, embed()]);
+  expect(drop(editor, [photo()], 1, true)).toBeFalsy();
+  expect(placed).toEqual([]);
+});
+
+test("nothing is embedded when the editor turned read-only before place answered", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  pasteWith(editor, [photo()], "");
+  editor.setEditable(false);
+  asked[0]?.answer(TARGET);
+  await tick();
+  expect(JSON.stringify(editor.getJSON())).not.toContain("ncFile");
+});
+
+test("render answering null shows the alt text", () => {
+  const { editor, shown } = editorWith({
+    render: () => null as unknown as undefined,
+  });
+  editor.commands.insertContent(embed("A scan"));
+  expect(shown()?.textContent).toBe("A scan");
+});
