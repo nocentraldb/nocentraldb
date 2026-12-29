@@ -19,7 +19,7 @@ use super::super::run::{FIRST, LONGEST};
 use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::{apply, large, wire};
-use super::{End, Session, lost, with};
+use super::{End, Session, with};
 use crate::texts::part::UPLOAD_FAILED;
 use wire::Answer;
 
@@ -136,14 +136,14 @@ impl<T: Transport> Session<'_, T> {
                     })?;
                     Ok(Uploaded::Failed)
                 }
-                Err(_) => Err(lost()),
+                Err(failed) => Err(self.ended("upload", format!("{failed:?}"))),
             },
             Answer::Error { code, .. } if REFUSED.contains(&code.as_str()) => {
                 let refused = vec![wire::Pushed::Rejected(code)];
                 with(self.db, |inner| {
                     apply::pushed(inner, space, &[change], refused)
                 })?
-                .map_err(|_| lost())?;
+                .map_err(|error| self.ended("upload", error))?;
                 Ok(Uploaded::Refused)
             }
             answer => self.answer(space, answer).map(|()| Uploaded::Stopped),
