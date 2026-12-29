@@ -317,6 +317,11 @@ impl Opfs {
         Ok(folder)
     }
 
+    /// Whether the store was given up.
+    fn is_closed(&self) -> bool {
+        self.state().borrow().closed
+    }
+
     /// Closes every handle of the store and refuses every later
     /// preparation: the database was given up, and the next core, in this
     /// worker or another tab, opens the files at once instead of waiting
@@ -353,7 +358,7 @@ impl Opfs {
             return Ok(());
         }
         let folder = self.folder().await?;
-        let opened = create_file(&folder, name, &[]).await?;
+        let opened = create_file(&folder, name, &[], &|| self.is_closed()).await?;
         let shared = self.state();
         let mut state = shared.borrow_mut();
         match state.entry_mut(name) {
@@ -373,10 +378,7 @@ impl Opfs {
     /// prepared as absent.
     pub(crate) async fn prepare(&self, names: &[String]) -> io::Result<Lease> {
         if self.state().borrow().closed {
-            return Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                crate::texts::error::OPFS_GIVEN_UP,
-            ));
+            return Err(given_up_error());
         }
         let mut lease = Lease {
             opfs: self.clone(),
@@ -394,7 +396,7 @@ impl Opfs {
                 Some(id) => id,
                 None => {
                     let folder = self.folder().await?;
-                    let file = open_file(&folder, name).await?;
+                    let file = open_file(&folder, name, &|| self.is_closed()).await?;
                     // Another call may have prepared it meanwhile, or the
                     // database was given up.
                     let shared = self.state();
@@ -403,10 +405,7 @@ impl Opfs {
                         if let Some((_, handle)) = file {
                             handle.close();
                         }
-                        return Err(io::Error::new(
-                            io::ErrorKind::NotConnected,
-                            crate::texts::error::OPFS_GIVEN_UP,
-                        ));
+                        return Err(given_up_error());
                     }
                     match state.names.get(name).copied() {
                         Some(id) => {
@@ -558,7 +557,7 @@ impl Opfs {
                 }
             };
             let file = match held {
-                Some(name) => match open_file(folder, &name).await {
+                Some(name) => match open_file(folder, &name, &|| self.is_closed()).await {
                     Ok(file) => file,
                     Err(error) => {
                         if mine.contains(&id) {
@@ -608,7 +607,7 @@ impl Opfs {
             created
         };
         for (created_id, name, bytes) in created {
-            match create_file(folder, &name, &bytes).await {
+            match create_file(folder, &name, &bytes, &|| self.is_closed()).await {
                 Ok(opened) => {
                     let shared = self.state();
                     let mut state = shared.borrow_mut();

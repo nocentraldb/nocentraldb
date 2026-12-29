@@ -307,5 +307,11 @@ impl Drop for Inner {
 /// database over opens the files without waiting for them to wind down.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn give_up(inner: &std::sync::Arc<std::sync::Mutex<crate::db::Inner>>) {
-    let _ = inner;
+    let opfs = crate::db::lock(inner)
+        .files
+        .as_ref()
+        .and_then(|store| store.storage().on_opfs().cloned());
+    if let Some(opfs) = opfs {
+        opfs.close();
+    }
 }
