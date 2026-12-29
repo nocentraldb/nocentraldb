@@ -553,7 +553,7 @@ export declare const storedFileToCore: (file: unknown) => {
     $file: string;
     space: string;
 } | undefined;
-export declare const filesOf: (ask: Ask, closed: () => boolean) => {
+export declare const filesOf: (asked: Ask, closed: () => boolean) => {
     space: (id: string) => SpaceFiles;
     db: DbFiles;
     heard: (message: {

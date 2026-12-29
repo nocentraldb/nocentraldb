@@ -11,6 +11,7 @@
 // connect.ts; the package's entry reaches only the types.
 
 import { NcError } from "./error.ts";
+import { type Failure, ncError } from "./failure.ts";
 import * as texts from "./texts.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -71,7 +72,7 @@ export interface SpaceFiles {
   ): Promise<NcStoredFile>;
   /** The file's state on this member, from its copy, without waiting for the network, and, once it is here, its bytes. */
   open(file: NcStoredFile): Promise<OpenedFile>;
-  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. */
+  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. Other calls go on while it waits; closing the database ends it with `closed`. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. */
   keep(file: NcStoredFile): Promise<void>;
   /** Deletes this device's copy of the file; the reference and every other field stay, and `keep` loads it again. A file whose upload the relay has not committed fails with `notAllowed`: its copy is the only one. */
   release(file: NcStoredFile): Promise<void>;
@@ -79,7 +80,7 @@ export interface SpaceFiles {
   info(file: NcStoredFile): Promise<NcFileInfo>;
   /** Decrypts the file into `sink`, such as a stream from a save dialog: from the store when it is local, otherwise downloaded and written as it arrives, each chunk checked before it is written, and never kept on this device. Offline, a file that is not local fails with `unavailable`; a download that breaks fails with `unavailable` after the chunks before, and the sink is aborted. */
   save(file: NcStoredFile, sink: WritableStream<Uint8Array>): Promise<void>;
-  /** Calls `listener` with the file's state at once, and again whenever it changes, until the returned function is called. */
+  /** Calls `listener` with the file's state at once, and again whenever it changes, until the returned function is called. A file the core cannot name, such as one another device replaced since it was read, is not followed, and `listener` is never called: read the file again. */
   subscribe(file: NcStoredFile, listener: (state: NcFileState) => void): Stop;
 }
 
@@ -135,7 +136,38 @@ const stateOf = (raw: unknown) => {
 };
 
 /** The stored-file calls of one database, over `ask`. */
-export const filesOf = (ask: Ask, closed: () => boolean) => {
+export const filesOf = (asked: Ask, closed: () => boolean) => {
+  // A call that waits for the network answers {later: n} at once, and its
+  // result follows as the event {event: "fileLater", later: n, ok | error}
+  // (crates/nocentraldb/src/bridge/file_jobs.rs).
+  type Later = { later?: number; ok?: unknown; error?: Failure };
+  type Waiter = {
+    resolve: (value: unknown) => void;
+    reject: (e: unknown) => void;
+  };
+  const waiting = new Map<number, Waiter>();
+  const early = new Map<number, Later>();
+  const settle = ({ resolve, reject }: Waiter, result: Later) =>
+    result.error === undefined
+      ? resolve(result.ok ?? null)
+      : reject(ncError(result.error));
+  const ask = async (call: string, args: Record<string, unknown>) => {
+    const answer = await asked(call, args);
+    const later =
+      typeof answer === "object" &&
+      answer !== null &&
+      !(answer instanceof Uint8Array)
+        ? (answer as { later?: unknown }).later
+        : undefined;
+    if (typeof later !== "number") return answer;
+    return new Promise<unknown>((resolve, reject) => {
+      const result = early.get(later);
+      early.delete(later);
+      if (result === undefined) waiting.set(later, { resolve, reject });
+      else settle({ resolve, reject }, result);
+    });
+  };
+
   /** The listeners of each followed file, by space and id. */
   const followers = new Map<
     string,
@@ -193,12 +225,20 @@ export const filesOf = (ask: Ask, closed: () => boolean) => {
           await ask("files.add", { space: id, bytes, ...meta }),
         ) as NcStoredFile;
       }
-      const adding = await ask("files.addBegin", { space: id });
-      for (let at = 0; at < bytes.size; at += PART) {
-        const part = new Uint8Array(
-          await bytes.slice(at, at + PART).arrayBuffer(),
-        );
-        await ask("files.addPart", { adding, bytes: part });
+      const adding = await ask("files.addBegin", {
+        space: id,
+        size: bytes.size,
+      });
+      try {
+        for (let at = 0; at < bytes.size; at += PART) {
+          const part = new Uint8Array(
+            await bytes.slice(at, at + PART).arrayBuffer(),
+          );
+          await ask("files.addPart", { adding, bytes: part });
+        }
+      } catch (error) {
+        await ask("files.addAbort", { adding }).catch(() => {});
+        throw error;
       }
       return storedFileOf(
         await ask("files.add", { space: id, adding, ...meta }),
@@ -301,6 +341,14 @@ export const filesOf = (ask: Ask, closed: () => boolean) => {
   /** Whether `message` was a file event, which it then hands out. */
   const heard = (message: { event?: string }): boolean => {
     const event = message as Record<string, unknown>;
+    if (message.event === "fileLater") {
+      const n = Number(event.later ?? 0);
+      const waiter = waiting.get(n);
+      waiting.delete(n);
+      if (waiter === undefined) early.set(n, event as Later);
+      else settle(waiter, event as Later);
+      return true;
+    }
     if (message.event === "fileState") {
       const state = stateOf(event.state).state;
       const followed = followers.get(`${event.space}/${event.file}`);
@@ -332,6 +380,11 @@ export const filesOf = (ask: Ask, closed: () => boolean) => {
   const clear = () => {
     followers.clear();
     loadListeners.clear();
+    for (const waiter of waiting.values()) {
+      waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
+    }
+    waiting.clear();
+    early.clear();
   };
 
   return { space, db, heard, reopened, clear };
