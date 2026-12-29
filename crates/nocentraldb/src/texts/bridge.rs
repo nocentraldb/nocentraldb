@@ -113,11 +113,11 @@ pub(crate) const RECOVERY_ANSWERS: &str =
     "confirming the recovery code takes two of its words, at two different positions from 1 to 12";
 
 /// `bridgeStoredFileNotGivenOut` (invalidValue): The bridge, on a request from
-/// the TypeScript SDK: a stored file named by an id and a space that this
-/// database session never answered from files.add or a read, such as one kept
-/// from before a reload.
+/// the TypeScript SDK: a stored file no field of the space refers to any
+/// longer, such as a value a later write replaced or an object that moved to
+/// another space, and that files.add did not return in this session.
 pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
-    format!("this database did not give out the stored file {id}: read it again from this database")
+    format!("this database holds no reference to the stored file {id} in this space: read it again")
 }
 
 /// `bridgeNoSuchReader` (invalidValue): The bridge, on a request from the

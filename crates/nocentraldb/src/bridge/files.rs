@@ -4,11 +4,16 @@
 //! A stored file crosses to the TypeScript SDK as `{"$file": id, "space":
 //! id, "size": u64, "type": text, "name": text?}`: what it shows of the
 //! file, and no more. Its reference holds the file's key, which stays in
-//! the worker, as the Rust SDK keeps it inside [`File`]: the bridge keeps
-//! each file it gave out, from `files.add` or a read, under its space and
-//! its id, and a write or a `files.*` call that names the file takes it
-//! from there ([`Issued`]). A file the session never gave out, such as
-//! one a page kept from before a reload, is `invalidValue`.
+//! the worker, as the Rust SDK keeps it inside [`File`]. A write or a
+//! `files.*` call that names a file finds it through the database: the
+//! view keeps each object field that refers to the file
+//! (`View::file_places`), and the field's value is the file with its key.
+//! A page after a reload, or another tab's page that took the database
+//! over, names a file as the page that read it did. The files `add`
+//! returned are kept in the session too, since no field may refer to them
+//! yet ([`Issued`]). A file no field refers to any longer, such as a value
+//! a later write replaced or an object that moved to another space, is
+//! `invalidValue`: the app reads it again.
 //!
 //! The calls, each with `{"space": id, "file": file}` but `add` and
 //! `localSize`:
@@ -50,13 +55,22 @@ use crate::db::Db;
 use crate::options::FilePolicy;
 use crate::stored_file::{File, FileMeta, FileState};
 
-/// The stored files this session gave out, by space and file id, so that
-/// a file the page names comes back with its key, which never left.
+/// The stored files `add` returned in this session, by space and file id,
+/// which no field may refer to yet: a file the page names comes back with
+/// its key, which never left.
 #[derive(Clone, Default)]
 pub(super) struct Issued(Arc<Mutex<BTreeMap<(ncdb_core::ids::SpaceId, String), File>>>);
 
 impl Issued {
-    /// `file` as the TypeScript SDK holds it, kept to be named again.
+    /// `file`, which `add` returned, kept to be named again.
+    fn added(&self, file: &File) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert((file.holder().space, file.id().to_owned()), file.clone());
+    }
+
+    /// `file` as the TypeScript SDK holds it.
     pub(super) fn give(&self, file: &File) -> Value {
         let space = file.holder().space;
         let mut read = vec![
@@ -68,19 +82,31 @@ impl Issued {
         if let Some(name) = file.name() {
             read.push(("name", Value::Text(name.to_owned())));
         }
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert((space, file.id().to_owned()), file.clone());
         entries(read)
     }
 
-    /// The file `value` names, as this session gave it out.
-    pub(super) fn take(&self, value: &Value) -> Result<File, Failed> {
+    /// The file `value` names: from a field of `db` that refers to it,
+    /// live references first, or else as `add` returned it here.
+    pub(super) fn take(&self, db: &Db, value: &Value) -> Result<File, Failed> {
         let not_one = || invalid(crate::texts::bridge::NOT_ASTORED_FILE);
         let (Some(Value::Text(id)), Ok(space)) = (get(value, "$file"), space_id(value)) else {
             return Err(not_one());
         };
+        let mut file_id = [0; 32];
+        if id.len() != 64
+            || data_encoding::HEXLOWER
+                .decode_mut(id.as_bytes(), &mut file_id)
+                .is_err()
+        {
+            return Err(not_one());
+        }
+        let found = {
+            let inner = db.lock();
+            referred(&inner, space.0, ncdb_core::sealed_file::FileId(file_id), id)?
+        };
+        if let Some(file) = found {
+            return Ok(file);
+        }
         self.0
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -93,6 +119,34 @@ impl Issued {
     pub(super) fn clear(&self) {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
+}
+
+/// The file `id` as a field of `space` that refers to it gives it, live
+/// references first; `None` when no field does any longer.
+fn referred(
+    inner: &crate::db::Inner,
+    space: ncdb_core::ids::SpaceId,
+    file_id: ncdb_core::sealed_file::FileId,
+    id: &str,
+) -> Result<Option<File>, Failed> {
+    let places = inner
+        .view
+        .file_places(space, file_id)
+        .map_err(crate::error::storage)?;
+    for place in places {
+        let Some(object) =
+            crate::object::Object::read(inner, space, &place.collection, place.object)?
+        else {
+            continue;
+        };
+        if let Some(Some(value)) = object.fields().get(&place.field)
+            && let crate::value::Repr::StoredFile(file) = &value.0
+            && file.id() == id
+        {
+            return Ok(Some((**file).clone()));
+        }
+    }
+    Ok(None)
 }
 
 /// The readers of local files open in this session, by their handle.
@@ -190,9 +244,10 @@ pub(super) async fn call(
     if name == "files.add" {
         let (bytes, meta) = added(args)?;
         let file = files.add(bytes.as_slice(), meta).await?;
+        issued.added(&file);
         return Ok(issued.give(&file));
     }
-    let file = issued.take(get(args, "file").unwrap_or(&Value::Null))?;
+    let file = issued.take(db, get(args, "file").unwrap_or(&Value::Null))?;
     match name {
         "files.open" => Ok(state(&files.open(&file).await?, file.size())),
         "files.read" => {

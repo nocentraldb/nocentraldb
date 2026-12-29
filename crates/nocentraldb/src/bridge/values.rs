@@ -24,7 +24,7 @@ pub(super) fn fields(
     model: &Model,
     collection: &str,
     map: &BTreeMap<Key, Value>,
-    files: &Issued,
+    files: (&crate::db::Db, &Issued),
 ) -> Result<Vec<(String, Field)>, Failed> {
     map.iter()
         .map(|(key, value)| match key {
@@ -81,7 +81,7 @@ fn typed(
     collection: &str,
     name: &str,
     value: &Value,
-    files: Option<&Issued>,
+    files: Option<(&crate::db::Db, &Issued)>,
 ) -> Result<Field, Failed> {
     let kind = model.field(collection, name);
     match (kind, value) {
@@ -122,7 +122,7 @@ fn typed(
         ) => {
             return match (value, files) {
                 (Value::Null, _) => Ok(Field::clear()),
-                (Value::Map(_), Some(files)) => Ok(Field::from(files.take(value)?)),
+                (Value::Map(_), Some((db, files))) => Ok(Field::from(files.take(db, value)?)),
                 _ => Err(invalid(crate::texts::bridge::NOT_ASTORED_FILE)),
             };
         }

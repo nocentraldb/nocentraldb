@@ -26,7 +26,7 @@ pub(super) async fn write(
         let op = &op;
         let collection = text(op, "collection")?.to_owned();
         let values = match get(op, "values") {
-            Some(Value::Map(map)) => fields(&model, &collection, map, files)?,
+            Some(Value::Map(map)) => fields(&model, &collection, map, (db, files))?,
             None => Vec::new(),
             Some(_) => return Err(invalid(crate::texts::bridge::VALUES_IS_AMAP)),
         };
