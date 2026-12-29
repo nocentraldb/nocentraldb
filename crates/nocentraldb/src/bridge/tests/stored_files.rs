@@ -322,3 +322,52 @@ fn a_reader_hands_out_a_local_file_in_chunks_until_null() {
         "a closed reader is gone"
     );
 }
+
+#[test]
+fn a_file_added_in_parts_seals_what_the_parts_held() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let adding = ok(
+        &mut bridge,
+        "files.addBegin",
+        map(&[("space", space.clone())]),
+    );
+    let whole = bytes(200_000);
+    for part in whole.chunks(64 * 1024) {
+        assert_eq!(
+            ok(
+                &mut bridge,
+                "files.addPart",
+                map(&[
+                    ("adding", adding.clone()),
+                    ("bytes", Value::Bytes(part.to_vec()))
+                ]),
+            ),
+            Value::Null
+        );
+    }
+    let file = ok(
+        &mut bridge,
+        "files.add",
+        map(&[
+            ("space", space.clone()),
+            ("adding", adding.clone()),
+            ("name", text("scan.pdf")),
+            ("type", text("application/pdf")),
+        ]),
+    );
+    assert_eq!(field(&file, "size"), Some(&Value::Unsigned(200_000)));
+    assert_eq!(
+        ok(&mut bridge, "files.read", on(&space, &file)),
+        Value::Bytes(whole)
+    );
+    // The parts went with the file.
+    assert_eq!(
+        code(
+            &mut bridge,
+            "files.addPart",
+            map(&[("adding", adding), ("bytes", Value::Bytes(vec![1]))]),
+        ),
+        "invalidValue"
+    );
+}
