@@ -25,7 +25,10 @@
 //!   answers its handle; `files.addPart` `{"adding": u64, "bytes": bytes}`
 //!   appends its next bytes; `files.add` with `"adding"` in place of
 //!   `"bytes"` seals what the parts held, so the SDK reads a `Blob` part by
-//!   part and the page never holds the whole file.
+//!   part and the page never holds the whole file. `files.addBegin` takes
+//!   the file's `"size"` and refuses one above 1 GiB at once; a part beyond
+//!   it is refused, and `files.addAbort` `{"adding": u64}` drops an
+//!   addition the page gave up.
 //! - `files.open`: answers `{"state": text, "size": u64, "received": u64?,
 //!   "author": id?}`, the state as RFC 0009 names it.
 //! - `files.read`: the bytes of a local file, checked against its
@@ -169,9 +172,16 @@ fn referred(
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
     next: u64,
-    /// The files the SDK adds in parts, by their handle: the space and
-    /// the bytes so far.
-    adding: BTreeMap<u64, (ncdb_core::ids::SpaceId, Vec<u8>)>,
+    /// The files the SDK adds in parts, by their handle.
+    adding: BTreeMap<u64, Adding>,
+}
+
+/// A file the SDK adds in parts: its space, the size `files.addBegin`
+/// named, and the bytes so far, which never pass that size.
+struct Adding {
+    space: ncdb_core::ids::SpaceId,
+    size: u64,
+    bytes: Vec<u8>,
 }
 
 enum Reader {
@@ -365,11 +375,31 @@ pub(super) async fn call(
             let Some(Value::Bytes(part)) = get(args, "bytes") else {
                 return Err(invalid(crate::texts::bridge::ADD_TAKES_BYTES));
             };
-            let (_, bytes) = readers
+            let adding = readers
                 .adding
                 .get_mut(&handle)
                 .ok_or_else(|| invalid(crate::texts::bridge::no_such_addition(handle)))?;
-            bytes.extend_from_slice(part);
+            if (adding.bytes.len() + part.len()) as u64 > adding.size {
+                return Err(invalid(crate::texts::bridge::part_beyond_size(adding.size)));
+            }
+            adding.bytes.extend_from_slice(part);
+            return Ok(Value::Null);
+        }
+        // The page gave the addition up, as when reading its Blob failed.
+        "files.addAbort" => {
+            readers.adding.remove(&adding_handle(args)?);
+            return Ok(Value::Null);
+        }
+        // By the space and the id alone: a file whose field another device
+        // replaced since no longer resolves, and its watch must still go.
+        "files.unsubscribe" => {
+            if let (Some(watches), Some(Value::Text(id)), Ok(space)) = (
+                watches,
+                get(args, "file").and_then(|file| get(file, "$file")),
+                space_id(get(args, "file").unwrap_or(&Value::Null)),
+            ) {
+                watches.guard().files.remove(&(space.0, id.clone()));
+            }
             return Ok(Value::Null);
         }
         "files.readerNext" => return readers.next(args, jobs),
@@ -398,10 +428,25 @@ pub(super) async fn call(
     let space = db.spaces().get(space_id(args)?).await?;
     let files = space.files();
     if name == "files.addBegin" {
+        let Some(Value::Unsigned(size)) = get(args, "size") else {
+            return Err(invalid(crate::texts::bridge::ADD_BEGIN_TAKES_SIZE));
+        };
+        if *size > crate::stored_file::LARGEST {
+            return Err(crate::Error::new(
+                crate::ErrorCode::FileTooLarge,
+                crate::texts::error::stored_file_too_large(crate::stored_file::LARGEST, *size),
+            )
+            .into());
+        }
         readers.next += 1;
-        readers
-            .adding
-            .insert(readers.next, (space.id().0, Vec::new()));
+        readers.adding.insert(
+            readers.next,
+            Adding {
+                space: space.id().0,
+                size: *size,
+                bytes: Vec::new(),
+            },
+        );
         return Ok(Value::Unsigned(readers.next));
     }
     if name == "files.add" {
@@ -410,7 +455,9 @@ pub(super) async fn call(
             Some(_) => {
                 let handle = adding_handle(args)?;
                 match readers.adding.remove(&handle) {
-                    Some((held, bytes)) if held == space.id().0 => Some(bytes),
+                    Some(adding) if adding.space == space.id().0 => {
+                        Some((adding.bytes, adding.size))
+                    }
                     Some(other) => {
                         readers.adding.insert(handle, other);
                         return Err(invalid(crate::texts::bridge::no_such_addition(handle)));
@@ -419,7 +466,12 @@ pub(super) async fn call(
                 }
             }
         };
-        let (bytes, meta) = added(args, parts)?;
+        let declared = parts.as_ref().map(|(_, size)| *size);
+        let (bytes, mut meta) = added(args, parts.map(|(bytes, _)| bytes))?;
+        // Sealed at the size files.addBegin named: fewer bytes are refused.
+        if let Some(size) = declared {
+            meta.size = size;
+        }
         let file = files.add(bytes.as_slice(), meta).await?;
         issued.added(&file);
         return Ok(issued.give(&file));
@@ -485,13 +537,6 @@ pub(super) async fn call(
                 let key = (file.holder().space, file.id().to_owned());
                 let stream = Box::new(files.subscribe(&file));
                 watches.guard().files.insert(key, (file.size(), stream));
-            }
-            Ok(Value::Null)
-        }
-        "files.unsubscribe" => {
-            if let Some(watches) = watches {
-                let key = (file.holder().space, file.id().to_owned());
-                watches.guard().files.remove(&key);
             }
             Ok(Value::Null)
         }

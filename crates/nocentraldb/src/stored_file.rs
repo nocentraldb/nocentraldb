@@ -45,7 +45,7 @@ use crate::error::{Error, ErrorCode};
 use crate::space::Space;
 
 /// The largest stored file, 1 GiB (RFC 0022, "At the relay").
-const LARGEST: u64 = 1 << 30;
+pub(crate) const LARGEST: u64 = 1 << 30;
 
 /// How much of the app's reader [`SpaceFiles::add`] seals at a time.
 const READ: usize = 64 * 1024;
@@ -185,7 +185,7 @@ impl Holder {
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileMeta {
-    size: u64,
+    pub(crate) size: u64,
     name: Option<String>,
     media_type: Option<String>,
 }

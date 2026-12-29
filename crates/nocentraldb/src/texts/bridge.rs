@@ -14,6 +14,11 @@ pub(crate) const WRITE_TAKES_OPS: &str =
 pub(crate) const NOT_AREFERENCE: &str =
     "a reference is a map of space and id, the target's space id and object id";
 
+/// `bridgeAddBeginTakesSize` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addBegin without the size of the file to add.
+pub(crate) const ADD_BEGIN_TAKES_SIZE: &str =
+    "files.addBegin takes the file's size in bytes";
+
 /// `bridgeRecoverOpenDatabase` (invalidValue): The Tauri plugin, on open with
 /// recover of a database another page of the app holds open.
 pub(crate) fn recover_open_database(name: impl std::fmt::Display) -> String {
@@ -312,6 +317,13 @@ pub(crate) const ADD_TAKES_INVITATIONS: &str =
 /// TypeScript SDK: a write op the bridge does not have.
 pub(crate) fn no_such_op(op: impl std::fmt::Display) -> String {
     format!("no op {op}")
+}
+
+/// `bridgePartBeyondSize` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addPart with bytes that would make the addition longer
+/// than the size files.addBegin named.
+pub(crate) fn part_beyond_size(size: impl std::fmt::Display) -> String {
+    format!("this part goes beyond the {size} bytes files.addBegin named")
 }
 
 /// `bridgeOpenTakesAName` (invalidValue): The Tauri plugin, on open from a
