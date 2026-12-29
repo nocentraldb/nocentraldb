@@ -445,3 +445,35 @@ fn an_open_whose_record_matches_does_not_fill_the_table_anew() {
         vec![task_file(T, FILE), task_file(U, FileId([9; 32]))]
     );
 }
+
+#[test]
+fn the_places_of_a_file_list_live_references_first_then_in_the_order_they_arrived() {
+    let db = MemDb::new();
+    let (mut view, mut control) = opened(&db);
+    assert_eq!(view.file_places(SPACE, FILE).unwrap(), vec![]);
+    let written = change(
+        FOUNDER,
+        3,
+        vec![
+            create(T),
+            set(T, reference(FILE)),
+            create(U),
+            set(U, reference(FILE)),
+        ],
+    );
+    view.receive(&written, &mut control).unwrap();
+    assert_eq!(
+        view.file_places(SPACE, FILE).unwrap(),
+        vec![task_file(T, FILE), task_file(U, FILE)]
+    );
+
+    // A new value of the first leaves its place last: no longer live.
+    let replaced = change(FOUNDER, 4, vec![set(T, reference(FileId([4; 32])))]);
+    view.receive(&replaced, &mut control).unwrap();
+    assert_eq!(
+        view.file_places(SPACE, FILE).unwrap(),
+        vec![task_file(U, FILE), task_file(T, FILE)]
+    );
+    // Another space holds none of them.
+    assert_eq!(view.file_places(NEW, FILE).unwrap(), vec![]);
+}

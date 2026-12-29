@@ -97,6 +97,9 @@ type Message =
   | { kind: "owner"; tab: string }
   | { kind: "gone"; tab: string; yielded?: boolean };
 
+/** How long, in milliseconds, the core of a tab whose page is hidden waits before it connects (NOC-1063). */
+const HIDDEN_CONNECT_AFTER = 2000;
+
 /** Calls that change the database or its syncing: a tab never sends one twice, since it cannot know whether a lost owner ran it. */
 const CHANGES = new Set([
   "write",
@@ -186,6 +189,21 @@ export const tabCore = async (
     if (!closed && worker !== undefined && !visible()) giveUp();
   });
   if (!visible()) pairing.hidden();
+  /**
+   * The open request `bytes` as this tab's worker gets it: while the page
+   * is hidden, its core waits before it connects (NOC-1063). A hidden tab
+   * that takes the database over only to answer its calls gives it up
+   * again before then, and so opens no connection it would cut before
+   * its hello; one that keeps it, or is shown, connects.
+   */
+  const openFor = (bytes: Uint8Array): Uint8Array => {
+    if (visible()) return bytes;
+    const request = decode(bytes) as Request;
+    return encode({
+      ...request,
+      args: { ...request.args, connectAfter: HIDDEN_CONNECT_AFTER },
+    });
+  };
 
   // This tab while it follows another.
   let owner: string | undefined;
@@ -414,7 +432,7 @@ export const tabCore = async (
         resolve();
       };
     });
-    const answer = await started.call(openRequest.slice());
+    const answer = await started.call(openFor(openRequest.slice()));
     noteSync(answer);
     const result = decode(answer) as {
       error?: { code: string; message: string };
@@ -636,7 +654,9 @@ export const tabCore = async (
         ) {
           ownRelay = request.args.relay;
         }
-        const running = worker.call(bytes);
+        const running = worker.call(
+          request.call === "open" ? openFor(bytes) : bytes,
+        );
         pairing.note(request.call, running);
         const answer = await track(running);
         if (request.call === "open") {

@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNoSuchAddition",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "no file addition is open under {adding} in this space",
+  "when": "The bridge, on a request from the TypeScript SDK: files.addPart or files.add naming an addition that files.addBegin did not answer for the space, or that files.add already sealed."
+}

@@ -39,19 +39,30 @@ export const queryState = (made: object): QueryState | undefined =>
 
 const REDACTED = "[redacted]";
 
+/**
+ * Points `cursor` where `to` points. A takeover runs a subscription again
+ * on the new core, and when the page equals the one the app holds, the
+ * app keeps that page; its cursor then names the new core's handle
+ * (NOC-1063).
+ */
+export const repoint = (cursor: Cursor, to: Cursor) => {
+  const point = points.get(to);
+  if (point !== undefined) points.set(cursor, { ...point });
+};
+
+/** Where each cursor points: the database and the core's handle. */
+const points = new WeakMap<object, { db: object; handle: number }>();
+
 /** Where the page after another starts: a handle the core holds, of the database `db`. It prints as `[redacted]`. */
 export class Cursor {
-  readonly #db: object;
-  readonly #handle: number;
-
   constructor(db: object, handle: number) {
-    this.#db = db;
-    this.#handle = handle;
+    points.set(this, { db, handle });
   }
 
   /** The core's handle, when the cursor belongs to `db`. */
   handleIn(db: object): number | undefined {
-    return this.#db === db ? this.#handle : undefined;
+    const point = points.get(this);
+    return point?.db === db ? point.handle : undefined;
   }
 
   toString(): string {

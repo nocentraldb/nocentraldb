@@ -102,6 +102,12 @@ pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(
     if let Some(failed) = super::http_faults::before(url).await {
         return failed;
     }
+    #[cfg(test)]
+    let checksum = match super::http_faults::bad_checksum(url) {
+        // The SHA-256 of no bytes, which no part has.
+        true => "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        false => checksum,
+    };
     let went = async {
         // A checksum is base64, which holds no line break.
         let header = format!("x-amz-checksum-sha256: {checksum}\r\n");
@@ -113,8 +119,55 @@ pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(
     }
     .await;
     #[cfg(test)]
-    super::http_faults::record(url, went.is_ok());
+    {
+        if let Err(Failed::Status(status)) = went {
+            super::http_faults::record_refused(url, status);
+        }
+        super::http_faults::record(url, went.is_ok());
+    }
     went
+}
+
+/// The CORS preflight a page on `origin` sends before a `method` request
+/// with the headers `headers` to `url`: the status and the response head,
+/// for the smoke test of a deployed relay's storage (NOC-1011).
+#[cfg(test)]
+pub(crate) async fn preflight(
+    url: &str,
+    origin: &str,
+    method: &str,
+    headers: &str,
+) -> Result<(u16, String), Failed> {
+    timed(async {
+        let target = split(url)?;
+        let mut stream = connect(&target).await?;
+        let extra = format!(
+            "Origin: {origin}\r\nAccess-Control-Request-Method: {method}\r\n\
+             Access-Control-Request-Headers: {headers}\r\n"
+        );
+        let head = head("OPTIONS", &target, 0, &extra);
+        stream
+            .write_all(head.as_bytes())
+            .await
+            .map_err(|_| Failed::Network)?;
+        stream.flush().await.map_err(|_| Failed::Network)?;
+        let mut answer = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !answer.windows(4).any(|w| w == b"\r\n\r\n") && answer.len() < MAX_HEAD {
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => answer.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let head = String::from_utf8_lossy(&answer).into_owned();
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|status| status.parse().ok())
+            .ok_or(Failed::Malformed)?;
+        Ok((status, head))
+    })
+    .await
 }
 
 /// `GET url` of a stored file of `total` sealed bytes, from byte `from` on,

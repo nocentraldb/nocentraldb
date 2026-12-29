@@ -1,0 +1,7 @@
+{
+  "id": "ts.saveEndedByTakeover",
+  "kind": "ts",
+  "code": "unavailable",
+  "text": "another tab took the database over while the file was being saved: save it again",
+  "when": "space.files.save of a file that downloads, when another tab takes the database over before the download ends; the sink is aborted."
+}

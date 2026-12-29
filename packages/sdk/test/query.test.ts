@@ -61,7 +61,9 @@ const fake = (
   };
   const fold = (...folds: { space: string; collections: string[] }[]) =>
     listener?.(encode({ event: "folded", folds }));
-  return { core, requests, fold };
+  const reopen = () =>
+    listener?.(encode({ event: "reopened", sync: { connection: "none" } }));
+  return { core, requests, fold, reopen };
 };
 
 const finds = (requests: Request[]) =>
@@ -368,6 +370,138 @@ describe("subscriptions", () => {
     fold({ space: SPACE, collections: ["tasks"] });
     await settle();
     expect(seen).toEqual(["a", "b"]);
+  });
+
+  // A takeover re-runs every subscription on the new core; a listener that
+  // reads the database again on each call would otherwise take a hidden
+  // tab's database over again and again (NOC-1063).
+  const page = (priority: number, cursor: number | null = null) => ({
+    ok: {
+      items: [
+        { $id: TASK, $space: SPACE, $deleted: false, fields: { priority } },
+      ],
+      cursor,
+      hasMore: cursor !== null,
+    },
+  });
+
+  test("a takeover that finds the same page does not call the listener again (NOC-1063)", async () => {
+    const { core, requests, reopen } = fake((r) =>
+      r.call === "find" ? page(1) : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const pages: Page<unknown>[] = [];
+    db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
+    await settle();
+    reopen();
+    await settle();
+    expect(finds(requests).length).toBe(2);
+    expect(pages.length).toBe(1);
+  });
+
+  test("a takeover that finds a new page calls the listener with it (NOC-1063)", async () => {
+    let priority = 1;
+    const { core, reopen } = fake((r) =>
+      r.call === "find" ? page(priority) : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const pages: Page<unknown>[] = [];
+    db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
+    await settle();
+    priority = 2;
+    reopen();
+    await settle();
+    expect(pages.length).toBe(2);
+    const second = pages[1]?.items[0] as { priority: number } | undefined;
+    expect(second?.priority).toBe(2);
+  });
+
+  test("a takeover that finds the same page with a new cursor does not call the listener, and its cursor reads on from the new core (NOC-1063)", async () => {
+    let cursor = 7;
+    const { core, requests, reopen } = fake((r) =>
+      r.call === "find" ? page(1, cursor) : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const pages: Page<unknown>[] = [];
+    db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
+    await settle();
+    cursor = 9;
+    reopen();
+    await settle();
+    expect(pages.length).toBe(1);
+    const held = pages[0]?.cursor;
+    expect(held).toBeDefined();
+    if (held === undefined) return;
+    await db.find(model.tasks.indexes.byPriority.after(held));
+    expect(finds(requests).at(-1)?.args.query).toMatchObject({ after: 9 });
+  });
+
+  test("a takeover that finds the same items, now with no further page, calls the listener (NOC-1063)", async () => {
+    let cursor: number | null = 7;
+    const { core, reopen } = fake((r) =>
+      r.call === "find" ? page(1, cursor) : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const pages: Page<unknown>[] = [];
+    db.subscribe(model.tasks.indexes.byPriority, (given) => pages.push(given));
+    await settle();
+    cursor = null;
+    reopen();
+    await settle();
+    expect(pages.length).toBe(2);
+  });
+
+  test("a listener that reorders the page it was given in place is not called again by a takeover that finds the same page (NOC-1063)", async () => {
+    const { core, reopen } = fake((r) =>
+      r.call === "find"
+        ? {
+            ok: {
+              items: [1, 2, 3].map((n) => ({
+                $id: `${n}`.padStart(32, "0"),
+                $space: SPACE,
+                $deleted: false,
+                fields: { priority: n },
+              })),
+              cursor: null,
+              hasMore: false,
+            },
+          }
+        : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    let calls = 0;
+    db.subscribe(model.tasks.indexes.byPriority, (given) => {
+      calls += 1;
+      (given.items as { tag?: string }[]).reverse();
+      (given.items[0] as { tag?: string }).tag = "seen";
+    });
+    await settle();
+    reopen();
+    await settle();
+    expect(calls).toBe(1);
+  });
+
+  test("a takeover that finds the same object does not call the listener again (NOC-1063)", async () => {
+    const { core, reopen } = fake((r) =>
+      r.call === "get"
+        ? {
+            ok: {
+              $id: TASK,
+              $space: SPACE,
+              $deleted: false,
+              fields: { title: "a" },
+            },
+          }
+        : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    const project = await db.spaces.create();
+    const seen: (string | undefined)[] = [];
+    project.subscribe(model.tasks, TASK, (task) => seen.push(task?.title));
+    await settle();
+    reopen();
+    await settle();
+    expect(seen).toEqual(["a"]);
   });
 
   test("closing the database stops every subscription", async () => {

@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeFilesIsAll",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "files is \"all\" or left out",
+  "when": "The bridge, on a request from the TypeScript SDK: open given a files option other than \"all\"."
+}

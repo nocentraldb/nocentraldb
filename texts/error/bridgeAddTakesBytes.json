@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeAddTakesBytes",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "files.add takes bytes, a byte string, and optionally name and type, each a text",
+  "when": "The bridge, on a request from the TypeScript SDK: files.add given arguments without the file's bytes, or with a name or a type that is not a text."
+}
