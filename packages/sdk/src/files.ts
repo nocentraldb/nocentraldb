@@ -252,13 +252,16 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
       // A takeover ends the addition in the old core: it begins again
       // from the Blob in the new one.
       for (;;) {
-        const begun = generation;
+        // Read after addBegin's answer: an answer after a takeover is the
+        // new core's, since an old core's answer comes before `reopened`.
+        let begun = generation;
         let adding: unknown;
         try {
           adding = await ask("files.addBegin", {
             space: id,
             size: bytes.size,
           });
+          begun = generation;
           for (let at = 0; at < bytes.size; at += PART) {
             if (begun !== generation) break;
             const part = new Uint8Array(
@@ -317,8 +320,9 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
       sink: WritableStream<Uint8Array>,
     ): Promise<void> => {
       const args = on(id, file);
-      const begun = generation;
       const reader = await ask("files.saveOpen", args);
+      // Read after saveOpen's answer, which a takeover's new core gives.
+      const begun = generation;
       const writer = sink.getWriter();
       try {
         for (;;) {
