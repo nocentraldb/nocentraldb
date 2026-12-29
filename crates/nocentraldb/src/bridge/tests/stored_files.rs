@@ -470,6 +470,9 @@ fn handles_of_one_core_are_unknown_to_another() {
     assert!(a < 1 << 48 && b < 1 << 48, "JavaScript holds them exactly");
 }
 
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
 /// Another session of the same database, as a tab that takes the database
 /// over, or the page itself after a reload, holds a new core: a file the
 /// first session added and no write set yet must still be writable there.
@@ -505,6 +508,9 @@ fn a_file_one_session_added_is_written_by_another_session_of_the_database() {
     assert_eq!(field(&read, "original"), Some(&file));
 }
 
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
 /// Two sessions of the database `notes` in `dir`, on the test model with
 /// `tasks.original` and `projects.scan`, a personal stored file.
 fn two_sessions(dir: &super::shared::Dir) -> (Bridge, Bridge) {
@@ -528,6 +534,9 @@ fn two_sessions(dir: &super::shared::Dir) -> (Bridge, Bridge) {
     (first, second)
 }
 
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
 /// Once a write set a file, the database keeps its key only in the field:
 /// after the person's shred, another session cannot name the personal file
 /// by the value the page held (NOC-1075).
@@ -589,6 +598,9 @@ fn after_a_shred_another_session_refuses_the_page_s_old_value_of_a_personal_file
     assert_eq!(field(error, "code"), Some(&text("invalidValue")));
 }
 
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_file_one_session_added_is_not_named_under_another_space() {
     let dir = super::shared::Dir::new("other-space");
