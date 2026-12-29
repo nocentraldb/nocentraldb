@@ -8,7 +8,11 @@ use ncdb_core::cbor::{Key, Value};
 /// `{"space": id, "ops": [op]}`, written as one change. Each op's tree is
 /// dropped once read, and the transaction takes the values read: the
 /// records are held whole once at a time, not three times (NOC-422).
-pub(super) async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
+pub(super) async fn write(
+    db: &Db,
+    args: Value,
+    files: &super::files::Issued,
+) -> Result<Value, Failed> {
     let space = db.spaces().get(space_id(&args)?).await?;
     let model = db.lock().model.clone();
     let Value::Map(mut args) = args else {
@@ -22,7 +26,7 @@ pub(super) async fn write(db: &Db, args: Value) -> Result<Value, Failed> {
         let op = &op;
         let collection = text(op, "collection")?.to_owned();
         let values = match get(op, "values") {
-            Some(Value::Map(map)) => fields(&model, &collection, map)?,
+            Some(Value::Map(map)) => fields(&model, &collection, map, files)?,
             None => Vec::new(),
             Some(_) => return Err(invalid(crate::texts::bridge::VALUES_IS_AMAP)),
         };

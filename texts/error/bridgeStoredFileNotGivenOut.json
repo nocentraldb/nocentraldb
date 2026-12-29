@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeStoredFileNotGivenOut",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "this database did not give out the stored file {id}: read it again from this database",
+  "when": "The bridge, on a request from the TypeScript SDK: a stored file named by an id and a space that this database session never answered from files.add or a read, such as one kept from before a reload."
+}

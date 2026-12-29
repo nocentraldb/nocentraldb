@@ -112,6 +112,14 @@ pub(crate) const EDITS_IS_ALIST: &str =
 pub(crate) const RECOVERY_ANSWERS: &str =
     "confirming the recovery code takes two of its words, at two different positions from 1 to 12";
 
+/// `bridgeStoredFileNotGivenOut` (invalidValue): The bridge, on a request from
+/// the TypeScript SDK: a stored file named by an id and a space that this
+/// database session never answered from files.add or a read, such as one kept
+/// from before a reload.
+pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
+    format!("this database did not give out the stored file {id}: read it again from this database")
+}
+
 /// `bridgeCopyIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: spaces.createAdHoc given a copy that is not such a list.
 pub(crate) const COPY_IS_ALIST: &str =
@@ -179,6 +187,12 @@ pub(crate) const NOT_AROLE: &str =
 /// TypeScript SDK: a call given a space that is not a space id.
 pub(crate) const NOT_ASPACE_ID: &str =
     "not a space id";
+
+/// `bridgeAddTakesBytes` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.add given arguments without the file's bytes, or with
+/// a name or a type that is not a text.
+pub(crate) const ADD_TAKES_BYTES: &str =
+    "files.add takes bytes, a byte string, and optionally name and type, each a text";
 
 /// `bridgeNotARequest` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a request that is not a map with a positive id, a call and
@@ -255,6 +269,12 @@ pub(crate) const AFTER_IS_ACURSOR: &str =
 pub(crate) fn other_lock(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock")
 }
+
+/// `bridgeNotAStoredFile` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write into an nc.file() field, or a files call, given a
+/// value that is neither a stored file as the bridge gives it out nor null.
+pub(crate) const NOT_ASTORED_FILE: &str =
+    "a stored file is the map files.add answered or a read gave, with $file and space, or null";
 
 /// `bridgeNotAPairingRequestId` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: account.acceptPairing or account.declinePairing

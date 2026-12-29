@@ -208,6 +208,7 @@ mod erase;
 mod erasures;
 mod events;
 mod failed;
+mod files;
 mod find;
 mod fingerprint;
 mod members;
@@ -264,6 +265,8 @@ pub struct Bridge {
     /// worker (RFC 0009, "Queries and indexes").
     cursors: BTreeMap<u64, Cursor>,
     next_cursor: u64,
+    /// The stored files this session gave out, whose keys stay here.
+    files: files::Issued,
     /// The rich-text bindings open in the worker (NOC-461).
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
@@ -298,6 +301,7 @@ impl Bridge {
             events: None,
             cursors: BTreeMap::new(),
             next_cursor: 0,
+            files: files::Issued::default(),
             #[cfg(ncdb_rich_text)]
             rich_text: rich_text::Bindings::default(),
         }
@@ -370,7 +374,10 @@ impl Bridge {
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
             "references.throughTraces" => references::through_traces(&db, args).await,
             "references.follow" => references::follow(&db, args).await,
-            name if name.starts_with("space.move") => moves::call(&db, name, args).await,
+            name if name.starts_with("space.move") => {
+                moves::call(&db, &self.files, name, args).await
+            }
+            name if name.starts_with("files.") => files::call(&db, &self.files, name, args).await,
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
@@ -475,7 +482,7 @@ impl Bridge {
                     members::notice_of(space.leave().await?),
                 )]))
             }
-            "write" => write(&db, owned).await,
+            "write" => write(&db, owned, &self.files).await,
             #[cfg(ncdb_rich_text)]
             "richText.open" => self.rich_text.open(&db, args),
             #[cfg(ncdb_rich_text)]
@@ -492,7 +499,7 @@ impl Bridge {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let collection = text(args, "collection")?;
                 let object = space.get(collection, object_id(args, "id")?).await?;
-                Ok(object.map_or(Value::Null, |object| read(&object)))
+                Ok(object.map_or(Value::Null, |object| read(&object, &self.files)))
             }
             other => Err(invalid(crate::texts::bridge::no_such_call(other))),
         }
@@ -509,6 +516,7 @@ impl Bridge {
             events.feed.close();
         }
         self.cursors.clear();
+        self.files.clear();
         #[cfg(not(target_arch = "wasm32"))]
         native::leave(self);
     }

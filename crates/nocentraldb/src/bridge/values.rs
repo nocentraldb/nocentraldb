@@ -10,6 +10,7 @@ use ncdb_core::cbor::{Key, Value};
 use ncdb_core::set::Set;
 use ncdb_core::view::{Field as ModelField, Model};
 
+use super::files::Issued;
 use super::{Failed, entries, invalid};
 use crate::date::{Date, Timestamp};
 use crate::id::{ObjectId, SpaceId};
@@ -23,10 +24,14 @@ pub(super) fn fields(
     model: &Model,
     collection: &str,
     map: &BTreeMap<Key, Value>,
+    files: &Issued,
 ) -> Result<Vec<(String, Field)>, Failed> {
     map.iter()
         .map(|(key, value)| match key {
-            Key::Text(name) => Ok((name.clone(), typed(model, collection, name, value)?)),
+            Key::Text(name) => Ok((
+                name.clone(),
+                typed(model, collection, name, value, Some(files))?,
+            )),
             Key::Unsigned(_) => Err(invalid(crate::texts::bridge::FIELD_NAME_IS_TEXT)),
         })
         .collect()
@@ -50,7 +55,7 @@ pub(super) fn equal(
         .iter()
         .enumerate()
         .map(|(at, value)| match keys.get(at) {
-            Some((name, _)) => typed(model, collection, name, value),
+            Some((name, _)) => typed(model, collection, name, value, None),
             None => field(value),
         })
         .collect()
@@ -68,8 +73,16 @@ pub(super) fn equal(
 /// `{"$markdown": text}`, a first document from that Markdown (RFC 0013,
 /// "The first content"), which the core reads into a document as it does
 /// for `RichText::from_markdown`, and `{"$edit": ...}`, an agent's
-/// anchored edits as `super::rich_text::edit` reads them.
-fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<Field, Failed> {
+/// anchored edits as `super::rich_text::edit` reads them. A stored file
+/// arrives as the bridge gave it out, and is the file `files` holds under
+/// it ([`Issued::take`]); without `files`, as in a query, it is refused.
+fn typed(
+    model: &Model,
+    collection: &str,
+    name: &str,
+    value: &Value,
+    files: Option<&Issued>,
+) -> Result<Field, Failed> {
     let kind = model.field(collection, name);
     match (kind, value) {
         #[cfg(ncdb_rich_text)]
@@ -101,6 +114,18 @@ fn typed(model: &Model, collection: &str, name: &str, value: &Value) -> Result<F
             })),
             _,
         ) => return as_inline_file(value),
+        (
+            Some(ModelField::Basic(BasicValue {
+                kind: Kind::StoredFile,
+            })),
+            _,
+        ) => {
+            return match (value, files) {
+                (Value::Null, _) => Ok(Field::clear()),
+                (Value::Map(_), Some(files)) => Ok(Field::from(files.take(value)?)),
+                _ => Err(invalid(crate::texts::bridge::NOT_ASTORED_FILE)),
+            };
+        }
         _ => {}
     }
     let value = field(value)?;
@@ -255,8 +280,9 @@ fn elements(items: &[Value]) -> Result<Vec<Field>, Failed> {
     items.iter().map(field).collect()
 }
 
-/// The protocol form of a value read from a field.
-pub(super) fn value_of(field: &Field) -> Value {
+/// The protocol form of a value read from a field; a stored file as
+/// `files` gives it out.
+pub(super) fn value_of(field: &Field, files: &Issued) -> Value {
     match &field.0 {
         Repr::Text(text) => Value::Text(text.clone()),
         Repr::Integer(n) if *n >= 0 => Value::Unsigned(*n as u64),
@@ -279,16 +305,14 @@ pub(super) fn value_of(field: &Field) -> Value {
             }
             entries(read)
         }
-        // A stored file reads unset in TypeScript until its calls come
-        // there (NOC-853, B1).
-        Repr::StoredFile(_) => Value::Null,
+        Repr::StoredFile(file) => files.give(file),
         Repr::Id(id) => Value::Text(id.to_string()),
         Repr::Ref(reference) => entries([
             ("space", Value::Text(reference.space.to_string())),
             ("id", Value::Text(reference.id.to_string())),
         ]),
         Repr::List(items) | Repr::Add(items) | Repr::Remove(items) => {
-            Value::Array(items.iter().map(value_of).collect())
+            Value::Array(items.iter().map(|item| value_of(item, files)).collect())
         }
         // A plugin field's data passes through as its own CBOR value; how
         // the TypeScript SDK shows it comes with plugin fields there.
@@ -315,19 +339,23 @@ pub(super) fn value_of(field: &Field) -> Value {
 /// and for an index through a reference with `$targets`, each target it
 /// reads through by its reference's name, as its collection and the
 /// object as `get` answers it (RFC 0018, "The form").
-pub(super) fn items(page: &crate::Page, targets: &[crate::query::Targets]) -> Vec<Value> {
+pub(super) fn items(
+    page: &crate::Page,
+    targets: &[crate::query::Targets],
+    files: &Issued,
+) -> Vec<Value> {
     page.items
         .iter()
         .enumerate()
         .map(|(at, object)| {
-            let mut item = read(object);
+            let mut item = read(object, files);
             if let (Some(targets), Value::Map(map)) = (targets.get(at), &mut item) {
                 let targets = targets
                     .iter()
                     .map(|(reference, collection, target)| {
                         let target = entries([
                             ("collection", Value::Text(collection.clone())),
-                            ("object", read(target)),
+                            ("object", read(target, files)),
                         ]);
                         (Key::Text(reference.clone()), target)
                     })
@@ -340,13 +368,13 @@ pub(super) fn items(page: &crate::Page, targets: &[crate::query::Targets]) -> Ve
 }
 
 /// An object as `get` answers it.
-pub(super) fn read(object: &Object) -> Value {
+pub(super) fn read(object: &Object, files: &Issued) -> Value {
     let fields = object
         .fields()
         .iter()
         .map(|(name, value)| {
             let value = object.unknown().get(name).or(value.as_ref());
-            let value = value.map_or(Value::Null, value_of);
+            let value = value.map_or(Value::Null, |value| value_of(value, files));
             (Key::Text(name.clone()), value)
         })
         .collect();
