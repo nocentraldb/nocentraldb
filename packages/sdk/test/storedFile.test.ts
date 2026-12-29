@@ -7,20 +7,21 @@
 // answers the worker bridge's protocol; the bridge's own tests show what
 // the core does (crates/nocentraldb/src/bridge/tests/stored_files.rs).
 import { describe, expect, expectTypeOf, test } from "vitest";
-import type {
-  NcFileEvent,
-  NcFileState,
-  NcStoredFile,
+import {
+  type NcFileEvent,
+  type NcFileState,
+  type NcStoredFile,
   nc,
 } from "../src/index.ts";
-import {
-  CORE_FILE,
-  ID,
-  model,
-  OBJECT,
-  opened,
-  SPACE,
-} from "./storedFileCore.ts";
+import { CORE_FILE, ID, OBJECT, openedWith, SPACE } from "./storedFileCore.ts";
+
+const model = nc.model({
+  images: nc.collection({
+    title: nc.string(),
+    original: nc.file(),
+  }),
+});
+const opened = openedWith(model);
 
 const DESCRIBE = Symbol.for("nocentraldb.model.describe");
 const draft = (model: object): unknown =>

@@ -3,14 +3,7 @@
 // storedFile.test.ts and storedFileHidden.test.ts share it.
 import { decode, encode } from "../src/cbor.ts";
 import { type Core, connect } from "../src/connect.ts";
-import { nc } from "../src/index.ts";
 
-export const model = nc.model({
-  images: nc.collection({
-    title: nc.string(),
-    original: nc.file(),
-  }),
-});
 export const lock = { model: { id: "00112233445566778899aabbccddeeff" } };
 export const SPACE = "0123456789abcdef0123456789abcdef";
 export const OBJECT = "fedcba9876543210fedcba9876543210";
@@ -103,9 +96,12 @@ export const fake = (
   return { core, calls, send };
 };
 
-export const opened = async (answers?: Parameters<typeof fake>[0]) => {
-  const faked = fake(answers);
-  const db = await connect(faked.core, { model, lock });
-  const space = await db.spaces.get(SPACE);
-  return { ...faked, db, space };
-};
+/** Opens a database of `model` on a fake core; `answers` as for {@link fake}. */
+export const openedWith =
+  (model: Parameters<typeof connect>[1]["model"]) =>
+  async (answers?: Parameters<typeof fake>[0]) => {
+    const faked = fake(answers);
+    const db = await connect(faked.core, { model, lock });
+    const space = await db.spaces.get(SPACE);
+    return { ...faked, db, space };
+  };

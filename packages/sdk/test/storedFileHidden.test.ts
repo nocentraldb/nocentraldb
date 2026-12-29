@@ -5,8 +5,12 @@
 // file's listener hears its state only when it differs from the last one
 // it heard. Against the fake core of storedFileCore.ts.
 import { afterEach, describe, expect, test } from "vitest";
-import type { NcFileState } from "../src/index.ts";
-import { ID, opened, SPACE } from "./storedFileCore.ts";
+import { type NcFileState, nc } from "../src/index.ts";
+import { ID, openedWith, SPACE } from "./storedFileCore.ts";
+
+const opened = openedWith(
+  nc.model({ images: nc.collection({ original: nc.file() }) }),
+);
 
 /** A page whose visibility the test sets; `show` makes it visible. */
 const page = () => {
