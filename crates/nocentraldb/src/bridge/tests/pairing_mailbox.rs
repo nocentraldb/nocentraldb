@@ -64,7 +64,7 @@ pub(super) fn later(
 
 /// The open requests of the newest `pairingRequests` event once it lists
 /// `count`.
-fn listed(bridge: &Bridge, count: usize, seen: &mut Vec<Value>) -> Vec<Value> {
+pub(super) fn listed(bridge: &Bridge, count: usize, seen: &mut Vec<Value>) -> Vec<Value> {
     let start = Instant::now();
     loop {
         assert!(
