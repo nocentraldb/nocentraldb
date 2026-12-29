@@ -102,6 +102,8 @@ export const listenersOf = <T>(equal: (a: T, b: T) => boolean = same) => {
     clear() {
       given.clear();
     },
+    /** How many listeners there are. */
+    size: () => given.size,
     /** Gives `value` to each listener that does not have it yet; with `always`, to each listener. */
     deliver(value: T, always = false) {
       for (const listener of [...given.keys()])

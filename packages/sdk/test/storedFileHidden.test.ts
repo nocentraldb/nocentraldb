@@ -74,6 +74,25 @@ describe("a Blob added while the page is hidden", () => {
     expect(calls.some((c) => c.call === "files.addAbort")).toBe(false);
     await db.close();
   });
+
+  test("whose addition waits for the page ends with closed when the database closes", async () => {
+    const shown = page();
+    let parts = 0;
+    const { db, space, send } = await opened({
+      "files.addPart": () => {
+        parts += 1;
+        shown.hide();
+        if (parts === 1) return null;
+        send({ event: "reopened", sync: {} });
+        throw { code: "invalidValue", message: "no file addition is open" };
+      },
+    });
+    const adding = space.files.add(new Blob([new Uint8Array(3 * 1024 * 1024)]));
+    await tick();
+    await tick();
+    await db.close();
+    await expect(adding).rejects.toMatchObject({ code: "closed" });
+  });
 });
 
 describe("a followed file after a takeover", () => {
