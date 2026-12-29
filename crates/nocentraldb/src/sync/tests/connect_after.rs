@@ -65,7 +65,10 @@ async fn the_network_returning_ends_the_wait_at_once() {
     let took = first_connection(&relay, Duration::from_secs(5))
         .await
         .expect("it connects once the network returned");
-    assert!(took <= Duration::from_millis(500), "it connected after {took:?}");
+    assert!(
+        took <= Duration::from_millis(500),
+        "it connected after {took:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -89,5 +92,8 @@ async fn without_connect_after_the_first_attempt_is_at_once() {
     let took = first_connection(&relay, Duration::from_secs(5))
         .await
         .expect("it connects");
-    assert!(took <= Duration::from_millis(500), "it connected after {took:?}");
+    assert!(
+        took <= Duration::from_millis(500),
+        "it connected after {took:?}"
+    );
 }

@@ -643,8 +643,7 @@ pub(crate) struct Opened {
     relay: Option<crate::relay::Relay>,
     /// Whether a page opened the database (`OpenOptions::page`).
     page: bool,
-    /// How long the sync waits before its first attempt
-    /// (`OpenOptions::connect_after`).
+    /// The sync's wait before its first attempt (`OpenOptions::connect_after`).
     connect_after: Option<std::time::Duration>,
     /// The key record that replaces the one of a database waiting to be
     /// paired, which this open recovered the account onto (NOC-710).
