@@ -19,6 +19,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -68,6 +69,14 @@ const load = () => {
     docs,
     script: existsSync(join(root, SCRIPT)) ? read(SCRIPT) : "",
     toolchains: parse(read(".moon/toolchains.yml")),
+    allWorkflows: Object.fromEntries(
+      readdirSync(join(root, ".github/workflows"))
+        .filter((file) => file.endsWith(".yml"))
+        .map((file) => [
+          file.slice(0, -".yml".length),
+          read(`.github/workflows/${file}`),
+        ]),
+    ),
   };
 };
 
@@ -77,6 +86,7 @@ const clone = (ctx) => ({
   ),
   script: ctx.script,
   toolchains: structuredClone(ctx.toolchains),
+  allWorkflows: { ...ctx.allWorkflows },
 });
 
 /** A GitHub Actions expression, `${{ … }}`, as the workflow spells it. */
@@ -265,6 +275,24 @@ cp "${tarball}" "$out"
 
 const checks = [
   {
+    // GitHub does not redirect an action of a renamed organisation, and
+    // moonrepo renamed itself titon on 2026-12-28 (NOC-1068).
+    name: "no workflow uses an action under moonrepo's old name",
+    check: (ctx) => {
+      for (const [name, text] of Object.entries(ctx.allWorkflows)) {
+        assert.doesNotMatch(text, /uses:\s*moonrepo\//, `${name}.yml`);
+      }
+    },
+    mutants: {
+      "tauri.yml goes back to moonrepo/setup-toolchain": (ctx) => {
+        ctx.allWorkflows.tauri = ctx.allWorkflows.tauri.replace(
+          "titon/setup-toolchain@",
+          "moonrepo/setup-toolchain@",
+        );
+      },
+    },
+  },
+  {
     name: "no workflow uses moonrepo/setup-toolchain",
     check: (ctx) => {
       for (const [name, doc] of Object.entries(ctx.docs)) {
@@ -272,7 +300,7 @@ const checks = [
           for (const step of job.steps ?? []) {
             assert.doesNotMatch(
               String(step.uses ?? ""),
-              /^moonrepo\/setup-toolchain@/,
+              /^(moonrepo|titon)\/setup-toolchain@/,
               `${name}/${id}`,
             );
           }
@@ -453,10 +481,11 @@ const checks = [
     },
   },
   {
-    // moon loads each toolchain's plugin from ghcr.io unless the toolchain
-    // names its own. ghcr.io refused moonrepo's packages on 2026-12-29 and
-    // stopped every gate and release, so each plugin moon loads is pinned
-    // to the GitHub release file of the version moon 2.6.5 loads, whose
+    // moon loads each toolchain's plugin from ghcr.io/moonrepo unless the
+    // toolchain names its own. moonrepo renamed its GitHub organisation to
+    // titon on 2026-12-28, and ghcr.io/moonrepo/* stopped serving, which
+    // stopped every gate and release. Each plugin moon loads is pinned to the
+    // file of titon's GitHub release of the version moon 2.6.5 loads, whose
     // bytes matched the plugins cached before (NOC-1068).
     name: "moon loads each toolchain's plugin from its GitHub release file",
     check: (ctx) => {
@@ -466,7 +495,7 @@ const checks = [
         pnpm: "node_depman_toolchain-v1.1.1/node_depman_toolchain.wasm",
         rust: "rust_toolchain-v1.0.12/rust_toolchain.wasm",
       };
-      const release = "https://github.com/moonrepo/plugins/releases/download/";
+      const release = "https://github.com/titon/plugins/releases/download/";
       for (const [toolchain, file] of Object.entries(pinned)) {
         assert.equal(
           ctx.toolchains?.[toolchain]?.plugin,
@@ -490,7 +519,7 @@ const checks = [
       "moon loads pnpm's toolchain in another version": (ctx) => {
         ctx.toolchains.pnpm = {
           plugin:
-            "https://github.com/moonrepo/plugins/releases/download/node_depman_toolchain-v1.1.2/node_depman_toolchain.wasm",
+            "https://github.com/titon/plugins/releases/download/node_depman_toolchain-v1.1.2/node_depman_toolchain.wasm",
         };
       },
       "a new toolchain loads from ghcr.io": (ctx) => {
@@ -510,9 +539,9 @@ const checks = [
       // proto deletes and re-fetches a plugin older than its cache
       // duration, and the restored files keep their old mtimes.
       assert.match(run.githubEnv, /^PROTO_CACHE_DURATION=\d{9,}$/m);
-      // proto's own plugins come from their GitHub release files, not
-      // from ghcr.io (NOC-1068).
-      assert.match(run.githubEnv, /^PROTO_PLUGINS_USE_URL_DIST=1$/m);
+      // proto loads its own plugins from moonrepo's new name, titon, on
+      // ghcr.io (NOC-1068).
+      assert.match(run.githubEnv, /^PROTO_BUILTIN_REGISTRY_NAMESPACE=titon$/m);
       assert.match(run.githubPath, /\/\.proto\/bin$/m);
       assert.match(run.githubPath, /\/\.proto\/shims$/m);
     },
@@ -527,8 +556,12 @@ const checks = [
         ),
       "keeps proto's default plugin cache duration": (ctx) =>
         editScript(ctx, 'echo "PROTO_CACHE_DURATION=', 'echo "UNUSED='),
-      "loads proto's plugins from ghcr.io": (ctx) =>
-        editScript(ctx, 'echo "PROTO_PLUGINS_USE_URL_DIST=', 'echo "UNUSED='),
+      "loads proto's plugins from moonrepo's old name": (ctx) =>
+        editScript(
+          ctx,
+          'echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=',
+          'echo "UNUSED=',
+        ),
     },
   },
   {
@@ -542,7 +575,7 @@ const checks = [
         assert.match(call, /--fail\b/);
         assert.ok(
           call.includes(
-            `https://github.com/moonrepo/proto/releases/download/v${version}/proto_cli-`,
+            `https://github.com/titon/proto/releases/download/v${version}/proto_cli-`,
           ),
           call,
         );
