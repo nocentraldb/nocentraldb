@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsFailed",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the browser's private storage failed: {error}",
+  "when": "A stored-file call in a browser whose private file system (OPFS) threw, with the name of the DOMException it threw (NOC-853); a full quota is storageFull instead."
+}

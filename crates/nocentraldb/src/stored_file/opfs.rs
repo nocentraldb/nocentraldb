@@ -233,9 +233,7 @@ impl State {
 }
 
 fn not_prepared(name: &str) -> io::Error {
-    io::Error::other(format!(
-        "the stored file {name} was not prepared for this call"
-    ))
+    io::Error::other(crate::texts::error::opfs_not_prepared(name))
 }
 
 impl Opfs {
@@ -271,7 +269,10 @@ impl Opfs {
         let mut folder = root().await?;
         for part in layout::browser_directory(&name).split('/') {
             folder = directory(&folder, part, true).await?.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "no folder for stored files")
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    crate::texts::error::OPFS_FOLDER_UNAVAILABLE,
+                )
             })?;
         }
         self.state().borrow_mut().folder = Some(folder.clone());
@@ -336,7 +337,7 @@ impl Opfs {
         if self.state().borrow().closed {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
-                "the database was given up",
+                crate::texts::error::OPFS_GIVEN_UP,
             ));
         }
         let mut lease = Lease {
@@ -360,7 +361,7 @@ impl Opfs {
                         }
                         return Err(io::Error::new(
                             io::ErrorKind::NotConnected,
-                            "the database was given up",
+                            crate::texts::error::OPFS_GIVEN_UP,
                         ));
                     }
                     match state.names.get(name).copied() {
@@ -649,7 +650,7 @@ impl Storage for OpfsStorage {
     fn list(&self) -> io::Result<Vec<String>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "a browser lists its stored files asynchronously",
+            crate::texts::error::OPFS_LISTED_LATER,
         ))
     }
 }
@@ -667,7 +668,7 @@ fn js_error(value: JsValue) -> io::Error {
         "NoModificationAllowedError" | "InvalidStateError" => io::ErrorKind::WouldBlock,
         _ => io::ErrorKind::Other,
     };
-    io::Error::new(kind, format!("OPFS: {name}"))
+    io::Error::new(kind, crate::texts::error::opfs_failed(name))
 }
 
 async fn awaited(promise: js_sys::Promise) -> io::Result<JsValue> {
@@ -699,8 +700,12 @@ async fn directory(
 
 /// The folder of `name`'s space and its file name.
 fn split(name: &str) -> io::Result<(&str, &str)> {
-    name.split_once('/')
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no space in the name"))
+    name.split_once('/').ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::texts::error::opfs_name_without_space(name),
+        )
+    })
 }
 
 /// Opens `name` with a sync access handle, asking again while another
@@ -736,9 +741,7 @@ async fn access(file: &FileSystemFileHandle) -> io::Result<FileSystemSyncAccessH
                 pause *= 2;
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                return Err(io::Error::other(
-                    "another tab still holds a stored file of this database",
-                ));
+                return Err(io::Error::other(crate::texts::error::OPFS_HELD_ELSEWHERE));
             }
             Err(error) => return Err(error),
         }
@@ -792,9 +795,12 @@ async fn move_file(
         .await?
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let moving = js_sys::Reflect::get(file, &"move".into()).map_err(js_error)?;
-    let moving: js_sys::Function = moving
-        .dyn_into()
-        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, "OPFS has no move"))?;
+    let moving: js_sys::Function = moving.dyn_into().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            crate::texts::error::OPFS_NO_MOVE,
+        )
+    })?;
     let promise = moving
         .call2(file, &space, &name.into())
         .map_err(js_error)?

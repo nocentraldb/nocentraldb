@@ -160,6 +160,13 @@ pub(crate) fn io_failed(what: impl std::fmt::Display, error: impl std::fmt::Disp
     format!("{what}: {error}")
 }
 
+/// `opfsNotPrepared` (storageFailed): A stored-file call in a browser that
+/// reaches a file its preparation did not open: a fault of the SDK, which its
+/// tests catch (NOC-853).
+pub(crate) fn opfs_not_prepared(name: impl std::fmt::Display) -> String {
+    format!("the stored file {name} was not prepared for this call")
+}
+
 /// `pairingAnswered` (pairingExpired): PairingRequest::challenged
 /// (request.challenged) when the request was answered before the new device
 /// learned the positions, and the calls of IncomingPairing (request.challenge,
@@ -191,6 +198,12 @@ pub(crate) fn no_such_index(name: impl std::fmt::Display, collection: impl std::
 /// member, on a device that holds no account space.
 pub(crate) const NO_ACCOUNT_SPACE: &str =
     "this database holds no account space";
+
+/// `opfsNoMove` (storageFailed): A stored-file call in a browser whose private
+/// file system has no FileSystemHandle.move, which an add and a download need
+/// to give a file its name (NOC-853).
+pub(crate) const OPFS_NO_MOVE: &str =
+    "this browser cannot rename a file in its private storage";
 
 /// `moveFileUploadStuck` (unavailable): Space::move_objects (space.move) of an
 /// object whose stored file has not gone up, when its upload fails on the way

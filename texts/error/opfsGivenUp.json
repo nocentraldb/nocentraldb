@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsGivenUp",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the database was given up while this call used a stored file; open the database again",
+  "when": "A stored-file call in a browser that was still preparing a file when its database was closed or another tab took it over; the new core opens the file (NOC-853)."
+}
