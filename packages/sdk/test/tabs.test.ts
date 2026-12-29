@@ -246,6 +246,9 @@ for (const call of [
   "account.pair",
   "account.completePairing",
   "account.removeMember",
+  "account.pairThroughRelay",
+  "account.challengePairing",
+  "account.acceptPairing",
 ]) {
   test(`${call} in flight when the owner goes away fails, and the new owner never runs it`, async () => {
     const { tab } = origin();

@@ -140,6 +140,22 @@ test("a requestPairing that waits when another tab takes over is posted again an
   expect(request).toMatchObject({ value: { until: new Date(UNTIL) } });
 });
 
+test("a requestPairing posted again and lost to a second takeover fails with unavailable, and is not posted a third time", async () => {
+  const { core, takeOver, count } = fake();
+  const db = await connect(core, { model, lock, relay, pairing: "request" });
+  const asked = db.account.requestPairing({ identity: IDENTITY });
+  asked.catch(() => {});
+  await tick();
+  takeOver();
+  await tick();
+  takeOver();
+  await tick();
+  expect(await settled(asked)).toMatchObject({
+    error: { code: "unavailable" },
+  });
+  expect(count("account.requestPairing")).toBe(2);
+});
+
 test("a waitForPairing that waits when another tab takes over is posted again", async () => {
   const { core, answer, takeOver, count } = fake();
   const db = await connect(core, { model, lock, relay, pairing: "request" });

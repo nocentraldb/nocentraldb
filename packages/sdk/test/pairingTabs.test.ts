@@ -1,0 +1,204 @@
+// Pairing calls across a tab takeover, over the tabs' own way to the core
+// (tabs.ts) rather than a fake core (pairingTakeover.test.ts; NOC-1070).
+// A call that no owner ran yet, held while none was known, runs in the
+// core of the tab that takes the database over: its answer comes from that
+// core, after `reopened`, and settles the call. Against fake Web Locks and
+// fake workers, each counting its later calls from 1, over Node's own
+// BroadcastChannel.
+import { expect, test } from "vitest";
+import { decode, encode } from "../src/cbor.ts";
+import { type Core, connect } from "../src/connect.ts";
+import { nc } from "../src/index.ts";
+import { type Platform, tabCore } from "../src/tabs.ts";
+
+const model = nc.model({
+  tasks: nc.collection({ title: nc.string() }),
+});
+const lock = { model: { id: "00112233445566778899aabbccddeeff" } };
+const relay = "ws://127.0.0.1:7700";
+const IDENTITY = "ab".repeat(32);
+const UNTIL = 1_800_000_000_000;
+
+const LATER = new Set([
+  "account.requestPairing",
+  "account.waitForPairing",
+  "account.pairThroughRelay",
+  "account.pairingChallenged",
+  "account.pairingCompleted",
+  "account.challengePairing",
+  "account.withdrawPairing",
+  "account.acceptPairing",
+  "account.declinePairing",
+]);
+
+/** Web Locks for one origin: a lock is held while its callback's promise runs, and queued requests get it in order. */
+const fakeLocks = (): Platform["locks"] => {
+  const locks = new Map<string, { held: boolean; queue: (() => void)[] }>();
+  return {
+    request(name, options, callback) {
+      const lock = locks.get(name) ?? { held: false, queue: [] };
+      locks.set(name, lock);
+      const run = async () => {
+        lock.held = true;
+        try {
+          await callback({ name });
+        } finally {
+          lock.held = false;
+          lock.queue.shift()?.();
+        }
+      };
+      if (!lock.held) return run();
+      if (options.ifAvailable) return Promise.resolve(callback(null));
+      return new Promise((resolve, reject) => {
+        const go = () => void run().then(resolve, reject);
+        lock.queue.push(go);
+        options.signal?.addEventListener("abort", () => {
+          const at = lock.queue.indexOf(go);
+          if (at >= 0) {
+            lock.queue.splice(at, 1);
+            reject(new Error("aborted"));
+          }
+        });
+      });
+    },
+  };
+};
+
+/** A worker that answers like the bridge, one call after the other: a later call answers `{later: n}`, counted from 1, and `answer` sends its result as an event. */
+const fakeWorker = (log: string[]) => {
+  let listener: ((event: Uint8Array) => void) | undefined;
+  let next = 0;
+  const waiting: { n: number; call: string }[] = [];
+  let line: Promise<unknown> = Promise.resolve();
+  const answerOf = async (bytes: Uint8Array) => {
+    const { id, call } = decode(bytes) as { id: number; call: string };
+    log.push(call);
+    if (call === "open") {
+      // Opening takes a while, as a worker's open of its storage does.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return encode({
+        id,
+        ok: {
+          sync: { connection: "none" },
+          identity: IDENTITY,
+          origin: "created",
+        },
+      });
+    }
+    if (LATER.has(call)) {
+      next += 1;
+      waiting.push({ n: next, call });
+      return encode({ id, ok: { later: next } });
+    }
+    if (call === "account.followPairingRequests") {
+      return encode({ id, ok: [] });
+    }
+    return encode({ id, ok: null });
+  };
+  const core: Core = {
+    call: (bytes) => {
+      const answer = line.then(() => answerOf(bytes));
+      line = answer.catch(() => {});
+      return answer;
+    },
+    terminate: () => {},
+    listen: (given) => {
+      listener = given;
+    },
+  };
+  const answer = (call: string, result: { ok?: unknown; error?: unknown }) => {
+    for (const { n } of waiting.filter((w) => w.call === call)) {
+      listener?.(encode({ event: "later", later: n, ...result }));
+    }
+  };
+  return { core, answer };
+};
+
+let counter = 0;
+/** A fresh origin, and its tabs: each a database connected through tabCore, the calls its own worker got, and its page. */
+const origin = () => {
+  counter += 1;
+  const name = `pairing-tabs-${counter}`;
+  const locks = fakeLocks();
+  const tab = async () => {
+    const log: string[] = [];
+    let worker: ReturnType<typeof fakeWorker> | undefined;
+    let visible = true;
+    const watchers: ((visible: boolean) => void)[] = [];
+    const core = await tabCore(name, {
+      page: {
+        visible: () => visible,
+        onVisibility: (listener) => {
+          watchers.push(listener);
+        },
+      },
+      locks,
+      channel: (channel) =>
+        new BroadcastChannel(channel) as unknown as ReturnType<
+          Platform["channel"]
+        >,
+      startWorker: () => {
+        worker = fakeWorker(log);
+        return worker.core;
+      },
+    });
+    const db = await connect(core, { model, lock, relay });
+    const hide = () => {
+      visible = false;
+      for (const watcher of watchers) watcher(false);
+    };
+    return { db, log, worker: () => worker, hide };
+  };
+  return { tab };
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i += 1) await settle();
+  expect(check()).toBe(true);
+};
+
+/** Two tabs; the owner, the first, gives the database up as its page is hidden, and the visible second takes it over: a call it makes while it opens the database waits for no owner, and runs in its own core once it took over. */
+const handedOver = async () => {
+  const { tab } = origin();
+  const first = await tab();
+  const second = await tab();
+  first.hide();
+  await settle();
+  return second;
+};
+
+const count = (log: string[], call: string) =>
+  log.filter((c) => c === call).length;
+
+test("a pairThroughRelay held while no tab owned the database runs in the core of the tab that takes over, and settles with its result", async () => {
+  const second = await handedOver();
+  const paired = second.db.account.pairThroughRelay({
+    kind: "device",
+    invitation: "ncdb-invite-1:00" as never,
+  });
+  paired.catch(() => {});
+  await until(() => second.log.includes("account.pairThroughRelay"));
+  await settle();
+  second.worker()?.answer("account.pairThroughRelay", {
+    ok: { added: [], askAdmins: [] },
+  });
+  expect(await paired).toEqual({ added: [], askAdmins: [] });
+  expect(count(second.log, "account.pairThroughRelay")).toBe(1);
+});
+
+test("a requestPairing held while no tab owned the database is posted once, by the tab that takes over", async () => {
+  const second = await handedOver();
+  const asked = second.db.account.requestPairing({ identity: IDENTITY });
+  asked.catch(() => {});
+  await until(() => second.log.includes("account.requestPairing"));
+  await settle();
+  second.worker()?.answer("account.requestPairing", {
+    ok: { request: 1, until: UNTIL },
+  });
+  const request = await asked;
+  expect(request.until).toEqual(new Date(UNTIL));
+  expect(count(second.log, "account.requestPairing")).toBe(1);
+  request.completed.catch(() => {});
+  request.challenged.catch(() => {});
+});
