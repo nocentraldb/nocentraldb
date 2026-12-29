@@ -333,6 +333,9 @@ async fn a_pause_while_the_relay_copies_ends_the_move_as_a_lost_connection() {
     let (a, old, new) = spaces(&relay, &b).await;
     let task = task_with(&old, &add(&old, 2_000));
     committed(&old).await;
+    // The task's push may still wait for its answer once the file is
+    // committed; stalled then, the session would never ask for the copy.
+    synced(&a).await;
     relay.proxy.stall();
     let moving = move_now(&old, &new, &[task]);
     eventually("the copy is asked", || {
