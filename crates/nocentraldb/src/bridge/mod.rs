@@ -267,6 +267,8 @@ pub struct Bridge {
     next_cursor: u64,
     /// The stored files this session gave out, whose keys stay here.
     files: files::Issued,
+    /// The readers of local stored files open in this session.
+    readers: files::Readers,
     /// The rich-text bindings open in the worker (NOC-461).
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
@@ -302,6 +304,7 @@ impl Bridge {
             cursors: BTreeMap::new(),
             next_cursor: 0,
             files: files::Issued::default(),
+            readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]
             rich_text: rich_text::Bindings::default(),
         }
@@ -379,7 +382,7 @@ impl Bridge {
             }
             name if name.starts_with("files.") => {
                 let watches = self.events.as_ref().map(|events| &events.files);
-                files::call(&db, &self.files, watches, name, args).await
+                files::call(&db, &self.files, &mut self.readers, watches, name, args).await
             }
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
@@ -520,6 +523,7 @@ impl Bridge {
         }
         self.cursors.clear();
         self.files.clear();
+        self.readers.clear();
         #[cfg(not(target_arch = "wasm32"))]
         native::leave(self);
     }

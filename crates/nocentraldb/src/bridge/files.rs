@@ -23,6 +23,11 @@
 //!   null}`, when it was last opened in milliseconds.
 //! - `files.keep`, `files.release`: as the Rust SDK; answer `null`.
 //! - `files.localSize` `{}`: the bytes of every stored file local here.
+//! - `files.readerOpen`: opens a reader of a local file and answers its
+//!   handle, a u64; `files.readerNext` `{"reader": u64, "max": u64?}` hands
+//!   out its next bytes, at most `max`, 64 KiB when left out, and `null`
+//!   at the end, where the reader goes; `files.readerClose` `{"reader":
+//!   u64}` drops it. A reader holds plaintext and never leaves the worker.
 //! - `files.subscribe`: answers `null`, and from then on a `{"event":
 //!   "fileState", "space": id, "file": id, "state": state}` event at once
 //!   and whenever the file's state changes, until `files.unsubscribe`.
@@ -90,14 +95,87 @@ impl Issued {
     }
 }
 
+/// The readers of local files open in this session, by their handle.
+#[derive(Default)]
+pub(super) struct Readers {
+    open: BTreeMap<u64, crate::FileReader>,
+    next: u64,
+}
+
+impl Readers {
+    /// Drops every reader, as the database closes.
+    pub(super) fn clear(&mut self) {
+        self.open.clear();
+    }
+
+    fn next(&mut self, args: &Value) -> Result<Value, Failed> {
+        let handle = reader_handle(args)?;
+        let max = match get(args, "max") {
+            Some(Value::Unsigned(max)) if *max > 0 => usize::try_from(*max).unwrap_or(usize::MAX),
+            _ => READ_AT_MOST,
+        };
+        let reader = self
+            .open
+            .get_mut(&handle)
+            .ok_or_else(|| invalid(crate::texts::bridge::no_such_reader(handle)))?;
+        let mut chunk = vec![0; max.min(READ_AT_MOST * 16)];
+        let n = loop {
+            match reader.read(&mut chunk) {
+                Ok(n) => break n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    self.open.remove(&handle);
+                    return Err(read_failed(error));
+                }
+            }
+        };
+        if n == 0 {
+            self.open.remove(&handle);
+            return Ok(Value::Null);
+        }
+        chunk.truncate(n);
+        Ok(Value::Bytes(chunk))
+    }
+}
+
+/// What `files.readerNext` hands out when the SDK names no `max`.
+const READ_AT_MOST: usize = 64 * 1024;
+
+fn reader_handle(args: &Value) -> Result<u64, Failed> {
+    match get(args, "reader") {
+        Some(Value::Unsigned(handle)) => Ok(*handle),
+        _ => Err(invalid(crate::texts::bridge::no_such_reader("?"))),
+    }
+}
+
+/// A read of a local file that failed: its bytes do not open with its
+/// reference, or the database closed.
+fn read_failed(error: std::io::Error) -> Failed {
+    let code = match error.kind() {
+        std::io::ErrorKind::InvalidData => crate::ErrorCode::FileDamaged,
+        std::io::ErrorKind::NotConnected => crate::ErrorCode::Unavailable,
+        _ => crate::ErrorCode::StorageFailed,
+    };
+    Failed::from(crate::Error::new(code, error.to_string()))
+}
+
 /// The `files.*` call `name`; `watches` are the open database's.
 pub(super) async fn call(
     db: &Db,
     issued: &Issued,
+    readers: &mut Readers,
     watches: Option<&Watches>,
     name: &str,
     args: &Value,
 ) -> Result<Value, Failed> {
+    match name {
+        "files.readerNext" => return readers.next(args),
+        "files.readerClose" => {
+            readers.open.remove(&reader_handle(args)?);
+            return Ok(Value::Null);
+        }
+        _ => {}
+    }
     if name == "files.localSize" {
         return Ok(Value::Unsigned(db.files().local_size().await?));
     }
@@ -120,13 +198,14 @@ pub(super) async fn call(
         "files.read" => {
             let mut reader = files.reader(&file).await?;
             let mut bytes = Vec::with_capacity(usize::try_from(file.size()).unwrap_or(0));
-            reader.read_to_end(&mut bytes).map_err(|error| {
-                Failed::from(crate::Error::new(
-                    crate::ErrorCode::FileDamaged,
-                    error.to_string(),
-                ))
-            })?;
+            reader.read_to_end(&mut bytes).map_err(read_failed)?;
             Ok(Value::Bytes(bytes))
+        }
+        "files.readerOpen" => {
+            let reader = files.reader(&file).await?;
+            readers.next += 1;
+            readers.open.insert(readers.next, reader);
+            Ok(Value::Unsigned(readers.next))
         }
         "files.info" => {
             let info = files.info(&file).await?;

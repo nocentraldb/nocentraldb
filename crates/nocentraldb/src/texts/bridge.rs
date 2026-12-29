@@ -120,6 +120,13 @@ pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
     format!("this database did not give out the stored file {id}: read it again from this database")
 }
 
+/// `bridgeNoSuchReader` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.readerNext or files.readerClose naming a reader that
+/// files.readerOpen did not answer, or that is closed or read to its end.
+pub(crate) fn no_such_reader(reader: impl std::fmt::Display) -> String {
+    format!("no file reader is open under {reader}")
+}
+
 /// `bridgeCopyIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: spaces.createAdHoc given a copy that is not such a list.
 pub(crate) const COPY_IS_ALIST: &str =
