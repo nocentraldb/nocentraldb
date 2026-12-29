@@ -48,7 +48,7 @@ pub struct Events {
     /// the open requests the SDK follows (NOC-732).
     pub(super) pairing: super::pairing::Pairing,
     /// The stored files whose state the SDK follows, and the loads.
-    pub(super) files: super::files::Watches,
+    pub(super) files: super::file_watches::Watches,
     /// The stored-file calls that run on their own.
     pub(super) file_jobs: super::file_jobs::Jobs,
 }
