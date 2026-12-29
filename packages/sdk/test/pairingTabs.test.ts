@@ -301,3 +301,36 @@ test("a page hidden before its pairing request is answered keeps the database fo
   expect(await request.completed).toEqual({ notices: [] });
   await until(() => second.log.includes("open"));
 });
+
+test("a hidden page whose app asks again after each lapse gives the database up once its time since it was hidden is over", async () => {
+  const { tab } = origin();
+  const first = await tab(300);
+  const second = await tab();
+  let id = 1000;
+  const wait = () =>
+    first.core
+      .call(encode({ id: ++id, call: "account.waitForPairing", args: {} }))
+      .catch(() => {});
+  await wait();
+  const hidden = Date.now();
+  first.hide();
+  // Each wait lapses after 100 ms, and the app asks again at once: each
+  // call alone would keep the database for its own 300 ms.
+  let asking = true;
+  const again = (async () => {
+    while (asking) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      first.worker()?.answer("account.waitForPairing", {
+        error: { code: "pairingExpired", message: "lapsed", reason: "lapsed" },
+      });
+      await wait();
+    }
+  })();
+  await until(() => second.log.includes("open"));
+  const took = Date.now() - hidden;
+  asking = false;
+  await again;
+  expect(took).toBeGreaterThanOrEqual(250);
+  expect(took).toBeLessThan(1500);
+  expect(first.worker()?.stopped()).toBe(true);
+});
