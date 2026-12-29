@@ -76,6 +76,7 @@ mod rich_text_read;
 mod rich_text_replay;
 mod spaces;
 mod split;
+mod stored_files;
 mod sync;
 #[cfg(not(target_arch = "wasm32"))]
 mod unknown_options;

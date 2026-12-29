@@ -1,0 +1,191 @@
+//! A stored file through the bridge (RFC 0009, "Files"; RFC 0022, "On a
+//! member"; NOC-853, part 1). `files.add` seals the bytes the TypeScript
+//! SDK passes and answers the file as `{ "$file": id, "space": id, "size",
+//! "type", "name"? }`, as a read gives it too. The file's key stays in the
+//! worker: a write or a `files.*` call names the file by that form, and the
+//! bridge takes the file it gave out under the space and the id. A form
+//! naming a file the bridge never gave out is `invalidValue`.
+
+use ncdb_core::cbor::Value;
+
+use super::fields::{fields, op, opened_with, write};
+use super::{Bridge, LOCK, as_text, code, field, map, ok, text};
+
+/// The test model with `tasks.original`, a stored file.
+fn lock() -> String {
+    let lock = LOCK.replacen(
+        r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },"#,
+        r#""estimate": { "rule": 1, "since": 1, "type": "ncdb/float" },
+        "original": { "rule": 1, "since": 1, "type": "ncdb/file" },"#,
+        1,
+    );
+    assert!(lock.contains(r#""original""#));
+    lock
+}
+
+fn bytes(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+/// What `files.add` answers for `len` bytes named "whiteboard.jpg".
+fn add(bridge: &mut Bridge, space: &Value, len: usize) -> Value {
+    ok(
+        bridge,
+        "files.add",
+        map(&[
+            ("space", space.clone()),
+            ("bytes", Value::Bytes(bytes(len))),
+            ("name", text("whiteboard.jpg")),
+            ("type", text("image/jpeg")),
+        ]),
+    )
+}
+
+/// The arguments of a `files.*` call on `file`.
+fn on(space: &Value, file: &Value) -> Value {
+    map(&[("space", space.clone()), ("file", file.clone())])
+}
+
+#[test]
+fn an_added_file_answers_its_id_space_size_type_and_name() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 100_000);
+    let id = as_text(field(&file, "$file").expect("the file's id"));
+    assert_eq!(id.len(), 64, "the file id in hex: {id}");
+    assert_eq!(field(&file, "space"), Some(&space));
+    assert_eq!(field(&file, "size"), Some(&Value::Unsigned(100_000)));
+    assert_eq!(field(&file, "type"), Some(&text("image/jpeg")));
+    assert_eq!(field(&file, "name"), Some(&text("whiteboard.jpg")));
+    let Value::Map(entries) = &file else {
+        panic!("a map")
+    };
+    assert_eq!(entries.len(), 5, "and nothing else, no key: {file:?}");
+}
+
+#[test]
+fn a_written_file_reads_back_as_the_same_form_and_null_clears_it() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 3_000);
+    let task = write(
+        &mut bridge,
+        &space,
+        vec![op(
+            "create",
+            "tasks",
+            None,
+            map(&[("original", file.clone())]),
+        )],
+    )
+    .remove(0);
+    let read = fields(&mut bridge, &space, "tasks", &task);
+    assert_eq!(field(&read, "original"), Some(&file));
+
+    write(
+        &mut bridge,
+        &space,
+        vec![op(
+            "update",
+            "tasks",
+            Some(&task),
+            map(&[("original", Value::Null)]),
+        )],
+    );
+    let read = fields(&mut bridge, &space, "tasks", &task);
+    assert_eq!(field(&read, "original"), Some(&Value::Null));
+}
+
+#[test]
+fn a_file_the_bridge_never_gave_out_is_refused() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 10);
+    let Value::Map(mut forged) = file.clone() else {
+        panic!("a map")
+    };
+    forged.insert(
+        ncdb_core::cbor::Key::Text("$file".into()),
+        text(&"ab".repeat(32)),
+    );
+    let forged = Value::Map(forged);
+    let create = |values| {
+        map(&[
+            ("space", space.clone()),
+            (
+                "ops",
+                Value::Array(vec![op("create", "tasks", None, values)]),
+            ),
+        ])
+    };
+    assert_eq!(
+        code(
+            &mut bridge,
+            "write",
+            create(map(&[("original", forged.clone())]))
+        ),
+        "invalidValue"
+    );
+    assert_eq!(
+        code(&mut bridge, "files.open", on(&space, &forged)),
+        "invalidValue"
+    );
+    // Nor any other value in a stored-file field.
+    assert_eq!(
+        code(
+            &mut bridge,
+            "write",
+            create(map(&[("original", text("x"))]))
+        ),
+        "invalidValue"
+    );
+}
+
+#[test]
+fn an_added_file_is_here_and_reads_its_bytes_and_info() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 70_000);
+    assert_eq!(
+        ok(&mut bridge, "files.open", on(&space, &file)),
+        map(&[("size", Value::Unsigned(70_000)), ("state", text("here"))])
+    );
+    let info = ok(&mut bridge, "files.info", on(&space, &file));
+    assert_eq!(field(&info, "size"), Some(&Value::Unsigned(70_000)));
+    assert_eq!(field(&info, "local"), Some(&Value::Bool(true)));
+    assert_eq!(field(&info, "lastOpened"), Some(&Value::Null));
+
+    assert_eq!(
+        ok(&mut bridge, "files.read", on(&space, &file)),
+        Value::Bytes(bytes(70_000))
+    );
+    let info = ok(&mut bridge, "files.info", on(&space, &file));
+    assert!(
+        matches!(field(&info, "lastOpened"), Some(Value::Unsigned(_))),
+        "a read notes the file as opened, in milliseconds: {info:?}"
+    );
+    assert!(matches!(
+        ok(&mut bridge, "files.localSize", map(&[])),
+        Value::Unsigned(n) if n >= 70_000
+    ));
+}
+
+#[test]
+fn keep_of_a_local_file_resolves_and_release_before_its_upload_is_not_allowed() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    let file = add(&mut bridge, &space, 1_000);
+    assert_eq!(
+        ok(&mut bridge, "files.keep", on(&space, &file)),
+        Value::Null
+    );
+    // No relay took the file: this device holds the only copy.
+    assert_eq!(
+        code(&mut bridge, "files.release", on(&space, &file)),
+        "notAllowed"
+    );
+    assert_eq!(
+        field(&ok(&mut bridge, "files.open", on(&space, &file)), "state"),
+        Some(&text("here"))
+    );
+}
