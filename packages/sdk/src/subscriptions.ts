@@ -8,7 +8,29 @@
 // the package's entry does not reach it.
 
 import type { Fold, Subscription } from "./connectParts.ts";
+import { Cursor, repoint } from "./query.ts";
 import { same } from "./same.ts";
+
+/** The cursor of a page, when `value` is a page that has one. */
+const cursorOf = (value: unknown) => {
+  const cursor = (value as { cursor?: unknown } | null | undefined)?.cursor;
+  return cursor instanceof Cursor ? cursor : undefined;
+};
+
+/**
+ * Whether `value`, read again after a takeover, is what the listener has
+ * in `given`. Two pages that differ only in their cursor are the same,
+ * and the cursor the listener has is pointed at the new core's (NOC-1063).
+ */
+const settled = (given: unknown, value: unknown) => {
+  const had = cursorOf(given);
+  const got = cursorOf(value);
+  if (had === undefined || got === undefined) return same(given, value);
+  const page = (of: unknown) => ({ ...(of as object), cursor: undefined });
+  if (!same(page(given), page(value))) return false;
+  repoint(had, got);
+  return true;
+};
 
 /** The subscriptions of a database that `closed` says is closed. */
 export const subscriptionsOf = (closed: () => boolean) => {
@@ -32,7 +54,8 @@ export const subscriptionsOf = (closed: () => boolean) => {
       .then((value) => {
         if (!subscriptions.has(subscription)) return;
         const given = subscription.given;
-        if (reopened && given !== undefined && same(given.value, value)) return;
+        if (reopened && given !== undefined && settled(given.value, value))
+          return;
         subscription.given = { value };
         (subscription.listener as (value: unknown) => void)(value);
       })
