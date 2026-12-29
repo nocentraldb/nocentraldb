@@ -58,7 +58,7 @@ impl Bridge {
             None => Value::Null,
         };
         Ok(entries([
-            ("items", Value::Array(items(&page, &targets))),
+            ("items", Value::Array(items(&page, &targets, &self.files))),
             ("cursor", cursor),
             ("hasMore", Value::Bool(page.has_more)),
         ]))

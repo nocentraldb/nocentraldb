@@ -63,7 +63,13 @@ fn the_check_answers_whether_the_words_match() {
         ok(&mut laptop, "account.fingerprintWordsMatch", matching),
         Value::Bool(true)
     );
-    let wrong = chosen(&[(1, &words[0]), (5, &words[0]), (9, &words[8])]);
+    // A word that is not the fifth: a random fingerprint may hold the
+    // same word in two places.
+    let other = words
+        .iter()
+        .find(|word| word.to_uppercase() != upper)
+        .expect("a fingerprint of 32 words holds more than one");
+    let wrong = chosen(&[(1, &words[0]), (5, other), (9, &words[8])]);
     assert_eq!(
         ok(&mut laptop, "account.fingerprintWordsMatch", wrong),
         Value::Bool(false)
