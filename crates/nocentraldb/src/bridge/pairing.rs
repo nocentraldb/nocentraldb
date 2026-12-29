@@ -146,13 +146,23 @@ impl Held {
     }
 }
 
-/// The calls that run on their own: the next number, and the results not
-/// taken yet.
-#[derive(Default)]
+/// The calls that run on their own: the last number, and the results not
+/// taken yet. The numbers start at random in each core, so a request handle
+/// of another core names no request of this one (NOC-1076).
 struct Later {
     next: u64,
     done: Vec<(u64, Result<Value, Failed>)>,
     waker: Option<Waker>,
+}
+
+impl Default for Later {
+    fn default() -> Self {
+        Later {
+            next: super::start::random_start(),
+            done: Vec::new(),
+            waker: None,
+        }
+    }
 }
 
 /// The open requests, followed.
