@@ -349,3 +349,7 @@ mod pairing;
 /// Stored files on OPFS (NOC-853).
 #[path = "opfs_files_tests.rs"]
 mod opfs_files;
+
+/// Calls that settle side by side on OPFS (NOC-853).
+#[path = "opfs_settle_tests.rs"]
+mod opfs_settle;
