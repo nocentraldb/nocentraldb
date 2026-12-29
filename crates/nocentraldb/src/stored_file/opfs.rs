@@ -110,6 +110,9 @@ struct State {
     folder: Option<FileSystemDirectoryHandle>,
     /// Whether this opening's tidying has begun.
     tidying: bool,
+    /// Whether the database was given up: every handle is closed, and no
+    /// call prepares one again.
+    closed: bool,
     /// Each prepared name, and the entry it names now.
     names: BTreeMap<String, u64>,
     entries: BTreeMap<u64, Entry>,
@@ -243,6 +246,7 @@ impl Opfs {
             name: name.to_owned(),
             folder: None,
             tidying: false,
+            closed: false,
             names: BTreeMap::new(),
             entries: BTreeMap::new(),
             next: 0,
@@ -272,6 +276,23 @@ impl Opfs {
         }
         self.state().borrow_mut().folder = Some(folder.clone());
         Ok(folder)
+    }
+
+    /// Closes every handle of the store and refuses every later
+    /// preparation: the database was given up, and the next core, in this
+    /// worker or another tab, opens the files at once instead of waiting
+    /// for work of this one that still runs, such as its tidying.
+    pub(crate) fn close(&self) {
+        let shared = self.state();
+        let mut state = shared.borrow_mut();
+        state.closed = true;
+        state.ops.clear();
+        for (_, entry) in std::mem::take(&mut state.entries) {
+            if let Some((_, handle)) = entry.file {
+                handle.close();
+            }
+        }
+        state.names.clear();
     }
 
     /// Whether this is the first call of the opening, whose tidying is to
@@ -312,6 +333,12 @@ impl Opfs {
     /// the leases that hold it already; a name the folder does not hold is
     /// prepared as absent.
     pub(crate) async fn prepare(&self, names: &[String]) -> io::Result<Lease> {
+        if self.state().borrow().closed {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "the database was given up",
+            ));
+        }
         let mut lease = Lease {
             opfs: self.clone(),
             entries: Vec::new(),
@@ -323,9 +350,19 @@ impl Opfs {
                 None => {
                     let folder = self.folder().await?;
                     let file = open_file(&folder, name).await?;
-                    // Another call may have prepared it meanwhile.
+                    // Another call may have prepared it meanwhile, or the
+                    // database was given up.
                     let shared = self.state();
                     let mut state = shared.borrow_mut();
+                    if state.closed {
+                        if let Some((_, handle)) = file {
+                            handle.close();
+                        }
+                        return Err(io::Error::new(
+                            io::ErrorKind::NotConnected,
+                            "the database was given up",
+                        ));
+                    }
                     match state.names.get(name).copied() {
                         Some(id) => {
                             if let Some((_, handle)) = file {

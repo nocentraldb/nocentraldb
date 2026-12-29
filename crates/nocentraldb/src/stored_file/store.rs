@@ -289,7 +289,8 @@ impl Drop for Inner {
         // and the page may still set the file there: its tidying deletes
         // an unset file 24 hours after it was added instead (NOC-1075).
         #[cfg(target_arch = "wasm32")]
-        if files.storage().on_opfs().is_some() {
+        if let Some(opfs) = files.storage().on_opfs() {
+            opfs.close();
             return;
         }
         for (space, id) in gone {
