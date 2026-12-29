@@ -462,6 +462,25 @@ test("a tab that takes the database over while hidden asks its core to wait 2 s 
   expect(second.opens[0]?.lock).toEqual(LOCK);
 });
 
+// NOC-1073: a tab's worker held what a rich-text binding leased, so the
+// binding learns when the tab gives the database up, also when the next
+// owner opens it without a takeover of its own.
+test("a tab that gives the database up says so to its listeners", async () => {
+  const { tab } = origin();
+  const only = await tab();
+  await ask(only.core, "open", { lock: LOCK });
+  let gaveUp = 0;
+  only.core.onGaveUp?.(() => {
+    gaveUp += 1;
+  });
+  only.hide();
+  await settle();
+  expect(gaveUp).toBe(1);
+  await ask(only.core, "spaces.list");
+  await until(() => only.worker()?.stopped() === true);
+  expect(gaveUp).toBe(2);
+});
+
 // NOC-1073: a hidden tab that took the database over for its own calls
 // keeps it until a turn of the event loop passed with none of its calls in
 // flight, so a call it makes as the answer of the one before comes, such
