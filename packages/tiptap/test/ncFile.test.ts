@@ -337,3 +337,27 @@ test("render answering null shows the alt text", () => {
   editor.commands.insertContent(embed("A scan"));
   expect(shown()?.textContent).toBe("A scan");
 });
+
+test("the embed goes where the file was pasted, though another member wrote in the same paragraph meanwhile", async () => {
+  const { asked, place } = deferredPlace();
+  const mine = editorWith({ place });
+  const theirs = editorWith({});
+  mine.doc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "remote") Y.applyUpdate(theirs.doc, update, "remote");
+  });
+  theirs.doc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "remote") Y.applyUpdate(mine.doc, update, "remote");
+  });
+  mine.editor.commands.insertContent("Before after");
+  mine.editor.commands.setTextSelection(8); // after "Before "
+  pasteWith(mine.editor, [photo()], "");
+  theirs.editor.commands.setTextSelection(1);
+  theirs.editor.commands.insertContent("Note: ");
+  asked[0]?.answer(TARGET);
+  await tick();
+  expect(paragraphs(mine.editor)[0]?.content).toEqual([
+    { type: "text", text: "Note: Before " },
+    embed("photo.jpg"),
+    { type: "text", text: "after" },
+  ]);
+});
