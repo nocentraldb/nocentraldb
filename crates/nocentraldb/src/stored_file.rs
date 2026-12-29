@@ -445,8 +445,6 @@ impl SpaceFiles<'_> {
                 return Err(store_error(error));
             }
         }
-        // The file is held from the tidying, in the same locked step that
-        // writes its row, until its rename is done.
         // In the same locked step as the finish that writes the file's row:
         // the row keeps the file's reference and when it was added, so that
         // another session of the database finds it and a browser's tidying
