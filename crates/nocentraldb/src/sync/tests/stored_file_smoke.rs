@@ -12,9 +12,9 @@
 //!    reference.
 //!
 //! [`against_a_local_relay`] runs it on every gate against the local relay
-//! server, which answers as S3 does for checksums, CORS and ranges (and
-//! with `NCDB_TEST_RELAY=lambda` against the Lambda relay on its emulated
-//! S3). [`against_the_relay_in_ncdb_smoke_relay`] is ignored: it runs only
+//! server, which answers as S3 does for checksums, CORS and ranges, also
+//! when `NCDB_TEST_RELAY=lambda`: the Lambda harness serves parts on a port
+//! of its own, which the test's hooks cannot name. [`against_the_relay_in_ncdb_smoke_relay`] is ignored: it runs only
 //! when asked, against the relay whose URL `NCDB_SMOKE_RELAY` names, with
 //! the admission `NCDB_SMOKE_ADMISSION` gives, after a deploy (`cargo test
 //! -p nocentraldb --lib stored_file_smoke -- --ignored`).
@@ -129,7 +129,7 @@ async fn smoke(db: &Db, ports: &[u16]) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn against_a_local_relay() {
-    let relay = LocalRelay::start().await;
+    let relay = super::stored_files::parts_relay().await;
     let db = open_with(1, &relay.url(), &lock()).await;
     smoke(&db, &[relay.addr.port(), relay.proxy.addr.port()]).await;
 }
