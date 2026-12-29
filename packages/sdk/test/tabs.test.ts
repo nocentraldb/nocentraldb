@@ -462,6 +462,26 @@ test("a tab that takes the database over while hidden asks its core to wait 2 s 
   expect(second.opens[0]?.lock).toEqual(LOCK);
 });
 
+// NOC-1073: a hidden tab that took the database over for its own calls
+// keeps it until a turn of the event loop passed with none of its calls in
+// flight, so a call it makes as the answer of the one before comes, such
+// as a binding's write after it renewed its lease, runs in the same core.
+test("a hidden tab that took the database over runs a call it makes on an answer in the same worker", async () => {
+  const { tab } = origin();
+  const only = await tab();
+  await ask(only.core, "open", { lock: LOCK });
+  only.hide();
+  await settle();
+  const first = only.worker();
+  await ask(only.core, "spaces.list").then(() =>
+    ask(only.core, "spaces.list"),
+  );
+  expect(only.log.filter((call) => call === "open")).toEqual(["open", "open"]);
+  expect(only.log.filter((call) => call === "spaces.list")).toHaveLength(2);
+  expect(only.worker()).not.toBe(first);
+  await until(() => only.worker()?.stopped() === true);
+});
+
 test("a tab that takes the database over while visible, or opens it, asks for no wait", async () => {
   const { tab } = origin();
   const only = await tab();
