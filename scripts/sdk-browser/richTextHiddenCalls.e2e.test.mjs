@@ -162,16 +162,10 @@ test("an edit made in code while the page is hidden is stored, with a few takeov
       await new Promise((resolve) => setTimeout(resolve, 500));
       // Made in code, as an app's sync of another source does.
       window.append(editor, "Im Hintergrund");
-      const stored = await window
-        .until("the store reads the edit made while hidden", async () =>
-          (await window.read())?.includes("Im Hintergrund"),
-        )
-        .then(
-          () => true,
-          () => false,
-        );
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      // Counted before the read, which is a call of its own.
       const takeovers = window.takeovers;
+      const stored = (await window.read())?.includes("Im Hintergrund");
       window.setVisible(true);
       await editor.close();
       await window.db.close();
@@ -181,7 +175,7 @@ test("an edit made in code while the page is hidden is stored, with a few takeov
   );
   assert.deepEqual(errors, []);
   assert.equal(result.stored, true, "the edit made while hidden is stored");
-  assert.ok(result.takeovers <= 8, `takeovers: ${result.takeovers}`);
+  assert.ok(result.takeovers <= 2, `takeovers: ${result.takeovers}`);
 });
 
 test("a binding shown again shows what another tab wrote while it was hidden", async () => {
