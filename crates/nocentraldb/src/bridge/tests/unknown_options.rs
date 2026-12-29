@@ -13,7 +13,7 @@ fn a_read_gives_an_option_the_lock_does_not_list_as_unknown() {
     let space = now(db.spaces().get(space)).unwrap();
     let object = now(space.get("tasks", id)).unwrap().unwrap();
 
-    let read = super::super::values::read(&object);
+    let read = super::super::values::read(&object, &super::super::files::Issued::default());
     let fields = field(&read, "fields").expect("its fields");
 
     let unknown = map(&[("unknown", text("shipped"))]);

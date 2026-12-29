@@ -1,0 +1,7 @@
+{
+  "id": "ts.pairingAnswerEndedByTakeover",
+  "kind": "ts",
+  "code": "unavailable",
+  "text": "another tab took the database over while answering this pairing request; read the pairing requests again to see whether it is still open before you try again",
+  "when": "IncomingPairing's challenge and accept (request.challenge(), request.accept(answers)) that wait for the relay when another tab takes the database over; they are not sent again."
+}

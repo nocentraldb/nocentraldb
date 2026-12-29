@@ -126,6 +126,8 @@ CREATE TABLE IF NOT EXISTS stored_files (
     committed INTEGER NOT NULL DEFAULT 0,
     last_opened INTEGER,
     unset INTEGER NOT NULL DEFAULT 0,
+    reference BLOB,
+    added_at INTEGER,
     PRIMARY KEY (space_id, file_id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS file_references (
@@ -178,6 +180,33 @@ fn add_unset(conn: &Connection) -> Result<(), Error> {
             "ALTER TABLE stored_files ADD COLUMN unset INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
+    Ok(())
+}
+
+/// Adds `reference` and `added_at` to the `stored_files` of a database
+/// from before them (NOC-1075): additive, so its rows read `NULL`, an unset
+/// file of it has no reference to find and counts as old, and a core that
+/// does not know the columns ignores them. It also clears both from every
+/// set file, which an older core may have left behind.
+fn add_unset_reference(conn: &Connection) -> Result<(), Error> {
+    for (column, kind) in [("reference", "BLOB"), ("added_at", "INTEGER")] {
+        let has: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('stored_files') WHERE name = ?1)",
+            [column],
+            |row| row.get(0),
+        )?;
+        if !has {
+            conn.execute_batch(&format!(
+                "ALTER TABLE stored_files ADD COLUMN {column} {kind};"
+            ))?;
+        }
+    }
+    // An older core sets a file without knowing the columns, and leaves
+    // the reference with its key behind: a set file keeps none (NOC-1075).
+    conn.execute_batch(
+        "UPDATE stored_files SET reference = NULL, added_at = NULL
+         WHERE unset = 0 AND (reference IS NOT NULL OR added_at IS NOT NULL);",
+    )?;
     Ok(())
 }
 
@@ -319,6 +348,7 @@ pub(super) fn open(
     conn.execute_batch(FIXED)?;
     add_written_at(conn)?;
     add_unset(conn)?;
+    add_unset_reference(conn)?;
     let hash = hex(&model.hash());
     match meta(conn, "format")? {
         None => {

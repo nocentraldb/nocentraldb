@@ -1,8 +1,8 @@
 // An inline file in the TypeScript SDK (RFC 0005, "Field types"; RFC 0009,
 // "Field operations per field type", "Get by id"; Carsten, 2026-12-05,
 // NOC-804): `nc.file({ inline: true })` locks as `ncdb/file` with
-// `inline: true`, may be personal, is no set element, and `nc.file()`
-// without the option, a stored file, is not built yet. Against a fake core
+// `inline: true`, may be personal, and is no set element; `nc.file()`
+// without the option is a stored file (test/storedFile.test.ts). Against a fake core
 // that answers the worker bridge's protocol: a write sends
 // `{ bytes, name, type }`, the bytes a Uint8Array, and leaves out what a
 // read adds, `size`; `null` clears it; `space.get` gives
@@ -84,11 +84,7 @@ describe("nc.file in the schema", () => {
     });
   });
 
-  test("a stored file is not built yet, and a file is no set element", () => {
-    const stored = nc.model({
-      images: nc.collection({ original: nc.file() }),
-    });
-    expect(() => draft(stored)).toThrow(/images\.original: nc\.file\(\)/);
+  test("a file is no set element", () => {
     const inSet = nc.model({
       images: nc.collection({
         previews: nc.set(nc.file({ inline: true })),

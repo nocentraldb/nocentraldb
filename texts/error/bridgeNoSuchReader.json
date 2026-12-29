@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNoSuchReader",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "no file reader is open under {reader}",
+  "when": "The bridge, on a request from the TypeScript SDK: files.readerNext or files.readerClose naming a reader that files.readerOpen did not answer, or that is closed or read to its end."
+}
