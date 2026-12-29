@@ -16,7 +16,7 @@ import * as texts from "./texts.ts";
 type Ask = (call: string, args: Record<string, unknown>) => Promise<unknown>;
 type Stop = () => void;
 
-/** A stored file, as a read gives it, `space.files.add` returns it and a write of an `nc.file()` field takes it: its id, its name if it has one, its media type and its length in bytes (RFC 0009, "Files"). Its key stays inside the SDK. */
+/** A stored file, as a read gives it, `space.files.add` returns it and a write of an `nc.file()` field takes it: its id, its name if it has one, its media type and its length in bytes (RFC 0009, "Files"). Its key stays inside the SDK, which finds the file through a field that refers to it, so a file read before a reload, or in another tab, names the same file. A file no field refers to any longer, because another page or device replaced or cleared it, or its object moved, is refused with `invalidValue`: read it again. A file this page added, replaced or cleared can be written back, as an undo does. */
 export interface NcStoredFile {
   /** The file id, 64 lowercase hexadecimal digits. */
   readonly id: string;
