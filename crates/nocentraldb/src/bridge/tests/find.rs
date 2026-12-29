@@ -157,3 +157,35 @@ fn a_cursor_of_a_closed_database_is_of_another_model() {
 // db.changes (RFC 0009, "Subscribe"): the folded event names, per
 // collection, the ids a fold touched and whether it was this member's own
 // write, "local", or one sync brought, "remote".
+
+// NOC-1076: a tab that takes the database over runs a new core, and the
+// page keeps the cursors the old one gave. Each core numbers its cursors
+// from a start of its own, so an old cursor names nothing in the new core,
+// not a cursor of the same index at another position.
+#[test]
+fn a_cursor_of_another_core_is_of_another_model_where_the_same_index_was_paged() {
+    let query = |take| {
+        [
+            ("collection", text("tasks")),
+            ("index", text("byPriority")),
+            ("take", Value::Unsigned(take)),
+        ]
+    };
+    let rows: Vec<(u64, &str)> = (0..30).map(|p| (p, "open")).collect();
+    let mut old = opened();
+    tasks(&mut old, &rows);
+    let kept = field(&find(&mut old, &query(10), None), "cursor")
+        .unwrap()
+        .clone();
+    // The next core, over the same objects, gives a page of its own.
+    let mut next = opened();
+    tasks(&mut next, &rows);
+    let fresh = field(&find(&mut next, &query(2), None), "cursor")
+        .unwrap()
+        .clone();
+    assert_ne!(fresh, kept);
+    let mut after = query(10).to_vec();
+    after.push(("after", kept));
+    let refused = code(&mut next, "find", map(&[("query", map(&after))]));
+    assert_eq!(refused, "cursorOfAnotherModel");
+}

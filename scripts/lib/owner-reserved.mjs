@@ -117,6 +117,8 @@ export const CRYPTO_EXCEPTIONS = {
     "draws a connection id, a public id",
   "crates/nocentraldb/src/sync/merge.rs":
     "draws a random delay before a rotation; the delay spreads members apart, not a secret",
+  "crates/nocentraldb/src/bridge/start.rs":
+    "draws a random first number for the bridge's cursors, asks and later calls; such a number is public, not a secret",
   "crates/nocentraldb/src/sync/run.rs":
     "draws a random fraction for a retry's backoff; it spreads reconnects, not a secret",
   "crates/ncdb-core/src/texts/change.rs":
