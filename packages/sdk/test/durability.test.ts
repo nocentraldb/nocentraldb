@@ -272,3 +272,16 @@ test("a takeover that finds the same durability, view and sync status calls no l
   await settle();
   expect(syncs).toHaveLength(2);
 });
+
+test("a subscribe gives the current value at once, also to a function already subscribed (NOC-1063)", async () => {
+  browser(false);
+  const { core } = fake();
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  const listener = (given: unknown) => seen.push(given);
+  db.sync.subscribe(listener);
+  db.sync.subscribe(listener);
+  db.durability.subscribe(listener);
+  db.durability.subscribe(listener);
+  expect(seen).toHaveLength(4);
+});

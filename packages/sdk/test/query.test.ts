@@ -451,6 +451,36 @@ describe("subscriptions", () => {
     expect(pages.length).toBe(2);
   });
 
+  test("a listener that reorders the page it was given in place is not called again by a takeover that finds the same page (NOC-1063)", async () => {
+    const { core, reopen } = fake((r) =>
+      r.call === "find"
+        ? {
+            ok: {
+              items: [1, 2, 3].map((n) => ({
+                $id: `${n}`.padStart(32, "0"),
+                $space: SPACE,
+                $deleted: false,
+                fields: { priority: n },
+              })),
+              cursor: null,
+              hasMore: false,
+            },
+          }
+        : undefined,
+    );
+    const db = await connect(core, { model, lock });
+    let calls = 0;
+    db.subscribe(model.tasks.indexes.byPriority, (given) => {
+      calls += 1;
+      (given.items as { tag?: string }[]).reverse();
+      (given.items[0] as { tag?: string }).tag = "seen";
+    });
+    await settle();
+    reopen();
+    await settle();
+    expect(calls).toBe(1);
+  });
+
   test("a takeover that finds the same object does not call the listener again (NOC-1063)", async () => {
     const { core, reopen } = fake((r) =>
       r.call === "get"

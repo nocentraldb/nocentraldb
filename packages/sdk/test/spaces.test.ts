@@ -228,6 +228,20 @@ test("a subscriber that stopped and subscribed again gets the list again (NOC-10
   expect(seen).toEqual([ONE, ONE]);
 });
 
+test("a subscriber that changes the list it was given is not called again by a takeover that finds the same list (NOC-1063)", async () => {
+  const { core, send } = fake();
+  const db = await connect(core, { model, lock });
+  let calls = 0;
+  db.spaces.subscribe((all) => {
+    calls += 1;
+    (all as unknown as { extra?: number }[]).push({ extra: 1 });
+  });
+  await settle();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(calls).toBe(1);
+});
+
 test("space.leave asks the core to leave the space and gives its notice", async () => {
   const { core, calls } = fake();
   const db = await connect(core, { model, lock });
