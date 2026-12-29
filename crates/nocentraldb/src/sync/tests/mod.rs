@@ -26,6 +26,7 @@ mod codes;
 mod compacted;
 mod compacting;
 mod confirmed;
+mod connect_after;
 mod counts;
 mod edge_moves;
 mod edges;

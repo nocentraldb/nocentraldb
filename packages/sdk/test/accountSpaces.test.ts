@@ -133,3 +133,20 @@ test("a later subscriber gets the newest list at once, and a stopped one hears n
   ]);
   expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(1);
 });
+
+test("a takeover that finds the same list does not call the subscribers again, a new list does (NOC-1063)", async () => {
+  let list = listOf(true, false, true);
+  const { core, calls, send } = fake(() => list);
+  const db = await connect(core, { model, lock, relay });
+  const seen: List[] = [];
+  db.account.spaces().subscribe((given) => seen.push(given));
+  await tick();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await tick();
+  expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(2);
+  expect(seen).toEqual([listOf(true, false, true)]);
+  list = listOf(true, true, true);
+  send({ event: "reopened", sync: { connection: "none" } });
+  await tick();
+  expect(seen).toEqual([listOf(true, false, true), listOf(true, true, true)]);
+});

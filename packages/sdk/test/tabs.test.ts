@@ -45,14 +45,23 @@ const fakeLocks = (): Platform["locks"] => {
 const IDENTITY = "ab".repeat(32);
 
 /** A worker that answers like the bridge, logs each call, and answers the calls in `hold` only when `release` is called. */
-const fakeWorker = (log: string[], hold: Set<string>) => {
+const fakeWorker = (
+  log: string[],
+  hold: Set<string>,
+  opens: Record<string, unknown>[] = [],
+) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   let stopped = false;
   const held: (() => void)[] = [];
   const core: Core = {
     call: async (bytes) => {
-      const { id, call } = decode(bytes) as { id: number; call: string };
+      const { id, call, args } = decode(bytes) as {
+        id: number;
+        call: string;
+        args: Record<string, unknown>;
+      };
       log.push(call);
+      if (call === "open") opens.push(args);
       if (hold.has(call))
         return new Promise((resolve) => {
           held.push(() => resolve(encode({ id, ok: null })));
@@ -99,11 +108,12 @@ const origin = () => {
   const name = `test-${counter}`;
   const locks = fakeLocks();
   /** A tab: its core, the calls its own worker got, the events it heard, whether its worker stopped, and its page, which a test hides and shows. */
-  const tab = async (hold = new Set<string>()) => {
+  const tab = async (hold = new Set<string>(), { hidden = false } = {}) => {
     const log: string[] = [];
+    const opens: Record<string, unknown>[] = [];
     const heard: unknown[] = [];
     let worker: ReturnType<typeof fakeWorker> | undefined;
-    let visible = true;
+    let visible = !hidden;
     const watchers: ((visible: boolean) => void)[] = [];
     const page = {
       visible: () => visible,
@@ -123,7 +133,7 @@ const origin = () => {
           Platform["channel"]
         >,
       startWorker: () => {
-        worker = fakeWorker(log, hold);
+        worker = fakeWorker(log, hold, opens);
         return worker.core;
       },
     });
@@ -131,6 +141,7 @@ const origin = () => {
     return {
       core,
       log,
+      opens,
       heard,
       worker: () => worker,
       hide: () => show(false),
@@ -432,6 +443,45 @@ test("an owner shown again takes the database back when no other tab holds it", 
   only.show();
   expect((await ask(only.core, "spaces.list")).ok).toEqual([]);
   expect(only.log.filter((call) => call === "open")).toEqual(["open", "open"]);
+});
+
+// NOC-1063: a hidden tab that takes the database over only to answer its
+// calls gives it up again at once; its core waits before it connects, so
+// that it opens no connection the tab would cut before its hello.
+test("a tab that takes the database over while hidden asks its core to wait 2 s before it connects", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  await ask(first.core, "open", { lock: LOCK });
+  const second = await tab();
+  await ask(second.core, "open", { lock: LOCK });
+  second.hide();
+  first.hide();
+  await ask(second.core, "spaces.list");
+  expect(second.opens).toHaveLength(1);
+  expect(second.opens[0]?.connectAfter).toBe(2000);
+  expect(second.opens[0]?.lock).toEqual(LOCK);
+});
+
+test("a tab that takes the database over while visible, or opens it, asks for no wait", async () => {
+  const { tab } = origin();
+  const only = await tab();
+  await ask(only.core, "open", { lock: LOCK });
+  only.hide();
+  await settle();
+  only.show();
+  await ask(only.core, "spaces.list");
+  expect(only.opens).toHaveLength(2);
+  expect(only.opens.map((args) => args.connectAfter)).toEqual([
+    undefined,
+    undefined,
+  ]);
+});
+
+test("a tab that opens the database while hidden asks its core to wait 2 s before it connects", async () => {
+  const { tab } = origin();
+  const only = await tab(new Set(), { hidden: true });
+  await ask(only.core, "open", { lock: LOCK });
+  expect(only.opens[0]?.connectAfter).toBe(2000);
 });
 
 test("an owner with no call in flight gives the database up inside the hide handler, before a phone can freeze it", async () => {
