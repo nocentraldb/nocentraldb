@@ -361,3 +361,54 @@ test("the embed goes where the file was pasted, though another member wrote in t
     { type: "text", text: "after" },
   ]);
 });
+
+test("a place that throws at once embeds nothing for its file and still asks for the next", async () => {
+  const asked: string[] = [];
+  const { editor } = editorWith({
+    place: (file) => {
+      asked.push(file.name);
+      if (file.name === "one.jpg") throw new Error("not async");
+      return Promise.resolve(TARGET);
+    },
+  });
+  expect(pasteWith(editor, [photo("one.jpg"), photo("two.jpg")], "")).toBe(
+    true,
+  );
+  await tick();
+  expect(asked).toEqual(["one.jpg", "two.jpg"]);
+  expect(paragraphs(editor)[0]?.content).toEqual([embed("two.jpg")]);
+});
+
+test("files pasted in a code block go after it, in order, and the code stays whole", async () => {
+  const { asked, place } = deferredPlace();
+  const { editor } = editorWith({ place });
+  editor.commands.setContent({
+    type: "doc",
+    content: [
+      { type: "codeBlock", content: [{ type: "text", text: "let x = 1;" }] },
+    ],
+  });
+  editor.commands.setTextSelection(5); // inside the code
+  expect(pasteWith(editor, [photo("one.jpg"), photo("two.jpg")], "")).toBe(
+    true,
+  );
+  asked[1]?.answer(target(ID_B));
+  await tick();
+  asked[0]?.answer(TARGET);
+  await tick();
+  // StarterKit's trailing node keeps an empty paragraph at the end.
+  expect(paragraphs(editor).slice(0, 2)).toEqual([
+    {
+      type: "codeBlock",
+      attrs: { language: null },
+      content: [{ type: "text", text: "let x = 1;" }],
+    },
+    {
+      type: "paragraph",
+      content: [
+        embed("one.jpg"),
+        { type: "ncFile", attrs: { ...target(ID_B), alt: "two.jpg" } },
+      ],
+    },
+  ]);
+});
