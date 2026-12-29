@@ -186,7 +186,8 @@ fn add_unset(conn: &Connection) -> Result<(), Error> {
 /// Adds `reference` and `added_at` to the `stored_files` of a database
 /// from before them (NOC-1075): additive, so its rows read `NULL`, an unset
 /// file of it has no reference to find and counts as old, and a core that
-/// does not know the columns ignores them.
+/// does not know the columns ignores them. It also clears both from every
+/// set file, which an older core may have left behind.
 fn add_unset_reference(conn: &Connection) -> Result<(), Error> {
     for (column, kind) in [("reference", "BLOB"), ("added_at", "INTEGER")] {
         let has: bool = conn.query_row(
@@ -200,6 +201,12 @@ fn add_unset_reference(conn: &Connection) -> Result<(), Error> {
             ))?;
         }
     }
+    // An older core sets a file without knowing the columns, and leaves
+    // the reference with its key behind: a set file keeps none (NOC-1075).
+    conn.execute_batch(
+        "UPDATE stored_files SET reference = NULL, added_at = NULL
+         WHERE unset = 0 AND (reference IS NOT NULL OR added_at IS NOT NULL);",
+    )?;
     Ok(())
 }
 
