@@ -29,6 +29,8 @@ const LATER = new Set([
   "account.withdrawPairing",
   "account.acceptPairing",
   "account.declinePairing",
+  // Not a pairing call: it does not hold a hidden owner (NOC-1071).
+  "files.keep",
 ]);
 
 /** Web Locks for one origin: a lock is held while its callback's promise runs, and queued requests get it in order. */
@@ -101,17 +103,20 @@ const fakeWorker = (log: string[]) => {
       line = answer.catch(() => {});
       return answer;
     },
-    terminate: () => {},
+    terminate: () => {
+      stopped = true;
+    },
     listen: (given) => {
       listener = given;
     },
   };
+  let stopped = false;
   const answer = (call: string, result: { ok?: unknown; error?: unknown }) => {
     for (const { n } of waiting.filter((w) => w.call === call)) {
       listener?.(encode({ event: "later", later: n, ...result }));
     }
   };
-  return { core, answer };
+  return { core, answer, stopped: () => stopped };
 };
 
 let counter = 0;
@@ -120,7 +125,8 @@ const origin = () => {
   counter += 1;
   const name = `pairing-tabs-${counter}`;
   const locks = fakeLocks();
-  const tab = async () => {
+  /** A tab; `pairingHold` shortens how long its hidden page keeps the database for a pairing call. */
+  const tab = async (pairingHold?: number) => {
     const log: string[] = [];
     let worker: ReturnType<typeof fakeWorker> | undefined;
     let visible = true;
@@ -141,13 +147,14 @@ const origin = () => {
         worker = fakeWorker(log);
         return worker.core;
       },
+      ...(pairingHold === undefined ? {} : { pairingHold }),
     });
     const db = await connect(core, { model, lock, relay });
     const hide = () => {
       visible = false;
       for (const watcher of watchers) watcher(false);
     };
-    return { db, log, worker: () => worker, hide };
+    return { db, core, log, worker: () => worker, hide };
   };
   return { tab };
 };
@@ -209,4 +216,61 @@ test("a following tab reads the account's origin from the owner", async () => {
   const second = await tab();
   expect(second.db.account.identity).toBe(IDENTITY);
   expect(second.db.account.origin).toBe("created");
+});
+
+/** A first tab that owns the database with a pairing request posted, whose `completed` and `challenged` wait, and a second tab beside it. */
+const pairingWaits = async (pairingHold?: number) => {
+  const { tab } = origin();
+  const first = await tab(pairingHold);
+  const second = await tab();
+  const asked = first.db.account.requestPairing({ identity: IDENTITY });
+  await until(() => first.log.includes("account.requestPairing"));
+  await settle();
+  first.worker()?.answer("account.requestPairing", {
+    ok: { request: 1, until: UNTIL },
+  });
+  const request = await asked;
+  request.completed.catch(() => {});
+  request.challenged.catch(() => {});
+  await until(() => first.log.includes("account.pairingCompleted"));
+  return { first, second, request };
+};
+
+test("a hidden owner whose pairing call waits keeps the database and serves the other tabs, and gives it up once the call ended", async () => {
+  const { first, second, request } = await pairingWaits();
+  first.hide();
+  await settle();
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  second.db.account.pairingRequests().subscribe(() => {});
+  await until(() => first.log.includes("account.followPairingRequests"));
+  expect(second.log).not.toContain("open");
+
+  first.worker()?.answer("account.pairingCompleted", {
+    ok: { notices: [], identity: IDENTITY, origin: "paired" },
+  });
+  first.worker()?.answer("account.pairingChallenged", {
+    error: { code: "pairingExpired", message: "answered", reason: "answered" },
+  });
+  expect(await request.completed).toEqual({ notices: [] });
+  await until(() => second.log.includes("open"));
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+test("a hidden owner whose pairing call never ends gives the database up once the call's time is over", async () => {
+  const { first, second } = await pairingWaits(300);
+  first.hide();
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  await until(() => second.log.includes("open"));
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+test("a call that waits for the relay but is not a pairing call does not keep a hidden owner's database", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  const second = await tab();
+  await first.core.call(encode({ id: 900, call: "files.keep", args: {} }));
+  first.hide();
+  await until(() => second.log.includes("open"));
 });
