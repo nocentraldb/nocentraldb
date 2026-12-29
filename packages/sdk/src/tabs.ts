@@ -107,6 +107,9 @@ const CHANGES = new Set([
   "account.pair",
   "account.completePairing",
   "account.removeMember",
+  "account.pairThroughRelay",
+  "account.challengePairing",
+  "account.acceptPairing",
 ]);
 
 type Request = { id: number; call: string; args: Record<string, Cbor> };

@@ -28,8 +28,10 @@ type Waiter = { resolve: (value: Cbor) => void; reject: (e: unknown) => void };
 type Lost = {
   call: string;
   args: Record<string, unknown>;
-  /** The core whose handle `args` names. */
+  /** The core whose handle `args` names, or the core it was asked on when it names none. */
   since: number;
+  /** Whether it was asked again after an earlier takeover. */
+  again: boolean;
 } & Waiter;
 type Added = {
   readonly added: readonly { readonly space: Id; readonly notice: Notice }[];
@@ -48,23 +50,40 @@ const laterOf = (ask: Ask, lost: (call: Lost) => void) => {
     reject(ncError(result.error));
   };
   return {
-    /** Asks `call`; `since` is the core whose handle `args` names, if any. */
+    /**
+     * Asks `call`. `since` is the core whose handle `args` names, if any:
+     * such a call is lost once that core is replaced, whenever its answer
+     * comes. A call that names no handle waits under the number its answer
+     * brings, from whichever core ran it: the tab that takes the database
+     * over runs the calls no owner ran before it says `reopened`, so an
+     * answer after `reopened` is the new core's. `again` marks a call asked
+     * again after a takeover.
+     */
     ask: async (
       call: string,
       args: Record<string, unknown>,
-      since = core,
+      { since, again = false }: { since?: number; again?: boolean } = {},
     ): Promise<Cbor> =>
       new Promise<Cbor>((resolve, reject) => {
-        const waiter = { call, args, since, resolve, reject };
-        if (since !== core) return lost(waiter);
-        ask(call, args).then((answer) => {
-          if (since !== core) return lost(waiter);
-          const { later } = answer as { later: number };
-          const result = early.get(later);
-          early.delete(later);
-          if (result === undefined) waiting.set(later, waiter);
-          else settle(waiter, result);
-        }, reject);
+        const waiter = { call, args, since: since ?? core, again, resolve };
+        const lostOr = (go: () => void) =>
+          since !== undefined && since !== core
+            ? lost({ ...waiter, reject })
+            : go();
+        lostOr(() =>
+          ask(call, args).then(
+            (answer) =>
+              lostOr(() => {
+                const { later } = answer as { later: number };
+                const result = early.get(later);
+                early.delete(later);
+                const entry = { ...waiter, since: core, reject };
+                if (result === undefined) waiting.set(later, entry);
+                else settle(entry, result);
+              }),
+            (error) => lostOr(() => reject(error)),
+          ),
+        );
       }),
     event: (result: Later) => {
       const n = result.later ?? 0;
@@ -147,7 +166,13 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
       case "account.requestPairing":
       case "account.waitForPairing":
       case "account.declinePairing":
-        later.ask(call, args).then(resolve, reject);
+        // Once: a hidden tab gives the database up again as soon as the
+        // core took the call, and the next takeover would lose it again.
+        if (waiter.again) {
+          reject(unavailable(texts.PAIRING_POST_ENDED_BY_TAKEOVER));
+        } else {
+          later.ask(call, args, { again: true }).then(resolve, reject);
+        }
         return;
       // The old core may have stored the pairing just before it lost the
       // result: the account the new core answered says so. It keeps no
@@ -219,7 +244,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
     const handle = { request: raw.request };
     posted.set(key(since, raw.request), identity);
     const completed = later
-      .ask("account.pairingCompleted", handle, since)
+      .ask("account.pairingCompleted", handle, { since })
       .then((answer) => {
         paired(answer);
         const { notices } = answer as unknown as { notices: Notice[] };
@@ -230,7 +255,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
       until: new Date(raw.until),
       completed,
       withdraw: async () => {
-        await later.ask("account.withdrawPairing", handle, since);
+        await later.ask("account.withdrawPairing", handle, { since });
       },
     };
   };
@@ -245,7 +270,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
       })) as unknown as { request: number; until: number };
       const since = later.core();
       const challenged = later
-        .ask("account.pairingChallenged", { request: raw.request }, since)
+        .ask("account.pairingChallenged", { request: raw.request }, { since })
         .then((answer) => {
           const { positions, words } = answer as unknown as {
             positions: number[];

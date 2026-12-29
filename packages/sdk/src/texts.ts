@@ -9,6 +9,9 @@
 export const lockHasNoIndex = (collection: unknown, index: unknown): string =>
   `model.lock.json is out of date: it has no index ${collection}.${index}. Run ncdb model build.`;
 
+/** `pairingPostEndedByTakeover` (unavailable): db.account.requestPairing, db.account.waitForPairing and IncomingPairing's decline (request.decline()), asked again after another tab took the database over, when a further takeover ends them again. */
+export const PAIRING_POST_ENDED_BY_TAKEOVER = "the database changed tabs again while this pairing call waited for the relay; call it again once a tab holds the database";
+
 /** `indexFieldInWhereAndOrderBy`: ncdb model build, on a model whose index in the named form names one field in both where and orderBy (RFC 0018, "Named equality and order in an index"). */
 export const indexFieldInWhereAndOrderBy = (collection: unknown, key: unknown, field: unknown): string =>
   `${collection}.${key}: the field ${field} is in both where and orderBy; a query fixes a where field, so it cannot order the result.`;
