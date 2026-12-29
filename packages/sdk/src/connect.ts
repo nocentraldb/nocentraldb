@@ -329,7 +329,7 @@ export const connect = async (
       }
       spaceList.reopened();
       files.reopened();
-      accountReopened(account);
+      accountReopened(account, message);
       reports.reopened();
       for (const subscription of subscriptions) rerun(subscription);
       replayed = outbox.replayAll().catch(() => {});
