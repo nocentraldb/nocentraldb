@@ -66,6 +66,8 @@ export interface Core {
    * (tabs.ts, NOC-648); without it, the page's `visibilitychange` is used.
    */
   onHide?(hook: () => Promise<unknown>): () => void;
+  /** Calls `listener` each time the core gives the database up, and with it what its worker held, such as a rich-text binding's lease (tabs.ts, NOC-1073); answers what removes it. */
+  onGaveUp?(listener: () => void): () => void;
 }
 
 type OpenOptions = Parameters<typeof open>[0];
@@ -475,6 +477,7 @@ export const connect = async (
           return () => reopenListeners.delete(l);
         },
         (hook) => (core.onHide ? core.onHide(hook) : onPageHidden(hook)),
+        (l) => core.onGaveUp?.(l) ?? (() => {}),
         outbox,
         () => replayed,
       ),
