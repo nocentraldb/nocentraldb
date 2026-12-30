@@ -232,7 +232,7 @@ Each page that opens the database has a session of its own, and the session ends
 
 The database closes when its last session ends, and opens again in milliseconds on the next `nc.open`.
 
-Two windows, or two pages, that open the same name share the database at once, so both can see it empty before either writes. Seed it once, as [Fill a new database once](getting-started-browser.md#fill-a-new-database-once) shows: check again inside a lock of your app's own, and seed only where `db.account.origin` is `"created"`. A Web Lock serialises the opens of one page; across windows, seed from one window only.
+Two windows, or two pages, that open the same name share the database at once, so both can see it empty before either writes. Seed it once, as [Fill a new database once](getting-started-browser.md#fill-a-new-database-once) shows: seed only where `db.account.origin` is `"created"`, and check again inside a lock of your app's own. A Web Lock serialises the opens of one page; across windows, seed from one window only.
 
 What from the browser does not apply in a Tauri app:
 - There are no tabs and no worker, so `waitingForTab` never appears.
