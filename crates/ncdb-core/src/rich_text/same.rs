@@ -9,7 +9,8 @@
 //! its attributes. A node TipTap does not know compares as any element
 //! does. What Yrs does not give as a plain value is [`Same::Unsure`]: an
 //! attribute, an embed or a mark that is a shared type, a fragment inside
-//! the tree, a root besides `default`, and a document Yrs refuses.
+//! the tree, a root besides `default`, a document that misses part of its
+//! past, whose updates Yrs holds pending, and a document Yrs refuses.
 
 use std::collections::BTreeMap;
 
@@ -79,7 +80,7 @@ fn tree(state: &[u8]) -> Result<Vec<Node>, Unsure> {
     }
     let (doc, root) = load(state).map_err(|_| Unsure)?;
     let txn = doc.transact();
-    if txn.root_refs().any(|(name, _)| name != ROOT) {
+    if txn.has_missing_updates() || txn.root_refs().any(|(name, _)| name != ROOT) {
         return Err(Unsure);
     }
     children(&txn, &root)
