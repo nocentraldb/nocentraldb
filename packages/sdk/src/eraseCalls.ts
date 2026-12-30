@@ -5,6 +5,7 @@
 // entry does not reach it.
 
 import type { readObjects } from "./adHoc.ts";
+import type { Space } from "./db.ts";
 import {
   type Erased,
   type ErasureRequest,
@@ -59,3 +60,12 @@ export const takeBackOf =
   (ask: Ask, space: Id) =>
   async (shred: string): Promise<Notice> =>
     (await ask("erasures.takeBack", { space, shred })) as Notice;
+
+/** `space.erasures` of the space `space`: its erasures and taking one back. */
+export const erasuresOf = (ask: Ask, space: Id): Space["erasures"] => ({
+  list: async () =>
+    (await ask("erasures.list", { space })) as unknown as Awaited<
+      ReturnType<Space["erasures"]["list"]>
+    >,
+  takeBack: takeBackOf(ask, space),
+});

@@ -12,20 +12,15 @@ import { admissionOf } from "./admission.ts";
 import { readRichTextOf } from "./anchored.ts";
 import { causalOf } from "./causal.ts";
 import { type Cbor, decode, encode } from "./cbor.ts";
-import {
-  type Change,
-  type Fold,
-  flatten,
-  randomId,
-  type Subscription,
-} from "./connectParts.ts";
+import { type Change, type Fold, flatten, randomId } from "./connectParts.ts";
 import { type Described, valuesOf } from "./connectValues.ts";
 import { equalToCore } from "./dates.ts";
 import type { Db, open, Page, Space, Tx } from "./db.ts";
 import { reportsOf } from "./durabilityReport.ts";
-import { erasureCallsOf, signOffOf, takeBackOf } from "./eraseCalls.ts";
+import { erasureCallsOf, erasuresOf, signOffOf } from "./eraseCalls.ts";
 import { NcError } from "./error.ts";
 import { type Failure, ncError } from "./failure.ts";
+import { filesOf } from "./files.ts";
 import { lockOutOfDate } from "./lockCheck.ts";
 import { browserMarkers } from "./markers.ts";
 import type { Notice } from "./members.ts";
@@ -37,13 +32,15 @@ import { onPageHidden } from "./pageHidden.ts";
 import { Cursor, queryState } from "./query.ts";
 import { referencesOf } from "./references.ts";
 import { relayAskOf } from "./relayAsk.ts";
-import { notify, syncStatusOf } from "./reports.ts";
+import { syncStatusOf } from "./reports.ts";
 import { outboxOf, pageLocks, pageStorage } from "./richText/replay.ts";
 import { richTextOf } from "./richText/space.ts";
+import { listenersOf } from "./same.ts";
 import { spaceListOf } from "./spaceList.ts";
 import { spaceStatuses } from "./spaceStatuses.ts";
 import { recordOps } from "./spaceTx.ts";
 import { guardLoss } from "./storageLost.ts";
+import { subscriptionsOf } from "./subscriptions.ts";
 import type { SyncStatus } from "./sync.ts";
 import { browserPage, type Platform, tabCore } from "./tabs.ts";
 import * as texts from "./texts.ts";
@@ -69,6 +66,8 @@ export interface Core {
    * (tabs.ts, NOC-648); without it, the page's `visibilitychange` is used.
    */
   onHide?(hook: () => Promise<unknown>): () => void;
+  /** Calls `listener` each time the core gives the database up, and with it what its worker held, such as a rich-text binding's lease (tabs.ts, NOC-1073); answers what removes it. */
+  onGaveUp?(listener: () => void): () => void;
 }
 
 type OpenOptions = Parameters<typeof open>[0];
@@ -173,6 +172,7 @@ export const connect = async (
         : { name: options.name ?? "default" }),
       relay: typeof options.relay === "function" ? true : options.relay,
       pairing: options.pairing === "request" ? true : undefined,
+      files: options.files === "all" ? "all" : undefined,
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });
@@ -223,7 +223,7 @@ export const connect = async (
   });
   let replayed = outbox.replayAll().catch(() => {});
   const stopWatch = outbox.watch();
-  const syncListeners = new Set<(status: SyncStatus) => void>();
+  const syncListeners = listenersOf<SyncStatus>();
   const spaceList = spaceListOf<SpaceEntry>(ask);
   // Who waits for the next sync status: `db.sync.confirmed`.
   const syncWaiters = new Set<{
@@ -241,7 +241,7 @@ export const connect = async (
   const synced = (raw: unknown) => {
     rawSync = raw;
     sync = syncStatusOf(raw, relay);
-    notify(syncListeners, sync);
+    syncListeners.deliver(sync);
     for (const waiter of [...syncWaiters]) {
       syncWaiters.delete(waiter);
       waiter.resolve();
@@ -251,6 +251,7 @@ export const connect = async (
     (await ask("sync.isConfirmed", { change })) === true;
 
   const statuses = spaceStatuses();
+  const files = filesOf(ask, () => closed);
   /** A handle of the space `id`, with its status, which the core follows from now on. */
   const read = readObjects();
   const handleOf = async (id: Id): Promise<Space> => {
@@ -267,16 +268,15 @@ export const connect = async (
     (url) => {
       relay = url;
       sync = syncStatusOf(rawSync, relay);
-      notify(syncListeners, sync);
+      syncListeners.deliver(sync);
     },
   );
   // The identity of this database, which its cursors carry.
   const identity = {};
-  const subscriptions = new Set<Subscription>();
+  const subscriptions = subscriptionsOf(() => closed);
   const changeListeners = new Set<(change: Change) => void>();
   // Told when another worker took the database over (NOC-647).
   const reopenListeners = new Set<() => void>();
-  let pending: Fold[] = [];
   const heard = (bytes: Uint8Array) => {
     if (closed) return;
     const message = decode(bytes) as {
@@ -285,6 +285,7 @@ export const connect = async (
       status?: unknown;
     };
     if (message.event === "sync") return synced(message.status);
+    if (files.heard(message)) return;
     if (accountEvent(account, message)) return;
     if (message.event === "admission") return admitted(message);
     if (message.event === "relay") return relayAsked(message);
@@ -319,14 +320,15 @@ export const connect = async (
       synced((message as { sync?: unknown }).sync);
       for (const id of statuses.ids()) {
         ask("space.status", { space: id }).then(
-          (raw) => statuses.changed(id, raw),
+          (raw) => statuses.changed(id, raw, true),
           () => {},
         );
       }
       spaceList.reopened();
-      accountReopened(account);
+      files.reopened();
+      accountReopened(account, message);
       reports.reopened();
-      for (const subscription of subscriptions) rerun(subscription);
+      subscriptions.reopened();
       replayed = outbox.replayAll().catch(() => {});
       for (const listener of [...reopenListeners]) listener();
       return;
@@ -350,64 +352,7 @@ export const connect = async (
         }
       }
     }
-    if (pending.length === 0) queueMicrotask(flush);
-    pending.push(...message.folds);
-  };
-  // Re-runs, once, every subscription a batch of folds may have changed.
-  const flush = () => {
-    const folds = pending;
-    pending = [];
-    for (const subscription of subscriptions) {
-      if (
-        folds.some(
-          (fold) =>
-            fold.collections.includes(subscription.collection) &&
-            (subscription.space === undefined ||
-              subscription.space === fold.space),
-        )
-      ) {
-        rerun(subscription);
-      }
-    }
-  };
-  // Runs a subscription's read; one that is asked again while it runs runs
-  // once more after it, so a listener sees the newest state and never two
-  // reads at once.
-  const rerun = (subscription: Subscription) => {
-    if (closed || !subscriptions.has(subscription)) return;
-    if (subscription.running) {
-      subscription.again = true;
-      return;
-    }
-    subscription.running = true;
-    subscription
-      .run()
-      .catch(() => {})
-      .finally(() => {
-        subscription.running = false;
-        if (subscription.again) {
-          subscription.again = false;
-          rerun(subscription);
-        }
-      });
-  };
-  const follow = (
-    collection: string,
-    spaceId: string | undefined,
-    run: () => Promise<void>,
-  ) => {
-    const subscription: Subscription = {
-      collection,
-      space: spaceId,
-      run,
-      running: false,
-      again: false,
-    };
-    subscriptions.add(subscription);
-    rerun(subscription);
-    return () => {
-      subscriptions.delete(subscription);
-    };
+    subscriptions.folded(message.folds);
   };
 
   /** A page of `query`, in `spaceId` when it names one. */
@@ -532,6 +477,7 @@ export const connect = async (
           return () => reopenListeners.delete(l);
         },
         (hook) => (core.onHide ? core.onHide(hook) : onPageHidden(hook)),
+        (l) => core.onGaveUp?.(l) ?? (() => {}),
         outbox,
         () => replayed,
       ),
@@ -544,13 +490,8 @@ export const connect = async (
         (await ask("space.leave", { space: id })) as unknown as {
           readonly notice: Notice;
         },
-      erasures: {
-        list: async () =>
-          (await ask("erasures.list", { space: id })) as unknown as Awaited<
-            ReturnType<Space["erasures"]["list"]>
-          >,
-        takeBack: takeBackOf(ask, id),
-      },
+      erasures: erasuresOf(ask, id),
+      files: files.space(id),
       status: statuses.reportOf(id, () => closed),
       get: (collection, object) => get(id, collection, object) as never,
       find: (query) => find(query, id),
@@ -561,14 +502,20 @@ export const connect = async (
       ) => {
         if (queryState(first) !== undefined) {
           const listener = second as (page: Page<unknown>) => void;
-          return follow(collectionOf(first), id, async () =>
-            listener(await find(first, id)),
+          return subscriptions.follow(
+            collectionOf(first),
+            id,
+            () => find(first, id),
+            listener,
           );
         }
         const object = second as string;
         const listener = third as (object: unknown) => void;
-        return follow(nameOf(first), id, async () =>
-          listener(await get(id, first, object)),
+        return subscriptions.follow(
+          nameOf(first),
+          id,
+          () => get(id, first, object),
+          listener,
         );
       }) as Space["subscribe"],
     };
@@ -620,8 +567,11 @@ export const connect = async (
       },
     },
     subscribe: (query, listener) =>
-      follow(collectionOf(query), undefined, async () =>
-        listener(await find(query)),
+      subscriptions.follow(
+        collectionOf(query),
+        undefined,
+        () => find<never>(query),
+        listener,
       ),
     invitation: async () => ownInvitation(await ask("invitation", {})),
     member,
@@ -629,7 +579,7 @@ export const connect = async (
       current: () => sync,
       subscribe: (listener) => {
         syncListeners.add(listener);
-        listener(sync);
+        syncListeners.deliverTo(listener, sync);
         return () => {
           syncListeners.delete(listener);
         };
@@ -664,6 +614,7 @@ export const connect = async (
     },
     account: Object.assign(account, { signOff: signOffOf(ask) }),
     ...erasureCallsOf(ask, read),
+    files: files.db,
     durability: reports.durability,
     view: reports.view,
     close: async () => {
@@ -681,6 +632,7 @@ export const connect = async (
         spaceList.clear();
         reports.clear();
         statuses.clear();
+        files.clear();
         for (const waiter of syncWaiters) {
           waiter.reject(new NcError("closed", texts.DATABASE_CLOSED));
         }

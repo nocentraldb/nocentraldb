@@ -9,6 +9,9 @@
 export const lockHasNoIndex = (collection: unknown, index: unknown): string =>
   `model.lock.json is out of date: it has no index ${collection}.${index}. Run ncdb model build.`;
 
+/** `pairingPostEndedByTakeover` (unavailable): db.account.requestPairing, db.account.waitForPairing and IncomingPairing's decline (request.decline()), asked again after another tab took the database over, when a further takeover ends them again. */
+export const PAIRING_POST_ENDED_BY_TAKEOVER = "the database changed tabs again while this pairing call waited for the relay; call it again once a tab holds the database";
+
 /** `indexFieldInWhereAndOrderBy`: ncdb model build, on a model whose index in the named form names one field in both where and orderBy (RFC 0018, "Named equality and order in an index"). */
 export const indexFieldInWhereAndOrderBy = (collection: unknown, key: unknown, field: unknown): string =>
   `${collection}.${key}: the field ${field} is in both where and orderBy; a query fixes a where field, so it cannot order the result.`;
@@ -58,6 +61,9 @@ export const NOT_AN_INVITATION = "the text is not an invitation, which is ncdb-i
 export const indexNamesFieldTwice = (collection: unknown, key: unknown, field: unknown): string =>
   `${collection}.${key}: the index names the field ${field} twice; name each field once.`;
 
+/** `pairingDoneBeforeTakeover`: PairingRequest::challenged and withdraw (request.challenged, withdraw()) of a request or wait posted before another tab took the database over, when the database is now paired to the account it was for; thrown with the code pairingExpired, reason "answered". */
+export const PAIRING_DONE_BEFORE_TAKEOVER = "this device was paired before another tab took the database over; nothing to do on this device";
+
 /** `notAComputedField`: ncdb model build, on a model whose computed field is not declared with nc.reach. */
 export const notAComputedField = (collection: unknown, key: unknown): string =>
   `${collection}.${key}: not a computed field; declare it with nc.reach(...).`;
@@ -74,6 +80,10 @@ export const fingerprintPositionOutside = (position: unknown): string =>
 export const notATimestamp = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a valid Date from the year 1 to 9999`;
 
+/** `notAStoredFile` (invalidValue): A write (space.write and its shorthands) into an nc.file() field without inline: true of a value that is not a stored file the SDK gave out, before the core. */
+export const notAStoredFile = (collection: unknown, field: unknown): string =>
+  `${collection}.${field} takes a stored file: one space.files.add returned or a read gave, or null`;
+
 /** `notASafeInteger` (invalidValue): A write of an nc.int() field given a number that is not a safe integer. */
 export const notASafeInteger = (collection: unknown, field: unknown): string =>
   `${collection}.${field} takes a safe integer, between -(2^53 - 1) and 2^53 - 1`;
@@ -81,10 +91,6 @@ export const notASafeInteger = (collection: unknown, field: unknown): string =>
 /** `indexNamesNoField`: ncdb model build, on a model whose index in the named form has neither a where nor an orderBy field (RFC 0018, "Named equality and order in an index"). */
 export const indexNamesNoField = (collection: unknown, key: unknown): string =>
   `${collection}.${key}: the index names no field; give where, orderBy or both.`;
-
-/** `storedFileNotBuilt`: ncdb model build, on a model with nc.file() without the option inline: a stored file, which RFC 0022 designs and which comes with its build. */
-export const storedFileNotBuilt = (path: unknown): string =>
-  `${path}: nc.file() without inline: true declares a stored file, which is not built yet; with inline: true it holds a file of at most 256 KiB in the log (RFC 0022).`;
 
 /** `notSignOffs` (invalidValue): nc.signOffs, given a text that does not start with ncdb-sign-off-1: or is not unpadded base64url. */
 export const NOT_SIGN_OFFS = "the text is not a sign-off, which is ncdb-sign-off-1: followed by unpadded base64url";
@@ -99,6 +105,9 @@ export const edgeEndsNotTwo = (collection: unknown, count: unknown): string =>
 /** `setElementModified`: ncdb model build, on a model whose nc.set element is personal, described or deprecated. */
 export const setElementModified = (path: unknown): string =>
   `${path}: a set's element takes no modifiers; put them on the set.`;
+
+/** `saveEndedByTakeover` (unavailable): space.files.save of a file that downloads, when another tab takes the database over before the download ends; the sink is aborted. */
+export const SAVE_ENDED_BY_TAKEOVER = "another tab took the database over while the file was being saved: save it again";
 
 /** `edgeFieldTakesEndName`: ncdb model build, on a model whose nc.edge declares a field with the name of one of its ends (RFC 0018, "The form"). */
 export const edgeFieldTakesEndName = (collection: unknown, field: unknown): string =>
@@ -127,6 +136,9 @@ export const NO_SUCH_COLLECTION = "the model has no such collection; pass a hand
 
 /** `databaseOwnedByATab` (invalidValue): nc.deleteDatabase in a browser, while a tab of the origin, this one included, owns the database. */
 export const DATABASE_OWNED_BY_ATAB = "the database is open in a tab of this browser; close it there before deleting it";
+
+/** `pairingLostByTakeover`: PairingRequest::challenged, PairingRequest::completed, PairingWait::completed and withdraw (request.challenged, request.completed, wait.completed, withdraw()) of a request or wait posted before another tab took the database over, when the database is not paired to the account it was for; thrown with the code pairingExpired, reason "lapsed". */
+export const PAIRING_LOST_BY_TAKEOVER = "another tab took the database over and cannot follow this pairing request; start pairing again on the new device";
 
 /** `coreStopped` (storageFailed): Every call after the SDK's worker's core failed in this tab, until the app closes the database and opens it again. */
 export const CORE_STOPPED = "the database's core stopped after an earlier failure, such as a write too large for its memory: close the database and open it again";
@@ -160,6 +172,12 @@ export const notAView = (collection: unknown, key: unknown): string =>
 /** `databaseClosed` (closed): Any call after db.close(), and the calls still waiting when it closes. */
 export const DATABASE_CLOSED = "the database is closed";
 
+/** `pairingAnswerEndedByTakeover` (unavailable): IncomingPairing's challenge and accept (request.challenge(), request.accept(answers)) that wait for the relay when another tab takes the database over; they are not sent again. */
+export const PAIRING_ANSWER_ENDED_BY_TAKEOVER = "another tab took the database over while answering this pairing request; read the pairing requests again to see whether it is still open before you try again";
+
+/** `storedFileNotGivenOut` (invalidValue): A space.files call given a value that is not a stored file the SDK gave out, before the core. */
+export const STORED_FILE_NOT_GIVEN_OUT = "space.files takes a stored file that space.files.add returned or a read gave";
+
 /** `reservedFieldType`: ncdb model build, on a model with nc.stream, whose field type a later RFC designs. */
 export const reservedFieldType = (path: unknown, type: unknown): string =>
   `${path}: ${type} is reserved; a later RFC designs its field type (RFC 0005).`;
@@ -169,6 +187,9 @@ export const RICH_TEXT_NOT_SUPPORTED = "this build of the SDK's core does not ho
 
 /** `notAPairingAnswer` (invalidValue): nc.pairingAnswer, given a text that does not start with ncdb-pair-1: or is not unpadded base64url. */
 export const NOT_APAIRING_ANSWER = "the text is not a pairing answer, which is ncdb-pair-1: followed by unpadded base64url";
+
+/** `pairThroughRelayEndedByTakeover` (unavailable): db.account.pairThroughRelay that waits for the relay when another tab takes the database over; it is not sent again. */
+export const PAIR_THROUGH_RELAY_ENDED_BY_TAKEOVER = "another tab took the database over while pairing through the relay; read the account's devices to see whether the device was added before you pair again";
 
 /** `lockFieldDiffers` (lockOutOfDate): nc.open, on a model whose field has another type or other options in the lock, as when the lock was not built again after the field changed. */
 export const lockFieldDiffers = (collection: unknown, field: unknown): string =>

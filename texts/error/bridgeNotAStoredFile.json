@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeNotAStoredFile",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "a stored file is the map files.add answered or a read gave, with $file and space, or null",
+  "when": "The bridge, on a request from the TypeScript SDK: a write into an nc.file() field, or a files call, given a value that is neither a stored file as the bridge gives it out nor null."
+}

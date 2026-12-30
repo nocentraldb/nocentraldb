@@ -65,14 +65,15 @@ const recoveryCodeOf = (
 const events = new WeakMap<object, (message: { event?: string }) => boolean>();
 
 /** What each account does once another tab took the database over (NOC-177). */
-const reopens = new WeakMap<object, () => void>();
+const reopens = new WeakMap<object, (message: object) => void>();
 
 /** Hands `message` to the calls of `account`; whether it was one of their events. */
 export const accountEvent = (account: object, message: { event?: string }) =>
   events.get(account)?.(message) ?? false;
 
-/** Tells `account` that another tab took the database over: its core follows nothing yet. */
-export const accountReopened = (account: object) => reopens.get(account)?.();
+/** Tells `account` that another tab took the database over: its core follows nothing yet; `message` is the `reopened` event, with the account its core answered on open. */
+export const accountReopened = (account: object, message: object) =>
+  reopens.get(account)?.(message);
 
 /** `db.account` for the core `ask` speaks to; `identity` and `origin` are the ones the core answered on open (RFC 0015, "In the SDK"; NOC-586). */
 export const accountOf = (ask: Ask, opened: Cbor) => {
@@ -199,6 +200,18 @@ export const accountOf = (ask: Ask, opened: Cbor) => {
     accountSpaces.changed((message as { spaces?: unknown }).spaces);
     return true;
   });
-  reopens.set(account, accountSpaces.reopened);
+  reopens.set(account, (message) => {
+    // A tab of an SDK before NOC-1070 names no account as it takes over.
+    const answered =
+      "identity" in message && "origin" in message
+        ? { identity: identityOf(message), origin: originOf(message) }
+        : undefined;
+    if (answered !== undefined) {
+      identity = answered.identity;
+      origin = answered.origin;
+    }
+    accountSpaces.reopened();
+    pairing.reopened(answered);
+  });
   return account;
 };

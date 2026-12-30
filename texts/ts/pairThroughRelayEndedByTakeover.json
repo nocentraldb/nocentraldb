@@ -1,0 +1,7 @@
+{
+  "id": "ts.pairThroughRelayEndedByTakeover",
+  "kind": "ts",
+  "code": "unavailable",
+  "text": "another tab took the database over while pairing through the relay; read the account's devices to see whether the device was added before you pair again",
+  "when": "db.account.pairThroughRelay that waits for the relay when another tab takes the database over; it is not sent again."
+}
