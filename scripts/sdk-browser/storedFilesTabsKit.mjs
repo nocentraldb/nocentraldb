@@ -25,18 +25,20 @@ export const setUp = () => {
   });
 };
 
-/** The test lock with `tasks.original`, a stored file. */
+/** The test lock with `tasks.original` and `tasks.thumb`, stored files. */
 export const lock = (() => {
   const parsed = JSON.parse(readFileSync(LOCK, "utf8"));
-  parsed.collections.tasks.fields.original = {
-    rule: 1,
-    since: 1,
-    type: "ncdb/file",
-  };
+  for (const field of ["original", "thumb"]) {
+    parsed.collections.tasks.fields[field] = {
+      rule: 1,
+      since: 1,
+      type: "ncdb/file",
+    };
+  }
   return parsed;
 })();
 
-/** The test lock's tasks with their stored file, as an app declares them. */
+/** The test lock's tasks with their stored files, as an app declares them. */
 export const MODEL = `nc.model({
   tasks: nc.collection(
     {
@@ -47,6 +49,7 @@ export const MODEL = `nc.model({
       urgent: nc.boolean(),
       tags: nc.set(nc.string()),
       original: nc.file(),
+      thumb: nc.file(),
     },
     {
       indexes: {
