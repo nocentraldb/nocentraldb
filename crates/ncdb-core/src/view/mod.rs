@@ -508,6 +508,16 @@ impl View {
         Ok(())
     }
 
+    /// Drops a person key of `space` from the keys the view opens personal
+    /// fields with, in memory only: another connection's fold erased what
+    /// the key opened, in the tables both read (NOC-1080). A value folded
+    /// after it no longer opens with it.
+    pub fn drop_person_key(&mut self, space: SpaceId, id: [u8; 16]) {
+        if let Some(keys) = self.person_keys.get_mut(&space) {
+            keys.remove(&id);
+        }
+    }
+
     /// The ids of the person keys of `space` the view opens personal
     /// fields with, for the tests (NOC-1080).
     #[doc(hidden)]

@@ -21,7 +21,8 @@
 use std::collections::BTreeMap;
 
 use ncdb_core::ids::SpaceId;
-use ncdb_core::view::Error as ViewError;
+use ncdb_core::keys::PersonKey;
+use ncdb_core::view::{Error as ViewError, View};
 
 use crate::db::{Inner, SpaceState};
 use crate::error::{Error, storage};
@@ -175,17 +176,69 @@ fn follow(inner: &mut Inner) {
 fn read_every_space(inner: &mut Inner) {
     inner.reloads_followed = inner.view.reloads();
     let spaces: Vec<_> = inner.view.spaces().collect();
+    let Inner {
+        view,
+        spaces: states,
+        member,
+        ..
+    } = inner;
     for space in spaces {
-        match inner.spaces.get_mut(&space) {
-            Some(state) => state.read_again(&inner.view, space, inner.member.key()),
-            None => {
-                let mut state = SpaceState::from_log(&inner.view, space, inner.member.key());
-                // As an open restores them; a failure leaves the space
-                // without them, as before the other handle's commit.
-                let _ = crate::sync::restore_person_keys(&mut inner.view, space, &mut state);
-                inner.spaces.insert(space, state);
+        let state = match states.get_mut(&space) {
+            Some(state) => {
+                state.read_again(view, space, member.key());
+                state
+            }
+            None => states
+                .entry(space)
+                .or_insert_with(|| SpaceState::from_log(view, space, member.key())),
+        };
+        follow_person_keys(view, space, state);
+    }
+}
+
+/// Has the person keys of `space` follow what another handle committed:
+/// the keys of the records the file keeps that the state lacks are taken,
+/// when their record passes its checks, and the view opens with those of
+/// persons not erased; a key the view opens with whose person a shred
+/// erased or destroyed since, it opens with no longer. It reads only:
+/// the other handle's folds opened and emptied the fields in the tables
+/// both handles read, so no field is opened again, and a follow on a read
+/// takes no write lock. A record that cannot be read leaves the keys as
+/// they were, until the next follow or open.
+fn follow_person_keys(view: &mut View, space: SpaceId, state: &mut SpaceState) {
+    if let Ok(records) = view.person_key_records(space) {
+        for record in records {
+            if !state.person_keys.contains_key(&record.person_key) {
+                crate::sync::accept_kept_person_key(state, space, record);
             }
         }
+    }
+    let resolved = state.checks.resolved();
+    let open = |id: &[u8; 16]| {
+        resolved
+            .person_key(*id)
+            .is_none_or(|key| !key.erased() && !key.destroyed())
+    };
+    let gone: Vec<[u8; 16]> = state
+        .opened
+        .iter()
+        .filter(|id| !open(id))
+        .copied()
+        .collect();
+    let new: Vec<([u8; 16], PersonKey)> = state
+        .person_keys
+        .iter()
+        .filter(|(id, _)| !state.opened.contains(*id) && open(id))
+        .map(|(id, key)| (*id, key.clone()))
+        .collect();
+    for id in gone {
+        view.drop_person_key(space, id);
+        state.opened.remove(&id);
+    }
+    for (id, key) in new {
+        // Memory only, so it does not fail.
+        let _ = view.add_person_key(space, id, key);
+        state.opened.insert(id);
     }
 }
 
