@@ -15,7 +15,14 @@ import {
   relayed,
   sharedSpace,
 } from "./storedFilesRelayKit.mjs";
-import { bytesOf, digestOf, opened, setUp } from "./storedFilesTabsKit.mjs";
+import {
+  BYTES_OF,
+  bytesOf,
+  digestOf,
+  eventually,
+  opened,
+  setUp,
+} from "./storedFilesTabsKit.mjs";
 
 setUp();
 
@@ -62,6 +69,166 @@ test("a document with a stored file moved to another space reads the same bytes 
       await keptByReader(reader, other, task),
       { state: "here", size: SIZE, digest: expected },
       "the other device reads it there too",
+    );
+    assert.deepEqual(setup.adders[0].errors, []);
+    assert.deepEqual(setup.reader[0].errors, []);
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
+
+/** Adds two Blobs of `sizes` in `space` from `page` and sets them on one task as `original` and `thumb`; answers the task's id. */
+const addTwoIn = (page, space, sizes) =>
+  page.evaluate(
+    async ({ space, sizes, BYTES_OF }) => {
+      const bytesOf = new Function(`return ${BYTES_OF}`)();
+      const project = await window.db.spaces.get(space);
+      const add = (size) =>
+        project.files.add(new Blob([bytesOf(size)]), { type: "image/jpeg" });
+      const { ids } = await project.create(window.model.tasks, {
+        title: "two images",
+        status: "open",
+        priority: 1,
+        original: await add(sizes[0]),
+        thumb: await add(sizes[1]),
+      });
+      return ids[0];
+    },
+    { space, sizes, BYTES_OF },
+  );
+
+/** Waits until `page` holds the task in `space`, keeps the file of its `field`, and answers its state, size and digest. */
+const keptOn = async (page, space, task, field) => {
+  await eventually(
+    () =>
+      page.evaluate(
+        async ({ space, task, field }) => {
+          try {
+            const project = await window.db.spaces.get(space);
+            const read = await project.get(window.model.tasks, task);
+            return read?.[field] ? true : "not there yet";
+          } catch (error) {
+            return error.code ?? String(error);
+          }
+        },
+        { space, task, field },
+      ),
+    `the device holds the task's ${field}`,
+  );
+  return page.evaluate(
+    async ({ space, task, field }) => {
+      const project = await window.db.spaces.get(space);
+      const read = await project.get(window.model.tasks, task);
+      await project.files.keep(read[field]);
+      const opened = await project.files.open(read[field]);
+      const bytes = await opened.bytes();
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-256", bytes),
+      );
+      return {
+        state: opened.state,
+        size: bytes.length,
+        digest: Array.from(digest),
+      };
+    },
+    { space, task, field },
+  );
+};
+
+test("a document with two stored files moves with both, and both devices read each in the new space", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy);
+  try {
+    const writer = setup.adders[0].page;
+    const reader = setup.reader[0].page;
+    const other = await sharedSpace(writer, reader);
+    const sizes = [160 * 1024, 32 * 1024];
+    const task = await addTwoIn(writer, setup.space, sizes);
+    const moved = await move(writer, setup.space, other, task);
+    assert.deepEqual(moved, { notice: "objectMoved", ids: [task] });
+    for (const [field, size] of [
+      ["original", sizes[0]],
+      ["thumb", sizes[1]],
+    ]) {
+      const expected = {
+        state: "here",
+        size,
+        digest: await digestOf(bytesOf(size)),
+      };
+      assert.deepEqual(
+        await keptOn(writer, other, task, field),
+        expected,
+        `the writer reads ${field} in the new space`,
+      );
+      assert.deepEqual(
+        await keptOn(reader, other, task, field),
+        expected,
+        `the other device reads ${field} there too`,
+      );
+    }
+    assert.deepEqual(setup.adders[0].errors, []);
+    assert.deepEqual(setup.reader[0].errors, []);
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
+
+test("a device that holds the file only at the relay moves its document, and both devices read the file in the new space", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy);
+  try {
+    const writer = setup.adders[0].page;
+    const reader = setup.reader[0].page;
+    const other = await sharedSpace(writer, reader);
+    const task = await addAndWriteIn(writer, setup.space, SIZE);
+    // The other device holds the task but never kept its file.
+    await eventually(
+      () =>
+        reader.evaluate(
+          async ({ space, task }) => {
+            try {
+              const project = await window.db.spaces.get(space);
+              return (await project.get(window.model.tasks, task))
+                ? true
+                : "not there yet";
+            } catch (error) {
+              return error.code ?? String(error);
+            }
+          },
+          { space: setup.space, task },
+        ),
+      "the other device holds the task",
+    );
+    await eventually(
+      () =>
+        reader.evaluate(async (space) => {
+          try {
+            await window.db.spaces.get(space);
+            return true;
+          } catch (error) {
+            return error.code ?? String(error);
+          }
+        }, other),
+      "the other device holds the new space",
+    );
+    const moved = await move(reader, setup.space, other, task);
+    assert.deepEqual(moved, { notice: "objectMoved", ids: [task] });
+    const expected = {
+      state: "here",
+      size: SIZE,
+      digest: await digestOf(bytesOf(SIZE)),
+    };
+    assert.deepEqual(
+      await keptOn(reader, other, task, "original"),
+      expected,
+      "the device that moved it loads the file in the new space",
+    );
+    assert.deepEqual(
+      await keptOn(writer, other, task, "original"),
+      expected,
+      "the writer reads it there too",
     );
     assert.deepEqual(setup.adders[0].errors, []);
     assert.deepEqual(setup.reader[0].errors, []);
