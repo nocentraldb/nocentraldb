@@ -362,7 +362,9 @@ pub(crate) fn write_change(
             return Err(error);
         }
     };
-    // Once the change is committed, the watchers hear of it.
+    // Once the change is committed, the watchers hear of it. A write that
+    // joined an outer batch, such as `reconcile`'s, tells them before the
+    // outer commit; they read only once the database's lock is free.
     let Inner { view, watchers, .. } = inner;
     touched(
         watchers,
