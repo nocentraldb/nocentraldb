@@ -3,6 +3,13 @@
 
 //! Pieces of the messages of [`crate::Error`], such as a reason.
 
+/// `keystoreReadFailedWithStatus`: Why, in keystoreUnreachable, on macOS: the
+/// keychain failed a read of the database's entry and reported the status code
+/// `status` (an OSStatus), which says what failed (NOC-1081).
+pub(crate) fn keystore_read_failed_with_status(status: impl std::fmt::Display) -> String {
+    format!("the keychain failed reading the entry, with status {status}")
+}
+
 /// `erasureTextEntryTwice`: Why a text is not an erasure request or a set of
 /// sign-offs: one space and person key twice.
 pub(crate) const ERASURE_TEXT_ENTRY_TWICE: &str =
@@ -169,6 +176,13 @@ pub(crate) const KIND_CHOICE: &str =
 pub(crate) const INDEXED_DB_UNOPENABLE: &str =
     "IndexedDB cannot be opened";
 
+/// `keystoreRemoveFailedWithStatus`: Why, in keystoreUnreachable, on macOS: the
+/// keychain failed a removal of the database's entry and reported the status
+/// code `status` (an OSStatus), which says what failed (NOC-1081).
+pub(crate) fn keystore_remove_failed_with_status(status: impl std::fmt::Display) -> String {
+    format!("the keychain failed removing the entry, with status {status}")
+}
+
 /// `indexedDbConstraintHint`: The hint of indexedDbRefused when IndexedDB
 /// answers ConstraintError: another tab or worker stored keys for this database
 /// meanwhile.
@@ -266,6 +280,13 @@ pub(crate) const STORED_FILES_UNLOCKABLE: &str =
 /// set or of many links.
 pub(crate) const KIND_LIST: &str =
     "a list of elements";
+
+/// `keystoreWriteFailedWithStatus`: Why, in keystoreUnreachable, on macOS: the
+/// keychain failed a write of the database's entry and reported the status code
+/// `status` (an OSStatus), which says what failed (NOC-1081).
+pub(crate) fn keystore_write_failed_with_status(status: impl std::fmt::Display) -> String {
+    format!("the keychain failed writing the entry, with status {status}")
+}
 
 /// `kindInteger`: What the read asked for, in fieldDoesNotHold: an integer
 /// (i64).

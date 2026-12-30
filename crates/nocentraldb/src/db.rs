@@ -154,7 +154,7 @@ fn open_at(
 ) -> Result<(View, Keys, keys::Home, crate::delete::Held), Error> {
     let store = match key_file {
         Some(_) => None,
-        None => Some(store().map_err(keys::store::unavailable)?),
+        None => Some(store().map_err(keys::store::unreachable)?),
     };
     // Held open until the database closes, so that no delete takes it
     // meanwhile (NOC-531).
