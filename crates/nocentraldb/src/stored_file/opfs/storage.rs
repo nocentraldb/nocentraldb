@@ -163,3 +163,37 @@ impl Storage for OpfsStorage {
         ))
     }
 }
+
+/// A rename or remove a call recorded, with the entry and the file it
+/// acts on; a rename also with the entry its old name names until it
+/// settles, an absent one.
+pub(super) enum Op {
+    Rename {
+        entry: u64,
+        left: u64,
+        to: String,
+        file: FileSystemFileHandle,
+    },
+    Remove {
+        entry: u64,
+        name: String,
+        file: Option<FileSystemFileHandle>,
+    },
+}
+
+impl Op {
+    pub(super) fn entry(&self) -> u64 {
+        match self {
+            Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
+        }
+    }
+
+    /// The entries the op keeps until it ends: while a file still lies
+    /// under its old name, that name reads as absent and opens nothing.
+    pub(super) fn pins(&self) -> Vec<u64> {
+        match self {
+            Op::Rename { entry, left, .. } => vec![*entry, *left],
+            Op::Remove { entry, .. } => vec![*entry],
+        }
+    }
+}

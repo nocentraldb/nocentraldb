@@ -32,6 +32,7 @@ mod folder;
 mod storage;
 
 use folder::*;
+use storage::Op;
 pub(crate) use storage::OpfsStorage;
 
 use web_sys::{FileSystemDirectoryHandle, FileSystemFileHandle, FileSystemSyncAccessHandle};
@@ -143,40 +144,6 @@ struct Entry {
 impl Entry {
     fn exists(&self) -> bool {
         self.file.is_some() || self.created.is_some() || self.moved.is_some()
-    }
-}
-
-/// A rename or remove a call recorded, with the entry and the file it
-/// acts on; a rename also with the entry its old name names until it
-/// settles, an absent one.
-enum Op {
-    Rename {
-        entry: u64,
-        left: u64,
-        to: String,
-        file: FileSystemFileHandle,
-    },
-    Remove {
-        entry: u64,
-        name: String,
-        file: Option<FileSystemFileHandle>,
-    },
-}
-
-impl Op {
-    fn entry(&self) -> u64 {
-        match self {
-            Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
-        }
-    }
-
-    /// The entries the op keeps until it ends: while a file still lies
-    /// under its old name, that name reads as absent and opens nothing.
-    fn pins(&self) -> Vec<u64> {
-        match self {
-            Op::Rename { entry, left, .. } => vec![*entry, *left],
-            Op::Remove { entry, .. } => vec![*entry],
-        }
     }
 }
 
@@ -408,6 +375,15 @@ impl Opfs {
         };
         for name in names {
             let known = self.state().borrow().names.get(name).copied();
+            // An open from OPFS takes the settling's turn: a move fails on a
+            // file whose handle is being opened, as the tidying opens every
+            // name it listed beside a download that settles.
+            let turns = self.state().borrow().settling.clone();
+            let turn = match known {
+                Some(_) => None,
+                None => Some(turns.lock().await),
+            };
+            let known = self.state().borrow().names.get(name).copied();
             let id = match known {
                 Some(id) => id,
                 None => {
@@ -443,6 +419,7 @@ impl Opfs {
             if let Some(entry) = self.state().borrow_mut().entries.get_mut(&id) {
                 entry.holders.insert(lease.id);
             }
+            drop(turn);
             lease.entries.push(id);
         }
         Ok(lease)
