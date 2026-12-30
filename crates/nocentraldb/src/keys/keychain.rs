@@ -54,7 +54,7 @@ pub(crate) fn refusal(
 }
 
 /// The status code of a failure the keychain reported.
-fn code(error: &KeyringError) -> Option<i32> {
+pub(crate) fn code(error: &KeyringError) -> Option<i32> {
     let KeyringError::PlatformFailure(failure) = error else {
         return None;
     };

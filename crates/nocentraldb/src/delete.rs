@@ -211,7 +211,7 @@ pub(crate) fn create_and_hold(dir: &Path) -> Result<Held, Error> {
 pub(crate) fn delete_at(dir: &Path, how: &Deleting, store: &Store<'_>) -> Result<(), Error> {
     let store = match how.key_file {
         Some(_) => None,
-        None => Some(store().map_err(keys::store::unavailable)?),
+        None => Some(store().map_err(keys::store::unreachable)?),
     };
     let open = open();
     let canonical = canonical(dir)?;

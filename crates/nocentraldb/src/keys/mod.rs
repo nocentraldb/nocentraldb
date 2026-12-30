@@ -403,3 +403,6 @@ mod tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod refused_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod status_tests;
