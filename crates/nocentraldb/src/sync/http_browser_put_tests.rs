@@ -7,43 +7,49 @@
 
 use std::time::Duration;
 
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use super::super::time::{Instant, sleep};
 use super::{Failed, put_part};
 
-#[wasm_bindgen(inline_js = r#"
-export function hang() {
-    globalThis.lastSignal = undefined;
-    globalThis.fetch = (request) => {
-        globalThis.lastSignal = request.signal;
-        return new Promise(() => {});
-    };
-    // Node's global is no event target, as a worker's is.
-    if (typeof globalThis.addEventListener !== "function") {
-        const target = new EventTarget();
-        globalThis.addEventListener = target.addEventListener.bind(target);
-        globalThis.removeEventListener = target.removeEventListener.bind(target);
-        globalThis.dispatchEvent = target.dispatchEvent.bind(target);
-    }
+/// Runs `body` as a JavaScript function of no arguments and answers what
+/// it returns. The helpers are built this way, not with `inline_js`: an
+/// `inline_js` module of its own here made the loading of the test binary
+/// in a dedicated worker hang now and then (NOC-1017).
+fn run(body: &str) -> JsValue {
+    js_sys::Function::new_no_args(body)
+        .call0(&JsValue::NULL)
+        .expect("the helper runs")
 }
-export function aborted() {
-    return globalThis.lastSignal?.aborted === true;
+
+/// Makes the global's `fetch` never answer, and keeps the signal of its
+/// last request.
+fn hang() {
+    run(r#"
+        globalThis.lastSignal = undefined;
+        globalThis.fetch = (request) => {
+            globalThis.lastSignal = request.signal;
+            return new Promise(() => {});
+        };
+        // Node's global is no event target, as a worker's is.
+        if (typeof globalThis.addEventListener !== "function") {
+            const target = new EventTarget();
+            globalThis.addEventListener = target.addEventListener.bind(target);
+            globalThis.removeEventListener = target.removeEventListener.bind(target);
+            globalThis.dispatchEvent = target.dispatchEvent.bind(target);
+        }
+    "#);
 }
-export function goOffline() {
-    globalThis.dispatchEvent(new Event("offline"));
+
+/// Whether the last request's signal was aborted.
+fn aborted() -> bool {
+    run("return globalThis.lastSignal?.aborted === true;").is_truthy()
 }
-"#)]
-extern "C" {
-    /// Makes the global's `fetch` never answer, and keeps the signal of
-    /// its last request.
-    fn hang();
-    /// Whether the last request's signal was aborted.
-    fn aborted() -> bool;
-    /// Fires the global's `offline` event.
-    #[wasm_bindgen(js_name = goOffline)]
-    fn go_offline();
+
+/// Fires the global's `offline` event.
+fn go_offline() {
+    run(r#"globalThis.dispatchEvent(new Event("offline"));"#);
 }
 
 const URL: &str = "https://bucket.s3.test/parts/1?X-Amz-Expires=900";
