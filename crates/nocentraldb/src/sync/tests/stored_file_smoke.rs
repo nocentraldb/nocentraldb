@@ -15,9 +15,13 @@
 //! server, which answers as S3 does for checksums, CORS and ranges, also
 //! when `NCDB_TEST_RELAY=lambda`: the Lambda harness serves parts on a port
 //! of its own, which the test's hooks cannot name. [`against_the_relay_in_ncdb_smoke_relay`] is ignored: it runs only
-//! when asked, against the relay whose URL `NCDB_SMOKE_RELAY` names, with
-//! the admission `NCDB_SMOKE_ADMISSION` gives, after a deploy (`cargo test
-//! -p nocentraldb --lib stored_file_smoke -- --ignored`).
+//! when asked, against the relay whose URL `NCDB_SMOKE_RELAY` names, after
+//! a deploy (`cargo test -p nocentraldb --lib stored_file_smoke --
+//! --ignored`). Its account keeps its database and key file in the
+//! directory `NCDB_SMOKE_DIR` names, outside the repository, so that it is
+//! the same account on every run: a relay that admits accounts takes the
+//! admission `NCDB_SMOKE_ADMISSION` gives, signed for that account. Without
+//! one the test fails and names the account to sign it for.
 
 use std::io::Cursor;
 
@@ -138,15 +142,33 @@ async fn against_a_local_relay() {
 #[ignore = "runs against a deployed relay when asked (NOC-1011)"]
 async fn against_the_relay_in_ncdb_smoke_relay() {
     let url = std::env::var("NCDB_SMOKE_RELAY").expect("NCDB_SMOKE_RELAY names the relay");
+    // A relay that admits accounts takes an admission signed for one
+    // account, so the account stays the same from run to run: its database
+    // and key file live in the directory `NCDB_SMOKE_DIR` names, outside the
+    // repository.
+    let dir = std::path::PathBuf::from(
+        std::env::var("NCDB_SMOKE_DIR").expect("NCDB_SMOKE_DIR names a directory for the account"),
+    );
+    std::fs::create_dir_all(&dir).expect("the account's directory");
     let admission = std::env::var("NCDB_SMOKE_ADMISSION").ok();
-    let mut options = OpenOptions::new(&lock()).in_memory().relay(&url);
-    if let Some(admission) = admission {
+    let mut options = OpenOptions::new(&lock())
+        .path(dir.join("smoke"))
+        .key_file(dir.join("smoke.keys"))
+        .relay(&url);
+    if let Some(admission) = admission.clone() {
         options = options.admission(move |_identity: String| {
             let admission = admission.clone();
             async move { Ok::<_, std::convert::Infallible>(admission) }
         });
     }
     let db = Db::open(options).await.expect("the test lock opens");
+    if admission.is_none() {
+        let identity = crate::admission::identity(&crate::db::lock(&db.inner));
+        panic!(
+            "no NCDB_SMOKE_ADMISSION: sign an admission for the account {} and give it",
+            identity.as_deref().unwrap_or("(none yet)")
+        );
+    }
     // S3's URLs name no port: https, 443.
     smoke(&db, &[443]).await;
 }
