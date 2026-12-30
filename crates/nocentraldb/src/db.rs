@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 
 pub(crate) use crate::lock::lock;
 use ncdb_core::change::WriterModel;
@@ -56,6 +56,9 @@ impl std::fmt::Debug for Db {
 /// What an open database holds.
 pub(crate) struct Inner {
     pub(crate) view: View,
+    /// The view's [`View::reloads`] when each space's state last followed
+    /// its logs (`crate::elsewhere`; NOC-1080).
+    pub(crate) reloads_followed: u64,
     pub(crate) model: Arc<Model>,
     pub(crate) model_id: [u8; 16],
     /// The lock the app opened the database with, as every change it seals
@@ -540,6 +543,7 @@ impl Db {
             crate::stored_file::open_store(database.as_deref(), held.as_ref(), &mut view)?;
         ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
+            reloads_followed: view.reloads(),
             view,
             model,
             model_id: lock.model.id.0,
@@ -631,7 +635,7 @@ impl Db {
         crate::Invitation::of(&self.lock())
     }
 
-    pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
+    pub(crate) fn lock(&self) -> crate::lock::Guard<'_> {
         lock(&self.inner)
     }
 }

@@ -82,6 +82,7 @@ mod db;
 mod delete;
 mod durability;
 mod edge;
+mod elsewhere;
 mod encode;
 mod erase;
 mod erasures;
