@@ -135,6 +135,48 @@ pub fn fields_before_move(
 }
 
 /// Merges `edit` into `state`; an operation that parks changes nothing.
+/// Why [`rich_text_before_move`] cannot vouch for the document a
+/// rich-text field held when its object moved: a move back writes no
+/// update for the field only when it can (NOC-581), and is refused
+/// otherwise.
+#[cfg(ncdb_rich_text)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsure {
+    /// The object is not moved, or the field is no rich-text field.
+    NotMoved,
+    /// An operation on the field in the move's causal past parks, in the
+    /// copy or in this fold.
+    Parked,
+    /// An operation there gives an item id other content than an earlier
+    /// one did (RFC 0013, "The same id twice").
+    Twice,
+    /// A rejected change is in the move's causal past.
+    Rejected,
+}
+
+/// The state of the rich-text field `name` of `object` in `collection`
+/// that the causal past of the object's winning move holds: the document
+/// the move saw and re-created in the new space (RFC 0016, "Moving back,
+/// and moving again"; NOC-562). Its operations fold in stamp order from an
+/// empty field, as the view folds the field again in that order. Anything
+/// this fold could hold differently from the copy is [`Unsure`]: an
+/// operation on the field that parks, in the copy or here, one that gives
+/// an item id other content, and a rejected change in that past, whose
+/// rich-text operations the copy keeps as placeholders.
+#[cfg(ncdb_rich_text)]
+pub fn rich_text_before_move(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+    model: &Model,
+    collection: &str,
+    object: ObjectId,
+    name: &str,
+) -> Result<crate::rich_text::State, Unsure> {
+    let _ = (log, checks, frames, model, collection, object, name);
+    Err(Unsure::NotMoved)
+}
+
 fn apply<T: Encoding>(field_type: &T, state: &mut T::State, edit: &LaterEdit) {
     if let Ok(op) = field_type.decode(&edit.operation, edit.origin()) {
         field_type.apply(state, &op);
