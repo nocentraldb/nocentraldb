@@ -139,3 +139,64 @@ fn a_space_another_handle_created_is_read_while_a_third_connection_holds_the_wri
     assert_eq!(read.as_deref(), Some("Anna"));
     assert!(took < Duration::from_secs(1), "the read took {took:?}");
 }
+
+/// A person key another handle's final shred destroyed is let go of at
+/// once by a handle that held it, without a write of its own: a second
+/// handle that stays open keeps no key material the member destroyed
+/// (RFC 0008, "A shred is final when accepted"; NOC-1080).
+#[test]
+fn a_person_key_another_handle_shredded_for_good_is_let_go_of_by_a_follow() {
+    let dir = TempDir::new();
+    let (a, space, b, anna) = person_beside(&dir);
+    // A writer of a second account, whose account signs the shred off:
+    // the shred is final, not provisional.
+    let signer = now(Db::open_as(
+        OpenOptions::new(&crate::personal_write_tests::lock()).in_memory(),
+        [7; 32],
+        [7 ^ 0x80; 32],
+        space::other_account(1),
+    ))
+    .unwrap();
+    super::erase::add_now(&space, &signer, crate::members::Role::Writer);
+    let in_b = held(&b, &space);
+    assert_eq!(name(&in_b, anna).as_deref(), Some("Anna"));
+    let key = *a.lock().spaces[&space.id().0]
+        .person_keys
+        .keys()
+        .next()
+        .expect("A's key");
+    assert!(
+        b.lock().spaces[&space.id().0]
+            .person_keys
+            .contains_key(&key)
+    );
+
+    let performer = a.lock().member.key().id();
+    super::person_keys::write(
+        &a,
+        &space,
+        ncdb_core::membership::Entry::Shred(ncdb_core::membership::ShredEntry {
+            person_key: key,
+            sign_off: ncdb_core::membership::SignOff::sign(
+                &space::other_account(1),
+                space.id().0,
+                key,
+                performer,
+            ),
+        }),
+    );
+    let destroyed = a.lock().spaces[&space.id().0]
+        .checks
+        .resolved()
+        .person_key(key)
+        .is_some_and(|key| key.destroyed());
+    assert!(destroyed, "the shred is final");
+
+    assert_eq!(name(&in_b, anna), None);
+    let inner = b.lock();
+    assert!(
+        !inner.spaces[&space.id().0].person_keys.contains_key(&key),
+        "B holds no key"
+    );
+    assert!(!inner.view.person_keys_opened(space.id().0).contains(&key));
+}

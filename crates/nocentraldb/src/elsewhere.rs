@@ -200,12 +200,16 @@ fn read_every_space(inner: &mut Inner) {
 /// the keys of the records the file keeps that the state lacks are taken,
 /// when their record passes its checks, and the view opens with those of
 /// persons not erased; a key the view opens with whose person a shred
-/// erased or destroyed since, it opens with no longer. It reads only:
+/// erased or destroyed since, it opens with no longer, and a destroyed
+/// key it holds no longer. It reads only:
 /// the other handle's folds opened and emptied the fields in the tables
 /// both handles read, so no field is opened again, and a follow on a read
 /// takes no write lock. A record that cannot be read leaves the keys as
 /// they were, until the next follow or open.
 fn follow_person_keys(view: &mut View, space: SpaceId, state: &mut SpaceState) {
+    // A key a final shred destroyed is let go of at once, in memory; its
+    // records in the file are the shredding handle's to forget.
+    state.drop_shredded();
     if let Ok(records) = view.person_key_records(space) {
         for record in records {
             if !state.person_keys.contains_key(&record.person_key) {
