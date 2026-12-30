@@ -616,7 +616,7 @@ test("an upload whose owner closes after its first part is finished by the tab t
 const crashes = engineFrom(process.env) === "chromium";
 
 test("an upload whose owner crashes after its first part is finished by the tab that takes over, without storageFailed", {
-  skip: crashes ? false : "only Chromium can crash a tab",
+  skip: crashes ? false : "only Chromium can crash a page in Playwright; the clean close above covers this engine",
 }, async () => {
   const proxy = await startProxy();
   const setup = await relayed(proxy);
