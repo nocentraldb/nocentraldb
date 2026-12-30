@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@tauri-apps/api": "2.13.0",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.12",
     "yjs": "13.6.33"
   },
   "peerDependencies": {
