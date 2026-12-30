@@ -326,6 +326,13 @@ describe("the Cognito example of docs/relay-deploy.md", () => {
     }
   });
 
+  test("the authorizer runs on Node.js 26", () => {
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "index.handler",
+      Runtime: "nodejs26.x",
+    });
+  });
+
   test("the authorizer knows the user pool and its client, and its logs are kept 14 days", () => {
     template.hasResourceProperties("AWS::Lambda::Function", {
       Environment: {
