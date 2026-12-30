@@ -12,7 +12,10 @@ use std::time::Duration;
 use js_sys::{Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{ReadableStreamDefaultReader, Request, RequestInit, RequestRedirect, Response};
+use web_sys::{
+    AbortController, AbortSignal, EventTarget, ReadableStreamDefaultReader, Request, RequestInit,
+    RequestRedirect, Response,
+};
 
 /// The largest frame the relay accepts: 16 MiB (RFC 0007, "Large
 /// changes").
@@ -48,7 +51,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         return Err(Failed::Size);
     }
     timed(async {
-        let response = fetch("GET", url, None, &[]).await?;
+        let response = fetch("GET", url, None, &[], None).await?;
         if response.status() != 200 {
             return Err(Failed::Status(response.status()));
         }
@@ -71,38 +74,111 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
-    put_with(url, body, None).await
+    put_with(url, body, None, TRANSFER).await
 }
 
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
 /// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
-/// of an upload's progress, so a part has the whole request's time; after
-/// one that times out, the session puts one part at a time.
+/// of an upload's progress, so a part has `time`, which the session gives
+/// it from what its URL has left (NOC-1017); after one that times out, the
+/// session puts one part at a time.
 pub(crate) async fn put_part(
     url: &str,
     part: &[u8],
     checksum: &str,
     time: Duration,
 ) -> Result<(), Failed> {
-    let _ = time;
-    put_with(url, part, Some(checksum)).await
+    put_with(url, part, Some(checksum), time).await
 }
 
-async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), Failed> {
-    timed(async {
+/// A `PUT` that may take `time`. Its request is aborted when the time runs
+/// out, when the browser goes offline, and when the put is dropped, so
+/// that no upload the session gave up keeps sending (NOC-1017). Offline
+/// only ends this request: the session's usual retry goes on, and nothing
+/// waits for the browser to come back online.
+async fn put_with(
+    url: &str,
+    body: &[u8],
+    checksum: Option<&str>,
+    time: Duration,
+) -> Result<(), Failed> {
+    let abort = Abort::new()?;
+    let offline = Offline::new();
+    let request = async {
         let body = Uint8Array::from(body);
         let headers: &[(&str, &str)] = match checksum {
             Some(checksum) => &[("x-amz-checksum-sha256", checksum)],
             None => &[],
         };
-        let response = fetch("PUT", url, Some(&body), headers).await?;
+        let response = fetch("PUT", url, Some(&body), headers, Some(&abort.signal())).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
         }
-    })
-    .await
+    };
+    tokio::select! {
+        biased;
+        went = super::time::timeout(time, request) => went.unwrap_or(Err(Failed::Network)),
+        () = offline.wait() => Err(Failed::Network),
+    }
+}
+
+/// A request's `AbortController`, aborted when this is dropped, which is
+/// harmless once the request has answered.
+struct Abort(AbortController);
+
+impl Abort {
+    fn new() -> Result<Abort, Failed> {
+        AbortController::new()
+            .map(Abort)
+            .map_err(|_| Failed::Unsupported)
+    }
+
+    fn signal(&self) -> AbortSignal {
+        self.0.signal()
+    }
+}
+
+impl Drop for Abort {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The global's `offline` event, listened for while this lives; a global
+/// that fires none, as Node's, never answers.
+struct Offline(Option<(EventTarget, Function, Promise)>);
+
+impl Offline {
+    fn new() -> Offline {
+        let mut resolve = None;
+        let promise = Promise::new(&mut |answer, _| resolve = Some(answer));
+        let target: EventTarget = js_sys::global().unchecked_into();
+        Offline(resolve.and_then(|resolve| {
+            target
+                .add_event_listener_with_callback("offline", &resolve)
+                .ok()
+                .map(|()| (target, resolve, promise))
+        }))
+    }
+
+    async fn wait(&self) {
+        match &self.0 {
+            Some((_, _, promise)) => {
+                let _ = JsFuture::from(promise.clone()).await;
+            }
+            None => std::future::pending().await,
+        }
+    }
+}
+
+impl Drop for Offline {
+    fn drop(&mut self) {
+        if let Some((target, listener, _)) = &self.0 {
+            let _ = target.remove_event_listener_with_callback("offline", listener);
+        }
+    }
 }
 
 /// `GET url` of a stored file of `total` sealed bytes, from byte `from` on,
@@ -122,7 +198,7 @@ pub(crate) async fn get_from(
         0 => &[],
         _ => &[("Range", &range)],
     };
-    let response = step(Some(IDLE), fetch("GET", url, None, headers)).await?;
+    let response = step(Some(IDLE), fetch("GET", url, None, headers, None)).await?;
     match (response.status(), from) {
         (200, 0) | (206, _) => {}
         (status, _) => return Err(Failed::Status(status)),
@@ -153,12 +229,14 @@ async fn timed<T>(
 }
 
 /// `fetch(url)` with `method` and `body`, a redirect refused, through the
-/// global's `fetch`, which a window and a worker both have.
+/// global's `fetch`, which a window and a worker both have; aborted
+/// through `signal` when one is given.
 async fn fetch(
     method: &str,
     url: &str,
     body: Option<&Uint8Array>,
     headers: &[(&str, &str)],
+    signal: Option<&AbortSignal>,
 ) -> Result<Response, Failed> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(Failed::Unsupported);
@@ -166,6 +244,9 @@ async fn fetch(
     let init = RequestInit::new();
     init.set_method(method);
     init.set_redirect(RequestRedirect::Error);
+    if let Some(signal) = signal {
+        init.set_signal(Some(signal));
+    }
     if let Some(body) = body {
         init.set_body(body);
     }
