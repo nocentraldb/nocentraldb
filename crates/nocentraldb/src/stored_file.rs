@@ -320,13 +320,25 @@ pub(crate) fn remove(
     Ok(())
 }
 
-/// The error a store's failure gives the app.
+/// `storageFull` for a write the disk or the quota had no room for,
+/// `storageFailed` for any other failure of the file system.
+pub(crate) fn io_code(error: &io::Error) -> ErrorCode {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ErrorCode::StorageFull,
+        _ => ErrorCode::StorageFailed,
+    }
+}
+
+/// The error a store's failure gives the app: `storageFull` when the disk
+/// or the quota is full, as for the database (RFC 0009).
 pub(crate) fn store_error(error: StoreError) -> Error {
     let code = match &error {
         StoreError::TooLarge => ErrorCode::FileTooLarge,
         StoreError::Length => ErrorCode::InvalidValue,
         StoreError::NotLocal => ErrorCode::FileNotLocal,
         StoreError::Damaged(_) => ErrorCode::FileDamaged,
+        StoreError::Io(error) => io_code(error),
+        StoreError::View(error) if error.is_full() => ErrorCode::StorageFull,
         _ => ErrorCode::StorageFailed,
     };
     Error::new(code, error.to_string())
@@ -522,6 +534,21 @@ mod tests {
     use ncdb_core::sealed_file::FileId;
 
     use super::File;
+    use crate::error::ErrorCode;
+    use ncdb_core::file_store::StoreError;
+
+    /// Only a full disk or quota tells the app to free space (RFC 0009,
+    /// `storageFull`): a full store gives it as the database does.
+    #[test]
+    fn a_full_disk_or_quota_in_the_store_is_storage_full() {
+        use std::io::{Error, ErrorKind};
+        for kind in [ErrorKind::StorageFull, ErrorKind::QuotaExceeded] {
+            let error = super::store_error(StoreError::Io(Error::from(kind)));
+            assert_eq!(error.code(), ErrorCode::StorageFull, "{kind:?}");
+        }
+        let broken = super::store_error(StoreError::Io(Error::from(ErrorKind::Other)));
+        assert_eq!(broken.code(), ErrorCode::StorageFailed);
+    }
 
     #[test]
     fn a_reference_with_an_empty_name_reads_as_a_file_without_a_name() {

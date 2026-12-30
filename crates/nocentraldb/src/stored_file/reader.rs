@@ -62,7 +62,7 @@ impl FileReader {
         };
         reader.fill().map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData => Error::new(ErrorCode::FileDamaged, error.to_string()),
-            _ => Error::new(ErrorCode::StorageFailed, error.to_string()),
+            _ => Error::new(super::io_code(&error), error.to_string()),
         })?;
         Ok(reader)
     }
