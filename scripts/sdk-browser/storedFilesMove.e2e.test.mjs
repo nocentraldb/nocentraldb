@@ -1,7 +1,8 @@
 // A document with a stored file moved to another space from a database on
 // OPFS (RFC 0016, "What a move is"; RFC 0022; NOC-853, NOC-954): the move
 // copies the file into the new space, and afterwards both devices read the
-// moved object's file there with the same bytes.
+// moved object's file there with the same bytes. Moved back, the old
+// space reads it again (NOC-581).
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it, once per
@@ -67,6 +68,40 @@ test("a document with a stored file moved to another space reads the same bytes 
     );
     assert.deepEqual(
       await keptByReader(reader, other, task),
+      { state: "here", size: SIZE, digest: expected },
+      "the other device reads it there too",
+    );
+    assert.deepEqual(setup.adders[0].errors, []);
+    assert.deepEqual(setup.reader[0].errors, []);
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
+
+test("a document with a stored file moved back into its old space reads the same bytes there on both devices", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy);
+  try {
+    const writer = setup.adders[0].page;
+    const reader = setup.reader[0].page;
+    const other = await sharedSpace(writer, reader);
+    const task = await addAndWriteIn(writer, setup.space, SIZE);
+    const expected = await digestOf(bytesOf(SIZE));
+    await move(writer, setup.space, other, task);
+
+    // NOC-581: the move back goes through, and the old space's store still
+    // holds the file.
+    const back = await move(writer, other, setup.space, task);
+    assert.deepEqual(back, { notice: "objectMoved", ids: [task] });
+
+    assert.deepEqual(
+      await opened(writer, setup.space, task),
+      { state: "here", size: SIZE, digest: expected },
+      "the writer reads the file in the old space again",
+    );
+    assert.deepEqual(
+      await keptByReader(reader, setup.space, task),
       { state: "here", size: SIZE, digest: expected },
       "the other device reads it there too",
     );
