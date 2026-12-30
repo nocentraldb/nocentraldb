@@ -134,7 +134,6 @@ pub fn fields_before_move(
     fields
 }
 
-/// Merges `edit` into `state`; an operation that parks changes nothing.
 /// Why [`rich_text_before_move`] cannot vouch for the document a
 /// rich-text field held when its object moved: a move back writes no
 /// update for the field only when it can (NOC-581), and is refused
@@ -253,6 +252,7 @@ fn parked_on(
     changes
 }
 
+/// Merges `edit` into `state`; an operation that parks changes nothing.
 fn apply<T: Encoding>(field_type: &T, state: &mut T::State, edit: &LaterEdit) {
     if let Ok(op) = field_type.decode(&edit.operation, edit.origin()) {
         field_type.apply(state, &op);
