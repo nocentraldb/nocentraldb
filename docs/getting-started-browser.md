@@ -397,6 +397,47 @@ db.durability.subscribe((durability) => {
 
 [Browser apps and durability](browser-durability.md#another-tab-is-open) has a text for it. A tab that opens the database while the owner is frozen, such as a new tab, waits in `nc.open` itself, and has no `db` yet that could report it; until [NOC-356](https://linear.app/nocentraldb/issue/NOC-356) changes that, your app sees only an `nc.open` that takes long.
 
+### Fill a new database once
+
+Two `nc.open` calls with the same name share one database, in one page as in two tabs, and the second does not wait until the first caller has written anything. So an app that opens the database, sees no spaces and creates its first ones can do it twice: React's StrictMode, an account switch, a quick reload or a second tab each run the check twice, and both runs see the database empty.
+
+Seed under a Web Lock of your app's own, and check again inside it. The lock's name must not start with `nocentraldb/`, which the SDK uses for its own locks. Only the device that created the account seeds: `db.account.origin` is `"created"` there. On a device that was paired or recovered, the account's spaces arrive through sync, so an empty list may only mean "not synced yet". `db.account.spaces()` tells the two apart: once `caughtUp` is true, its list holds every space the account's devices recorded, and an empty list means the account has none.
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "tasks" });
+
+// Resolves once the account space caught up with the relay, with whether the account has no spaces.
+function accountHasNoSpaces(): Promise<boolean> {
+  return new Promise((resolve) => {
+    // The listener runs once the core answered, after `stop` is assigned.
+    const stop = db.account.spaces().subscribe(({ spaces, caughtUp }) => {
+      if (!caughtUp) return;
+      stop();
+      resolve(spaces.length === 0);
+    });
+  });
+}
+
+async function seedOnce(): Promise<void> {
+  if (db.account.origin === null) return; // waits to be paired
+  if (db.account.origin !== "created" && !(await accountHasNoSpaces())) return;
+  await navigator.locks.request("tasks-app/seed", async () => {
+    // Another open, in this page or another tab, may have seeded while this one waited.
+    if ((await db.spaces.list()).length > 0) return;
+    const project = await db.spaces.create();
+    await project.create(model.tasks, { title: "Write the README", status: "open" });
+  });
+}
+
+await seedOnce();
+```
+
+Do not wait for `caughtUp` on the device that created the account: `caughtUp` stays `false` without a relay and until the first sync with one, so a device that is offline, or has no relay, would never seed.
+
 ## 9. Sync through a relay
 
 The relay stores and forwards changes. It holds them encrypted and cannot read them. Each member opens its database with the relay's URL; the SDK syncs in the background, reconnects when the connection drops, and keeps working offline:
