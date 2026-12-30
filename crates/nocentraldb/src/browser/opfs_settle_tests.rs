@@ -221,3 +221,56 @@ async fn opfs_a_name_whose_move_failed_reads_as_present_again() {
     assert_eq!(storage.size(&part).unwrap(), Some(5), "present again");
     drop((again, tidying));
 }
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_what_a_dropped_settling_left_the_next_one_does() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (a, b, b_to, c) = (named("d1"), named("d2.part"), named("d2"), named("d3"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(&[a.clone(), b.clone()]).await.unwrap();
+    storage.append(&a, b"A").unwrap();
+    storage.append(&b, b"B").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A call removes `a`, renames `b` and creates `c`; the app drops its
+    // future while the first step runs.
+    let call = opfs
+        .prepare(&[a.clone(), b.clone(), b_to.clone(), c.clone()])
+        .await
+        .unwrap();
+    storage.remove(&a).unwrap();
+    storage.rename(&b, &b_to).unwrap();
+    storage.append(&c, b"C").unwrap();
+    tokio::select! {
+        biased;
+        _ = opfs.settle(&call) => panic!("the settling ended before it was dropped"),
+        () = crate::sync::time::sleep(std::time::Duration::ZERO) => {}
+    }
+    drop(call);
+    // The next call's settling does the rest.
+    let next = opfs.prepare(std::slice::from_ref(&b_to)).await.unwrap();
+    let settled = opfs.settle(&next).await;
+    assert!(settled.is_ok(), "{settled:?}");
+    let mut buf = [0; 1];
+    assert_eq!(
+        storage.read(&b_to, 0, &mut buf).unwrap(),
+        1,
+        "the renamed file reads"
+    );
+    drop(next);
+    assert_eq!(on_disk(&db, &a).await, None, "removed");
+    assert_eq!(on_disk(&db, &b).await, None, "moved away");
+    assert_eq!(
+        on_disk(&db, &b_to).await.as_deref(),
+        Some(&b"B"[..]),
+        "moved"
+    );
+    assert_eq!(
+        on_disk(&db, &c).await.as_deref(),
+        Some(&b"C"[..]),
+        "created"
+    );
+}
