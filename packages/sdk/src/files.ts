@@ -66,7 +66,7 @@ interface OpenedFile {
 
 /** The stored files of one space, `space.files` (RFC 0009, "Files"). */
 export interface SpaceFiles {
-  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser, until its file store comes, it fails with `storageUnavailable`. */
+  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser the file is kept in the origin private file system (OPFS), and a quota too small for it fails with `storageFull`. */
   add(
     bytes: Uint8Array | Blob,
     options?: { name?: string; type?: string },
