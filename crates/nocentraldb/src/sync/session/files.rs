@@ -37,8 +37,11 @@ use super::super::http::{self, Failed};
 use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
-use super::part_time;
 use super::upload::Retries;
+
+/// A part's time where a put has one time for the whole request.
+#[path = "part_time.rs"]
+mod part_time;
 use super::{End, Session, with};
 use crate::db::Inner;
 
