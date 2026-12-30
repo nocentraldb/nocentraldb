@@ -18,9 +18,16 @@ use super::{Failed, put_part};
 /// `inline_js` module of its own here made the loading of the test binary
 /// in a dedicated worker hang now and then (NOC-1017).
 fn run(body: &str) -> JsValue {
-    js_sys::Function::new_no_args(body)
-        .call0(&JsValue::NULL)
-        .expect("the helper runs")
+    use wasm_bindgen::JsCast;
+    let global = js_sys::global();
+    let constructor: js_sys::Function = js_sys::Reflect::get(&global, &"Function".into())
+        .expect("the global's Function")
+        .unchecked_into();
+    let helper: js_sys::Function =
+        js_sys::Reflect::construct(&constructor, &js_sys::Array::of1(&body.into()))
+            .expect("the helper compiles")
+            .unchecked_into();
+    helper.call0(&JsValue::NULL).expect("the helper runs")
 }
 
 /// Makes the global's `fetch` never answer, and keeps the signal of its
