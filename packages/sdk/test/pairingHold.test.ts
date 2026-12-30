@@ -3,16 +3,20 @@
 // millisecond before `Date.now()` reaches the end of the hold, as Node's
 // and the browsers' timers count on a clock of their own. The fired timer
 // ends the hold all the same, and the page gives the database up.
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { encode } from "../src/cbor.ts";
 import { pairingWaitsOf } from "../src/pairingHold.ts";
 
-afterEach(() => {
-  vi.restoreAllMocks();
+// Fake timers and a fake clock: both exact, so the tests neither wait nor
+// depend on how busy the machine is. The hold hands over in a timer of
+// 0 ms, which runs 1 ms later, as Node's do: hence 51 ms for a hold of 50.
+beforeEach(() => {
+  vi.useFakeTimers();
 });
 
-const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** A hold of `hold` ms with one pairing call that waits and never ends, and how often it ended. */
 const waitingCall = async (hold: number) => {
@@ -24,7 +28,7 @@ const waitingCall = async (hold: number) => {
     "account.pairingCompleted",
     Promise.resolve(encode({ id: 1, ok: { later: 1 } })),
   );
-  await turn();
+  await vi.advanceTimersByTimeAsync(0);
   return { waits, ended: () => ended };
 };
 
@@ -34,10 +38,8 @@ test("a hold whose timer fires before the clock reaches its end gives the databa
   waits.hidden();
   // From now on the clock reads 5 ms behind the timers, as if each timer
   // fired early.
-  const real = Date.now.bind(Date);
-  vi.spyOn(Date, "now").mockImplementation(() => real() - 5);
-  await sleep(52);
-  await turn();
+  vi.setSystemTime(Date.now() - 5);
+  await vi.advanceTimersByTimeAsync(51);
   expect(waits.waiting()).toBe(false);
   expect(ended()).toBe(1);
 });
@@ -45,7 +47,7 @@ test("a hold whose timer fires before the clock reaches its end gives the databa
 test("a page shown and hidden again counts the whole hold anew after its first hold ended", async () => {
   const { waits, ended } = await waitingCall(50);
   waits.hidden();
-  await sleep(80);
+  await vi.advanceTimersByTimeAsync(51);
   expect(ended()).toBe(1);
   expect(waits.waiting()).toBe(false);
 
@@ -53,10 +55,10 @@ test("a page shown and hidden again counts the whole hold anew after its first h
   expect(waits.waiting()).toBe(true);
   waits.hidden();
   expect(waits.waiting()).toBe(true);
-  await sleep(20);
+  await vi.advanceTimersByTimeAsync(49);
   expect(waits.waiting()).toBe(true);
   expect(ended()).toBe(1);
-  await sleep(60);
+  await vi.advanceTimersByTimeAsync(2);
   expect(waits.waiting()).toBe(false);
   expect(ended()).toBe(2);
 });
