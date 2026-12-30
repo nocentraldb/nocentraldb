@@ -17,7 +17,7 @@
 #[cfg(test)]
 mod tests;
 
-mod open;
+pub(crate) mod open;
 pub(crate) use open::open;
 
 use js_sys::{Promise, Reflect};

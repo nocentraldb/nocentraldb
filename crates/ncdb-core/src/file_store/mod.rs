@@ -416,6 +416,11 @@ pub struct StoreAdd {
 }
 
 impl StoreAdd {
+    /// The name the file lies under while it is added.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Seals the next bytes of the file and appends them to the file
     /// being added. More bytes than its size remove it. After any error the
     /// add is over: every later push and its finish give

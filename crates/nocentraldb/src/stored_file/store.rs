@@ -5,43 +5,72 @@
 
 use super::*;
 
-/// The storage of the member's stored files: a directory natively, memory
-/// for a database in memory.
-pub(crate) struct AnyStorage(Box<dyn Storage + Send>);
+/// The storage of the member's stored files: a directory natively, OPFS
+/// in a browser, memory for a database in memory.
+pub(crate) struct AnyStorage {
+    storage: Box<Dyn>,
+    /// The browser's store on OPFS, whose calls are prepared and settled.
+    #[cfg(target_arch = "wasm32")]
+    opfs: Option<super::opfs::Opfs>,
+}
+
+/// A storage the database can move between threads; a browser's keeps
+/// its JavaScript objects in its worker's registry.
+type Dyn = dyn Storage + Send;
 
 impl AnyStorage {
     pub(crate) fn memory() -> AnyStorage {
-        AnyStorage(Box::new(MemoryStorage::default()))
+        AnyStorage {
+            storage: Box::new(MemoryStorage::default()),
+            #[cfg(target_arch = "wasm32")]
+            opfs: None,
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn directory(database: &std::path::Path) -> AnyStorage {
         let root = ncdb_core::file_store::layout::directory(database);
-        AnyStorage(Box::new(ncdb_core::file_store::DirectoryStorage::new(root)))
+        AnyStorage {
+            storage: Box::new(ncdb_core::file_store::DirectoryStorage::new(root)),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn opfs(opfs: super::opfs::Opfs) -> AnyStorage {
+        AnyStorage {
+            storage: Box::new(opfs.storage()),
+            opfs: Some(opfs),
+        }
+    }
+
+    /// The browser's store on OPFS, when this is it.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn on_opfs(&self) -> Option<&super::opfs::Opfs> {
+        self.opfs.as_ref()
     }
 }
 
 impl Storage for AnyStorage {
     fn size(&self, name: &str) -> io::Result<Option<u64>> {
-        self.0.size(name)
+        self.storage.size(name)
     }
     fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(name, offset, buf)
+        self.storage.read(name, offset, buf)
     }
     fn append(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.append(name, bytes)
+        self.storage.append(name, bytes)
     }
     fn truncate(&mut self, name: &str, len: u64) -> io::Result<()> {
-        self.0.truncate(name, len)
+        self.storage.truncate(name, len)
     }
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
-        self.0.rename(from, to)
+        self.storage.rename(from, to)
     }
     fn remove(&mut self, name: &str) -> io::Result<()> {
-        self.0.remove(name)
+        self.storage.remove(name)
     }
     fn list(&self) -> io::Result<Vec<String>> {
-        self.0.list()
+        self.storage.list()
     }
 }
 
@@ -147,8 +176,8 @@ static OPEN: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Reg
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The store of the database at `database`: in `<database file>-files`
-/// natively, in memory for a database in memory, and none in a browser,
-/// until its store is built (NOC-853, B1). The first handle of a database
+/// natively, in memory for a database in memory, and on OPFS in a browser,
+/// tidied after its first file call there. The first handle of a database
 /// in this process, when no other process holds it open, removes what a
 /// crash left: files being added, and files no write set; any other handle
 /// joins the store and cleans nothing.
@@ -162,10 +191,20 @@ pub(crate) fn open_store(
         let store = FileStore::new(AnyStorage::memory(), view).map_err(failed)?;
         return Ok((Some(store), Added::default()));
     };
+    // A browser's store on OPFS, in the folder of the database's name: its
+    // path is `/<name>/nocentraldb.sqlite`. Opening it touches nothing on
+    // OPFS; the first file call finds the folder, and tidies it after it
+    // answers.
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (database, held);
-        Ok((None, Added::default()))
+        let _ = held;
+        let name = database
+            .parent()
+            .and_then(|folder| folder.file_name())
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let store = FileStore::untidied(AnyStorage::opfs(super::opfs::Opfs::new(name)));
+        Ok((Some(store), Added::default()))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -246,10 +285,33 @@ impl Drop for Inner {
             }
         }
         let Some(files) = files else { return };
+        // A browser gives its database up when another tab takes it over,
+        // and the page may still set the file there: its tidying deletes
+        // an unset file 24 hours after it was added instead (NOC-1075).
+        #[cfg(target_arch = "wasm32")]
+        if let Some(opfs) = files.storage().on_opfs() {
+            opfs.close();
+            return;
+        }
         for (space, id) in gone {
             if view.stored_file_unset(space, id).unwrap_or(false) {
                 let _ = files.remove(view, space, id);
             }
         }
+    }
+}
+
+/// Closes every OPFS handle of the browser database `inner`'s store of
+/// stored files at once, when its tab gives the database up: its calls
+/// still running fail at their next step, and the tab that takes the
+/// database over opens the files without waiting for them to wind down.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn give_up(inner: &std::sync::Arc<std::sync::Mutex<crate::db::Inner>>) {
+    let opfs = crate::db::lock(inner)
+        .files
+        .as_ref()
+        .and_then(|store| store.storage().on_opfs().cloned());
+    if let Some(opfs) = opfs {
+        opfs.close();
     }
 }

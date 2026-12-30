@@ -30,6 +30,13 @@ pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
 pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
     "the pairing answer through the relay does not open for this database";
 
+/// `opfsFailed` (storageFailed): A stored-file call in a browser whose private
+/// file system (OPFS) threw, with the name of the DOMException it threw
+/// (NOC-853); a full quota is storageFull instead.
+pub(crate) fn opfs_failed(error: impl std::fmt::Display) -> String {
+    format!("the browser's private storage failed: {error}")
+}
+
 /// `moveFilesConnectionEnded` (unavailable): Space::move_objects (space.move),
 /// when the connection to the relay ends, or syncing pauses, while the move
 /// waits for the relay to copy its stored files; nothing of the move is written
@@ -231,6 +238,12 @@ pub(crate) const PAIRING_DECLINED_AFTER_THREE_TRIES: &str =
 /// another member made: only its performer erases with it (NOC-325).
 pub(crate) const ERASURE_REQUEST_OF_ANOTHER_MEMBER: &str =
     "the erasure request is another member's";
+
+/// `opfsFolderUnavailable` (storageFailed): A stored-file call in a browser
+/// whose private file system (OPFS) gives no folder for the database's stored
+/// files, .nocentraldb-files/<name> (RFC 0022, "On a member"; NOC-853).
+pub(crate) const OPFS_FOLDER_UNAVAILABLE: &str =
+    "the folder of this database's stored files could not be opened in the browser's storage";
 
 /// `optionsKeyFileAndMemory` (invalidValue): Opening with options that name
 /// both a key file and in_memory().

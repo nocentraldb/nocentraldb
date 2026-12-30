@@ -97,7 +97,8 @@ pub(crate) fn copy_here(
     } = inner;
     let Some(store) = store else { return Ok(()) };
     for id in files {
-        if store.local(old, *id).ok() == Some(ncdb_core::file_store::Local::Here) {
+        let recorded = matches!(view.stored_file(old, *id), Ok(Some(_)));
+        if recorded && store.local(old, *id).ok() == Some(ncdb_core::file_store::Local::Here) {
             store
                 .copy(view, old, new, *id)
                 .map_err(crate::stored_file::store_error)?;

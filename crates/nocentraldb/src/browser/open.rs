@@ -39,3 +39,19 @@ async fn placed(options: OpenOptions, name: String) -> Result<Db, Error> {
         .finish()
         .await
 }
+
+/// Opens the browser database `name` on OPFS as the member `keys` give, as
+/// a fresh database draws its own: a test shares a space between it and a
+/// database of the same account in memory.
+#[cfg(test)]
+pub(crate) async fn open_as(
+    options: OpenOptions,
+    name: &str,
+    member: keys::Keys,
+) -> Result<Db, Error> {
+    let mut placed = place_with(name, Lost::Refuse, || member).await?;
+    placed.drawn = true;
+    Db::open_placed(options, None, &keys::store::platform, Some(placed))?
+        .finish()
+        .await
+}

@@ -404,6 +404,8 @@ impl<T: Transport> Session<'_, T> {
         let Some(size) = size else {
             return Ok(None);
         };
+        // In a browser the file's handle stays open while its parts are read.
+        let _prepared = prepared(self.db, &[id], space).await?;
         let mut hashes = Vec::new();
         for n in 0..size.div_ceil(PART as u64) {
             let Some(part) = read_part(self.db, space, id, n)? else {
@@ -418,6 +420,21 @@ impl<T: Transport> Session<'_, T> {
             .insert((space, id), (size, hashes.clone()));
         Ok(Some((size, hashes)))
     }
+}
+
+/// The store prepared for reading the files `ids` of `space`; a file
+/// whose handle cannot be opened now reads as not held.
+async fn prepared(
+    db: &Weak<Mutex<Inner>>,
+    ids: &[FileId],
+    space: SpaceId,
+) -> Result<Option<crate::stored_file::Prepared>, End> {
+    let inner = db.upgrade().ok_or(End::Dropped)?;
+    let names = ids
+        .iter()
+        .flat_map(|id| crate::stored_file::names_of(space, *id))
+        .collect();
+    Ok(crate::stored_file::prepare(&inner, names).await.ok())
 }
 
 /// Part `n` of the file `id` of `space`, read under the database's lock,
@@ -442,6 +459,9 @@ async fn put_all(
     jobs: Vec<Job>,
     at_once: usize,
 ) -> Result<Vec<Put>, End> {
+    // In a browser the files' handles stay open while their parts go up.
+    let ids: Vec<FileId> = uploads.iter().map(|upload| upload.id).collect();
+    let _prepared = prepared(&db, &ids, space).await?;
     let mut queue = jobs.into_iter();
     let mut running = Vec::new();
     let mut puts = Vec::new();

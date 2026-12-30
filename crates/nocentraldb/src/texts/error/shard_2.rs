@@ -14,6 +14,12 @@ pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl
     format!("a version of space {space} does not compare in space {this}; compare versions in the space that gave them")
 }
 
+/// `opfsListedLater` (storageFailed): The browser's store of stored files asked
+/// for a listing in a synchronous step, which only the asynchronous tidying
+/// does (NOC-853): a fault of the SDK.
+pub(crate) const OPFS_LISTED_LATER: &str =
+    "a browser lists its stored files only asynchronously";
+
 /// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
 /// nc.richText.edit or RichTextEdit, written into another field or object than
 /// the one its version was read from (NOC-464).
@@ -200,6 +206,12 @@ pub(crate) const KEY_RECORD_FORMAT: &str =
 pub(crate) const KEY_RECORD_DOES_NOT_OPEN: &str =
     "the key record of the database does not open under its wrapping key";
 
+/// `opfsHeldElsewhere` (storageFailed): A stored-file call in a browser whose
+/// file another worker still holds after about two seconds of asking again, as
+/// a tab that just closed may in WebKit (NOC-853).
+pub(crate) const OPFS_HELD_ELSEWHERE: &str =
+    "another tab still holds a stored file of this database; try again";
+
 /// `noSuchIndexQueried` (notFound): A query of an index the model does not
 /// declare.
 pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
@@ -213,11 +225,16 @@ pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::f
 }
 
 /// `storedFilesUnavailable` (storageUnavailable): A call of space.files() or
-/// db.files() on a database that has no store for stored files: a browser
-/// database, until the browser's store is built (RFC 0022, "On a member";
-/// NOC-853).
+/// db.files() on a database that has no store for stored files (RFC 0022, "On a
+/// member"; NOC-853); every database a native app or a browser opens has one.
 pub(crate) const STORED_FILES_UNAVAILABLE: &str =
     "this database keeps no stored files yet";
+
+/// `opfsGivenUp` (storageFailed): A stored-file call in a browser that was
+/// still preparing a file when its database was closed or another tab took it
+/// over; the new core opens the file (NOC-853).
+pub(crate) const OPFS_GIVEN_UP: &str =
+    "the database was given up while this call used a stored file; open the database again";
 
 /// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
 /// that sets an inline file's field (nc.file({ inline: true })), when the file

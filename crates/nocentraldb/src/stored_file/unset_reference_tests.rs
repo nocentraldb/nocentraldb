@@ -85,3 +85,26 @@ fn a_file_set_in_a_personal_field_keeps_no_reference() {
         "no key beside the sealed field"
     );
 }
+
+/// A file under its own name without a row, as a release killed between
+/// the two leaves it, is no file this device holds: the row is what the
+/// store holds (RFC 0022, "What it records"; pm, 2026-12-29).
+#[test]
+fn a_file_without_its_row_is_not_here() {
+    let db = now(Db::open(OpenOptions::new(&lock()).in_memory())).unwrap();
+    let space = now(db.spaces().create()).unwrap();
+    let file = add(&space, 1_000);
+    now(space.create("tasks", [("original", Value::from(file.clone()))])).unwrap();
+    assert_eq!(
+        now(space.files().open(&file)).unwrap(),
+        crate::FileState::Here
+    );
+    crate::db::lock(&db.inner)
+        .view
+        .forget_stored_file(space.id().0, file.file_id())
+        .unwrap();
+    assert_ne!(
+        now(space.files().open(&file)).unwrap(),
+        crate::FileState::Here
+    );
+}

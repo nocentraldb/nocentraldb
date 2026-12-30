@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsNameWithoutSpace",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the stored file name {name} names no space",
+  "when": "The browser's store of stored files given a name without its space, which the core never gives (NOC-853): a fault of the SDK."
+}

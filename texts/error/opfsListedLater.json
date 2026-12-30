@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsListedLater",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "a browser lists its stored files only asynchronously",
+  "when": "The browser's store of stored files asked for a listing in a synchronous step, which only the asynchronous tidying does (NOC-853): a fault of the SDK."
+}

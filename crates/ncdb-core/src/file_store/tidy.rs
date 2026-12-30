@@ -33,6 +33,15 @@ impl<S: Storage> FileStore<S> {
         super::running::Hold::new(&self.running, (space, id))
     }
 
+    /// Whether a caller holds the file `id` of `space`, or an add or a
+    /// download of this store has it in work; a store that cannot tell
+    /// answers that one does.
+    pub fn is_held(&self, space: SpaceId, id: FileId) -> bool {
+        self.running.lock().map_or(true, |running| {
+            running.held.contains_key(&(space, id)) || running.files.contains_key(&(space, id))
+        })
+    }
+
     /// Tidies the store from `listed`, the names its storage held at some
     /// time before: removes each file being added and each file under its
     /// own name without a row, and forgets each row whose file is not

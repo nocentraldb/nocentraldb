@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsNoMove",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "this browser cannot rename a file in its private storage",
+  "when": "A stored-file call in a browser whose private file system has no FileSystemHandle.move, which an add and a download need to give a file its name (NOC-853)."
+}

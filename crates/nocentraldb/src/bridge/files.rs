@@ -660,3 +660,16 @@ pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
         Some(_) => Err(invalid(crate::texts::bridge::FILES_IS_ALL)),
     }
 }
+
+/// Forgets the files and readers `bridge` gave out, as its database
+/// closes, and in a browser closes the store's handles on OPFS first, so
+/// that they are free before the tab reports that it gave the database up
+/// (NOC-853).
+pub(super) fn close(bridge: &mut super::Bridge) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(db) = &bridge.db {
+        crate::stored_file::give_up(&db.inner);
+    }
+    bridge.files.clear();
+    bridge.readers.clear();
+}

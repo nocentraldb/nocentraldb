@@ -534,6 +534,7 @@ impl Bridge {
         if let Some(db) = &self.db {
             self.rich_text.close_all(db);
         }
+        files::close(self);
         self.db = None;
         if let Some(events) = self.events.take() {
             events.pairing.close();
@@ -541,8 +542,6 @@ impl Bridge {
             events.feed.close();
         }
         self.cursors.clear();
-        self.files.clear();
-        self.readers.clear();
         #[cfg(not(target_arch = "wasm32"))]
         native::leave(self);
     }

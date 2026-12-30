@@ -115,6 +115,13 @@ pub(crate) fn move_stored_file_later(id: impl std::fmt::Display) -> String {
     format!("the object {id} holds a stored file, and an object with stored files cannot be copied to another space yet")
 }
 
+/// `opfsNameWithoutSpace` (storageFailed): The browser's store of stored files
+/// given a name without its space, which the core never gives (NOC-853): a
+/// fault of the SDK.
+pub(crate) fn opfs_name_without_space(name: impl std::fmt::Display) -> String {
+    format!("the stored file name {name} names no space")
+}
+
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
 /// (space.moves.carryOver) when an edit given is one the SDK reads as
 /// Edit::Other.

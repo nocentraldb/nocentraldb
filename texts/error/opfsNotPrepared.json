@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsNotPrepared",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the stored file {name} was not prepared for this call",
+  "when": "A stored-file call in a browser that reaches a file its preparation did not open: a fault of the SDK, which its tests catch (NOC-853)."
+}

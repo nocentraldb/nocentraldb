@@ -12,8 +12,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
@@ -25,10 +23,11 @@ use tokio::sync::oneshot;
 
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode};
-use crate::handle::Shared;
 use crate::id::SpaceId;
-use crate::stored_file::{Added, DbFiles, File, FileState, SpaceFiles};
+use crate::stored_file::{Added, File, FileState, SpaceFiles};
 use crate::sync::time::Instant;
+
+mod events;
 
 /// How many load events the database keeps for the followers of
 /// `db.files().subscribe()` that have not read them yet.
@@ -114,7 +113,8 @@ pub(crate) struct UrlWanted {
     pub(crate) reply: oneshot::Sender<Result<(String, u64), Failure>>,
 }
 
-/// A load that finished or failed, from [`DbFiles::subscribe`].
+/// A load that finished or failed, from
+/// [`crate::stored_file::DbFiles::subscribe`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileEvent {
@@ -385,8 +385,11 @@ pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState
         .files
         .as_ref()
         .and_then(|store| store.local(space, file.file_id()).ok());
-    // A file that is whole here is whole.
-    if local == Some(Local::Here) {
+    // A file that is whole here, with its row, is whole: the row is what
+    // the store holds, and a file without one was being let go (pm,
+    // 2026-12-29, NOC-853).
+    let recorded = matches!(inner.view.stored_file(space, file.file_id()), Ok(Some(_)));
+    if local == Some(Local::Here) && recorded {
         return FileState::Here;
     }
     if let Some(author) = inner.loads.added.damaged_author(key) {
@@ -407,17 +410,6 @@ pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState
 }
 
 impl crate::sync::Same for FileState {
-    fn same(&self, other: &Self) -> bool {
-        self == other
-    }
-}
-
-/// How many load events the database recorded, which
-/// [`DbFiles::subscribe`] follows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Count(u64);
-
-impl crate::sync::Same for Count {
     fn same(&self, other: &Self) -> bool {
         self == other
     }
@@ -475,6 +467,11 @@ impl SpaceFiles<'_> {
     /// without a relay answers `Unavailable` for a file it does not hold.
     pub async fn keep(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let wait = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
@@ -499,6 +496,8 @@ impl SpaceFiles<'_> {
             crate::sync::wake(&inner);
             receiver
         };
+        // The load prepares the file's handles itself.
+        prepared.release();
         match wait.await {
             Ok(result) => result.map_err(failed),
             Err(_) => Err(closed()),
@@ -512,6 +511,18 @@ impl SpaceFiles<'_> {
     /// hold is no error.
     pub async fn release(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
+        let released = self.release_prepared(space, file);
+        // The file goes from OPFS before the release answers.
+        prepared.settle().await?;
+        released
+    }
+
+    fn release_prepared(&self, space: CoreSpaceId, file: &File) -> Result<(), Error> {
         let mut inner = lock(self.space.inner());
         crate::stored_file::held_here_with_store(&mut inner, space, file)?;
         let record = inner
@@ -544,11 +555,17 @@ impl SpaceFiles<'_> {
     /// way `sink` may hold the chunks before.
     pub async fn save(&self, file: &File, mut sink: impl Write) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let local = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             state(&inner, space, file) == FileState::Here
         };
+        prepared.release();
         if local {
             let mut reader = self.reader(file).await?;
             std::io::copy(&mut reader, &mut sink).map_err(|error| match error.kind() {
@@ -623,61 +640,5 @@ impl SpaceFiles<'_> {
         crate::sync::follow(self.space.inner(), move |inner: &Inner| {
             state(inner, space, &file)
         })
-    }
-}
-
-impl DbFiles<'_> {
-    /// Reports each load of a stored file that finishes or fails from now
-    /// on, in every space, with the file's new state. Dropping the stream
-    /// stops it.
-    pub fn subscribe(&self) -> impl Stream<Item = FileEvent> + Unpin + use<> {
-        let inner = self.db.inner.clone();
-        let next = lock(&inner).loads.next();
-        let counts = crate::sync::follow(&inner, |inner: &Inner| Count(inner.loads.next()));
-        Events {
-            inner,
-            counts: Box::pin(counts),
-            next,
-            ready: VecDeque::new(),
-        }
-    }
-}
-
-/// The stream of [`DbFiles::subscribe`].
-struct Events<C> {
-    inner: Shared,
-    counts: Pin<Box<C>>,
-    next: u64,
-    ready: VecDeque<FileEvent>,
-}
-
-impl<C: Stream<Item = Count>> Stream for Events<C> {
-    type Item = FileEvent;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<FileEvent>> {
-        loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Poll::Ready(Some(event));
-            }
-            match self.counts.as_mut().poll_next(cx) {
-                Poll::Ready(Some(_)) => {
-                    let inner = lock(&self.inner);
-                    let loads = &inner.loads;
-                    let from = self.next.max(loads.first);
-                    let new: Vec<FileEvent> = loads
-                        .events
-                        .iter()
-                        .skip(usize::try_from(from - loads.first).unwrap_or(usize::MAX))
-                        .cloned()
-                        .collect();
-                    let next = loads.next();
-                    drop(inner);
-                    self.next = next;
-                    self.ready.extend(new);
-                }
-                Poll::Ready(None) => return Poll::Ready(None),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
     }
 }
