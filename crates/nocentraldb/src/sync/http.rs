@@ -97,7 +97,15 @@ pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
 /// 0007, "How stored files go to S3").
-pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
+/// `time` is for a client that sees no upload progress, as a browser; here
+/// each step of the put has its own idle timeout, and it is not read.
+pub(crate) async fn put_part(
+    url: &str,
+    part: &[u8],
+    checksum: &str,
+    time: std::time::Duration,
+) -> Result<(), Failed> {
+    let _ = time;
     #[cfg(test)]
     if let Some(failed) = super::http_faults::before(url).await {
         return failed;
