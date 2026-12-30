@@ -144,3 +144,15 @@ fn an_attribute_that_is_a_shared_type_is_unsure() {
 fn a_document_yrs_refuses_is_unsure() {
     assert_eq!(same(b"garbled", &state(&paragraph(1, "x"))), Same::Unsure);
 }
+
+#[test]
+fn a_document_with_a_missing_part_of_its_past_is_unsure_on_either_side() {
+    // Only the second of two updates: Yrs holds it pending, and the tree
+    // reads empty, as a field nobody wrote does.
+    let d = doc(1);
+    add_block(&d, "paragraph", "hello");
+    let second = type_text(&d, 0, 5, " world");
+    assert_eq!(same(&second, &[]), Same::Unsure);
+    assert_eq!(same(&[], &second), Same::Unsure);
+    assert_eq!(same(&second, &state(&d)), Same::Unsure);
+}

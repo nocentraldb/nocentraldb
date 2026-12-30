@@ -371,6 +371,50 @@ fn an_edit_undone_in_the_other_space_moves_back_as_unchanged() {
     assert_eq!(body(&db, personal.id(), t), before);
 }
 
+/// Adds an app's own node, a `mention` TipTap does not know, holding the
+/// attribute `id`, at the end of the body.
+fn add_mention(db: &Db, space: &Space, t: ObjectId, id: &str) {
+    edit_body(db, space, t, |txn, root| {
+        let at = root.len(txn);
+        let mention = root.insert(txn, at, XmlElementPrelim::empty("mention"));
+        mention.insert_attribute(txn, "id", id);
+        mention.insert(txn, 0, XmlTextPrelim::new("@ana"));
+    });
+}
+
+#[test]
+fn an_apps_own_node_unchanged_since_the_move_moves_back() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    add_mention(&db, &personal, t, "ana");
+    let before = body(&db, personal.id(), t);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+
+    now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap();
+    assert_eq!(body(&db, personal.id(), t), before);
+}
+
+#[test]
+fn an_apps_own_node_whose_attribute_changed_since_the_move_is_refused() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    add_mention(&db, &personal, t, "ana");
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    edit_body(&db, &shared, t, |txn, root| {
+        let at = root.len(txn) - 1;
+        let Some(XmlOut::Element(mention)) = root.get(txn, at) else {
+            panic!("the mention last");
+        };
+        mention.insert_attribute(txn, "id", "ben");
+    });
+
+    refused_back(&db, &shared, &personal, t);
+}
+
 #[test]
 fn a_move_back_through_a_third_space_unchanged_writes_no_update() {
     let db = db();
