@@ -34,7 +34,8 @@ export const PAIRING_HOLD = 10 * 60_000;
 export const pairingWaitsOf = (hold: number, ended: () => void) => {
   // The numbers the worker answered the calls with that still wait.
   const waits = new Set<number>();
-  // Until when the hidden page keeps the database; none while it is shown.
+  // Until when the hidden page keeps the database: none while it is shown,
+  // and 0 once the hold's timer fired.
   let until: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Whether a pairing call keeps the database: one waits, and the page has not been hidden for `hold` yet. The time is read from the clock, so a page frozen past it gives the database up as soon as it runs again. */
@@ -80,6 +81,10 @@ export const pairingWaitsOf = (hold: number, ended: () => void) => {
       stopTimer();
       timer = setTimeout(() => {
         timer = undefined;
+        // The timer ends the hold, also when it fires before the clock
+        // reads `until`, as timers count on a clock of their own: else
+        // nothing would check again (NOC-1086).
+        until = 0;
         end();
       }, hold);
     },
