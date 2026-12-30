@@ -27,6 +27,7 @@ mod io;
 mod join;
 mod loads;
 mod mailbox;
+mod part_time;
 mod person_keys;
 mod sending;
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -1,0 +1,53 @@
+//! How long a part of a stored file may take to go up where the client
+//! sees no upload progress, as in a browser (NOC-1017): a part gets the
+//! time its presigned URL has left, counted on the monotonic clock from
+//! when the URLs came, and a later part of a round whose URL has too
+//! little left waits for the next round, which asks for fresh URLs.
+//! Natively each step of a put has its own idle timeout, and none of this
+//! applies (`files::AGES`).
+
+use std::time::Duration;
+
+/// What a part's URL keeps after its put should end, for the request to
+/// reach S3 in time.
+pub(super) const MARGIN: Duration = Duration::from_secs(30);
+
+/// The least time a URL must have left for a later part of a round to
+/// start on it.
+pub(super) const LEAST: Duration = Duration::from_secs(2 * 60);
+
+/// A part's time when its URL says nothing of its lifetime, as the local
+/// relay's own URLs do.
+pub(super) const UNKNOWN: Duration = Duration::from_secs(5 * 60);
+
+/// The shortest time a part that starts gets.
+pub(super) const SHORTEST: Duration = Duration::from_secs(30);
+
+/// How long `url` is valid from when it was issued: the `X-Amz-Expires`
+/// of a presigned S3 URL, in seconds. Only the lifetime is read, never
+/// the `X-Amz-Date` against the device's clock (pm, 2026-12-30). `None`
+/// when it has none, or one that does not read as seconds.
+pub(super) fn valid_for(url: &str) -> Option<Duration> {
+    let _ = url;
+    todo!()
+}
+
+/// Whether a part may start on a URL valid for `valid` that came `aged`
+/// ago: the first part of a round always starts, so that a round on short
+/// URLs never ends without a put; a later one only with [`LEAST`] left.
+pub(super) fn may_start(valid: Option<Duration>, aged: Duration, first: bool) -> bool {
+    let _ = (valid, aged, first);
+    todo!()
+}
+
+/// The time a part that starts on a URL valid for `valid` that came
+/// `aged` ago may take: what the URL has left, less [`MARGIN`], at least
+/// [`SHORTEST`]; [`UNKNOWN`] when the URL tells nothing.
+pub(super) fn time_for(valid: Option<Duration>, aged: Duration) -> Duration {
+    let _ = (valid, aged);
+    todo!()
+}
+
+#[cfg(test)]
+#[path = "part_time_tests.rs"]
+mod tests;

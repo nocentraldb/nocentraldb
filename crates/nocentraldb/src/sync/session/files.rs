@@ -159,11 +159,33 @@ struct Put {
 }
 
 /// Whether a part went up.
+#[derive(Debug, PartialEq)]
 enum Went {
     Up,
     Failed(Failed),
     /// The store no longer holds the part.
     Gone,
+    /// Not started: its URL had too little time left (NOC-1017). The next
+    /// round asks for a fresh one; it counts as no failure.
+    Aged,
+}
+
+/// What a round's puts did, by file: the parts that went up, the files
+/// with a part up, with one that failed, and with one the store no longer
+/// holds, and whether one failed on the way, as on a slow line.
+#[derive(Debug, Default, PartialEq)]
+struct Tally {
+    up: Vec<(usize, u64)>,
+    went_up: BTreeSet<usize>,
+    failed: BTreeSet<usize>,
+    gone: BTreeSet<usize>,
+    slow: bool,
+}
+
+/// What `puts` did.
+fn tally(puts: Vec<Put>) -> Tally {
+    let _ = puts;
+    todo!()
 }
 
 impl<T: Transport> Session<'_, T> {
@@ -286,6 +308,7 @@ impl<T: Transport> Session<'_, T> {
                     Went::Gone => {
                         gone.insert(put.file);
                     }
+                    Went::Aged => {}
                 }
             }
             uploads = Vec::with_capacity(asked.len());
@@ -508,7 +531,8 @@ async fn put_all(
 
 /// Puts one part.
 async fn put(job: Job, part: Vec<u8>) -> Put {
-    let went = match http::put_part(&job.url, &part, &job.checksum).await {
+    let went = match http::put_part(&job.url, &part, &job.checksum, super::part_time::UNKNOWN).await
+    {
         Ok(()) => Went::Up,
         Err(failed) => Went::Failed(failed),
     };
@@ -553,3 +577,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod round_tests;

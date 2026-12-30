@@ -79,7 +79,13 @@ pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
 /// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
 /// of an upload's progress, so a part has the whole request's time; after
 /// one that times out, the session puts one part at a time.
-pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
+pub(crate) async fn put_part(
+    url: &str,
+    part: &[u8],
+    checksum: &str,
+    time: Duration,
+) -> Result<(), Failed> {
+    let _ = time;
     put_with(url, part, Some(checksum)).await
 }
 
@@ -276,3 +282,7 @@ impl Drop for Body {
 #[cfg(test)]
 #[path = "http_browser_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "http_browser_put_tests.rs"]
+mod put_tests;
