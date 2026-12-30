@@ -354,6 +354,13 @@ fn role_text(role: CoreRole) -> &'static str {
 /// the account's account space reaches it (NOC-312 C3), and an agent keeps
 /// no account space.
 pub(crate) fn create(inner: &mut Inner) -> Result<(), Error> {
+    // Whether the account space exists is read under the write lock, with
+    // what other handles committed (NOC-1080).
+    crate::elsewhere::writing(inner, create_locked)
+}
+
+/// [`create`] under the write lock.
+fn create_locked(inner: &mut Inner) -> Result<(), Error> {
     if inner.kind == MemberKind::Device
         && !inner.joins_account
         && space(inner).is_none()
@@ -385,6 +392,13 @@ fn keeps_a_link(inner: &Inner) -> Result<bool, Error> {
 /// (NOC-291). Without an account space, and on an agent, it writes no
 /// record and adds no one, as it does when the records are current.
 pub(crate) fn reconcile(inner: &mut Inner) -> Result<Vec<(SpaceId, ids::MemberId)>, Error> {
+    // What is current is read under the write lock, with what other
+    // handles committed (NOC-1080).
+    crate::elsewhere::writing(inner, reconcile_locked)
+}
+
+/// [`reconcile`] under the write lock.
+fn reconcile_locked(inner: &mut Inner) -> Result<Vec<(SpaceId, ids::MemberId)>, Error> {
     // Once the account's account space reached a device that joined the
     // account, it no longer waits for it (NOC-311).
     if space(inner).is_some() && inner.view.joined().map_err(storage)? {

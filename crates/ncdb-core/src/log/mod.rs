@@ -607,6 +607,13 @@ impl Log {
         usize::try_from(self.position_of(id)?.0.checked_sub(1)?).ok()
     }
 
+    /// Whether the relay confirmed a change the log holds
+    /// ([`Log::record_relay_confirmation`]).
+    pub(crate) fn is_confirmed(&self, id: ChangeId) -> bool {
+        self.index_of(id)
+            .is_some_and(|index| self.entries[index].confirmed)
+    }
+
     /// The position of a change, when the log holds it.
     pub fn position_of(&self, id: ChangeId) -> Option<Position> {
         self.positions.get(&id).copied()

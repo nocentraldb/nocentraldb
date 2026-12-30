@@ -157,6 +157,16 @@ pub(crate) fn add(
     invitation: &Invitation,
     options: AddMember,
 ) -> Result<Notice, Error> {
+    crate::elsewhere::writing(inner, |inner| add_locked(inner, space, invitation, options))
+}
+
+/// [`add`] under the write lock (NOC-1080).
+fn add_locked(
+    inner: &mut Inner,
+    space: crate::id::SpaceId,
+    invitation: &Invitation,
+    options: AddMember,
+) -> Result<Notice, Error> {
     // An app space, or the account space, whose devices the SDK adds
     // (RFC 0010, "The account space").
     crate::space::writable_or_account(inner, space)?;
