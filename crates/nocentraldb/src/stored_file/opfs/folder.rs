@@ -70,10 +70,12 @@ pub(super) fn split(name: &str) -> io::Result<(&str, &str)> {
 }
 
 /// Opens `name` with a sync access handle, asking again while another
-/// worker holds it; `None` when the folder does not hold it.
+/// worker holds it and the store is not `given_up`; `None` when the folder
+/// does not hold it.
 pub(super) async fn open_file(
     folder: &FileSystemDirectoryHandle,
     name: &str,
+    given_up: &dyn Fn() -> bool,
 ) -> io::Result<Option<(FileSystemFileHandle, FileSystemSyncAccessHandle)>> {
     let (space, file) = split(name)?;
     let Some(space) = directory(folder, space, false).await? else {
@@ -84,22 +86,39 @@ pub(super) async fn open_file(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    let handle = access(&file).await?;
+    let handle = access(&file, given_up).await?;
     Ok(Some((file, handle)))
 }
 
 /// A sync access handle on `file`, asked for again on a short backoff
 /// while another worker still holds one.
-pub(super) async fn access(file: &FileSystemFileHandle) -> io::Result<FileSystemSyncAccessHandle> {
+pub(super) async fn access(
+    file: &FileSystemFileHandle,
+    given_up: &dyn Fn() -> bool,
+) -> io::Result<FileSystemSyncAccessHandle> {
     let mut pause = FIRST_PAUSE;
     let mut tries = 0;
     loop {
-        match awaited(file.create_sync_access_handle()).await {
-            Ok(handle) => return Ok(handle.unchecked_into()),
+        match opened(file).await {
+            // A handle that comes after the store was given up is the next
+            // owner's: it is let go before anything writes through it.
+            Ok(handle) if given_up() => {
+                handle.close();
+                return Err(given_up_error());
+            }
+            Ok(handle) => return Ok(handle),
+            // A store given up asks no longer: its tab handed the database
+            // on, and the handle is the next owner's to take.
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && given_up() => {
+                return Err(given_up_error());
+            }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock && tries < RETRIES => {
                 tries += 1;
                 crate::sync::time::sleep(pause).await;
                 pause *= 2;
+                if given_up() {
+                    return Err(given_up_error());
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 return Err(io::Error::other(crate::texts::error::OPFS_HELD_ELSEWHERE));
@@ -109,11 +128,49 @@ pub(super) async fn access(file: &FileSystemFileHandle) -> io::Result<FileSystem
     }
 }
 
+/// A sync access handle on `file`, opened by a task of its own: the open
+/// goes on when the call that asked is dropped, and the task closes the
+/// handle that no one takes, so that it does not keep the file locked.
+async fn opened(file: &FileSystemFileHandle) -> io::Result<FileSystemSyncAccessHandle> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let opening = file.create_sync_access_handle();
+    wasm_bindgen_futures::spawn_local(async move {
+        let handle = awaited(opening)
+            .await
+            .map(|handle| Unclaimed(Some(handle.unchecked_into())));
+        // Dropped unsent, or unread in the channel, it closes the handle.
+        let _ = sender.send(handle);
+    });
+    match receiver.await {
+        Ok(handle) => handle.map(Unclaimed::take),
+        Err(_) => Err(io::Error::from(io::ErrorKind::Interrupted)),
+    }
+}
+
+/// A handle on its way to the call that asked for it, closed when it is
+/// dropped before that call takes it.
+struct Unclaimed(Option<FileSystemSyncAccessHandle>);
+
+impl Unclaimed {
+    fn take(mut self) -> FileSystemSyncAccessHandle {
+        self.0.take().expect("a handle is taken once")
+    }
+}
+
+impl Drop for Unclaimed {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.close();
+        }
+    }
+}
+
 /// Creates `name` with `bytes`, flushed, and opens it.
 pub(super) async fn create_file(
     folder: &FileSystemDirectoryHandle,
     name: &str,
     bytes: &[u8],
+    given_up: &dyn Fn() -> bool,
 ) -> io::Result<(FileSystemFileHandle, FileSystemSyncAccessHandle)> {
     let (space, file) = split(name)?;
     let space = directory(folder, space, true)
@@ -124,7 +181,7 @@ pub(super) async fn create_file(
     let file: FileSystemFileHandle = awaited(space.get_file_handle_with_options(file, &options))
         .await?
         .unchecked_into();
-    let handle = access(&file).await?;
+    let handle = access(&file, given_up).await?;
     let written = handle
         .write_with_u8_array_and_options(bytes, &FileSystemReadWriteOptions::new())
         .map_err(js_error);
@@ -206,4 +263,12 @@ pub(super) async fn entries(
             .unwrap_or_default();
         out.push((name, kind));
     }
+}
+
+/// The error of a call on a store given up.
+pub(super) fn given_up_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotConnected,
+        crate::texts::error::OPFS_GIVEN_UP,
+    )
 }

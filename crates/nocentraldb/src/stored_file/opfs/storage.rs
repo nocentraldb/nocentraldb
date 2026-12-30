@@ -65,10 +65,7 @@ impl Storage for OpfsStorage {
             }
             return Ok(());
         }
-        entry
-            .created
-            .get_or_insert_with(Vec::new)
-            .extend_from_slice(bytes);
+        Rc::make_mut(entry.created.get_or_insert_with(Default::default)).extend_from_slice(bytes);
         Ok(())
     }
 
@@ -77,7 +74,7 @@ impl Storage for OpfsStorage {
         let mut state = shared.borrow_mut();
         let entry = state.entry_mut(name)?;
         if let Some(bytes) = &mut entry.created {
-            bytes.truncate(len as usize);
+            Rc::make_mut(bytes).truncate(len as usize);
             return Ok(());
         }
         match &entry.file {
@@ -120,11 +117,18 @@ impl Storage for OpfsStorage {
         }
         state.names.remove(from);
         state.names.insert(to.to_owned(), id);
-        // The old name now stands for an absent file.
-        state.entry_or_new(from);
+        // The old name now stands for an absent file, until the move is
+        // settled. `create` cannot reach it meanwhile: only an add creates
+        // under a fresh name, and a download of a file renamed to its name
+        // is refused, as the store holds it whole.
+        let left = state.entry_or_new(from);
         if let Some(file) = file {
+            state.next += 1;
+            let seq = state.next;
             state.ops.push(Op::Rename {
+                seq,
                 entry: id,
+                left,
                 to: to.to_owned(),
                 file,
             });
@@ -144,7 +148,10 @@ impl Storage for OpfsStorage {
                 file
             })
         });
+        state.next += 1;
+        let seq = state.next;
         state.ops.push(Op::Remove {
+            seq,
             entry: id,
             name: name.to_owned(),
             file,
@@ -157,5 +164,49 @@ impl Storage for OpfsStorage {
             io::ErrorKind::Unsupported,
             crate::texts::error::OPFS_LISTED_LATER,
         ))
+    }
+}
+
+/// A rename or remove a call recorded, with the entry and the file it
+/// acts on; a rename also with the entry its old name names until it
+/// settles, an absent one.
+#[derive(Clone)]
+pub(super) enum Op {
+    Rename {
+        seq: u64,
+        entry: u64,
+        left: u64,
+        to: String,
+        file: FileSystemFileHandle,
+    },
+    Remove {
+        seq: u64,
+        entry: u64,
+        name: String,
+        file: Option<FileSystemFileHandle>,
+    },
+}
+
+impl Op {
+    pub(super) fn entry(&self) -> u64 {
+        match self {
+            Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
+        }
+    }
+
+    /// Which op this is, among every op the store recorded.
+    pub(super) fn seq(&self) -> u64 {
+        match self {
+            Op::Rename { seq, .. } | Op::Remove { seq, .. } => *seq,
+        }
+    }
+
+    /// The entries the op keeps until it ends: while a file still lies
+    /// under its old name, that name reads as absent and opens nothing.
+    pub(super) fn pins(&self) -> Vec<u64> {
+        match self {
+            Op::Rename { entry, left, .. } => vec![*entry, *left],
+            Op::Remove { entry, .. } => vec![*entry],
+        }
     }
 }

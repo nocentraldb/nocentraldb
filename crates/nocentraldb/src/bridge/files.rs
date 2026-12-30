@@ -116,7 +116,11 @@ impl Issued {
         }
         let found = {
             let inner = db.lock();
-            referred(&inner, space.0, ncdb_core::sealed_file::FileId(file_id), id)?
+            let file = ncdb_core::sealed_file::FileId(file_id);
+            match referred(&inner, space.0, file, id)? {
+                Some(found) => Some(found),
+                None => unset(&inner, space.0, file)?,
+            }
         };
         if let Some(file) = found {
             return Ok(file);
@@ -133,6 +137,31 @@ impl Issued {
     pub(super) fn clear(&self) {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
+}
+
+/// The file `id` of `space` that this device added and no write set yet,
+/// from its row of `stored_files`, which keeps its reference only until a
+/// write sets it (NOC-1075): another session of the database, or a core
+/// that took a browser's database over, names the file the page holds.
+fn unset(
+    inner: &crate::db::Inner,
+    space: ncdb_core::ids::SpaceId,
+    file_id: ncdb_core::sealed_file::FileId,
+) -> Result<Option<File>, Failed> {
+    let Some(bytes) = inner
+        .view
+        .unset_stored_file_reference(space, file_id)
+        .map_err(crate::error::storage)?
+    else {
+        return Ok(None);
+    };
+    let reference = ncdb_core::cbor::decode(&bytes)
+        .ok()
+        .and_then(|value| ncdb_core::file_reference::FileReference::from_value(&value).ok())
+        .filter(|reference| reference.id == file_id);
+    Ok(reference.map(|reference| {
+        File::from_reference(reference, crate::stored_file::Holder::of(inner, space))
+    }))
 }
 
 /// The file `id` as a field of `space` that refers to it gives it, live
@@ -165,7 +194,7 @@ fn referred(
 
 /// The readers open in this session, by their handle: of a local file,
 /// or of a file `save` downloads. Their handles, and those of additions,
-/// start at random (`file_jobs::random_start`).
+/// start at random (`start::random_start`).
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
     next: u64,
@@ -288,7 +317,7 @@ impl Default for Readers {
     fn default() -> Readers {
         Readers {
             open: BTreeMap::new(),
-            next: super::file_jobs::random_start(),
+            next: super::start::random_start(),
             adding: BTreeMap::new(),
         }
     }
@@ -630,4 +659,17 @@ pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
         Some(Value::Text(all)) if all == "all" => Ok(Some(FilePolicy::All)),
         Some(_) => Err(invalid(crate::texts::bridge::FILES_IS_ALL)),
     }
+}
+
+/// Forgets the files and readers `bridge` gave out, as its database
+/// closes, and in a browser closes the store's handles on OPFS first, so
+/// that they are free before the tab reports that it gave the database up
+/// (NOC-853).
+pub(super) fn close(bridge: &mut super::Bridge) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(db) = &bridge.db {
+        crate::stored_file::give_up(&db.inner);
+    }
+    bridge.files.clear();
+    bridge.readers.clear();
 }

@@ -10,7 +10,7 @@ use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use super::fresh;
-use super::opfs_files::{free, named, on_disk, stored_remove};
+use super::opfs_files::{free, named, on_disk, stored_remove, stored_write};
 use crate::stored_file::opfs::Opfs;
 
 #[test]
@@ -133,4 +133,144 @@ async fn opfs_a_call_learns_that_a_move_of_its_file_failed_when_another_call_set
     assert!(tidied.is_err(), "the tidying settled the failed move");
     assert!(downloaded.is_err(), "the download learns its move failed");
     drop((tidying, download));
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_a_call_renamed_away_is_absent_to_other_calls_until_it_settles() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file, other) = (named("m.part"), named("m"), named("n"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A download renames its `.part` to the file's name; before it
+    // settles, another call ends, and a third prepares the old name, as
+    // the tidying after a takeover does.
+    let download = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    drop(opfs.prepare(std::slice::from_ref(&other)).await.unwrap());
+    let tidying = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    assert_eq!(storage.size(&part).unwrap(), None, "the old name is absent");
+    let settled = opfs.settle(&download).await;
+    assert!(settled.is_ok(), "the move went through: {settled:?}");
+    drop((download, tidying));
+    assert_eq!(on_disk(&db, &file).await.as_deref(), Some(&b"sealed"[..]));
+    assert_eq!(on_disk(&db, &part).await, None);
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_a_call_removed_is_absent_to_other_calls_until_it_settles() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (gone, other) = (named("r"), named("s"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    storage.append(&gone, b"old").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    let release = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    storage.remove(&gone).unwrap();
+    drop(release);
+    drop(opfs.prepare(std::slice::from_ref(&other)).await.unwrap());
+    let later = opfs.prepare(std::slice::from_ref(&gone)).await.unwrap();
+    assert_eq!(
+        storage.size(&gone).unwrap(),
+        None,
+        "the removed name is absent"
+    );
+    let settled = opfs.settle(&later).await;
+    assert!(settled.is_ok(), "the remove went through: {settled:?}");
+    drop(later);
+    assert_eq!(on_disk(&db, &gone).await, None);
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_whose_move_failed_reads_as_present_again() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file) = (named("f.part"), named("f"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    let download = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    // The tidying prepares the old name meanwhile, and holds it as absent.
+    let tidying = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    // The `.part` goes from OPFS behind the store's back, so its move
+    // fails in every engine.
+    JsFuture::from(stored_remove(&db, &part)).await.unwrap();
+    assert!(opfs.settle(&download).await.is_err(), "the move failed");
+    drop(download);
+    // A file under the old name, as the `.part` would be had the move
+    // failed with the file in place, is found by the next call: the name no
+    // longer stands for an absent file.
+    JsFuture::from(stored_write(&db, &part, b"again"))
+        .await
+        .unwrap();
+    let again = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    assert_eq!(storage.size(&part).unwrap(), Some(5), "present again");
+    drop((again, tidying));
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_what_a_dropped_settling_left_the_next_one_does() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (a, b, b_to, c) = (named("d1"), named("d2.part"), named("d2"), named("d3"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(&[a.clone(), b.clone()]).await.unwrap();
+    storage.append(&a, b"A").unwrap();
+    storage.append(&b, b"B").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A call removes `a`, renames `b` and creates `c`; the app drops its
+    // future while the first step runs.
+    let call = opfs
+        .prepare(&[a.clone(), b.clone(), b_to.clone(), c.clone()])
+        .await
+        .unwrap();
+    storage.remove(&a).unwrap();
+    storage.rename(&b, &b_to).unwrap();
+    storage.append(&c, b"C").unwrap();
+    tokio::select! {
+        biased;
+        _ = opfs.settle(&call) => panic!("the settling ended before it was dropped"),
+        () = crate::sync::time::sleep(std::time::Duration::ZERO) => {}
+    }
+    drop(call);
+    // The next call's settling does the rest.
+    let next = opfs.prepare(std::slice::from_ref(&b_to)).await.unwrap();
+    let settled = opfs.settle(&next).await;
+    assert!(settled.is_ok(), "{settled:?}");
+    let mut buf = [0; 1];
+    assert_eq!(
+        storage.read(&b_to, 0, &mut buf).unwrap(),
+        1,
+        "the renamed file reads"
+    );
+    drop(next);
+    assert_eq!(on_disk(&db, &a).await, None, "removed");
+    assert_eq!(on_disk(&db, &b).await, None, "moved away");
+    assert_eq!(
+        on_disk(&db, &b_to).await.as_deref(),
+        Some(&b"B"[..]),
+        "moved"
+    );
+    assert_eq!(
+        on_disk(&db, &c).await.as_deref(),
+        Some(&b"C"[..]),
+        "created"
+    );
 }

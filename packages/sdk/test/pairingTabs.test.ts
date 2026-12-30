@@ -29,6 +29,8 @@ const LATER = new Set([
   "account.withdrawPairing",
   "account.acceptPairing",
   "account.declinePairing",
+  // Not a pairing call: it does not hold a hidden owner (NOC-1071).
+  "files.keep",
 ]);
 
 /** Web Locks for one origin: a lock is held while its callback's promise runs, and queued requests get it in order. */
@@ -65,14 +67,19 @@ const fakeLocks = (): Platform["locks"] => {
 };
 
 /** A worker that answers like the bridge, one call after the other: a later call answers `{later: n}`, counted from 1, and `answer` sends its result as an event. */
-const fakeWorker = (log: string[]) => {
+const fakeWorker = (log: string[], opens: Record<string, unknown>[] = []) => {
   let listener: ((event: Uint8Array) => void) | undefined;
   let next = 0;
   const waiting: { n: number; call: string }[] = [];
   let line: Promise<unknown> = Promise.resolve();
   const answerOf = async (bytes: Uint8Array) => {
-    const { id, call } = decode(bytes) as { id: number; call: string };
+    const { id, call, args } = decode(bytes) as {
+      id: number;
+      call: string;
+      args: Record<string, unknown>;
+    };
     log.push(call);
+    if (call === "open") opens.push(args);
     if (call === "open") {
       // Opening takes a while, as a worker's open of its storage does.
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -101,17 +108,20 @@ const fakeWorker = (log: string[]) => {
       line = answer.catch(() => {});
       return answer;
     },
-    terminate: () => {},
+    terminate: () => {
+      stopped = true;
+    },
     listen: (given) => {
       listener = given;
     },
   };
+  let stopped = false;
   const answer = (call: string, result: { ok?: unknown; error?: unknown }) => {
     for (const { n } of waiting.filter((w) => w.call === call)) {
       listener?.(encode({ event: "later", later: n, ...result }));
     }
   };
-  return { core, answer };
+  return { core, answer, stopped: () => stopped };
 };
 
 let counter = 0;
@@ -120,8 +130,10 @@ const origin = () => {
   counter += 1;
   const name = `pairing-tabs-${counter}`;
   const locks = fakeLocks();
-  const tab = async () => {
+  /** A tab; `pairingHold` shortens how long its hidden page keeps the database for a pairing call. */
+  const tab = async (pairingHold?: number) => {
     const log: string[] = [];
+    const opens: Record<string, unknown>[] = [];
     let worker: ReturnType<typeof fakeWorker> | undefined;
     let visible = true;
     const watchers: ((visible: boolean) => void)[] = [];
@@ -138,16 +150,17 @@ const origin = () => {
           Platform["channel"]
         >,
       startWorker: () => {
-        worker = fakeWorker(log);
+        worker = fakeWorker(log, opens);
         return worker.core;
       },
+      ...(pairingHold === undefined ? {} : { pairingHold }),
     });
     const db = await connect(core, { model, lock, relay });
     const hide = () => {
       visible = false;
       for (const watcher of watchers) watcher(false);
     };
-    return { db, log, worker: () => worker, hide };
+    return { db, core, log, opens, worker: () => worker, hide };
   };
   return { tab };
 };
@@ -209,4 +222,139 @@ test("a following tab reads the account's origin from the owner", async () => {
   const second = await tab();
   expect(second.db.account.identity).toBe(IDENTITY);
   expect(second.db.account.origin).toBe("created");
+});
+
+/** A first tab that owns the database with a pairing request posted, whose `completed` and `challenged` wait, and a second tab beside it. */
+const pairingWaits = async (pairingHold?: number) => {
+  const { tab } = origin();
+  const first = await tab(pairingHold);
+  const second = await tab();
+  const asked = first.db.account.requestPairing({ identity: IDENTITY });
+  await until(() => first.log.includes("account.requestPairing"));
+  await settle();
+  first.worker()?.answer("account.requestPairing", {
+    ok: { request: 1, until: UNTIL },
+  });
+  const request = await asked;
+  request.completed.catch(() => {});
+  request.challenged.catch(() => {});
+  await until(() => first.log.includes("account.pairingCompleted"));
+  return { first, second, request };
+};
+
+test("a hidden owner whose pairing call waits keeps the database and serves the other tabs, and gives it up once the call ended", async () => {
+  const { first, second, request } = await pairingWaits();
+  first.hide();
+  await settle();
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  second.db.account.pairingRequests().subscribe(() => {});
+  await until(() => first.log.includes("account.followPairingRequests"));
+  expect(second.log).not.toContain("open");
+
+  first.worker()?.answer("account.pairingCompleted", {
+    ok: { notices: [], identity: IDENTITY, origin: "paired" },
+  });
+  first.worker()?.answer("account.pairingChallenged", {
+    error: { code: "pairingExpired", message: "answered", reason: "answered" },
+  });
+  expect(await request.completed).toEqual({ notices: [] });
+  await until(() => second.log.includes("open"));
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+test("a hidden owner whose pairing call never ends gives the database up once the call's time is over", async () => {
+  const { first, second } = await pairingWaits(300);
+  first.hide();
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  await until(() => second.log.includes("open"));
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+test("a call that waits for the relay but is not a pairing call does not keep a hidden owner's database", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  const second = await tab();
+  await first.core.call(encode({ id: 900, call: "files.keep", args: {} }));
+  first.hide();
+  await until(() => second.log.includes("open"));
+});
+
+test("a page hidden before its pairing request is answered keeps the database for the calls that follow it", async () => {
+  const { tab } = origin();
+  const first = await tab();
+  const second = await tab();
+  const asked = first.db.account.requestPairing({ identity: IDENTITY });
+  await until(() => first.log.includes("account.requestPairing"));
+  first.hide();
+  await settle();
+  first.worker()?.answer("account.requestPairing", {
+    ok: { request: 1, until: UNTIL },
+  });
+  const request = await asked;
+  request.challenged.catch(() => {});
+  await until(() => first.log.includes("account.pairingCompleted"));
+  await settle();
+  expect(first.worker()?.stopped()).toBe(false);
+  expect(second.log).not.toContain("open");
+  first.worker()?.answer("account.pairingCompleted", {
+    ok: { notices: [], identity: IDENTITY, origin: "paired" },
+  });
+  first.worker()?.answer("account.pairingChallenged", {
+    error: { code: "pairingExpired", message: "answered", reason: "answered" },
+  });
+  expect(await request.completed).toEqual({ notices: [] });
+  await until(() => second.log.includes("open"));
+});
+
+test("a hidden page whose app asks again after each lapse gives the database up once its time since it was hidden is over", async () => {
+  const { tab } = origin();
+  const first = await tab(300);
+  const second = await tab();
+  let id = 1000;
+  const wait = () =>
+    first.core
+      .call(encode({ id: ++id, call: "account.waitForPairing", args: {} }))
+      .catch(() => {});
+  await wait();
+  const hidden = Date.now();
+  first.hide();
+  // Each wait lapses after 100 ms, and the app asks again at once: each
+  // call alone would keep the database for its own 300 ms.
+  let asking = true;
+  const again = (async () => {
+    while (asking) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      first.worker()?.answer("account.waitForPairing", {
+        error: { code: "pairingExpired", message: "lapsed", reason: "lapsed" },
+      });
+      await wait();
+    }
+  })();
+  await until(() => second.log.includes("open"));
+  const took = Date.now() - hidden;
+  asking = false;
+  await again;
+  expect(took).toBeGreaterThanOrEqual(250);
+  expect(took).toBeLessThan(1500);
+  expect(first.worker()?.stopped()).toBe(true);
+});
+
+// NOC-1071 with NOC-1063: a hidden page's core waits 2 s before it
+// connects, and a pairing call keeps its database past them, so that core
+// connects and the request reaches the relay.
+test("a pairing call keeps a hidden page's database past the 2 s its core waits before it connects", async () => {
+  const { tab } = origin();
+  const only = await tab();
+  only.hide();
+  await until(() => only.worker()?.stopped() === true);
+  const asked = only.db.account.requestPairing({ identity: IDENTITY });
+  asked.catch(() => {});
+  await until(() => only.log.includes("account.requestPairing"));
+  const taken = only.worker();
+  expect(only.opens.at(-1)?.connectAfter).toBe(2000);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(taken?.stopped()).toBe(false);
+  expect(only.worker()).toBe(taken);
 });

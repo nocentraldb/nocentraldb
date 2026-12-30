@@ -32,6 +32,7 @@ mod folder;
 mod storage;
 
 use folder::*;
+use storage::Op;
 pub(crate) use storage::OpfsStorage;
 
 use web_sys::{FileSystemDirectoryHandle, FileSystemFileHandle, FileSystemSyncAccessHandle};
@@ -130,7 +131,7 @@ struct Entry {
     /// The file on OPFS and its open handle, while the folder holds it.
     file: Option<(FileSystemFileHandle, FileSystemSyncAccessHandle)>,
     /// The bytes of a file a call created, until settling writes them.
-    created: Option<Vec<u8>>,
+    created: Option<Rc<Vec<u8>>>,
     /// The size of a file a call renamed, closed until settling moves it
     /// and opens it under its new name.
     moved: Option<u64>,
@@ -141,29 +142,6 @@ struct Entry {
 impl Entry {
     fn exists(&self) -> bool {
         self.file.is_some() || self.created.is_some() || self.moved.is_some()
-    }
-}
-
-/// A rename or remove a call recorded, with the entry and the file it
-/// acts on.
-enum Op {
-    Rename {
-        entry: u64,
-        to: String,
-        file: FileSystemFileHandle,
-    },
-    Remove {
-        entry: u64,
-        name: String,
-        file: Option<FileSystemFileHandle>,
-    },
-}
-
-impl Op {
-    fn entry(&self) -> u64 {
-        match self {
-            Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
-        }
     }
 }
 
@@ -210,7 +188,7 @@ impl Drop for Lease {
 impl State {
     /// Closes and forgets each entry no lease holds and no settling needs.
     fn release(&mut self) {
-        let pending: BTreeSet<u64> = self.ops.iter().map(Op::entry).collect();
+        let pending: BTreeSet<u64> = self.ops.iter().flat_map(Op::pins).collect();
         let idle: Vec<u64> = self
             .entries
             .iter()
@@ -317,6 +295,11 @@ impl Opfs {
         Ok(folder)
     }
 
+    /// Whether the store was given up.
+    fn is_closed(&self) -> bool {
+        self.state().borrow().closed
+    }
+
     /// Closes every handle of the store and refuses every later
     /// preparation: the database was given up, and the next core, in this
     /// worker or another tab, opens the files at once instead of waiting
@@ -353,7 +336,7 @@ impl Opfs {
             return Ok(());
         }
         let folder = self.folder().await?;
-        let opened = create_file(&folder, name, &[]).await?;
+        let opened = create_file(&folder, name, &[], &|| self.is_closed()).await?;
         let shared = self.state();
         let mut state = shared.borrow_mut();
         match state.entry_mut(name) {
@@ -373,10 +356,7 @@ impl Opfs {
     /// prepared as absent.
     pub(crate) async fn prepare(&self, names: &[String]) -> io::Result<Lease> {
         if self.state().borrow().closed {
-            return Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                crate::texts::error::OPFS_GIVEN_UP,
-            ));
+            return Err(given_up_error());
         }
         let mut lease = Lease {
             opfs: self.clone(),
@@ -390,11 +370,20 @@ impl Opfs {
         };
         for name in names {
             let known = self.state().borrow().names.get(name).copied();
+            // An open from OPFS takes the settling's turn: a move fails on a
+            // file whose handle is being opened, as the tidying opens every
+            // name it listed beside a download that settles.
+            let turns = self.state().borrow().settling.clone();
+            let turn = match known {
+                Some(_) => None,
+                None => Some(turns.lock().await),
+            };
+            let known = self.state().borrow().names.get(name).copied();
             let id = match known {
                 Some(id) => id,
                 None => {
                     let folder = self.folder().await?;
-                    let file = open_file(&folder, name).await?;
+                    let file = open_file(&folder, name, &|| self.is_closed()).await?;
                     // Another call may have prepared it meanwhile, or the
                     // database was given up.
                     let shared = self.state();
@@ -403,10 +392,7 @@ impl Opfs {
                         if let Some((_, handle)) = file {
                             handle.close();
                         }
-                        return Err(io::Error::new(
-                            io::ErrorKind::NotConnected,
-                            crate::texts::error::OPFS_GIVEN_UP,
-                        ));
+                        return Err(given_up_error());
                     }
                     match state.names.get(name).copied() {
                         Some(id) => {
@@ -428,6 +414,7 @@ impl Opfs {
             if let Some(entry) = self.state().borrow_mut().entries.get_mut(&id) {
                 entry.holders.insert(lease.id);
             }
+            drop(turn);
             lease.entries.push(id);
         }
         Ok(lease)
@@ -467,24 +454,39 @@ impl Opfs {
             }));
             ours
         };
-        let (ops, created) = {
+        // Each op stays recorded until its step has ended, so that a
+        // settling dropped midway, as an app may drop a call's future,
+        // leaves the rest to the next one; so do the bytes of a new file
+        // until they are written, and a moved file not yet opened again.
+        let (ops, created, moved) = {
             let shared = self.state();
-            let mut state = shared.borrow_mut();
-            let (taken, others) = std::mem::take(&mut state.ops)
+            let state = shared.borrow();
+            let ops: Vec<Op> = state
+                .ops
+                .iter()
+                .filter(|op| ours.contains(&op.entry()))
+                .cloned()
+                .collect();
+            let pending: BTreeSet<u64> = state.ops.iter().map(Op::entry).collect();
+            let has = |f: &dyn Fn(&Entry) -> bool| -> Vec<u64> {
+                ours.iter()
+                    .copied()
+                    .filter(|id| state.entries.get(id).is_some_and(f))
+                    .collect()
+            };
+            let created = !has(&|entry| entry.created.is_some()).is_empty();
+            let moved: Vec<u64> = has(&|entry| entry.moved.is_some())
                 .into_iter()
-                .partition::<Vec<Op>, _>(|op| ours.contains(&op.entry()));
-            state.ops = others;
-            let created = ours.iter().any(|id| {
-                state
-                    .entries
-                    .get(id)
-                    .is_some_and(|entry| entry.created.is_some())
-            });
-            (taken, created)
+                .filter(|id| !pending.contains(id))
+                .collect();
+            (ops, created, moved)
         };
-        let result = match ops.is_empty() && !created {
+        let result = match ops.is_empty() && !created && moved.is_empty() {
             true => Ok(()),
-            false => self.settle_own(&folder, ops, &ours, &mine, lease.id).await,
+            false => {
+                self.settle_own(&folder, ops, moved, &ours, &mine, lease.id)
+                    .await
+            }
         };
         let shared = self.state();
         let mut state = shared.borrow_mut();
@@ -497,24 +499,33 @@ impl Opfs {
         }
     }
 
-    /// Settles `ops`, the records of the files `ours` names, for the lease
-    /// `settler`, which holds `mine`. It reports only a failure on a file
-    /// of `mine`; one on a file other leases hold is theirs, and one on a
-    /// file a cut-off call left goes to no call.
+    /// Settles `ops`, the records of the files `ours` names, and opens the
+    /// files `moved` again, for the lease `settler`, which holds `mine`.
+    /// It reports only a failure on a file of `mine`; one on a file other
+    /// leases hold is theirs, and one on a file a cut-off call left goes
+    /// to no call.
     async fn settle_own(
         &self,
         folder: &FileSystemDirectoryHandle,
         ops: Vec<Op>,
+        mut renamed: Vec<u64>,
         ours: &BTreeSet<u64>,
         mine: &BTreeSet<u64>,
         settler: u64,
     ) -> io::Result<()> {
         let mut failed = None;
-        let mut renamed = Vec::new();
         for op in ops {
-            let id = op.entry();
+            // A tab that gave its database up changes no more files: the
+            // step that runs may end, as a crash there would leave it, and
+            // none after it starts.
+            if self.is_closed() {
+                return Err(given_up_error());
+            }
+            let (id, pins, seq) = (op.entry(), op.pins(), op.seq());
             let done = match op {
-                Op::Rename { entry, to, file } => {
+                Op::Rename {
+                    entry, to, file, ..
+                } => {
                     renamed.push(entry);
                     move_file(folder, &file, &to).await
                 }
@@ -523,9 +534,14 @@ impl Opfs {
                     None => Ok(()),
                 },
             };
+            let shared = self.state();
+            let mut state = shared.borrow_mut();
+            state.ops.retain(|op| op.seq() != seq);
             if let Err(error) = done {
-                let shared = self.state();
-                let mut state = shared.borrow_mut();
+                // The file still lies under its old name: the next call
+                // that prepares that name finds it there.
+                let old = *pins.last().unwrap_or(&id);
+                state.names.retain(|_, entry| *entry != old);
                 let holders = state
                     .entries
                     .get(&id)
@@ -558,7 +574,7 @@ impl Opfs {
                 }
             };
             let file = match held {
-                Some(name) => match open_file(folder, &name).await {
+                Some(name) => match open_file(folder, &name, &|| self.is_closed()).await {
                     Ok(file) => file,
                     Err(error) => {
                         if mine.contains(&id) {
@@ -589,9 +605,9 @@ impl Opfs {
             }
         }
         // The files this call created, under the names they have now.
-        let created: Vec<(u64, String, Vec<u8>)> = {
+        let created: Vec<(u64, String, Rc<Vec<u8>>)> = {
             let shared = self.state();
-            let mut state = shared.borrow_mut();
+            let state = shared.borrow();
             let mut created = Vec::new();
             for id in ours {
                 // The name is looked for only for a file created in memory.
@@ -601,17 +617,23 @@ impl Opfs {
                 let Some(name) = state.name_of(*id) else {
                     continue;
                 };
-                if let Some(bytes) = state.entries.get_mut(id).and_then(|e| e.created.take()) {
+                if let Some(bytes) = state.entries.get(id).and_then(|e| e.created.clone()) {
                     created.push((*id, name, bytes));
                 }
             }
             created
         };
         for (created_id, name, bytes) in created {
-            match create_file(folder, &name, &bytes).await {
+            if self.is_closed() {
+                return Err(given_up_error());
+            }
+            match create_file(folder, &name, &bytes, &|| self.is_closed()).await {
                 Ok(opened) => {
                     let shared = self.state();
                     let mut state = shared.borrow_mut();
+                    if let Some(entry) = state.entries.get_mut(&created_id) {
+                        entry.created = None;
+                    }
                     match state.closed {
                         true => opened.1.close(),
                         false => {
@@ -624,6 +646,12 @@ impl Opfs {
                     }
                 }
                 Err(error) => {
+                    // The add failed, so its file is gone: no later
+                    // settling writes it. A dropped settling, which does
+                    // not get here, leaves the bytes to the next one.
+                    if let Some(entry) = self.state().borrow_mut().entries.get_mut(&created_id) {
+                        entry.created = None;
+                    }
                     if mine.contains(&created_id) {
                         failed.get_or_insert(error);
                     }

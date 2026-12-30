@@ -94,7 +94,7 @@ const laterOf = (ask: Ask, lost: (call: Lost) => void) => {
     },
     /** The core this SDK speaks to now. */
     core: () => core,
-    /** Another tab took the database over: its core counts from 1 again. */
+    /** Another tab took the database over: its core numbers its calls from a start of its own. */
     reopened: () => {
       core += 1;
       const pending = [...waiting.values()];
@@ -156,7 +156,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
   const unavailable = (text: string) => new NcError("unavailable", text);
   const expired = (reason: "lapsed" | "answered", text: string) =>
     ncError({ code: "pairingExpired", message: text, reason });
-  /** Settles a call that waited for a result of the old core (NOC-1070): the new core holds none of its requests and counts from 1 again. */
+  /** Settles a call that waited for a result of the old core (NOC-1070): the new core holds none of its requests and numbers its calls from a start of its own. */
   const lost = (waiter: Lost) => {
     const { call, args, since, resolve, reject } = waiter;
     const identity = posted.get(key(since, args.request));

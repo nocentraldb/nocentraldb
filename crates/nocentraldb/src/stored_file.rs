@@ -23,6 +23,8 @@ pub(crate) use prepared::{Prepared, names_of, prepare};
 pub use reader::FileReader;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use store::AnyStorage;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use store::give_up;
 pub(crate) use store::{Added, Store, open_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use store_lock::PartLock;

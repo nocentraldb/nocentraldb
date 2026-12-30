@@ -225,6 +225,7 @@ mod pairing;
 mod native;
 mod references;
 mod reports;
+mod start;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -308,7 +309,7 @@ impl Bridge {
             home: None,
             events: None,
             cursors: BTreeMap::new(),
-            next_cursor: 0,
+            next_cursor: start::random_start(),
             files: files::Issued::default(),
             readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]
@@ -533,6 +534,7 @@ impl Bridge {
         if let Some(db) = &self.db {
             self.rich_text.close_all(db);
         }
+        files::close(self);
         self.db = None;
         if let Some(events) = self.events.take() {
             events.pairing.close();
@@ -540,8 +542,6 @@ impl Bridge {
             events.feed.close();
         }
         self.cursors.clear();
-        self.files.clear();
-        self.readers.clear();
         #[cfg(not(target_arch = "wasm32"))]
         native::leave(self);
     }

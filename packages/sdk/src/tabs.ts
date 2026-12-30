@@ -32,6 +32,7 @@ import { type Cbor, decode, encode } from "./cbor.ts";
 import type { Core } from "./connect.ts";
 import { NcError } from "./error.ts";
 import { heldEvents } from "./heldEvents.ts";
+import { PAIRING_HOLD, pairingWaitsOf } from "./pairingHold.ts";
 import type { Platform } from "./tabsPlatform.ts";
 import * as texts from "./texts.ts";
 
@@ -145,6 +146,12 @@ export const tabCore = async (
   let ownCalls = 0;
   let idle: (() => void) | undefined;
   const visible = () => platform.page?.visible() ?? true;
+  // The pairing calls this tab's worker waits on, which keep its database
+  // while its page is hidden (NOC-1071).
+  const pairing = pairingWaitsOf(platform.pairingHold ?? PAIRING_HOLD, () => {
+    if (!closed && worker !== undefined && !visible()) giveUp();
+  });
+  if (!visible()) pairing.hidden();
   /**
    * The open request `bytes` as this tab's worker gets it: while the page
    * is hidden, its core waits before it connects (NOC-1063). A hidden tab
@@ -195,6 +202,7 @@ export const tabCore = async (
 
   const workerEvent = (bytes: Uint8Array) => {
     noteSync(bytes);
+    pairing.event(bytes);
     emit(bytes);
     // This tab's own wait for the storage (NOC-355, worker.ts) is no event
     // of the database: the other tabs do not wait for it.
@@ -248,12 +256,12 @@ export const tabCore = async (
             })
           : failure(request.id, "modelRefused", texts.ANOTHER_LOCK);
     } else {
+      const running = (worker as Core).call(bytes);
+      pairing.note(request.call, running);
       answer = await track(
-        (worker as Core)
-          .call(bytes)
-          .catch((error) =>
-            failure(request.id, "storageFailed", String(error)),
-          ),
+        running.catch((error) =>
+          failure(request.id, "storageFailed", String(error)),
+        ),
       );
     }
     post({ kind: "answer", to: from, id, bytes: answer });
@@ -303,7 +311,9 @@ export const tabCore = async (
           const { id: asked } = decode(entry.bytes) as Request;
           entry.resolve(encode({ id: asked, ok: { sync, identity, origin } }));
         } else {
-          (worker as Core).call(entry.bytes).then(entry.resolve, entry.reject);
+          const running = (worker as Core).call(entry.bytes);
+          pairing.note(entry.call, running);
+          running.then(entry.resolve, entry.reject);
         }
       } else {
         sendTo(tab, id, entry.bytes);
@@ -506,16 +516,21 @@ export const tabCore = async (
     }
   }
 
-  /** Gives the database up (NOC-332): answers what this tab's worker took, tells the others, and releases the lock. With nothing in flight it does so at once, inside the hide handler, since a phone runs nothing after it once it freezes the page. */
+  /** Gives the database up (NOC-332): answers what this tab's worker took, tells the others, and releases the lock. With nothing in flight it does so at once, inside the hide handler, since a phone runs nothing after it once it freezes the page. While a pairing call waits, it keeps the database and serves the other tabs, and gives it up once the last one ended (NOC-1071). */
   function giveUp() {
     if (worker === undefined || yielding) return;
     yielding = true;
-    if (isOpen && serving.size === 0) return handOver();
+    if (isOpen && serving.size === 0) return handOverUnlessPairing();
     void (async () => {
       await ready;
       while (serving.size > 0) await Promise.allSettled([...serving]);
-      handOver();
+      handOverUnlessPairing();
     })();
+  }
+
+  function handOverUnlessPairing() {
+    if (pairing.waiting()) yielding = false;
+    else handOver();
   }
 
   /** Tells the others this tab answered all it took, stops its worker and releases the lock. */
@@ -532,6 +547,7 @@ export const tabCore = async (
       };
     });
     stopping?.terminate();
+    pairing.clear();
     for (const listener of [...gaveUp]) listener();
     const releasing = release;
     release = undefined;
@@ -581,8 +597,13 @@ export const tabCore = async (
 
   platform.page?.onVisibility((now) => {
     if (closed) return;
-    if (!now) hide();
-    else queue();
+    if (!now) {
+      pairing.hidden();
+      hide();
+    } else {
+      pairing.shown();
+      queue();
+    }
   });
 
   /** Settles once the lock this tab let go of is free (NOC-830): the request's promise settles once the tab let go, and the release reaches the lock manager in a step of its own, which a query answers only after. */
@@ -601,6 +622,7 @@ export const tabCore = async (
     if (worker !== undefined) {
       post({ kind: "gone", tab: me });
       worker.terminate();
+      pairing.clear();
       release?.();
       shutting = freed(granted);
     }
@@ -629,9 +651,11 @@ export const tabCore = async (
       ) {
         ownRelay = request.args.relay;
       }
-      const answer = await track(
-        worker.call(request.call === "open" ? openFor(bytes) : bytes),
+      const running = worker.call(
+        request.call === "open" ? openFor(bytes) : bytes,
       );
+      pairing.note(request.call, running);
+      const answer = await track(running);
       if (request.call === "open") {
         noteSync(answer);
         ownOpen = request;

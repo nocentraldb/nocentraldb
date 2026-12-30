@@ -120,7 +120,8 @@ pub(crate) const RECOVERY_ANSWERS: &str =
 /// `bridgeStoredFileNotGivenOut` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: a stored file no field of the space refers to any
 /// longer, such as a value a later write replaced or an object that moved to
-/// another space, and that files.add did not return in this session.
+/// another space, that files.add did not return in this session, and that no
+/// row of the device's stored_files keeps as added and not yet set (NOC-1075).
 pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
     format!("this database holds no reference to the stored file {id} in this space: read it again")
 }
