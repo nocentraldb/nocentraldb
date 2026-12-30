@@ -7,11 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ncdb_core::file_store::{CopyName, Local};
-use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
+use ncdb_core::ids::SpaceId as CoreSpaceId;
 use ncdb_core::sealed_file::FileId;
 
 use crate::db::{Inner, lock};
-use crate::error::{Error, ErrorCode, storage};
+use crate::error::{Error, ErrorCode};
 use crate::file_copies::CopyWanted;
 use crate::object::Object;
 use crate::space::Space;
@@ -175,34 +175,4 @@ pub(crate) fn copy_here(
         }
     }
     Ok(())
-}
-
-/// Refuses a move of `object` into `space` when the copy of `space`
-/// already holds the object, as after a move back, and it has a written
-/// stored-file field: refused before any copy, until a move back writes
-/// only the difference (pm, 2026-12-22, NOC-954; NOC-581).
-pub(crate) fn back_without_stored_file(
-    inner: &Inner,
-    space: CoreSpaceId,
-    object: &Object,
-    id: CoreObjectId,
-) -> Result<(), Error> {
-    let held = inner
-        .view
-        .get(space, object.collection(), id)
-        .map_err(storage)?;
-    if held.is_none() {
-        return Ok(());
-    }
-    let written = object
-        .fields()
-        .iter()
-        .find(|(_, value)| value.as_ref().is_some_and(Value::is_stored_file));
-    match written {
-        Some((name, _)) => Err(Error::new(
-            ErrorCode::NotAllowed,
-            crate::texts::error::move_stored_file_back_later(object.id(), name),
-        )),
-        None => Ok(()),
-    }
 }
