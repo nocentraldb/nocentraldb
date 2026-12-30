@@ -30,6 +30,8 @@ const PERSON: [u8; 16] = [0x9e; 16];
 /// another client could, without its record: the admin does not hold it.
 fn person_key(admin: &Db, space: &Space) {
     let mut inner = admin.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let id = space.id().0;
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
@@ -50,6 +52,7 @@ fn person_key(admin: &Db, space: &Space) {
         &ControlBody::new(super::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
 }
 
 /// The number of changes the admin's log of `space` holds.
@@ -71,6 +74,8 @@ fn held_person_key(admin: &Db, space: &Space) -> PersonKey {
     let key = PersonKey::generate();
     let id = space.id().0;
     let mut inner = admin.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -93,6 +98,7 @@ fn held_person_key(admin: &Db, space: &Space) -> PersonKey {
         &ControlBody::new(super::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     let record = crate::sync::Record {
         person_key: PERSON,
         generation,
@@ -219,6 +225,8 @@ fn a_former_member_of_a_space_with_a_person_key_the_admin_does_not_hold_is_not_a
 /// the fresh generation and the person-key records the rotation wrote.
 fn rotate_on(db: &Db, space: &Space) -> (u64, Vec<crate::sync::Record>) {
     let mut inner = db.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner {
         view,
@@ -239,6 +247,7 @@ fn rotate_on(db: &Db, space: &Space) -> (u64, Vec<crate::sync::Record>) {
         None,
     );
     let records = batch.commit(view, state, secrets).unwrap();
+    inner.view.end_batch().unwrap();
     (fresh, records)
 }
 

@@ -24,6 +24,7 @@
 mod copy;
 pub mod layout;
 mod running;
+pub use copy::CopyName;
 pub use running::Hold;
 mod storage;
 mod tidy;

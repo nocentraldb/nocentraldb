@@ -27,7 +27,7 @@ if (image?.original) {
 }
 ```
 
-`space.files.open` answers the file's state from this device's copy without waiting for the network: `"here"`, `"remote"`, `"fetching"`, `"waiting"`, `"erased"` or `"damaged"`. `keep` loads a file and keeps it, `release` deletes this device's copy, `info` gives what an app's cache needs, `save` writes a file into a `WritableStream` without keeping it, and `subscribe` follows a file's state. `db.files.localSize()` and `db.files.subscribe` cover every space; `nc.open({ files: "all" })` keeps every file, and `space.status` reports `filesWaiting` and `fileQuota`. The file's key stays inside the SDK. Stored files work in a Tauri app and in a database in memory; a database in a browser refuses `add` with `storageUnavailable` until the browser's file store is built.
+`space.files.open` answers the file's state from this device's copy without waiting for the network: `"here"`, `"remote"`, `"fetching"`, `"waiting"`, `"erased"` or `"damaged"`. `keep` loads a file and keeps it, `release` deletes this device's copy, `info` gives what an app's cache needs, `save` writes a file into a `WritableStream` without keeping it, and `subscribe` follows a file's state. `db.files.localSize()` and `db.files.subscribe` cover every space; `nc.open({ files: "all" })` keeps every file, and `space.status` reports `filesWaiting` and `fileQuota`. The file's key stays inside the SDK. Stored files work in a browser, where the database keeps them in the origin private file system (OPFS), in a Tauri app and in a database in memory.
 
 ## Migration
 

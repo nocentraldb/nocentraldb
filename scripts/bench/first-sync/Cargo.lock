@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "ncdb-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "chacha20poly1305",
  "curve25519-dalek",
@@ -710,14 +710,14 @@ dependencies = [
 
 [[package]]
 name = "ncdb-plugin"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "minicbor",
 ]
 
 [[package]]
 name = "nocentraldb"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64",

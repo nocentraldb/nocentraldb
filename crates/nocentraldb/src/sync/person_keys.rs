@@ -209,6 +209,13 @@ pub(crate) fn restore(
     crate::personal::refresh(view, space, state)
 }
 
+/// Takes the key of a record of `space` the device keeps, when it passes
+/// [`accept`]'s checks: a record another handle of the database kept
+/// (`crate::elsewhere`; NOC-1080).
+pub(crate) fn accept_kept(state: &mut SpaceState, space: SpaceId, record: PersonKeyRecord) {
+    accept(state, space, &from_stored(record));
+}
+
 fn stored(record: &Record) -> PersonKeyRecord {
     PersonKeyRecord {
         person_key: record.person_key,

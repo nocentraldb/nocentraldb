@@ -326,10 +326,75 @@ impl Space {
 pub(crate) fn write_change(
     inner: &mut Inner,
     space: CoreSpaceId,
-    #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))] mut tx: Transaction<'_>,
+    tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
 ) -> Result<Written, Error> {
+    #[cfg(ncdb_rich_text)]
+    let mut made = Vec::new();
+    let written = crate::elsewhere::writing(inner, |inner| {
+        write_locked(
+            inner,
+            space,
+            tx,
+            writer,
+            allowed,
+            #[cfg(ncdb_rich_text)]
+            &mut made,
+        )
+    });
+    let (written, folded) = match written {
+        Ok(written) => written,
+        Err(error) => {
+            // A write that fails after its anchored edits took their
+            // leases gives the leases up, as the cache holds their edits
+            // as written.
+            #[cfg(ncdb_rich_text)]
+            for (collection, object, field) in made {
+                crate::rich_text_agent::forget(
+                    inner,
+                    SpaceId(space),
+                    &collection,
+                    ObjectId(object),
+                    &field,
+                );
+            }
+            return Err(error);
+        }
+    };
+    // Once the change is committed, the watchers hear of it. A write that
+    // joined an outer batch, such as `reconcile`'s, tells them before the
+    // outer commit; they read only once the database's lock is free.
+    let Inner { view, watchers, .. } = inner;
+    touched(
+        watchers,
+        &Folded {
+            space,
+            collections: &folded.collections,
+            touched: &folded.objects,
+            origin: Origin::Local,
+        },
+    );
+    crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
+    Ok(written)
+}
+
+/// What a write folded, which the watchers hear of once it is committed.
+struct WriteFolded {
+    collections: BTreeSet<String>,
+    objects: Vec<(String, ncdb_core::ids::ObjectId)>,
+}
+
+/// [`write_change`] under the write lock: `made` collects the rich-text
+/// fields whose leases its anchored edits took.
+fn write_locked(
+    inner: &mut Inner,
+    space: CoreSpaceId,
+    #[cfg_attr(not(ncdb_rich_text), allow(unused_mut))] mut tx: Transaction<'_>,
+    writer: WriterModel,
+    allowed: impl FnOnce(&Inner) -> Result<(), Error>,
+    #[cfg(ncdb_rich_text)] made: &mut Vec<(String, ncdb_core::ids::ObjectId, String)>,
+) -> Result<(Written, WriteFolded), Error> {
     // Under `FilePolicy::All`, the files the write refers to are looked at.
     inner.loads.look.spaces.insert(space);
     // An agent's anchored edits become rich-text updates under its leases
@@ -350,9 +415,8 @@ pub(crate) fn write_change(
         // lease or uses its version (RFC 0013, "A member of another
         // account").
         tx.refuse_anchored_if(crate::rich_text_account::other_account(inner, space))?;
-        let mut made = Vec::new();
-        let written = tx
-            .resolve_anchored(&mut made, |collection, object, field, edit| {
+        return tx
+            .resolve_anchored(made, |collection, object, field, edit| {
                 crate::rich_text_agent::update(
                     inner,
                     SpaceId(space),
@@ -363,18 +427,6 @@ pub(crate) fn write_change(
                 )
             })
             .and_then(|()| write_made(inner, space, tx, writer, |_| Ok(())));
-        if written.is_err() {
-            for (collection, object, field) in made {
-                crate::rich_text_agent::forget(
-                    inner,
-                    SpaceId(space),
-                    &collection,
-                    ObjectId(object),
-                    &field,
-                );
-            }
-        }
-        return written;
     }
     write_made(inner, space, tx, writer, allowed)
 }
@@ -387,7 +439,7 @@ fn write_made(
     tx: Transaction<'_>,
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
-) -> Result<Written, Error> {
+) -> Result<(Written, WriteFolded), Error> {
     let files = tx.stored_files();
     // A file another space's store holds would leave a reference without
     // its file: the app moves the object or adds the file again (pm,
@@ -412,7 +464,7 @@ fn write_values(
     writer: WriterModel,
     allowed: impl FnOnce(&Inner) -> Result<(), Error>,
     files: &[ncdb_core::sealed_file::FileId],
-) -> Result<Written, Error> {
+) -> Result<(Written, WriteFolded), Error> {
     let member = inner.member.key();
     let no_keys = std::collections::BTreeMap::new();
     let held = inner
@@ -458,22 +510,27 @@ fn write_values(
     let Inner {
         view,
         spaces,
-        watchers,
         member: secrets,
         sync,
+        drawn: drawn_keys,
         ..
     } = inner;
     let state = spaces.get_mut(&space).expect("a writable space is held");
     // Each person this write drew gets its key first: its person-key
     // entry, folded before the content that is sealed under it (RFC
-    // 0003, "The person key"), and its record, kept and put as soon as
-    // the entry is stored. When an entry is not stored, the space's
-    // state is what the log holds (NOC-813).
+    // 0003, "The person key"), and its record, kept and put with it. The
+    // write is committed whole or not at all: when any of it is not
+    // stored, neither the entry nor the record is kept, and the space's
+    // state is what the log holds (NOC-813, NOC-1080).
     for drawn in drawn {
-        if let Err(error) = person_key(view, state, sync.as_mut(), space, &member, drawn) {
+        let id = drawn.person.person_key;
+        if let Err(error) =
+            crate::person_key_entry::write(view, state, sync.as_mut(), space, &member, drawn)
+        {
             state.read_again(view, space, secrets.key());
             return Err(error);
         }
+        drawn_keys.push((space, id));
     }
     let next = next::next(view, space, &state.checks, member.id());
     let generation = next.generation.expect("a writable space has a generation");
@@ -510,18 +567,14 @@ fn write_values(
     )?);
     let objects = view.take_touched(space);
     crate::personal::refresh(view, space, state).map_err(storage)?;
-    touched(
-        watchers,
-        &Folded {
-            space,
-            collections: &collections,
-            touched: &objects,
-            origin: Origin::Local,
-        },
-    );
-    crate::subscribe::touched_elsewhere(watchers, view, space, Origin::Local);
     crate::sync::wake(inner);
-    Ok(Written { change: id, ids })
+    Ok((
+        Written { change: id, ids },
+        WriteFolded {
+            collections,
+            objects,
+        },
+    ))
 }
 
 impl Space {
@@ -593,61 +646,6 @@ impl Space {
         let mut inner = lock(&self.inner);
         crate::rich_text_agent::read(&mut inner, self.id, collection, id, field)
     }
-}
-
-/// Writes the person-key entry of the person `drawn`, under the space's
-/// current generation, folds it, and holds the key, which the view opens
-/// with from then on. Once the entry is stored, the device keeps its
-/// record and syncing puts it at the relay's person-key store, whatever
-/// happens to the write after it (RFC 0003, "The person key"; RFC 0007,
-/// "Keys and the person-key store"; NOC-813).
-fn person_key(
-    view: &mut View,
-    state: &mut SpaceState,
-    sync: Option<&mut crate::sync::SyncState>,
-    space: ncdb_core::ids::SpaceId,
-    member: &ncdb_core::keys::MemberKey,
-    drawn: crate::personal::Drawn,
-) -> Result<(), Error> {
-    let id = drawn.person.person_key;
-    let next = next::next(view, space, &state.checks, member.id());
-    let generation = next.generation.expect("a writable space has a generation");
-    let space_key = state
-        .checks
-        .space_key(generation)
-        .expect("a writable space's key is held");
-    let wrapped = membership::wrap_person_key(space_key, space, generation, id, &drawn.key);
-    let signature = membership::sign_record(member, space, id, generation, &wrapped);
-    let entry = Entry::PersonKey(membership::PersonKeyEntry {
-        person_key: id,
-        commitment: drawn.key.commitment(space, id),
-        generation,
-        record_hash: membership::record_hash(&wrapped),
-    });
-    let change = membership::write(
-        member,
-        space,
-        next.sequence,
-        generation,
-        &ControlBody::new(crate::members::control_heads(view, space), entry),
-    );
-    fold(view, &mut state.checks, &change)?;
-    // Nothing is sealed under the new key yet, so the view takes it
-    // without opening every personal field of the space again (NOC-424),
-    // and the content of this write opens with it as it folds.
-    view.add_person_key(space, id, drawn.key.clone())
-        .map_err(storage)?;
-    state.opened.insert(id);
-    state.person_keys.insert(id, drawn.key);
-    let record = crate::sync::Record {
-        person_key: id,
-        generation,
-        writer: member.id().0,
-        wrapped: wrapped.to_vec(),
-        signature,
-    };
-    crate::sync::put_person_key(view, state, sync, space, record);
-    Ok(())
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

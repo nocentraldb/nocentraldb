@@ -130,6 +130,8 @@ fn recount(view: &View, space: SpaceId, checks: &SealChecks, me: MemberId) -> Ex
 /// recount of its log; returns its heads.
 fn assert_next(db: &Db, space: &Space) -> BTreeSet<ChangeId> {
     let mut inner = db.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let me = inner.member.key().id();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = &spaces[&space.id().0];

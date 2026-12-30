@@ -397,6 +397,31 @@ db.durability.subscribe((durability) => {
 
 [Browser apps and durability](browser-durability.md#another-tab-is-open) has a text for it. A tab that opens the database while the owner is frozen, such as a new tab, waits in `nc.open` itself, and has no `db` yet that could report it; until [NOC-356](https://linear.app/nocentraldb/issue/NOC-356) changes that, your app sees only an `nc.open` that takes long.
 
+### Fill a new database once
+
+Two `nc.open` calls with the same name share one database, in one page as in two tabs, and the second does not wait until the first caller has written anything. So an app that opens the database, sees no spaces and creates its first ones can do it twice: React's StrictMode, an account switch, a quick reload or a second tab each run the check twice, and both runs see the database empty.
+
+Seed under a Web Lock of your app's own, and check again inside it. The lock's name must not start with `nocentraldb/`, which the SDK uses for its own locks. Seed only on the device that created the account, where `db.account.origin` is `"created"`:
+
+```ts
+import { nc } from "@nocentraldb/sdk";
+import { model } from "../model.ts";
+
+const lock: unknown = await (await fetch("/model.lock.json")).json();
+const db = await nc.open({ model, lock, name: "tasks" });
+
+if (db.account.origin === "created") {
+  await navigator.locks.request("tasks-app/seed", async () => {
+    // Another open, in this page or another tab, may have seeded while this one waited.
+    if ((await db.spaces.list()).length > 0) return;
+    const project = await db.spaces.create();
+    await project.create(model.tasks, { title: "Write the README", status: "open" });
+  });
+}
+```
+
+A device that was paired or recovered seeds nothing: the account's spaces arrive through sync, and `db.account.spaces()` tells the app when they have, once `caughtUp` is true and every listed space is `held`, so the app knows when to stop showing "loading". Do not make the device that created the account wait for `caughtUp`: it stays `false` without a relay and until the first sync with one.
+
 ## 9. Sync through a relay
 
 The relay stores and forwards changes. It holds them encrypted and cannot read them. Each member opens its database with the relay's URL; the SDK syncs in the background, reconnects when the connection drops, and keeps working offline:

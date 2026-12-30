@@ -199,7 +199,12 @@ impl Storage for DirectoryStorage {
 
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()> {
         let from = self.path(from);
-        std::fs::File::open(&from)?.sync_all()?;
+        // Opened for writing: on Windows `sync_all` is `FlushFileBuffers`,
+        // which a handle opened only for reading may not call (os error 5).
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&from)?
+            .sync_all()?;
         let to = self.path(to);
         std::fs::rename(from, &to)?;
         sync_directory(&to)

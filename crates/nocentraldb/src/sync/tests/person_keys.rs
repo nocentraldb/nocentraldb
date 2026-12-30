@@ -36,6 +36,8 @@ pub(super) const PERSON: [u8; 16] = [0x9e; 16];
 pub(super) fn person_key(admin: &Db, space: &Space, committed: &PersonKey, wrapped: &PersonKey) {
     let id = space.id().0;
     let mut inner = lock(&admin.inner);
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -58,6 +60,7 @@ pub(super) fn person_key(admin: &Db, space: &Space, committed: &PersonKey, wrapp
         &ControlBody::new(crate::members::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     let record = crate::sync::Record {
         person_key: PERSON,
         generation,
@@ -278,6 +281,8 @@ pub(super) const SIGNER: Who = 4;
 pub(super) fn write(admin: &Db, space: &Space, entry: Entry) -> CoreChangeId {
     let id = space.id().0;
     let mut inner = lock(&admin.inner);
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -291,6 +296,7 @@ pub(super) fn write(admin: &Db, space: &Space, entry: Entry) -> CoreChangeId {
         &ControlBody::new(crate::members::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     crate::sync::wake(&inner);
     change.id()
 }

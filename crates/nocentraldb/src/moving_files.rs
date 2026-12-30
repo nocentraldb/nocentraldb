@@ -4,8 +4,9 @@
 //! for before anything is written, and this device's own copy of each file
 //! it holds whole.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use ncdb_core::file_store::{CopyName, Local};
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::sealed_file::FileId;
 
@@ -83,24 +84,93 @@ pub(crate) async fn copy_files(
     Ok(())
 }
 
+/// The name each copy of a move writes under, by its file; a file this
+/// device does not hold whole has none.
+pub(crate) type CopyNames = BTreeMap<FileId, CopyName>;
+
+/// The store prepared for copying `files` from `old` into `new`, as the
+/// move does once the relay copied them: the names of both spaces, and a
+/// name of its own for the copy of each file this device holds whole,
+/// made at once, as an add makes its file, so that a browser's store
+/// writes it through its handle (NOC-853). Natively nothing is prepared
+/// or made, and the names are drawn all the same.
+pub(crate) async fn prepare_copies(
+    old: &Space,
+    new: CoreSpaceId,
+    files: &BTreeSet<FileId>,
+) -> Result<(crate::stored_file::Prepared, CopyNames), Error> {
+    let from = old.id().0;
+    let names = files
+        .iter()
+        .flat_map(|id| {
+            let mut names = crate::stored_file::names_of(from, *id);
+            names.extend(crate::stored_file::names_of(new, *id));
+            names
+        })
+        .collect();
+    let mut prepared = crate::stored_file::prepare(old.inner(), names).await?;
+    let copies: CopyNames = {
+        let inner = lock(old.inner());
+        match &inner.files {
+            None => BTreeMap::new(),
+            Some(store) => files
+                .iter()
+                // A file the new space holds already needs no copy.
+                .filter(|id| held_whole(&inner, store, from, **id))
+                .filter(|id| store.local(new, **id).ok() != Some(Local::Here))
+                .map(|id| (*id, store.copy_name(new)))
+                .collect(),
+        }
+    };
+    let made: Vec<String> = copies.values().map(|name| name.name().to_owned()).collect();
+    prepared.also(made.clone()).await?;
+    for name in &made {
+        prepared.create(name).await?;
+    }
+    Ok((prepared, copies))
+}
+
+/// Whether this device holds the file `id` of `space` whole, with its row.
+fn held_whole(
+    inner: &Inner,
+    store: &crate::stored_file::Store,
+    space: CoreSpaceId,
+    id: FileId,
+) -> bool {
+    matches!(inner.view.stored_file(space, id), Ok(Some(_)))
+        && store.local(space, id).ok() == Some(Local::Here)
+}
+
 /// Copies each of `files` this device holds whole from the store of `old`
-/// into that of `new`, where the relay holds it committed (pm, 2026-12-22,
-/// NOC-954); a file it does not hold reads `remote` there.
+/// into the new space's, where the relay holds it committed (pm,
+/// 2026-12-22, NOC-954), under the name `names` drew for it; a file it
+/// does not hold, or has no name for, reads `remote` there.
 pub(crate) fn copy_here(
     inner: &mut Inner,
     old: CoreSpaceId,
-    new: CoreSpaceId,
     files: &BTreeSet<FileId>,
+    names: &CopyNames,
 ) -> Result<(), Error> {
-    let Inner {
-        files: store, view, ..
-    } = inner;
-    let Some(store) = store else { return Ok(()) };
     for id in files {
-        let recorded = matches!(view.stored_file(old, *id), Ok(Some(_)));
-        if recorded && store.local(old, *id).ok() == Some(ncdb_core::file_store::Local::Here) {
+        // A file with no name is not copied here: it came whole only after
+        // the move prepared its names, or the new space holds it already.
+        // The relay holds it there, so it reads `remote` until it loads.
+        let Some(name) = names.get(id) else { continue };
+        let held = match &inner.files {
+            Some(store) => held_whole(inner, store, old, *id),
+            None => false,
+        };
+        let Inner {
+            files: Some(store),
+            view,
+            ..
+        } = inner
+        else {
+            return Ok(());
+        };
+        if held {
             store
-                .copy(view, old, new, *id)
+                .copy_as(view, old, *id, name)
                 .map_err(crate::stored_file::store_error)?;
         }
     }
