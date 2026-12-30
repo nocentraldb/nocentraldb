@@ -18,8 +18,13 @@ use web_sys::{ReadableStreamDefaultReader, Request, RequestInit, RequestRedirect
 /// changes").
 pub(crate) const MAX_FRAME: u64 = 16 * 1024 * 1024;
 
-/// The longest one request may take, a 16 MiB body included.
+/// The longest one request for a large change may take, a 16 MiB body
+/// included.
 const TRANSFER: Duration = Duration::from_secs(5 * 60);
+
+/// The longest a body may go without bytes, as for the native client: a
+/// stored file's download takes as long as bytes move.
+const IDLE: Duration = Duration::from_secs(30);
 
 /// Why a request failed. A failure never carries the URL, which holds a
 /// token.
@@ -27,8 +32,9 @@ const TRANSFER: Duration = Duration::from_secs(5 * 60);
 pub(crate) enum Failed {
     /// Not an `http://` or `https://` URL.
     Unsupported,
-    /// The request failed, was redirected, or took longer than
-    /// [`TRANSFER`].
+    /// The request failed, was redirected, took longer than [`TRANSFER`],
+    /// a stored file's download went [`IDLE`] without bytes, or its body
+    /// ended short of the file's size.
     Network,
     /// The server answered with this status, not success.
     Status(u16),
@@ -52,7 +58,13 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
         {
             return Err(Failed::Size);
         }
-        read(&response, size).await
+        let mut body = Vec::with_capacity(size as usize);
+        each_chunk(&response, size, Failed::Size, None, |chunk| {
+            body.extend_from_slice(chunk);
+            true
+        })
+        .await?;
+        Ok(body)
     })
     .await
 }
@@ -88,10 +100,10 @@ async fn put_with(url: &str, body: &[u8], checksum: Option<&str>) -> Result<(), 
 }
 
 /// `GET url` of a stored file of `total` sealed bytes, from byte `from` on,
-/// with a `Range` header when `from` is not 0: `sink` takes the body, and
-/// stops the download when it answers `false`. The browser reads the body
-/// whole before it hands it on, until the browser's store of stored files
-/// comes (NOC-853, B1).
+/// with a `Range` header when `from` is not 0: `sink` takes the body piece
+/// by piece as it arrives, and stops the download when it answers `false`,
+/// so a download that breaks off has kept what came before (RFC 0022, "At
+/// the relay"). As natively, it may take as long as bytes move.
 pub(crate) async fn get_from(
     url: &str,
     from: u64,
@@ -104,19 +116,26 @@ pub(crate) async fn get_from(
         0 => &[],
         _ => &[("Range", &range)],
     };
-    timed(async {
-        let response = fetch("GET", url, None, headers).await?;
-        match (response.status(), from) {
-            (200, 0) | (206, _) => {}
-            (status, _) => return Err(Failed::Status(status)),
-        }
-        let body = read(&response, want).await?;
-        match sink(&body) {
-            true => Ok(()),
-            false => Err(Failed::Network),
-        }
-    })
-    .await
+    let response = step(Some(IDLE), fetch("GET", url, None, headers)).await?;
+    match (response.status(), from) {
+        (200, 0) | (206, _) => {}
+        (status, _) => return Err(Failed::Status(status)),
+    }
+    each_chunk(&response, want, Failed::Network, Some(IDLE), sink).await
+}
+
+/// `request`, failing with [`Failed::Network`] after `idle`; without one,
+/// as long as it takes.
+async fn step<T>(
+    idle: Option<Duration>,
+    request: impl std::future::Future<Output = Result<T, Failed>>,
+) -> Result<T, Failed> {
+    match idle {
+        Some(idle) => super::time::timeout(idle, request)
+            .await
+            .unwrap_or(Err(Failed::Network)),
+        None => request.await,
+    }
 }
 
 async fn timed<T>(
@@ -169,46 +188,91 @@ async fn fetch(
         .ok_or(Failed::Network)
 }
 
-/// The body of `response`, read chunk by chunk: exactly `size` bytes, or
-/// [`Failed::Size`] as soon as it is longer, or when it ends shorter.
-async fn read(response: &Response, size: u64) -> Result<Vec<u8>, Failed> {
+/// The body of `response`, read chunk by chunk, each chunk given to `take`
+/// as it arrives: exactly `size` bytes, [`Failed::Size`] as soon as it is
+/// longer, `short` when it ends shorter, and [`Failed::Network`] when
+/// `take` answers `false`, the body breaks off or, with `idle`, goes that
+/// long without bytes (a large change's frame has none, as natively, and
+/// the five minutes of its whole request instead). A body nobody reads to its end is cancelled, so the browser stops
+/// downloading it.
+async fn each_chunk(
+    response: &Response,
+    size: u64,
+    short: Failed,
+    idle: Option<Duration>,
+    mut take: impl FnMut(&[u8]) -> bool,
+) -> Result<(), Failed> {
     let Some(stream) = response.body() else {
-        return if size == 0 {
-            Ok(Vec::new())
-        } else {
-            Err(Failed::Size)
-        };
+        return if size == 0 { Ok(()) } else { Err(short) };
     };
-    let reader = stream
-        .get_reader()
-        .dyn_into::<ReadableStreamDefaultReader>()
-        .map_err(|_| Failed::Network)?;
-    let mut body = Vec::with_capacity(size as usize);
-    loop {
-        let chunk = JsFuture::from(reader.read())
-            .await
-            .map_err(|_| Failed::Network)?;
+    let mut body = Body {
+        reader: stream
+            .get_reader()
+            .dyn_into::<ReadableStreamDefaultReader>()
+            .map_err(|_| Failed::Network)?,
+        ended: false,
+    };
+    let mut got = 0u64;
+    while let Some(chunk) = body.next(idle).await? {
+        got += u64::from(chunk.length());
+        if got > size {
+            return Err(Failed::Size);
+        }
+        if !take(&chunk.to_vec()) {
+            return Err(Failed::Network);
+        }
+    }
+    match got == size {
+        true => Ok(()),
+        false => Err(short),
+    }
+}
+
+/// A response's body being read; dropped before its end, as when its
+/// reader fails, stops or is itself dropped, it cancels the body.
+struct Body {
+    reader: ReadableStreamDefaultReader,
+    ended: bool,
+}
+
+impl Body {
+    /// The next chunk, or `None` at the end; it waits at most `idle`.
+    async fn next(&mut self, idle: Option<Duration>) -> Result<Option<Uint8Array>, Failed> {
+        let chunk = step(idle, async {
+            JsFuture::from(self.reader.read())
+                .await
+                .map_err(|_| Failed::Network)
+        })
+        .await?;
         let done = Reflect::get(&chunk, &JsValue::from_str("done"))
             .ok()
             .and_then(|done| done.as_bool())
             .ok_or(Failed::Network)?;
         if done {
-            break;
+            self.ended = true;
+            return Ok(None);
         }
-        let value = Reflect::get(&chunk, &JsValue::from_str("value"))
+        Reflect::get(&chunk, &JsValue::from_str("value"))
             .ok()
             .and_then(|value| value.dyn_into::<Uint8Array>().ok())
-            .ok_or(Failed::Network)?;
-        if body.len() as u64 + u64::from(value.length()) > size {
-            let _ = reader.cancel();
-            return Err(Failed::Size);
-        }
-        let start = body.len();
-        body.resize(start + value.length() as usize, 0);
-        value.copy_to(&mut body[start..]);
+            .map(Some)
+            .ok_or(Failed::Network)
     }
-    if body.len() as u64 != size {
-        return Err(Failed::Size);
-    }
-    Ok(body)
 }
+
+impl Drop for Body {
+    fn drop(&mut self) {
+        if !self.ended {
+            // The cancel of a body that already broke off rejects; it is
+            // awaited so that no rejection goes unhandled.
+            let cancelled = JsFuture::from(self.reader.cancel());
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = cancelled.await;
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "http_browser_tests.rs"]
+mod tests;

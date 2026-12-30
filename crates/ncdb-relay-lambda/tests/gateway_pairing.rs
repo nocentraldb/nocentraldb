@@ -248,11 +248,23 @@ fn ping_now() -> u64 {
     PING_NOW.load(Ordering::SeqCst)
 }
 
+/// Waits until the relay has handled all that `client` sent before: the
+/// stand-in for API Gateway hands a connection's messages to the handler
+/// one at a time, so the `pong` comes once the follow has ended, with its
+/// sweep and its replay, which it does after its `ok` (NOC-807).
+async fn settled(client: &mut Client, req: u64) {
+    client.send(&message("ping", Some(req), &[])).await;
+    assert_eq!(client.recv().await, message("pong", Some(req), &[]));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lapsed_request_closes_for_a_follower_at_its_next_ping() {
     let (addr, _dir) = serving_with(ping_now).await;
     let (mut phone, _) = Client::member(addr, PHONE).await;
     follows(&mut phone, 1, PHONE).await;
+    // Else the follow's replay could send the request a second time, and
+    // its sweep could close it, before the pong (NOC-1028).
+    settled(&mut phone, 90).await;
     let (mut new, _) = Client::member(addr, NEW).await;
     let (id, until) = post(&mut new, &request(1, 5), 1).await;
     assert_eq!(kind(&phone.recv().await), "pairing-request");
