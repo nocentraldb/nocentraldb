@@ -38,6 +38,10 @@ use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
 use super::upload::Retries;
+
+/// A part's time where a put has one time for the whole request.
+#[path = "part_time.rs"]
+mod part_time;
 use super::{End, Session, with};
 use crate::db::Inner;
 
@@ -143,12 +147,13 @@ struct Upload {
     stuck: u32,
 }
 
-/// One part to put.
+/// One part to put, with when its URL came.
 struct Job {
     file: usize,
     n: u64,
     url: String,
     checksum: String,
+    issued: Instant,
 }
 
 /// What became of one put.
@@ -159,11 +164,49 @@ struct Put {
 }
 
 /// Whether a part went up.
+#[derive(Debug, PartialEq)]
 enum Went {
     Up,
     Failed(Failed),
     /// The store no longer holds the part.
     Gone,
+    /// Not started: its URL had too little time left (NOC-1017). The next
+    /// round asks for a fresh one; it counts as no failure.
+    Aged,
+}
+
+/// What a round's puts did, by file: the parts that went up, the files
+/// with a part up, with one that failed, and with one the store no longer
+/// holds, and whether one failed on the way, as on a slow line.
+#[derive(Debug, Default, PartialEq)]
+struct Tally {
+    up: Vec<(usize, u64)>,
+    went_up: BTreeSet<usize>,
+    failed: BTreeSet<usize>,
+    gone: BTreeSet<usize>,
+    slow: bool,
+}
+
+/// What `puts` did.
+fn tally(puts: Vec<Put>) -> Tally {
+    let mut tally = Tally::default();
+    for put in puts {
+        match put.went {
+            Went::Up => {
+                tally.up.push((put.file, put.n));
+                tally.went_up.insert(put.file);
+            }
+            Went::Failed(failed) => {
+                tally.slow |= failed == Failed::Network;
+                tally.failed.insert(put.file);
+            }
+            Went::Gone => {
+                tally.gone.insert(put.file);
+            }
+            Went::Aged => {}
+        }
+    }
+    tally
 }
 
 impl<T: Transport> Session<'_, T> {
@@ -205,7 +248,10 @@ impl<T: Transport> Session<'_, T> {
                 let message =
                     wire::file_upload(req, space, upload.id.0, upload.size, &upload.hashes);
                 self.send(message).await?;
-                match self.ask(req).await? {
+                let answer = self.ask(req).await?;
+                // A part's URL ages from when the answer came (NOC-1017).
+                let issued = Instant::now();
+                match answer {
                     Answer::FileUpload { stored: true, .. } => done.push(upload),
                     Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
                     Answer::FileUpload { parts, .. } => {
@@ -230,6 +276,7 @@ impl<T: Transport> Session<'_, T> {
                                 n,
                                 url,
                                 checksum,
+                                issued,
                             });
                         }
                         asked.push(upload);
@@ -267,26 +314,19 @@ impl<T: Transport> Session<'_, T> {
                 }
             }
             let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
-            let mut failed = BTreeSet::new();
-            let mut went_up = BTreeSet::new();
-            let mut gone = BTreeSet::new();
-            for put in puts {
-                match put.went {
-                    Went::Up => {
-                        asked[put.file].up.insert(put.n);
-                        went_up.insert(put.file);
-                    }
-                    Went::Failed(failed_as) => {
-                        // A slow line: one part at a time from now on.
-                        if failed_as == Failed::Network {
-                            self.files.at_once = 1;
-                        }
-                        failed.insert(put.file);
-                    }
-                    Went::Gone => {
-                        gone.insert(put.file);
-                    }
-                }
+            let Tally {
+                up,
+                went_up,
+                failed,
+                gone,
+                slow,
+            } = tally(puts);
+            for (file, n) in up {
+                asked[file].up.insert(n);
+            }
+            // A slow line: one part at a time from now on.
+            if slow {
+                self.files.at_once = 1;
             }
             uploads = Vec::with_capacity(asked.len());
             for (file, mut upload) in asked.into_iter().enumerate() {
@@ -450,8 +490,16 @@ fn read_part(
     })
 }
 
+/// Whether a part's URL ages: where a put has one time for the whole
+/// request, as in a browser, a part gets what its URL has left, and a later
+/// part of a round whose URL has too little left is not started
+/// (`part_time`, NOC-1017). Natively each step of a put has an idle
+/// timeout, and a part starts as before.
+const AGES: bool = cfg!(target_arch = "wasm32");
+
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each
-/// part only when its put begins.
+/// part only when its put begins. Where URLs age ([`AGES`]), a later part
+/// whose URL has too little time left goes to the next round, unread.
 async fn put_all(
     db: Weak<Mutex<Inner>>,
     space: SpaceId,
@@ -466,12 +514,27 @@ async fn put_all(
     let mut running = Vec::new();
     let mut puts = Vec::new();
     let mut ended = None;
+    let mut started = false;
     std::future::poll_fn(|cx| {
         loop {
             while running.len() < at_once {
                 let Some(job) = queue.next() else { break };
+                let valid = part_time::valid_for(&job.url);
+                let aged = job.issued.elapsed();
+                if AGES && !part_time::may_start(valid, aged, !started) {
+                    puts.push(Put {
+                        file: job.file,
+                        n: job.n,
+                        went: Went::Aged,
+                    });
+                    continue;
+                }
+                let time = part_time::time_for(valid, aged);
                 match read_part(&db, space, uploads[job.file].id, job.n) {
-                    Ok(Some(part)) => running.push(Box::pin(put(job, part))),
+                    Ok(Some(part)) => {
+                        started = true;
+                        running.push(Box::pin(put(job, part, time)));
+                    }
                     Ok(None) => puts.push(Put {
                         file: job.file,
                         n: job.n,
@@ -506,9 +569,10 @@ async fn put_all(
     }
 }
 
-/// Puts one part.
-async fn put(job: Job, part: Vec<u8>) -> Put {
-    let went = match http::put_part(&job.url, &part, &job.checksum).await {
+/// Puts one part, which may take `time` where a put has one time for the
+/// whole request.
+async fn put(job: Job, part: Vec<u8>, time: std::time::Duration) -> Put {
+    let went = match http::put_part(&job.url, &part, &job.checksum, time).await {
         Ok(()) => Went::Up,
         Err(failed) => Went::Failed(failed),
     };
@@ -553,3 +617,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod round_tests;
