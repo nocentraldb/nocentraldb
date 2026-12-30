@@ -289,7 +289,7 @@ if (taskId !== undefined) {
 }
 ```
 
-A file above 256 KiB is refused with `fileTooLarge`, and nothing is written. `type` reads `"application/octet-stream"` when the write left it out. Replacing or clearing a file leaves the old bytes in the log, as every overwritten value stays there; a personal one, `nc.file({ inline: true }).personal({ person })`, is sealed under the person key, so erasing the person makes every version of it unreadable. In Rust the value is `nocentraldb::InlineFile`. `nc.file()` without `inline: true` declares a stored file, which is not built yet, and `ncdb model build` refuses it. `packages/sdk/test/inlineFile.test.ts` covers the TypeScript SDK, and `crates/nocentraldb/tests/write_inline_files.rs` writes and reads files in the Rust SDK.
+A file above 256 KiB is refused with `fileTooLarge`, and nothing is written. `type` reads `"application/octet-stream"` when the write left it out. Replacing or clearing a file leaves the old bytes in the log, as every overwritten value stays there; a personal one, `nc.file({ inline: true }).personal({ person })`, is sealed under the person key, so erasing the person makes every version of it unreadable. In Rust the value is `nocentraldb::InlineFile`. `nc.file()` without `inline: true` declares a stored file of up to 1 GiB, kept beside the log: a read gives `{ id, name, type, size }`, and its bytes come through `space.files` ([RFC 0009, "Files"](rfc/0009-sdk-api.md#files)). A database in a browser refuses `space.files.add` with `storageUnavailable` until the browser's file store is built; a Tauri app and a database opened with `inMemory: true` hold stored files now. `packages/sdk/test/inlineFile.test.ts` covers the TypeScript SDK, and `crates/nocentraldb/tests/write_inline_files.rs` writes and reads files in the Rust SDK.
 
 ## 5. Read an object by its id
 
@@ -367,7 +367,7 @@ addEventListener("pagehide", stop);
 
 Open the page in a second tab. Both tabs open the database of the same name, and the SDK makes them share it: one tab owns the database and runs its worker, and the other reaches it through that tab. Nothing in your code changes. A write in one tab shows in the other's subscriptions, and when the owning tab closes, another tab takes the database over without losing a write.
 
-When the owning tab is hidden, as when a person switches tabs on a phone, it gives the database up, and the visible tab takes it over, so a phone that freezes the hidden tab does not hold the visible tab's writes. Safari has a limit here, which the end of this step describes.
+When the owning tab is hidden, as when a person switches tabs on a phone, it gives the database up, and the visible tab takes it over, so a phone that freezes the hidden tab does not hold the visible tab's writes. Safari has a limit here, which the end of this step describes. One exception: while a pairing waits for the relay (step 15), the hidden tab keeps the database, for 10 minutes after it was hidden at most, so the person can switch to another app and back without starting again; it still serves the other tabs while it runs. A reload or a closed tab ends the pairing, and the app starts it again.
 
 Every tab must open it with the same lock. A tab that opens it with another lock, such as an old tab after you deployed a new version of the page, fails with `modelRefused`; reloading that tab loads the new version.
 

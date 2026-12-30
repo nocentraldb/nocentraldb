@@ -26,6 +26,7 @@ import {
   type NamedRefusal,
   names,
 } from "./describeModel.ts";
+import type { NcStoredFile } from "./files.ts";
 import { fromMarkdown } from "./markdown.ts";
 import { makeQuery } from "./query.ts";
 
@@ -483,11 +484,14 @@ export const richText = Object.assign(
     edit,
   },
 );
-/** A file. With `inline: true`, an inline file: at most 256 KiB, in the log, so every member of the space holds it, read as `{ bytes, name, type, size }` and written as `{ bytes, name, type }`, `type` "application/octet-stream" when left out; a larger one is refused with `fileTooLarge` (RFC 0022, "The inline file"). Without it, a stored file, which is not built yet: `ncdb model build` refuses it. */
-export const file = (options?: { inline?: boolean }): Field<InlineFile> =>
+/** A file. With `inline: true`, an inline file: at most 256 KiB, in the log, so every member of the space holds it, read as `{ bytes, name, type, size }` and written as `{ bytes, name, type }`, `type` "application/octet-stream" when left out; a larger one is refused with `fileTooLarge` (RFC 0022, "The inline file"). Without it, a stored file of up to 1 GiB, beside the log: read as an `NcStoredFile`, `{ id, name, type, size }`, and written as one `space.files.add` returned or a read gave; its bytes come through `space.files` (RFC 0009, "Files"). */
+export const file: {
+  (options: { inline: true }): Field<InlineFile>;
+  (options?: { inline?: false }): Field<NcStoredFile>;
+} = ((options?: { inline?: boolean }) =>
   options?.inline === true
     ? field({ spec: { kind: "basic", type: "ncdb/file", inline: true } })
-    : field({ spec: { kind: "storedFile" } });
+    : field({ spec: { kind: "storedFile" } })) as never;
 /** A stream: reserved, its field type belongs to a later RFC. */
 export const stream = (): Field<never> =>
   field({ spec: { kind: "reserved", name: "nc.stream" } });

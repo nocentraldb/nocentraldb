@@ -35,7 +35,6 @@ pub(super) struct Jobs(Arc<Mutex<State>>);
 #[cfg(not(target_arch = "wasm32"))]
 type Job = Box<dyn FnOnce() -> std::pin::Pin<Box<dyn Future<Output = ()>>> + Send>;
 
-#[derive(Default)]
 struct State {
     /// Where the jobs run natively: the session's thread, started with the
     /// first job and ended when the database closes.
@@ -48,6 +47,20 @@ struct State {
     /// Each running job's waker, by its number.
     running: BTreeMap<u64, Waker>,
     closed: bool,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            #[cfg(not(target_arch = "wasm32"))]
+            thread: None,
+            next: super::start::random_start(),
+            done: Vec::new(),
+            events: None,
+            running: BTreeMap::new(),
+            closed: false,
+        }
+    }
 }
 
 /// `Send` natively, where jobs run on the session's thread; anything in a

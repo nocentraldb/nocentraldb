@@ -7,3 +7,8 @@ export {
   type NcMentionTarget,
 } from "./mention.ts";
 export { type NcEditorOptions, ncEditor } from "./ncEditor.ts";
+export {
+  NcFile,
+  type NcFileOptions,
+  type NcFileTarget,
+} from "./ncFile.ts";

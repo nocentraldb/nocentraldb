@@ -25,8 +25,11 @@
 //! The calls of slice 1:
 //!
 //! - `open` `{"lock": text, "inMemory": bool, "name": text?, "relay":
-//!   text | true?}`: opens the database, in memory or, in the browser, at a name
-//!   on OPFS. Answers `{"sync": status}`, the first sync status (below).
+//!   text | true?, "connectAfter": u64?}`: opens the database, in memory or,
+//!   in the browser, at a name on OPFS. Answers `{"sync": status}`, the
+//!   first sync status (below). `connectAfter` is how many milliseconds
+//!   the sync waits before its first attempt, which a tab that took the
+//!   database over while its page was hidden asks for (NOC-1063).
 //!   A second `open` fails with `invalidValue`.
 //! - `close` `{}`: drops the database; any later call but `open` fails
 //!   with `closed`. Answers `null`.
@@ -215,12 +218,14 @@ mod find;
 mod fingerprint;
 mod members;
 mod moves;
+mod open;
 mod pairing;
 // The databases of a native host, such as the Tauri plugin (RFC 0020).
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod references;
 mod reports;
+mod start;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -245,7 +250,7 @@ use std::sync::{Arc, Mutex};
 pub use ncdb_core::cbor;
 use ncdb_core::cbor::{Key, Value};
 
-use crate::db::{Db, OpenOptions};
+use crate::db::Db;
 use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::Role;
 use crate::query::Cursor;
@@ -304,7 +309,7 @@ impl Bridge {
             home: None,
             events: None,
             cursors: BTreeMap::new(),
-            next_cursor: 0,
+            next_cursor: start::random_start(),
             files: files::Issued::default(),
             readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]
@@ -590,47 +595,6 @@ impl Bridge {
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
         ])
     }
-
-    /// Opens a database of this session alone: in memory, or in the
-    /// browser at a name on OPFS.
-    async fn open_alone(&mut self, args: &Value) -> Result<(Db, asks::Asks), Failed> {
-        let mut options = OpenOptions::new(text(args, "lock")?);
-        match (get(args, "inMemory"), get(args, "name")) {
-            (Some(Value::Bool(true)), None) => options = options.in_memory(),
-            #[cfg(target_arch = "wasm32")]
-            (None | Some(Value::Bool(false)), Some(Value::Text(name))) => {
-                options = options.browser(name)
-            }
-            _ => {
-                return Err(invalid(crate::texts::bridge::OPEN_TAKES_IN_MEMORY_OR_NAME));
-            }
-        }
-        let asks = asks::Asks::default();
-        // A page opens every database the bridge opens (NOC-757).
-        options.page = true;
-        if let Some(policy) = files::policy(args)? {
-            options = options.files(policy);
-        }
-        match get(args, "relay") {
-            Some(Value::Text(relay)) => options = options.relay(relay),
-            Some(Value::Bool(true)) => {
-                options.relay = Some(crate::relay::Relay::given(asks.relay()));
-                asks.hold(self.session, asks::RELAY);
-            }
-            _ => {}
-        }
-        if let Some(Value::Bool(true)) = get(args, "pairing") {
-            options = options.pairing();
-        }
-        if let Some(Value::Text(words)) = get(args, "recover") {
-            options = options.recover(words);
-        }
-        if let Some(Value::Bool(true)) = get(args, "admission") {
-            options.admission = Some(asks.fetch());
-            asks.hold(self.session, asks::ADMISSION);
-        }
-        Ok((Db::open(options).await?, asks))
-    }
 }
 
 fn role_name(role: Role) -> &'static str {
@@ -638,6 +602,15 @@ fn role_name(role: Role) -> &'static str {
         Role::Reader => "reader",
         Role::Writer => "writer",
         Role::Admin => "admin",
+    }
+}
+
+/// `options` with the recovery words `open` names as `"recover"`, if any:
+/// kept in this file, which the owner reviews (scripts/lib/owner-reserved.mjs).
+fn recovering(options: crate::db::OpenOptions, args: &Value) -> crate::db::OpenOptions {
+    match get(args, "recover") {
+        Some(Value::Text(words)) => options.recover(words),
+        _ => options,
     }
 }
 
