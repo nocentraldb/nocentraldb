@@ -47,7 +47,7 @@ export class CognitoProtectedRelay extends Stack {
 
     // The authorizer checks the token and logs nothing of the request.
     const authorize = new LambdaFunction(this, "Authorize", {
-      runtime: Runtime.NODEJS_22_X,
+      runtime: Runtime.NODEJS_26_X,
       architecture: Architecture.ARM_64,
       handler: "index.handler",
       code: Code.fromAsset(props.authorizerPackage),
