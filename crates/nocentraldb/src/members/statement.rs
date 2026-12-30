@@ -42,6 +42,11 @@ pub(crate) fn carry(
     inner: &mut Inner,
     statement: &AccountKeyStatement,
 ) -> Result<Vec<SpaceId>, Error> {
+    crate::elsewhere::writing(inner, |inner| carry_locked(inner, statement))
+}
+
+/// [`carry`] under the write lock (NOC-1080).
+fn carry_locked(inner: &mut Inner, statement: &AccountKeyStatement) -> Result<Vec<SpaceId>, Error> {
     if !statement.verify() {
         return Err(Error::new(
             ErrorCode::InvalidValue,

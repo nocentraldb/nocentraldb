@@ -82,6 +82,7 @@ mod db;
 mod delete;
 mod durability;
 mod edge;
+mod elsewhere;
 mod encode;
 mod erase;
 mod erasures;
@@ -104,10 +105,12 @@ mod next;
 mod object;
 mod options;
 mod pairing;
+mod person_key_entry;
 mod personal;
 mod query;
 mod references;
 mod relay;
+mod space_state;
 mod stored_file;
 // What the TypeScript SDK's rich-text editor binding asks through the
 // bridge (NOC-461), and the rich-text update a move or an ad-hoc copy

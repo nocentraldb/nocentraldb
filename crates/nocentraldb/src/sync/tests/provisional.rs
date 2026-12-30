@@ -31,6 +31,8 @@ pub(super) fn erase(admin: &Db, space: &Space) -> crate::ChangeId {
 pub(super) fn erase_key(admin: &Db, space: &Space, person: [u8; 16]) -> crate::ChangeId {
     let id = space.id().0;
     let mut inner = lock(&admin.inner);
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -48,6 +50,7 @@ pub(super) fn erase_key(admin: &Db, space: &Space, person: [u8; 16]) -> crate::C
         &ControlBody::new(crate::members::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     crate::sync::wake(&inner);
     crate::ChangeId(change.id())
 }

@@ -54,9 +54,13 @@ impl Members<'_> {
     pub async fn remove(&self, member: MemberId) -> Result<Notice, Error> {
         let mut inner = lock(self.space.inner());
         let space = self.space.id();
-        writable(&inner, space)?;
-        not_stopped(&inner, space)?;
-        remove(&mut inner, space.0, member.0)
+        // Checked under the write lock, with what other handles committed
+        // (NOC-1080).
+        crate::elsewhere::writing(&mut inner, |inner| {
+            writable(inner, space)?;
+            not_stopped(inner, space)?;
+            remove(inner, space.0, member.0)
+        })
     }
 
     /// Sets the role of `member` to `role`: writes a set role, a grant of
@@ -79,9 +83,23 @@ impl Members<'_> {
     /// when a call is refused.
     pub async fn set_role(&self, member: MemberId, role: Role) -> Result<Notice, Error> {
         let mut inner = lock(self.space.inner());
+        // Checked under the write lock, with what other handles committed
+        // (NOC-1080).
+        crate::elsewhere::writing(&mut inner, |inner| {
+            self.set_role_locked(inner, member, role)
+        })
+    }
+
+    /// [`Members::set_role`] under the write lock.
+    fn set_role_locked(
+        &self,
+        inner: &mut Inner,
+        member: MemberId,
+        role: Role,
+    ) -> Result<Notice, Error> {
         let space = self.space.id();
-        writable(&inner, space)?;
-        not_stopped(&inner, space)?;
+        writable(inner, space)?;
+        not_stopped(inner, space)?;
         let me = inner.member.key().id();
         let subject = member.0;
         let new: membership::Role = role.into();
@@ -113,7 +131,7 @@ impl Members<'_> {
         if regrant {
             rotate::rotatable(&inner.spaces[&space.0])?;
         }
-        write(&mut inner, space.0, subject, |batch, state, key, cutoff| {
+        write(inner, space.0, subject, |batch, state, key, cutoff| {
             if regrant {
                 rotate::rotate(batch, state, key, space.0, BTreeSet::new(), Some(subject));
             }
@@ -155,6 +173,15 @@ impl Members<'_> {
 /// the caller checked is writable and not stopped. Losing a device
 /// (`crate::account`) removes a lost member through it too.
 pub(crate) fn remove(
+    inner: &mut Inner,
+    space: ids::SpaceId,
+    subject: ids::MemberId,
+) -> Result<Notice, Error> {
+    crate::elsewhere::writing(inner, |inner| remove_locked(inner, space, subject))
+}
+
+/// [`remove`] under the write lock (NOC-1080).
+fn remove_locked(
     inner: &mut Inner,
     space: ids::SpaceId,
     subject: ids::MemberId,
@@ -222,6 +249,16 @@ pub(super) fn admins(resolved: &Resolved) -> usize {
 /// person-key records a rotation re-wrapped are handed to syncing, and sync
 /// is woken.
 pub(super) fn write(
+    inner: &mut Inner,
+    space: ids::SpaceId,
+    subject: ids::MemberId,
+    fill: impl FnOnce(&mut Batch, &SpaceState, &ncdb_core::keys::MemberKey, u64),
+) -> Result<(), Error> {
+    crate::elsewhere::writing(inner, |inner| write_locked(inner, space, subject, fill))
+}
+
+/// [`write`] under the write lock (NOC-1080).
+fn write_locked(
     inner: &mut Inner,
     space: ids::SpaceId,
     subject: ids::MemberId,
