@@ -36,7 +36,9 @@ use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::id::{ObjectId, SpaceId};
 use crate::members::{Notice, holds};
-use crate::moving_files::{back_without_stored_file, copy_files, copy_here, stored_files};
+use crate::moving_files::{
+    CopyNames, back_without_stored_file, copy_files, copy_here, prepare_copies, stored_files,
+};
 use crate::object::Object;
 use crate::space::{Space, not_stopped, writable, write_change};
 use crate::tx::Transaction;
@@ -109,8 +111,8 @@ impl Space {
         copy_files(self, destination, &copied).await?;
         // A file set while the copies ran is copied once more; set again,
         // the move gives up.
-        let prepared = self.prepare_copies(destination, &copied).await?;
-        let steps = self.move_objects_in_steps(objects, destination, true, &copied)?;
+        let (prepared, names) = prepare_copies(self, destination.id().0, &copied).await?;
+        let steps = self.move_objects_in_steps(objects, destination, true, &copied, &names)?;
         prepared.settle().await?;
         let missing = match steps {
             Steps::Moved(moved) => return Ok(moved),
@@ -118,8 +120,8 @@ impl Space {
         };
         copy_files(self, destination, &missing).await?;
         copied.extend(missing);
-        let prepared = self.prepare_copies(destination, &copied).await?;
-        let steps = self.move_objects_in_steps(objects, destination, true, &copied)?;
+        let (prepared, names) = prepare_copies(self, destination.id().0, &copied).await?;
+        let steps = self.move_objects_in_steps(objects, destination, true, &copied, &names)?;
         prepared.settle().await?;
         match steps {
             Steps::Moved(moved) => Ok(moved),
@@ -128,25 +130,6 @@ impl Space {
                 crate::texts::error::MOVE_FILES_CHANGED,
             )),
         }
-    }
-
-    /// The store prepared for copying `files` from this space into
-    /// `destination`'s store, as the move does once the relay copied them;
-    /// natively nothing.
-    async fn prepare_copies(
-        &self,
-        destination: &Space,
-        files: &BTreeSet<FileId>,
-    ) -> Result<crate::stored_file::Prepared, Error> {
-        let names = files
-            .iter()
-            .flat_map(|id| {
-                let mut names = crate::stored_file::names_of(self.id().0, *id);
-                names.extend(crate::stored_file::names_of(destination.id().0, *id));
-                names
-            })
-            .collect();
-        crate::stored_file::prepare(self.inner(), names).await
     }
 
     /// [`Space::move_objects`], stopping after the new space's change
@@ -160,6 +143,7 @@ impl Space {
         destination: &Space,
         finish_now: bool,
         copied: &BTreeSet<FileId>,
+        names: &CopyNames,
     ) -> Result<Steps, Error> {
         let (old, new) = (self.id(), destination.id());
         let mut inner = lock(self.inner());
@@ -231,7 +215,7 @@ impl Space {
             conflicts.extend(conflicted(&inner, old.0, object, ObjectId(id))?);
         }
         // Only files the relay copied, as checked above.
-        copy_here(&mut inner, old.0, new.0, &files)?;
+        copy_here(&mut inner, old.0, new.0, &files, names)?;
         let pending: Vec<(String, CoreObjectId)> = sources
             .iter()
             .map(|object| (object.collection().to_owned(), object.id().0))
@@ -400,7 +384,13 @@ pub(crate) fn move_without_finishing(
     objects: &[Object],
     destination: &Space,
 ) -> Result<Moved, Error> {
-    match space.move_objects_in_steps(objects, destination, false, &BTreeSet::new())? {
+    match space.move_objects_in_steps(
+        objects,
+        destination,
+        false,
+        &BTreeSet::new(),
+        &CopyNames::new(),
+    )? {
         Steps::Moved(moved) => Ok(moved),
         Steps::Missing(_) => Err(Error::new(
             ErrorCode::Unavailable,
