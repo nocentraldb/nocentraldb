@@ -1,5 +1,5 @@
 moon = "2.6.5"
-node = "24.22.2"
+node = "26.15.1"
 pnpm = "12.17.0"
 
 [settings]
