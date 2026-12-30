@@ -215,7 +215,7 @@ impl Space {
             conflicts.extend(conflicted(&inner, old.0, object, ObjectId(id))?);
         }
         // Only files the relay copied, as checked above.
-        copy_here(&mut inner, old.0, new.0, &files, names)?;
+        copy_here(&mut inner, old.0, &files, names)?;
         let pending: Vec<(String, CoreObjectId)> = sources
             .iter()
             .map(|object| (object.collection().to_owned(), object.id().0))

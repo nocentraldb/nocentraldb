@@ -53,7 +53,6 @@ fn a_file_without_a_copy_name_is_not_copied_here_and_the_move_goes_on() {
     let copied = copy_here(
         &mut inner,
         old.id().0,
-        new.id().0,
         &BTreeSet::from([id]),
         &CopyNames::new(),
     );
@@ -70,7 +69,7 @@ fn a_file_the_new_space_holds_already_gets_no_copy_name() {
     let (prepared, names) = now(prepare_copies(&old, new.id().0, &files)).unwrap();
     assert_eq!(names.len(), 1, "a name for the file held whole");
     let mut inner = crate::db::lock(&db.inner);
-    copy_here(&mut inner, old.id().0, new.id().0, &files, &names).unwrap();
+    copy_here(&mut inner, old.id().0, &files, &names).unwrap();
     drop((inner, prepared, names));
     assert_eq!(local(&db, &new, id), Local::Here);
 

@@ -115,7 +115,9 @@ pub(crate) async fn prepare_copies(
             None => BTreeMap::new(),
             Some(store) => files
                 .iter()
+                // A file the new space holds already needs no copy.
                 .filter(|id| held_whole(&inner, store, from, **id))
+                .filter(|id| store.local(new, **id).ok() != Some(Local::Here))
                 .map(|id| (*id, store.copy_name(new)))
                 .collect(),
         }
@@ -140,24 +142,24 @@ fn held_whole(
 }
 
 /// Copies each of `files` this device holds whole from the store of `old`
-/// into that of `new`, where the relay holds it committed (pm, 2026-12-22,
-/// NOC-954), under the name `names` drew for it; a file it does not hold
-/// reads `remote` there.
+/// into the new space's, where the relay holds it committed (pm,
+/// 2026-12-22, NOC-954), under the name `names` drew for it; a file it
+/// does not hold, or has no name for, reads `remote` there.
 pub(crate) fn copy_here(
     inner: &mut Inner,
     old: CoreSpaceId,
-    new: CoreSpaceId,
     files: &BTreeSet<FileId>,
     names: &CopyNames,
 ) -> Result<(), Error> {
     for id in files {
+        // A file with no name is not copied here: it came whole only after
+        // the move prepared its names, or the new space holds it already.
+        // The relay holds it there, so it reads `remote` until it loads.
+        let Some(name) = names.get(id) else { continue };
         let held = match &inner.files {
             Some(store) => held_whole(inner, store, old, *id),
             None => false,
         };
-        if !held {
-            continue;
-        }
         let Inner {
             files: Some(store),
             view,
@@ -166,12 +168,11 @@ pub(crate) fn copy_here(
         else {
             return Ok(());
         };
-        let copied = match names.get(id) {
-            Some(name) => store.copy_as(view, old, *id, name),
-            // Held whole only since the move prepared its names.
-            None => store.copy(view, old, new, *id),
-        };
-        copied.map_err(crate::stored_file::store_error)?;
+        if held {
+            store
+                .copy_as(view, old, *id, name)
+                .map_err(crate::stored_file::store_error)?;
+        }
     }
     Ok(())
 }
