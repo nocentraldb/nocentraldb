@@ -282,3 +282,62 @@ async fn a_write_at_open_reads_what_another_handle_committed_just_before_it() {
             .is_empty()
     );
 }
+
+/// A write whose commit fails takes back the person key it drew: neither
+/// the space's state, nor the keys the view opens with, nor the records
+/// syncing puts hold it; the next write draws a key of its own, which
+/// opens its field and reaches the relay (NOC-1080).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_commit_fails_leaves_no_person_key_behind() {
+    let relay = LocalRelay::start().await;
+    let lock_json = crate::personal_write_tests::lock();
+    let db = super::support::open_with(1, &relay.url(), &lock_json).await;
+    let project = db.spaces().create().await.unwrap();
+    let id = project.id().0;
+    synced(&db).await;
+
+    crate::elsewhere::hook::fail_next_commit();
+    let failed = project
+        .write(|tx| {
+            tx.create("projects", [("name", Value::from("Anna"))])?;
+            Ok(())
+        })
+        .await;
+    assert!(failed.is_err());
+    {
+        let inner = db.lock();
+        let state = &inner.spaces[&id];
+        assert!(state.person_keys.is_empty(), "the space holds no key");
+        assert!(state.opened.is_empty());
+        assert!(
+            inner.view.person_keys_opened(id).is_empty(),
+            "the view opens with no key"
+        );
+        let puts = inner.sync.as_ref().and_then(|sync| sync.puts.get(&id));
+        assert!(puts.is_none_or(Vec::is_empty), "syncing puts no record");
+        assert!(inner.view.person_key_records(id).unwrap().is_empty());
+    }
+
+    let written = project
+        .write(|tx| {
+            tx.create("projects", [("name", Value::from("Ben"))])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let object = project
+        .get("projects", written.ids[0])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.get::<&str>("name").unwrap(), Some("Ben"));
+    assert_eq!(db.lock().spaces[&id].person_keys.len(), 1);
+    eventually("the record reaches the relay", || {
+        db.lock()
+            .view
+            .waiting_person_key_records()
+            .unwrap()
+            .is_empty()
+    })
+    .await;
+}
