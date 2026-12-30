@@ -10,7 +10,7 @@ use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use super::fresh;
-use super::opfs_files::{free, named, on_disk, stored_remove};
+use super::opfs_files::{free, named, on_disk, stored_remove, stored_write};
 use crate::stored_file::opfs::Opfs;
 
 #[test]
@@ -188,4 +188,36 @@ async fn opfs_a_name_a_call_removed_is_absent_to_other_calls_until_it_settles() 
     assert!(settled.is_ok(), "the remove went through: {settled:?}");
     drop(later);
     assert_eq!(on_disk(&db, &gone).await, None);
+}
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_name_whose_move_failed_reads_as_present_again() {
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (part, file) = (named("f.part"), named("f"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    storage.append(&part, b"sealed").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    let download = opfs.prepare(&[part.clone(), file.clone()]).await.unwrap();
+    storage.rename(&part, &file).unwrap();
+    // The tidying prepares the old name meanwhile, and holds it as absent.
+    let tidying = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    // The `.part` goes from OPFS behind the store's back, so its move
+    // fails in every engine.
+    JsFuture::from(stored_remove(&db, &part)).await.unwrap();
+    assert!(opfs.settle(&download).await.is_err(), "the move failed");
+    drop(download);
+    // A file under the old name, as the `.part` would be had the move
+    // failed with the file in place, is found by the next call: the name no
+    // longer stands for an absent file.
+    JsFuture::from(stored_write(&db, &part, b"again"))
+        .await
+        .unwrap();
+    let again = opfs.prepare(std::slice::from_ref(&part)).await.unwrap();
+    assert_eq!(storage.size(&part).unwrap(), Some(5), "present again");
+    drop((again, tidying));
 }

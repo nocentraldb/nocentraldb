@@ -120,11 +120,15 @@ impl Storage for OpfsStorage {
         }
         state.names.remove(from);
         state.names.insert(to.to_owned(), id);
-        // The old name now stands for an absent file.
-        state.entry_or_new(from);
+        // The old name now stands for an absent file, until the move is
+        // settled. `create` cannot reach it meanwhile: only an add creates
+        // under a fresh name, and a download of a file renamed to its name
+        // is refused, as the store holds it whole.
+        let left = state.entry_or_new(from);
         if let Some(file) = file {
             state.ops.push(Op::Rename {
                 entry: id,
+                left,
                 to: to.to_owned(),
                 file,
             });

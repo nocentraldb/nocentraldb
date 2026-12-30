@@ -119,6 +119,8 @@ struct State {
     ops: Vec<Op>,
     /// Taken by each settling, so that calls settle one at a time.
     settling: Rc<tokio::sync::Mutex<()>>,
+    /// The entries of the ops a settling takes and has not ended yet.
+    busy: BTreeSet<u64>,
     /// For each lease, the first failure of a move or remove of a file it
     /// holds that another call settled; its own settling reports it.
     missed: BTreeMap<u64, (io::ErrorKind, String)>,
@@ -145,10 +147,12 @@ impl Entry {
 }
 
 /// A rename or remove a call recorded, with the entry and the file it
-/// acts on.
+/// acts on; a rename also with the entry its old name names until it
+/// settles, an absent one.
 enum Op {
     Rename {
         entry: u64,
+        left: u64,
         to: String,
         file: FileSystemFileHandle,
     },
@@ -163,6 +167,15 @@ impl Op {
     fn entry(&self) -> u64 {
         match self {
             Op::Rename { entry, .. } | Op::Remove { entry, .. } => *entry,
+        }
+    }
+
+    /// The entries the op keeps until it ends: while a file still lies
+    /// under its old name, that name reads as absent and opens nothing.
+    fn pins(&self) -> Vec<u64> {
+        match self {
+            Op::Rename { entry, left, .. } => vec![*entry, *left],
+            Op::Remove { entry, .. } => vec![*entry],
         }
     }
 }
@@ -210,7 +223,8 @@ impl Drop for Lease {
 impl State {
     /// Closes and forgets each entry no lease holds and no settling needs.
     fn release(&mut self) {
-        let pending: BTreeSet<u64> = self.ops.iter().map(Op::entry).collect();
+        let mut pending: BTreeSet<u64> = self.ops.iter().flat_map(Op::pins).collect();
+        pending.extend(self.busy.iter().copied());
         let idle: Vec<u64> = self
             .entries
             .iter()
@@ -287,6 +301,7 @@ impl Opfs {
             ops: Vec::new(),
             settling: Rc::new(tokio::sync::Mutex::new(())),
             missed: BTreeMap::new(),
+            busy: BTreeSet::new(),
         })
     }
 
@@ -331,6 +346,7 @@ impl Opfs {
         let mut state = shared.borrow_mut();
         state.closed = true;
         state.ops.clear();
+        state.busy.clear();
         for (_, entry) in std::mem::take(&mut state.entries) {
             if let Some((_, handle)) = entry.file {
                 handle.close();
@@ -510,6 +526,10 @@ impl Opfs {
     ) -> io::Result<()> {
         let mut failed = None;
         let mut renamed = Vec::new();
+        self.state()
+            .borrow_mut()
+            .busy
+            .extend(ops.iter().flat_map(Op::pins));
         for op in ops {
             // A tab that gave its database up changes no more files: the
             // step that runs may end, as a crash there would leave it, and
@@ -517,9 +537,11 @@ impl Opfs {
             if self.is_closed() {
                 return Err(given_up_error());
             }
-            let id = op.entry();
+            let (id, pins) = (op.entry(), op.pins());
             let done = match op {
-                Op::Rename { entry, to, file } => {
+                Op::Rename {
+                    entry, to, file, ..
+                } => {
                     renamed.push(entry);
                     move_file(folder, &file, &to).await
                 }
@@ -528,9 +550,16 @@ impl Opfs {
                     None => Ok(()),
                 },
             };
+            let shared = self.state();
+            let mut state = shared.borrow_mut();
+            for pin in &pins {
+                state.busy.remove(pin);
+            }
             if let Err(error) = done {
-                let shared = self.state();
-                let mut state = shared.borrow_mut();
+                // The file still lies under its old name: the next call
+                // that prepares that name finds it there.
+                let old = *pins.last().unwrap_or(&id);
+                state.names.retain(|_, entry| *entry != old);
                 let holders = state
                     .entries
                     .get(&id)

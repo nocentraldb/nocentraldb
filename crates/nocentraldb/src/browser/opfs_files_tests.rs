@@ -61,7 +61,7 @@ extern "C" {
     #[wasm_bindgen(js_name = storedBytes)]
     fn stored_bytes(db: &str, name: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedWrite)]
-    fn stored_write(db: &str, name: &str, bytes: &[u8]) -> js_sys::Promise;
+    pub(super) fn stored_write(db: &str, name: &str, bytes: &[u8]) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedRemove)]
     pub(super) fn stored_remove(db: &str, name: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = storedHold)]
