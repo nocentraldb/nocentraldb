@@ -170,6 +170,17 @@ impl Space {
                 .map(|(name, value)| (name, value.held_by(holder)))
                 .collect();
             cleared_links += carried.cleared_links;
+            // A move back: the new space holds the object as a trace, whose
+            // move the create takes back, writing the difference to what it
+            // held then (RFC 0016, "Moving back, and moving again").
+            let back = crate::move_back::base(&inner, new.0, object, id)?;
+            // Its written rich-text documents read as that space's did when
+            // the object left, or the checks refused the move: that space
+            // folds its own documents again, so none is written (NOC-581).
+            #[cfg(ncdb_rich_text)]
+            if back.is_some() {
+                carried.documents.clear();
+            }
             #[cfg(ncdb_rich_text)]
             for (name, document) in std::mem::take(&mut carried.documents) {
                 let collection = object.collection();
@@ -186,10 +197,6 @@ impl Space {
                 carried.values.push((name, re_created.value.clone()));
                 leased.push(re_created);
             }
-            // A move back: the new space holds the object as a trace, whose
-            // move the create takes back, writing the difference to what it
-            // held then (RFC 0016, "Moving back, and moving again").
-            let back = crate::move_back::base(&inner, new.0, object, id)?;
             if let Some(base) = &back {
                 let values = std::mem::take(&mut carried.values);
                 carried.values = crate::move_back::difference(
@@ -539,10 +546,14 @@ fn carried(
 }
 
 /// Refuses a move of `object` into `space` when the copy of `space`
-/// already holds the object, as the trace of a move back or as a live copy
-/// after two moves at once, and one of its rich-text fields was written:
-/// re-creating the document there would show its text twice. Refused until a move back writes only the difference
-/// (Carsten, 2026-11-27, NOC-560; NOC-581).
+/// already holds the object and one of its rich-text fields was written:
+/// re-creating the document there would show its text twice. A move back,
+/// into a space that holds the object as a trace, goes through when each
+/// written document reads as that space's did when the object left, since
+/// that space folds its own document again (NOC-581). A document that
+/// reads otherwise, one that cannot be compared, and a live copy, as after
+/// two moves at once, stay refused until a move back writes only the
+/// difference (Carsten, 2026-11-27, NOC-560; NOC-581).
 #[cfg(ncdb_rich_text)]
 fn back_without_rich_text(
     inner: &Inner,
@@ -550,24 +561,56 @@ fn back_without_rich_text(
     object: &Object,
     id: CoreObjectId,
 ) -> Result<(), Error> {
-    let held = inner
-        .view
-        .get(space, object.collection(), id)
-        .map_err(storage)?;
-    if held.is_none() {
+    let Some(held) = Object::read(inner, space, object.collection(), id)? else {
         return Ok(());
-    }
+    };
+    let trace = held.moved_to().is_some();
     let fields = &inner.model.collections[object.collection()];
     for (name, field) in fields {
         let Field::RichText(_) = field else { continue };
-        if !object.rich_text_document(inner, name)?.is_empty() {
-            return Err(Error::new(
-                ErrorCode::NotAllowed,
-                crate::texts::error::move_rich_text_back_later(object.id(), name),
-            ));
+        let document = object.rich_text_document(inner, name)?;
+        if document.is_empty() || trace && unchanged(inner, space, object, id, name, &document) {
+            continue;
         }
+        return Err(Error::new(
+            ErrorCode::NotAllowed,
+            crate::texts::error::move_rich_text_back_later(object.id(), name),
+        ));
     }
     Ok(())
+}
+
+/// Whether `document`, the rich-text field `name` of `object`, reads as the
+/// copy of `space` read it, which holds the object as `id`, when the object
+/// moved out: in the causal past of its winning move (NOC-562). Anything
+/// the core cannot vouch for reads as changed.
+#[cfg(ncdb_rich_text)]
+fn unchanged(
+    inner: &Inner,
+    space: CoreSpaceId,
+    object: &Object,
+    id: CoreObjectId,
+    name: &str,
+    document: &[u8],
+) -> bool {
+    use ncdb_core::rich_text::same::{Same, same};
+    let (Some(state), Some(log)) = (inner.spaces.get(&space), inner.view.log(space)) else {
+        return false;
+    };
+    let mut frames = inner.view.stored_frames();
+    let before = ncdb_core::moves::rich_text_before_move(
+        log,
+        &state.checks,
+        &mut frames,
+        &inner.model,
+        object.collection(),
+        id,
+        name,
+    );
+    if frames.finish().is_err() {
+        return false;
+    }
+    before.is_ok_and(|before| same(before.document(), document) == Same::Same)
 }
 
 /// The fields of `object` whose basic value, link or reference holds a
