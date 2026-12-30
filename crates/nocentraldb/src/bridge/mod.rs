@@ -225,6 +225,7 @@ mod pairing;
 mod native;
 mod references;
 mod reports;
+mod start;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -308,7 +309,7 @@ impl Bridge {
             home: None,
             events: None,
             cursors: BTreeMap::new(),
-            next_cursor: 0,
+            next_cursor: start::random_start(),
             files: files::Issued::default(),
             readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]

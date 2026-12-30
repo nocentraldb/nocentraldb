@@ -9,7 +9,7 @@
 use ncdb_core::cbor::Value;
 
 use super::fields::{fields, op, opened_with, write};
-use super::{Bridge, LOCK, as_text, code, field, map, ok, settled, text};
+use super::{Bridge, LOCK, as_text, code, field, map, ok, send, settled, text};
 
 /// The test model with `tasks.original`, a stored file.
 fn lock() -> String {
@@ -468,4 +468,156 @@ fn handles_of_one_core_are_unknown_to_another() {
     );
     assert_ne!(a, b, "two cores never count their later calls alike");
     assert!(a < 1 << 48 && b < 1 << 48, "JavaScript holds them exactly");
+}
+
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
+/// Another session of the same database, as a tab that takes the database
+/// over, or the page itself after a reload, holds a new core: a file the
+/// first session added and no write set yet must still be writable there.
+#[test]
+fn a_file_one_session_added_is_written_by_another_session_of_the_database() {
+    use super::shared::Dir;
+    use crate::bridge::{Databases, VERSION};
+    let dir = Dir::new("added");
+    let databases = Databases::with_key_files(&dir.0);
+    let args = map(&[
+        ("lock", text(&lock())),
+        ("name", text("notes")),
+        ("version", text(VERSION)),
+    ]);
+    let mut first = databases.session();
+    ok(&mut first, "open", args.clone());
+    let space = ok(&mut first, "spaces.create", map(&[]));
+    let file = add(&mut first, &space, 3_000);
+    let mut second = databases.session();
+    ok(&mut second, "open", args);
+    let task = write(
+        &mut second,
+        &space,
+        vec![op(
+            "create",
+            "tasks",
+            None,
+            map(&[("original", file.clone())]),
+        )],
+    )
+    .remove(0);
+    let read = fields(&mut second, &space, "tasks", &task);
+    assert_eq!(field(&read, "original"), Some(&file));
+}
+
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
+/// Two sessions of the database `notes` in `dir`, on the test model with
+/// `tasks.original` and `projects.scan`, a personal stored file.
+fn two_sessions(dir: &super::shared::Dir) -> (Bridge, Bridge) {
+    use crate::bridge::{Databases, VERSION};
+    let lock = lock().replacen(
+        r#""name": { "rule": 1, "since": 1, "type": "ncdb/string" }"#,
+        r#""name": { "rule": 1, "since": 1, "type": "ncdb/string" },
+        "scan": { "personal": { "person": "self" }, "rule": 1, "since": 1, "type": "ncdb/file" }"#,
+        1,
+    );
+    let databases = Databases::with_key_files(&dir.0);
+    let args = map(&[
+        ("lock", text(&lock)),
+        ("name", text("notes")),
+        ("version", text(VERSION)),
+    ]);
+    let mut first = databases.session();
+    ok(&mut first, "open", args.clone());
+    let mut second = databases.session();
+    ok(&mut second, "open", args);
+    (first, second)
+}
+
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
+/// Once a write set a file, the database keeps its key only in the field:
+/// after the person's shred, another session cannot name the personal file
+/// by the value the page held (NOC-1075).
+#[test]
+fn after_a_shred_another_session_refuses_the_page_s_old_value_of_a_personal_file() {
+    let dir = super::shared::Dir::new("personal");
+    let (mut first, mut second) = two_sessions(&dir);
+    let space = ok(&mut first, "spaces.create", map(&[]));
+    let scan = add(&mut first, &space, 2_000);
+    let project = write(
+        &mut first,
+        &space,
+        vec![op(
+            "create",
+            "projects",
+            None,
+            map(&[("scan", scan.clone())]),
+        )],
+    )
+    .remove(0);
+    let request = ok(
+        &mut first,
+        "erasureRequest",
+        map(&[
+            ("space", space.clone()),
+            ("collection", text("projects")),
+            ("id", project),
+        ]),
+    );
+    let signed = ok(
+        &mut first,
+        "account.signOff",
+        map(&[("request", request.clone())]),
+    );
+    let sign_offs = field(&signed, "signOffs").expect("signOffs").clone();
+    ok(
+        &mut first,
+        "erase",
+        map(&[("request", request), ("signOffs", sign_offs)]),
+    );
+    let written = send(
+        &mut second,
+        8,
+        "write",
+        map(&[
+            ("space", space.clone()),
+            (
+                "ops",
+                Value::Array(vec![op(
+                    "create",
+                    "tasks",
+                    None,
+                    map(&[("original", scan.clone())]),
+                )]),
+            ),
+        ]),
+    );
+    let error = field(&written, "error").expect("refused");
+    assert_eq!(field(error, "code"), Some(&text("invalidValue")));
+}
+
+// Native: two sessions share a database through `Databases`, as two
+// windows of a desktop app do.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_file_one_session_added_is_not_named_under_another_space() {
+    let dir = super::shared::Dir::new("other-space");
+    let (mut first, mut second) = two_sessions(&dir);
+    let space = ok(&mut first, "spaces.create", map(&[]));
+    let other = ok(&mut first, "spaces.create", map(&[]));
+    let file = add(&mut first, &space, 100);
+    let Value::Map(mut entries) = file else {
+        panic!("a map")
+    };
+    for (key, value) in &mut entries {
+        if *key == ncdb_core::cbor::Key::Text("space".into()) {
+            *value = other.clone();
+        }
+    }
+    assert_eq!(
+        code(&mut second, "files.info", on(&other, &Value::Map(entries))),
+        "invalidValue"
+    );
 }

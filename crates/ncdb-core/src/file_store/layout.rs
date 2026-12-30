@@ -8,6 +8,13 @@
 //! lies at `<space id>/<16 random bytes>.adding` until it is sealed, then
 //! takes its own name; a store removes a leftover one on its next open.
 //!
+//! In a browser the directory is the folder `.nocentraldb-files/<name>`
+//! in the origin's private file system (OPFS), `<name>` the database's
+//! name, and holds the same names (pm, 2026-12-29, NOC-853). The root of
+//! OPFS belongs to the whole origin, the app's own folders among them, so
+//! the folder is a hidden one of NoCentralDB's, as SQLite's pool is
+//! `.opfs-sahpool`.
+//!
 //! The names are relative to the directory.
 
 use std::fmt::Write;
@@ -18,6 +25,18 @@ use crate::sealed_file::FileId;
 
 /// What the directory's name adds to the database file's.
 pub const DIRECTORY_SUFFIX: &str = "-files";
+
+/// The folder in a browser's OPFS root that holds the stored files of
+/// every database of the origin, each in a folder of its name.
+pub const BROWSER_ROOT: &str = ".nocentraldb-files";
+
+/// The folder in a browser's OPFS that holds the stored files of the
+/// database named `name`: `.nocentraldb-files/<name>`. The name is one RFC
+/// 0006 allows, 1 to 64 characters of `a`–`z`, `0`–`9`, `-` and `_`, so
+/// it is a single path segment.
+pub fn browser_directory(name: &str) -> String {
+    format!("{BROWSER_ROOT}/{name}")
+}
 
 /// What a download in progress adds to the file's name.
 pub const PART_SUFFIX: &str = ".part";
