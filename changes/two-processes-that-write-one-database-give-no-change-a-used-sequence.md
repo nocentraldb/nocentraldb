@@ -14,4 +14,6 @@ A handle wrote after another handle of the same database had written since the f
 A handle takes the member's next author sequence, the changes it depends on and the highest clock from the log it loaded when it opened. It did not see what another handle committed after that, so its next change took a sequence the other handle had already used.
 
 ## Fix
-Before the member's next change takes its sequence, the handle takes the database's write lock and reads what another handle committed since it last looked, together with each space's membership and keys, so it writes after the other handle's changes, under the current key. A space the other handle created or joined can be read and written at once. Without a second handle, a write reads only SQLite's data version.
+A write takes the database's write lock first and reads what another handle committed since it last looked, together with each space's membership and keys. Only then does it check the member's role, take the next sequence and seal, so it writes after the other handle's changes, under the current key. It commits before it answers. A space the other handle created or joined can be read and written at once. Without a second handle, a write reads only SQLite's data version.
+
+A write is now stored whole or not at all: when any of it fails, the person key it drew for a new person is not kept either.

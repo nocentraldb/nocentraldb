@@ -97,35 +97,144 @@ fn a_space_whose_creation_is_not_stored_is_kept_nowhere() {
     assert!(inner.spaces.keys().all(|space| before.contains(space)));
 }
 
+/// A write is committed whole or not at all (NOC-1080): when its content
+/// is not stored, the person-key entry folded before it is not kept
+/// either, and neither is its key or its record.
 #[test]
-fn a_person_key_that_is_stored_keeps_its_record_whatever_happens_to_the_write_after_it() {
+fn a_write_whose_content_is_not_stored_keeps_neither_its_person_key_nor_its_record() {
     let dir = TempDir::new();
     let db = open_at(&dir);
     let space = now(db.spaces().create()).unwrap();
     let id = space.id().0;
     let held = db.lock().view.log(id).unwrap().len() as u64;
-    // The person-key entry is stored; the content after it is not.
+    // The person-key entry is folded; the content after it is not.
     fail_stores_from(&dir.0.join("data"), id, held + 1);
 
     let written = now(space.create("projects", [("name", Value::from("Anna"))]));
 
     assert!(written.is_err());
     let inner = db.lock();
-    let keys: Vec<[u8; 16]> = inner.spaces[&id].person_keys.keys().copied().collect();
-    assert_eq!(keys.len(), 1, "the stored entry's key is held");
-    let kept: Vec<[u8; 16]> = inner
-        .view
-        .person_key_records(id)
-        .unwrap()
-        .iter()
-        .map(|record| record.person_key)
-        .collect();
-    assert_eq!(kept, keys, "its record is kept");
+    assert!(as_the_log_holds(&inner, id));
+    assert_eq!(
+        inner.view.log(id).unwrap().len() as u64,
+        held,
+        "no entry is kept"
+    );
+    assert!(inner.spaces[&id].person_keys.is_empty(), "no key is held");
+    assert!(
+        inner.view.person_key_records(id).unwrap().is_empty(),
+        "no record is kept"
+    );
     let waiting = inner.view.waiting_person_key_records().unwrap();
-    let waiting: Vec<[u8; 16]> = waiting
-        .iter()
-        .filter(|(space, _)| *space == id)
-        .map(|(_, record)| record.person_key)
-        .collect();
-    assert_eq!(waiting, keys, "its record waits to be put");
+    assert!(
+        waiting.iter().all(|(space, _)| *space != id),
+        "no record waits to be put"
+    );
+}
+
+/// A write whose commit fails answers that error (NOC-1080): nothing of
+/// it is in the log or in memory, no watcher hears of it, and the next
+/// write goes through.
+#[test]
+fn a_write_whose_commit_fails_answers_its_error_and_keeps_nothing() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let space = now(db.spaces().create()).unwrap();
+    let id = space.id().0;
+    let feed = db.folds();
+    let held = db.lock().view.log(id).unwrap().len();
+
+    crate::elsewhere::hook::fail_next_commit();
+    let written = now(space.create("projects", [("name", Value::from("Anna"))]));
+
+    assert_eq!(
+        written.unwrap_err().code(),
+        crate::ErrorCode::StorageFailed,
+        "the commit's error is the answer"
+    );
+    {
+        let inner = db.lock();
+        assert_eq!(
+            inner.view.log(id).unwrap().len(),
+            held,
+            "the log keeps nothing"
+        );
+        assert!(as_the_log_holds(&inner, id));
+        assert!(inner.spaces[&id].person_keys.is_empty(), "no key is held");
+        assert!(inner.view.person_key_records(id).unwrap().is_empty());
+    }
+    assert!(feed.take().is_empty(), "no watcher hears of it");
+
+    let written = now(space.create("projects", [("name", Value::from("Ben"))])).unwrap();
+    assert!(
+        now(space.get("projects", written.ids[0]))
+            .unwrap()
+            .is_some()
+    );
+    // The person key's entry, then the content.
+    assert_eq!(db.lock().view.log(id).unwrap().len(), held + 2);
+    assert_eq!(feed.take().len(), 1, "the watchers hear of the next write");
+    assert!(space.status().current().equivocations.is_empty());
+}
+
+/// A write that cannot take the write lock, because another connection
+/// holds it past SQLite's busy timeout, answers an error and keeps
+/// nothing; once the lock is free, the next write goes through
+/// (NOC-1080).
+#[test]
+fn a_write_that_does_not_get_the_write_lock_answers_an_error_and_keeps_nothing() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let space = now(db.spaces().create()).unwrap();
+    let id = space.id().0;
+    let held = db.lock().view.log(id).unwrap().len();
+    let other =
+        rusqlite::Connection::open(dir.0.join("data").join(crate::db::DATABASE_FILE)).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let written = now(space.create("projects", [("name", Value::from("Anna"))]));
+
+    assert_eq!(written.unwrap_err().code(), crate::ErrorCode::StorageFailed);
+    other.execute_batch("ROLLBACK").unwrap();
+    {
+        let inner = db.lock();
+        assert_eq!(inner.view.log(id).unwrap().len(), held);
+        assert!(as_the_log_holds(&inner, id));
+    }
+    now(space.create("projects", [("name", Value::from("Ben"))])).unwrap();
+    assert_eq!(db.lock().view.log(id).unwrap().len(), held + 2);
+}
+
+/// A read is neither held up nor refused while another connection holds
+/// the write lock with a write it has not committed (NOC-1080): in WAL
+/// mode, a reader waits for no writer.
+#[test]
+fn a_read_is_not_held_up_by_another_connections_open_write() {
+    let dir = TempDir::new();
+    let db = open_at(&dir);
+    let space = now(db.spaces().create()).unwrap();
+    let written = now(space.create("projects", [("name", Value::from("Anna"))])).unwrap();
+    let other =
+        rusqlite::Connection::open(dir.0.join("data").join(crate::db::DATABASE_FILE)).unwrap();
+    other
+        .execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE beside (x); INSERT INTO beside VALUES (1);",
+        )
+        .unwrap();
+
+    let start = std::time::Instant::now();
+    let read = now(space.get("projects", written.ids[0])).unwrap();
+    let report = space.status().current();
+    let spaces = now(db.spaces().get(space.id()));
+    let took = start.elapsed();
+
+    other.execute_batch("ROLLBACK").unwrap();
+    assert!(read.is_some());
+    assert!(report.equivocations.is_empty());
+    assert!(spaces.is_ok());
+    assert!(
+        took < std::time::Duration::from_secs(1),
+        "the reads took {took:?}"
+    );
 }

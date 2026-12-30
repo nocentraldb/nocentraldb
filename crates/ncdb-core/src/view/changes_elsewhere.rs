@@ -15,15 +15,46 @@
 
 use super::{Error, View, log_table};
 
+/// What the view marks as seen while it reads: SQLite counts data
+/// versions up from 1, so none is ever this.
+const UNSEEN: i64 = i64::MIN;
+
 impl View {
-    /// Loads the logs again from the `log` table when another connection
+    /// Brings the logs up to the `log` table when another connection
     /// committed to the view's file since the view last looked, and says
     /// whether it did. When no other connection committed, it reads only
-    /// SQLite's data version. The kept rich-text fields and the touched
-    /// objects follow the logs, as after [`View::roll_back_batch`]; what
-    /// the new changes teach the caller's checks is the caller's to read
-    /// again from the logs, which [`View::reloads`] counts.
+    /// SQLite's data version. Otherwise, outside a transaction, it reads in
+    /// one of its own, so that the data version and the rows it stands for
+    /// are one snapshot; a reader in WAL mode waits for no writer. Rows the logs
+    /// hold already are not decoded again ([`log_table::catch_up`]). The
+    /// kept rich-text fields and the touched objects follow the logs, as
+    /// after [`View::roll_back_batch`]; what the new changes teach the
+    /// caller's checks is the caller's to read again from the logs, which
+    /// [`View::reloads`] counts.
     pub fn read_changes_from_elsewhere(&mut self) -> Result<bool, Error> {
+        if !self.conn.is_autocommit() {
+            return self.catch_up_in_transaction();
+        }
+        // Most looks find nothing new, and read only the data version.
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        if self.changes_seen_at == Some(version) {
+            return Ok(false);
+        }
+        self.conn.execute_batch("BEGIN DEFERRED")?;
+        let caught_up = self.catch_up_in_transaction();
+        let ended = if caught_up.is_ok() {
+            self.conn.execute_batch("COMMIT")
+        } else {
+            self.conn.execute_batch("ROLLBACK")
+        };
+        let caught_up = caught_up?;
+        ended?;
+        Ok(caught_up)
+    }
+
+    fn catch_up_in_transaction(&mut self) -> Result<bool, Error> {
         let version: i64 = self
             .conn
             .query_row("PRAGMA data_version", [], |row| row.get(0))?;
@@ -36,7 +67,12 @@ impl View {
         }
         self.kept.clear();
         self.touched.clear();
-        self.logs = log_table::load(&self.conn)?;
+        // A look that fails part way leaves logs between two states: no
+        // data version matches this mark, so the next look reads again.
+        self.changes_seen_at = Some(UNSEEN);
+        if !log_table::catch_up(&self.conn, &mut self.logs)? {
+            self.logs = log_table::load(&self.conn)?;
+        }
         // The logs just read hold the relay's answers too.
         self.answers_seen_at = Some(version);
         self.epoch_seen = self.relay_epoch()?;
@@ -45,25 +81,10 @@ impl View {
         Ok(true)
     }
 
-    /// Takes the write lock for the member's next changes, as a batch
-    /// ([`View::begin_batch`]) that [`View::end_claim`] commits, after
-    /// reading what other connections committed. Inside a batch or a
-    /// transaction already, it opens nothing: the outer one holds the lock
-    /// and read them when it began.
-    pub fn claim(&mut self) -> Result<(), Error> {
-        if self.begin_batch()? {
-            self.claimed = true;
-        }
-        Ok(())
-    }
-
-    /// Commits the batch [`View::claim`] opened, if it opened one; when the
-    /// commit fails, the batch is rolled back, as [`View::end_batch`] does.
-    pub fn end_claim(&mut self) -> Result<(), Error> {
-        if std::mem::take(&mut self.claimed) {
-            self.end_batch()?;
-        }
-        Ok(())
+    /// Whether a batch ([`View::begin_batch`]) or a transaction is open
+    /// on the view: the write lock is held until it ends.
+    pub fn in_batch(&self) -> bool {
+        !self.conn.is_autocommit()
     }
 
     /// How often the view loaded its logs again because another

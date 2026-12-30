@@ -179,6 +179,8 @@ pub(crate) fn remove(
     use ncdb_core::membership::{self, Action, ControlBody, Entry, MembershipEntry};
 
     let mut inner = admin.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces
@@ -197,6 +199,7 @@ pub(crate) fn remove(
         &ControlBody::new(super::control_heads(view, space.id().0), entry),
     );
     crate::space::fold(view, &mut state.checks, &removal).unwrap();
+    inner.view.end_batch().unwrap();
     crate::sync::wake(&inner);
     removal
 }
@@ -218,6 +221,9 @@ pub(crate) fn regrant(
     };
 
     let mut inner = admin.lock();
+    // Under the write lock, as a write (NOC-1080); nothing is folded, and
+    // the lock goes with the state.
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let id = space.id().0;
     let crate::db::Inner { view, spaces, .. } = &mut *inner;

@@ -59,6 +59,14 @@ pub(crate) struct Inner {
     /// The view's [`View::reloads`] when each space's state last followed
     /// its logs (`crate::elsewhere`; NOC-1080).
     pub(crate) reloads_followed: u64,
+    /// Whether a write holds the write lock (`crate::elsewhere::writing`):
+    /// syncing is woken once it committed.
+    pub(crate) writing: bool,
+    /// Whether a write asked to wake syncing before it committed.
+    pub(crate) wake_after_commit: std::cell::Cell<bool>,
+    /// The person keys the write that holds the write lock drew, by space:
+    /// when it is not committed, the space holds them no longer.
+    pub(crate) drawn: Vec<(CoreSpaceId, [u8; 16])>,
     pub(crate) model: Arc<Model>,
     pub(crate) model_id: [u8; 16],
     /// The lock the app opened the database with, as every change it seals
@@ -544,6 +552,9 @@ impl Db {
         ncdb_core::open_marks::mark("db.files");
         let inner = Inner {
             reloads_followed: view.reloads(),
+            writing: false,
+            wake_after_commit: std::cell::Cell::new(false),
+            drawn: Vec::new(),
             view,
             model,
             model_id: lock.model.id.0,

@@ -64,10 +64,23 @@ impl View {
         checks: &mut impl Checks,
         written_at: Option<u64>,
     ) -> Result<Appended, Error> {
+        // Alone, the receive is a batch of its own, so that it holds the
+        // write lock from reading what another connection committed until
+        // it commits: a change that connection stored is a duplicate here
+        // (NOC-1080).
+        let opened = self.begin_batch()?;
         let result = self.receive_change(change, checks, written_at);
         if result.is_err() {
-            // The transaction rolled back; the logs in memory follow it.
-            self.logs = log_table::load(&self.conn)?;
+            if opened {
+                self.roll_back_batch()?;
+            } else {
+                // The savepoint rolled back; the logs in memory follow it.
+                self.logs = log_table::load(&self.conn)?;
+            }
+            return result;
+        }
+        if opened {
+            self.end_batch()?;
         }
         result
     }

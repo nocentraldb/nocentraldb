@@ -452,6 +452,11 @@ pub(crate) fn refusal_code(code: &str) -> String {
 /// Tells the sync thread, if there is one, and the followers of the sync
 /// status that the database wrote.
 pub(crate) fn wake(inner: &Inner) {
+    // A write wakes syncing once it is committed (NOC-1080).
+    if inner.writing {
+        inner.wake_after_commit.set(true);
+        return;
+    }
     if let Some(sync) = &inner.sync {
         sync.wake.send_replace(());
     }

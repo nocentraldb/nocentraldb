@@ -5,9 +5,9 @@
 //! [`waiting`] between two pages, so that a waiting read, write or sync
 //! takes the lock there and does not wait for the whole rebuild (NOC-895).
 //!
-//! Taking the state reads what another handle of the database committed,
-//! and letting go of it commits what the operation wrote under the write
-//! lock (`crate::elsewhere`; NOC-1080).
+//! Taking the state reads what another handle of the database committed
+//! (`crate::elsewhere`; NOC-1080). Letting go of it commits nothing: a
+//! write commits before it answers.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
@@ -40,8 +40,9 @@ pub(crate) fn lock(inner: &Mutex<Inner>) -> Guard<'_> {
 }
 
 /// The database's state, taken by [`lock`]: it reads what another handle
-/// of the database committed when taken, and commits the changes the
-/// operation wrote under the write lock when it goes (NOC-1080).
+/// of the database committed when taken. When it goes, a batch an
+/// operation left open, by an early return or a panic, is rolled back
+/// (NOC-1080).
 pub(crate) struct Guard<'a>(MutexGuard<'a, Inner>);
 
 impl std::ops::Deref for Guard<'_> {
