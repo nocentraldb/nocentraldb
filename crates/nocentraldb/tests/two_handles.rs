@@ -1,8 +1,10 @@
-//! NOC-1080, step 1: two handles on one native database directory, under
-//! one member, each open before the other writes, writing in turn. A
-//! handle takes the member's next sequence, the heads and the highest
-//! clock from the log it loaded at open (`next.rs`), so the question is
-//! whether its next change reuses a sequence the other handle wrote.
+//! Two handles on one native database directory, under one member, each
+//! open before the other writes, writing in turn (NOC-1080). A handle took
+//! the member's next sequence, heads and clock from the log it loaded at
+//! open, so its next change reused a sequence the other handle had written:
+//! an equivocation (RFC 0002), which `space.status().equivocations`
+//! reports. Now each change takes its own sequence, in one process and in
+//! two, and a space one handle created is written by the other at once.
 
 mod support;
 
@@ -35,7 +37,7 @@ fn project_names(db: &Db, space: SpaceId, ids: &[ObjectId]) -> Vec<String> {
 }
 
 #[test]
-fn two_handles_that_write_in_turn_give_two_changes_one_sequence() {
+fn two_handles_that_write_in_turn_give_each_change_its_own_sequence() {
     let dir = TempDir::new("two-handles");
     let a = now(Db::open(options(&dir))).unwrap();
     let space = now(a.spaces().create()).unwrap().id();
@@ -140,10 +142,10 @@ fn a_space_created_by_one_handle_is_written_by_the_other() {
 }
 
 /// The child process of
-/// [`two_overlapping_processes_give_two_changes_one_sequence`]: opens the
+/// [`two_overlapping_processes_give_each_change_its_own_sequence`]: opens the
 /// database, says so, waits for the word, writes one project and exits.
+/// Run on its own, without the child's environment, it does nothing.
 #[test]
-#[ignore = "run as a child process"]
 fn child_process_writes_one_project() {
     let Ok(dir) = std::env::var("NOC1080_DIR") else {
         return;
@@ -165,19 +167,14 @@ fn child_process_writes_one_project() {
 }
 
 #[test]
-fn two_overlapping_processes_give_two_changes_one_sequence() {
+fn two_overlapping_processes_give_each_change_its_own_sequence() {
     let dir = TempDir::new("two-processes");
     let a = now(Db::open(options(&dir))).unwrap();
     let space = now(a.spaces().create()).unwrap().id();
     let first = create_project(&a, space, "first, by the parent");
 
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "child_process_writes_one_project",
-            "--ignored",
-            "--quiet",
-        ])
+        .args(["--exact", "child_process_writes_one_project", "--quiet"])
         .env("NOC1080_DIR", &dir.0)
         .env("NOC1080_SPACE", space.to_string())
         .stdout(std::process::Stdio::null())
@@ -209,5 +206,52 @@ fn two_overlapping_processes_give_two_changes_one_sequence() {
         c_status.equivocations.is_empty(),
         "no two changes of the member share a sequence: {} changes in equivocations",
         c_status.equivocations.len()
+    );
+}
+
+/// The equivocations a reopened database reports in `space`.
+fn equivocations_after_reopen(dir: &TempDir, space: SpaceId) -> usize {
+    let db = now(Db::open(options(dir))).unwrap();
+    let status = now(db.spaces().get(space)).unwrap().status().current();
+    status.equivocations.len()
+}
+
+/// nexus-flow's first sequence: A opens; B opens, writes and closes; A
+/// writes.
+#[test]
+fn a_handle_writes_after_another_opened_wrote_and_closed_beside_it() {
+    let dir = TempDir::new("two-handles-closed");
+    let a = now(Db::open(options(&dir))).unwrap();
+    let space = now(a.spaces().create()).unwrap().id();
+    let b = now(Db::open(options(&dir))).unwrap();
+    let by_b = create_project(&b, space, "by B");
+    drop(b);
+    let by_a = create_project(&a, space, "by A");
+    drop(a);
+
+    assert_eq!(equivocations_after_reopen(&dir, space), 0);
+    let c = now(Db::open(options(&dir))).unwrap();
+    assert_eq!(project_names(&c, space, &[by_b, by_a]), ["by B", "by A"]);
+}
+
+/// nexus-flow's second sequence: A writes; B opens and writes; A writes
+/// again.
+#[test]
+fn a_handle_writes_again_after_another_opened_and_wrote() {
+    let dir = TempDir::new("two-handles-again");
+    let a = now(Db::open(options(&dir))).unwrap();
+    let space = now(a.spaces().create()).unwrap().id();
+    let first = create_project(&a, space, "first by A");
+    let b = now(Db::open(options(&dir))).unwrap();
+    let by_b = create_project(&b, space, "by B");
+    let again = create_project(&a, space, "again by A");
+    drop(a);
+    drop(b);
+
+    assert_eq!(equivocations_after_reopen(&dir, space), 0);
+    let c = now(Db::open(options(&dir))).unwrap();
+    assert_eq!(
+        project_names(&c, space, &[first, by_b, again]),
+        ["first by A", "by B", "again by A"]
     );
 }

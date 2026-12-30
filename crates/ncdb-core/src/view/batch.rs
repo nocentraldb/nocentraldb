@@ -20,6 +20,12 @@ impl View {
             return Ok(false);
         }
         super::write::begin_batch(&self.conn)?;
+        // Holding the write lock, the batch reads the changes another
+        // connection committed before it (NOC-1080).
+        if let Err(error) = self.read_changes_from_elsewhere() {
+            let _ = self.conn.execute_batch("ROLLBACK");
+            return Err(error);
+        }
         Ok(true)
     }
 

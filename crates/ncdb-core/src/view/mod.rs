@@ -19,6 +19,7 @@ mod ad_hoc;
 mod batch;
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
+mod changes_elsewhere;
 mod clear;
 mod columns;
 mod derive;
@@ -135,6 +136,15 @@ pub struct View {
     /// last read or kept it. When another connection keeps a new one, it
     /// forgot every position first (NOC-915).
     epoch_seen: Option<[u8; 16]>,
+    /// SQLite's data version when the view last loaded or checked its
+    /// logs against what other connections to its file committed
+    /// (NOC-1080); none before the first look.
+    changes_seen_at: Option<i64>,
+    /// How often the view loaded its logs again for another connection's
+    /// commits.
+    reloads: u64,
+    /// Whether [`View::claim`] opened the batch that is open now.
+    claimed: bool,
 }
 
 impl fmt::Debug for View {
@@ -360,10 +370,15 @@ impl View {
             unconfirmed_after: BTreeMap::new(),
             answers_seen_at: None,
             epoch_seen: None,
+            changes_seen_at: None,
+            reloads: 0,
+            claimed: false,
         };
         // An epoch the view cannot read is a corrupt file that the sync
         // reports when it reads the epoch; the view opens all the same.
         view.epoch_seen = view.relay_epoch().ok().flatten();
+        // The logs just loaded are what the file holds now.
+        view.read_changes_from_elsewhere()?;
         Ok(view)
     }
 
