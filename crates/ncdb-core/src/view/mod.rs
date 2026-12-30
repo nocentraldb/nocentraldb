@@ -508,6 +508,16 @@ impl View {
         Ok(())
     }
 
+    /// The ids of the person keys of `space` the view opens personal
+    /// fields with, for the tests (NOC-1080).
+    #[doc(hidden)]
+    pub fn person_keys_opened(&self, space: SpaceId) -> BTreeSet<[u8; 16]> {
+        self.person_keys
+            .get(&space)
+            .map(|keys| keys.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
     /// Keeps what a committed fold of `space` touched.
     fn add_touched(&mut self, space: SpaceId, touched: BTreeSet<(String, ObjectId)>) {
         if !touched.is_empty() {

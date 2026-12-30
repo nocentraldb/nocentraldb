@@ -128,3 +128,37 @@ fn a_view_reads_what_another_connection_committed_as_a_fresh_view_does() {
     assert!(!view.read_changes_from_elsewhere().unwrap());
     assert_eq!(view.reloads(), reloads);
 }
+
+/// A change gone from the table and another added leave the count of
+/// changes as it was: the view sees that its log is no longer a prefix of
+/// the table and loads it whole (NOC-1080).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_log_that_is_no_longer_a_prefix_of_the_table_is_loaded_whole() {
+    let db = TempDb::new("changes-elsewhere-prefix");
+    let mut space = Space::new(A);
+    let genesis = space.genesis.clone();
+    let add = space.add(A, B, Role::Writer, &[&genesis]);
+    let envelope = space.envelope(A, B, &[&add]);
+    let first = space.sealed(A, vec![field_op::create(ObjectId([1; 16]), TASK)]);
+    let second = space.sealed(A, vec![field_op::create(ObjectId([2; 16]), TASK)]);
+    let mut other = View::open(&db.0, &lock()).unwrap();
+    let mut view = View::open(&db.0, &lock()).unwrap();
+    receive(&mut other, &space, &[&genesis, &add, &envelope, &first]);
+    assert!(view.read_changes_from_elsewhere().unwrap());
+
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    conn.execute(
+        "DELETE FROM log WHERE change_id = ?1",
+        [first.id().0.to_vec()],
+    )
+    .unwrap();
+    drop(conn);
+    receive(&mut other, &space, &[&second]);
+    assert!(view.read_changes_from_elsewhere().unwrap());
+
+    let log = view.log(space.space).unwrap();
+    assert_eq!(log.position_of(first.id()), None, "the change gone is gone");
+    assert!(log.position_of(second.id()).is_some());
+    as_a_fresh_view(&view, &db, &space);
+}

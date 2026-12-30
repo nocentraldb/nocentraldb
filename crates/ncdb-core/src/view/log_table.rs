@@ -273,9 +273,11 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
 /// the logs lack is decoded and appended, in local-position order, and a
 /// change whose state another connection changed takes the new one. A
 /// folded change keeps the parked operations it had when it stays folded.
-/// Returns `false`, having changed what it read so far, when the table
-/// holds fewer changes of a space than its log: another connection removed
-/// some, and the caller loads every log again with [`load`].
+/// Returns `false`, having changed what it read so far, when a space's log
+/// is not exactly a prefix of the table's changes of it, in local-position
+/// order, or when another connection forgot a confirmation: the caller
+/// then loads every log again with [`load`]. No connection rewrites a
+/// row's frame, whose change id is its hash.
 pub(super) fn catch_up(
     conn: &Connection,
     logs: &mut BTreeMap<SpaceId, Log>,
@@ -297,9 +299,20 @@ pub(super) fn catch_up(
             id.try_into()
                 .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?,
         );
-        *rows_of.entry(space).or_default() += 1;
+        let nth = {
+            let count = rows_of.entry(space).or_default();
+            *count += 1;
+            *count
+        };
         let log = logs.entry(space).or_insert_with(|| Log::new(space));
-        let held = log.state(id).is_some() || log.position_of(id).is_some();
+        // The logs must be a prefix of the table, change for change in
+        // local-position order; otherwise they are loaded whole.
+        let held = match log.position_of(id) {
+            Some(position) if position.0 == nth as u64 => true,
+            Some(_) => return Ok(false),
+            None if nth <= log.len() => return Ok(false),
+            None => false,
+        };
         if !held {
             let frame: Vec<u8> = frame_of.query_row(params![space.0, id.0], |row| row.get(0))?;
             let change =
@@ -346,6 +359,7 @@ pub(super) fn catch_up(
             log.release(id);
         }
     }
+    // A log longer than the table lost changes the table no longer has.
     Ok(logs
         .iter()
         .all(|(space, log)| rows_of.get(space).copied().unwrap_or(0) >= log.len()))
