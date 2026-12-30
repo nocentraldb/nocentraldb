@@ -160,3 +160,44 @@ fn an_unanswered_ask_runs_out_of_time_and_its_late_answer_is_ignored() {
         "{targets:?}"
     );
 }
+
+// NOC-1076: a tab that takes the database over runs a new core, and the
+// SDK may still answer an ask the old core sent. Each core numbers its
+// asks from a start of its own, so that answer names no ask of the new
+// core and is ignored there.
+#[test]
+fn an_answer_to_an_ask_of_another_core_answers_no_ask_of_this_one() {
+    use super::super::asks::{Asks, RELAY};
+    use std::task::{Context, Poll, Waker};
+    const SESSION: u64 = 1;
+    let request_of = |asks: &Asks| {
+        let events = asks.take(SESSION);
+        assert_eq!(events.len(), 1, "{events:?}");
+        field(&events[0], "request").expect("a request").clone()
+    };
+    let old = Asks::default();
+    old.hold(SESSION, RELAY);
+    let _unanswered = (old.relay())();
+    let kept = request_of(&old);
+    let next = Asks::default();
+    next.hold(SESSION, RELAY);
+    let mut asked = (next.relay())();
+    let fresh = request_of(&next);
+    assert_ne!(fresh, kept);
+    let answer = |request: Value, url: &str| map(&[("request", request), ("relay", text(url))]);
+    let late = next.answer(SESSION, &answer(kept, "ws://old"), "relay", "refused");
+    assert!(matches!(late, Ok(Value::Null)));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(
+        asked.as_mut().poll(&mut cx).is_pending(),
+        "answered by the old core's answer"
+    );
+    assert!(
+        next.answer(SESSION, &answer(fresh, "ws://next"), "relay", "refused")
+            .is_ok()
+    );
+    assert_eq!(
+        asked.as_mut().poll(&mut cx),
+        Poll::Ready(Some("ws://next".to_owned()))
+    );
+}

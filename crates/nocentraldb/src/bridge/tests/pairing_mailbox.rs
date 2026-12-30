@@ -392,3 +392,55 @@ fn a_withdrawn_wait_fails_its_completion_with_pairing_expired() {
         "pairingExpired"
     );
 }
+
+// NOC-1076: a tab that takes the database over runs a new core, and the
+// SDK may still send it a call with the handle of a request the old core
+// posted. Each core numbers its requests from a start of its own, so every
+// call that takes a request handle refuses that handle and acts on no
+// request of the new core.
+#[test]
+fn a_request_handle_of_another_core_is_refused_by_every_call_that_takes_one() {
+    let runtime = runtime();
+    let relay = runtime.block_on(LocalRelay::server(None));
+    let (laptop, mut old, identity) = devices(&runtime, &relay);
+    let (mut on_laptop, mut on_old, mut on_next) = (Vec::new(), Vec::new(), Vec::new());
+    let kept = field(&posted(&mut old, &identity, &mut on_old), "request")
+        .unwrap()
+        .clone();
+    let mut next = Bridge::new();
+    ok(
+        &mut next,
+        "open",
+        map(&[
+            ("lock", text(LOCK)),
+            ("inMemory", Value::Bool(true)),
+            ("relay", text(&relay.url())),
+            ("pairing", Value::Bool(true)),
+        ]),
+    );
+    let fresh = field(&posted(&mut next, &identity, &mut on_next), "request")
+        .unwrap()
+        .clone();
+    assert_ne!(fresh, kept);
+    listed(&laptop, 2, &mut on_laptop);
+    for call in [
+        "account.pairingChallenged",
+        "account.pairingCompleted",
+        "account.withdrawPairing",
+    ] {
+        let answer = super::send(&mut next, 9, call, map(&[("request", kept.clone())]));
+        assert!(
+            field(&answer, "error").is_some(),
+            "{call} took the handle: {answer:?}"
+        );
+    }
+    // The next core's own request is still open, at the relay too.
+    listed(&laptop, 2, &mut on_laptop);
+    let withdrawn = ok(
+        &mut next,
+        "account.withdrawPairing",
+        map(&[("request", fresh)]),
+    );
+    assert_eq!(later(&next, &withdrawn, &mut on_next), Ok(Value::Null));
+    listed(&laptop, 1, &mut on_laptop);
+}
