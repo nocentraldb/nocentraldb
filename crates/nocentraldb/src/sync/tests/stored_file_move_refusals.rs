@@ -1,7 +1,7 @@
 //! What a move of an object with a stored file refuses, and what ends it
 //! unwritten (RFC 0022, "Moving and copying an object"; pm, 2026-12-22,
 //! NOC-954): the move's own checks before any copy, an upload that never
-//! commits, a move back, a file set while the copies run, a copy refused
+//! commits, a file set while the copies run, a copy refused
 //! or failing on the way, a connection that ends, and a move that is
 //! dropped. Every refusal leaves both spaces as they were.
 
@@ -101,25 +101,6 @@ async fn a_move_of_a_file_the_relay_refused_for_the_quota_fails_at_once() {
     let refused = ended(move_now(&old, &new, &[task])).await.unwrap_err();
     assert_eq!(refused.code(), ErrorCode::FileQuota, "{refused}");
     nothing_written(&old, &new, task);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_back_of_an_object_with_a_stored_file_is_refused_before_any_copy() {
-    let relay = parts_relay().await;
-    let b = open_with(B, &relay.url(), &lock()).await;
-    let (a, old, new) = spaces(&relay, &b).await;
-    let task = task_with(&old, &add(&old, 3_000));
-    committed(&old).await;
-    ended(move_now(&old, &new, &[task])).await.unwrap();
-    let asked = copy_test(&a, |test| test.asked);
-
-    let refused = ended(move_now(&new, &old, &[task])).await.unwrap_err();
-    assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
-    assert_eq!(copy_test(&a, |test| test.asked), asked, "no copy was asked");
-    let back = now(new.get("tasks", task)).unwrap().unwrap();
-    assert!(back.moved_to().is_none(), "the new space holds no trace");
-    let trace = now(old.get("tasks", task)).unwrap().unwrap();
-    assert!(trace.moved_to().is_some(), "the old space holds its trace");
 }
 
 #[tokio::test(flavor = "multi_thread")]

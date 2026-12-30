@@ -392,12 +392,3 @@ pub(crate) fn move_rich_text_back_later(id: impl std::fmt::Display, name: impl s
 pub(crate) fn stored_file_not_written(error: impl std::fmt::Display) -> String {
     format!("writing the stored file to its sink failed: {error}")
 }
-
-/// `moveStoredFileBackLater` (notAllowed): Space::move_objects (space.move)
-/// when an object with a written stored-file field moves into a space whose
-/// copy already holds the object, such as a move back; refused before any copy,
-/// until a move back writes only the difference (pm, 2026-12-22, NOC-954;
-/// NOC-581).
-pub(crate) fn move_stored_file_back_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
-    format!("the object {id} has a written stored-file field {name}, and the space it moves to already holds the object, so it cannot be moved there yet")
-}

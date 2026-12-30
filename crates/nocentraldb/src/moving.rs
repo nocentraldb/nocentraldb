@@ -20,8 +20,8 @@
 //! ends the move unwritten. A file set while the copies run is copied once
 //! more. A device that holds a file whole copies it into the new space's
 //! store too, where it reads `here`; one that does not reads it `remote`
-//! there. A move back of a written stored-file field stays refused
-//! (NOC-581).
+//! there. A move back copies them as any move does: the relay's copy of a
+//! file the old space's store still holds costs nothing (NOC-581).
 
 use std::collections::BTreeSet;
 
@@ -36,9 +36,7 @@ use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::id::{ObjectId, SpaceId};
 use crate::members::{Notice, holds};
-use crate::moving_files::{
-    CopyNames, back_without_stored_file, copy_files, copy_here, prepare_copies, stored_files,
-};
+use crate::moving_files::{CopyNames, copy_files, copy_here, prepare_copies, stored_files};
 use crate::object::Object;
 use crate::space::{Space, not_stopped, writable, write_change};
 use crate::tx::Transaction;
@@ -88,9 +86,8 @@ impl Space {
     /// objects hold into the new space's store, one after another,
     /// uploading one whose upload is open first, and a device that holds a
     /// file keeps a copy of its own there. Refused, with nothing written
-    /// but the copies done so far, which a move again finds there: a move
-    /// back of an object with a written stored-file field, until NOC-581
-    /// (`NotAllowed`), before any copy; a copy or an upload the relay
+    /// but the copies done so far, which a move again finds there: a copy
+    /// or an upload the relay
     /// refuses for the new space's quota (`FileQuota`), because the member
     /// may not read the one space or write the other (`NotAllowed`), or as
     /// too large (`FileTooLarge`); and a relay out of reach, a connection
@@ -253,8 +250,9 @@ enum Steps {
 
 /// The checks of a move of `objects` from `old` to `new`, each object read
 /// again: the two spaces, the member's role in each, the objects
-/// themselves (`sources`), and a move back of a written rich-text or
-/// stored-file field (NOC-581). Refused with what fails first.
+/// themselves (`sources`), and a move of a written rich-text field into a
+/// space that already holds the object (NOC-581). Refused with what fails
+/// first.
 fn checked(
     inner: &Inner,
     old: SpaceId,
@@ -284,7 +282,6 @@ fn checked(
         let id = crate::edge::moved_id(&inner.model, object, &moved, (old.0, new.0));
         #[cfg(ncdb_rich_text)]
         back_without_rich_text(inner, new.0, object, id)?;
-        back_without_stored_file(inner, new.0, object, id)?;
     }
     Ok(sources)
 }
@@ -542,9 +539,9 @@ fn carried(
 }
 
 /// Refuses a move of `object` into `space` when the copy of `space`
-/// already holds the object, as after a move back, and one of its
-/// rich-text fields was written: re-creating the document there would show
-/// its text twice. Refused until a move back writes only the difference
+/// already holds the object, as the trace of a move back or as a live copy
+/// after two moves at once, and one of its rich-text fields was written:
+/// re-creating the document there would show its text twice. Refused until a move back writes only the difference
 /// (Carsten, 2026-11-27, NOC-560; NOC-581).
 #[cfg(ncdb_rich_text)]
 fn back_without_rich_text(

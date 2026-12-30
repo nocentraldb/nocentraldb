@@ -73,6 +73,7 @@ mod pairing_syncing;
 mod pause;
 mod stored_file_all;
 mod stored_file_loads;
+mod stored_file_move_back;
 mod stored_file_move_copy;
 mod stored_file_move_refusals;
 mod stored_file_moves;
