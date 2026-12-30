@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { NODE_24 } from "./lib/ci-workflow.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
@@ -132,8 +133,12 @@ const parts = () =>
   Object.entries(ci.jobs)
     .filter(([id]) => id !== "gates" && id !== "should-run")
     .map(([id, job]) => {
-      // The last command; only the Cargo cache save, a `uses` step, follows it.
-      const last = job.steps.filter((step) => step.run).at(-1)?.run;
+      // The last command but the Node 24 tests, which are no part of the
+      // gate; scripts/ci-workflow.test.mjs holds which job runs them. Only
+      // the Cargo cache save, a `uses` step, follows.
+      const last = job.steps
+        .filter((step) => step.run && step.run !== NODE_24)
+        .at(-1)?.run;
       const match = /^pnpm (gates:[\w-]+)$/.exec(last);
       assert.ok(match, `${id} does not run pnpm gates:<part> last: ${last}`);
       const script = pkg.scripts[match[1]];

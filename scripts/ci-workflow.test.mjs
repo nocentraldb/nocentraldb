@@ -30,7 +30,9 @@ import {
   findStep,
   GATES_ARGV,
   gh,
+  LAST_RUNS,
   load,
+  NODE_24,
   PARTS,
   runStep,
   SHOULD_RUN,
@@ -161,7 +163,7 @@ const checks = [
     name: "the three parts set themselves up with the same steps",
     check: (ctx) => {
       const setup = (job) =>
-        steps(ctx, job).filter((step) => step.run !== PARTS[job]);
+        steps(ctx, job).filter((step) => !LAST_RUNS[job].includes(step.run));
       for (const job of WORK_JOBS) {
         assert.deepEqual(setup(job), setup(FIRST), job);
         assert.deepEqual(
@@ -255,7 +257,9 @@ const checks = [
     },
   },
   {
-    name: "each part installs from the frozen lockfile, then runs its uncached part of the gate last",
+    // gates-other runs two suites once more on Node 24, the oldest version
+    // users may have, on what its part of the gate built (NOC-1092).
+    name: "each part installs from the frozen lockfile, then runs its uncached part of the gate last, and gates-other the Node 24 tests after it",
     check: (ctx) => {
       for (const [job, script] of Object.entries(PARTS)) {
         const runs = steps(ctx, job)
@@ -263,8 +267,12 @@ const checks = [
           .filter(Boolean);
         const install = runs.indexOf("pnpm install --frozen-lockfile");
         assert.notEqual(install, -1, `${job}: no step installs`);
-        assert.equal(runs.at(-1), script, job);
-        assert.ok(install < runs.length - 1, `${job}: the gate runs first`);
+        const last = LAST_RUNS[job];
+        assert.deepEqual(runs.slice(-last.length), last, job);
+        assert.ok(
+          install < runs.indexOf(script),
+          `${job}: the gate runs first`,
+        );
         for (const run of runs) {
           assert.doesNotMatch(run, /moon ci|gates:dev|moon run/);
         }
@@ -294,6 +302,11 @@ const checks = [
           ],
           "pnpm gates:core-native",
         ),
+      "drops the Node 24 tests": (ctx) =>
+        ctx.doc.deleteIn([
+          ...stepsPath("gates-other"),
+          runStep(ctx, NODE_24, "gates-other"),
+        ]),
       "runs affected-only moon ci": (ctx) =>
         ctx.doc.addIn(STEPS, { run: "moon ci" }),
     },

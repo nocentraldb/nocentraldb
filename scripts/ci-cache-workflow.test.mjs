@@ -10,8 +10,8 @@ import {
   cargoStep,
   clone,
   gh,
+  LAST_RUNS,
   load,
-  PARTS,
   PNPM_KEY,
   pnpmStep,
   STEPS,
@@ -122,7 +122,14 @@ const checks = [
         assert.equal(save.if, CARGO_SAVE_IF, job);
         assert.deepEqual(save.paths, restore.paths, job);
         assert.equal(save.index, steps(ctx, job).length - 1, job);
-        assert.equal(steps(ctx, job)[save.index - 1].run, PARTS[job], job);
+        const last = LAST_RUNS[job];
+        assert.deepEqual(
+          steps(ctx, job)
+            .slice(save.index - last.length, save.index)
+            .map((step) => step.run),
+          last,
+          job,
+        );
       }
     },
     mutants: {
