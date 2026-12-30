@@ -143,8 +143,6 @@ pub struct View {
     /// How often the view loaded its logs again for another connection's
     /// commits.
     reloads: u64,
-    /// Whether [`View::claim`] opened the batch that is open now.
-    claimed: bool,
 }
 
 impl fmt::Debug for View {
@@ -355,6 +353,9 @@ impl View {
         query::check(&tx, &serving.indexes)?;
         crate::open_marks::mark("view.check");
         let logs = log_table::load(&tx)?;
+        // Read under the open's write lock: no other connection commits
+        // between the logs just loaded and this mark (NOC-1080).
+        let seen: i64 = tx.query_row("PRAGMA data_version", [], |row| row.get(0))?;
         crate::open_marks::mark("view.load");
         tx.commit()?;
         crate::open_marks::mark("view.commit");
@@ -370,15 +371,12 @@ impl View {
             unconfirmed_after: BTreeMap::new(),
             answers_seen_at: None,
             epoch_seen: None,
-            changes_seen_at: None,
+            changes_seen_at: Some(seen),
             reloads: 0,
-            claimed: false,
         };
         // An epoch the view cannot read is a corrupt file that the sync
         // reports when it reads the epoch; the view opens all the same.
         view.epoch_seen = view.relay_epoch().ok().flatten();
-        // The logs just loaded are what the file holds now.
-        view.read_changes_from_elsewhere()?;
         Ok(view)
     }
 
@@ -410,41 +408,62 @@ impl View {
     /// transaction swaps the new tables in; the view then folds by the new
     /// model, and this gives `None`, as it does when no rebuild runs.
     pub fn rebuild_step(&mut self, frames: usize) -> Result<Option<RebuildProgress>, Error> {
-        let Some(rebuild) = self.rebuild.as_mut() else {
+        if self.rebuild.is_none() {
             return Ok(None);
+        }
+        // Alone, the step is a batch of its own: it folds and swaps in what
+        // the file holds, with the changes another connection committed
+        // before it, and the view takes the new tables only once they are
+        // committed (NOC-1080).
+        let opened = self.begin_batch()?;
+        let step = self.rebuild_step_in_batch(frames);
+        let step = match step {
+            Ok(progress) if opened => self.end_batch().map(|()| progress),
+            step => {
+                if opened {
+                    self.roll_back_batch()?;
+                }
+                step
+            }
         };
+        match step {
+            Ok(Some(progress)) => Ok(Some(progress)),
+            Ok(None) => {
+                let rebuild = self.rebuild.take().expect("a rebuild runs");
+                self.model = rebuild.into_model();
+                self.logs = log_table::load(&self.conn)?;
+                Ok(None)
+            }
+            Err(error) => {
+                // What the step folded rolled back; the rebuild starts again.
+                let rebuild = self.rebuild.as_mut().expect("a rebuild runs");
+                rebuild.restart(&self.conn)?;
+                Err(error)
+            }
+        }
+    }
+
+    /// One step of [`View::rebuild_step`], in a savepoint of the batch:
+    /// `None` when it swapped the new tables in.
+    fn rebuild_step_in_batch(&mut self, frames: usize) -> Result<Option<RebuildProgress>, Error> {
+        let rebuild = self.rebuild.as_mut().expect("a rebuild runs");
         // The swap replaces the tables the kept fields were read from.
         self.kept.clear();
         let tx = write::begin(&mut self.conn)?;
-        let step = rebuild.fold(&tx, &self.logs, frames).and_then(|()| {
-            let progress = rebuild.progress(&self.logs);
-            if progress.folded < progress.total {
-                return Ok(Some(progress));
-            }
-            rebuild.swap(&tx).map(|()| None)
-        });
-        let progress =
-            match step.and_then(|progress| tx.commit().map(|()| progress).map_err(Error::from)) {
-                Ok(progress) => progress,
-                Err(error) => {
-                    // The transaction rolled back; the rebuild starts again.
-                    rebuild.restart(&self.conn)?;
-                    return Err(error);
-                }
-            };
-        if progress.is_none() {
-            let rebuild = self.rebuild.take().expect("a rebuild runs");
-            self.model = rebuild.into_model();
-            self.logs = log_table::load(&self.conn)?;
-            // The new tables were folded without keys.
-            let tx = write::begin(&mut self.conn)?;
-            for (space, keys) in &self.person_keys {
-                fold::open_personal(&tx, &self.model, *space, keys)?;
-                derive::fill_resolved_in(&tx, &self.model, *space)?;
-            }
+        rebuild.fold(&tx, &self.logs, frames)?;
+        let progress = rebuild.progress(&self.logs);
+        if progress.folded < progress.total {
             tx.commit()?;
+            return Ok(Some(progress));
         }
-        Ok(progress)
+        rebuild.swap(&tx)?;
+        // The new tables were folded without keys.
+        for (space, keys) in &self.person_keys {
+            fold::open_personal(&tx, rebuild.model(), *space, keys)?;
+            derive::fill_resolved_in(&tx, rebuild.model(), *space)?;
+        }
+        tx.commit()?;
+        Ok(None)
     }
 
     /// Gives the view the person keys of `space` its personal fields open

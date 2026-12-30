@@ -41,13 +41,14 @@ pub(crate) struct Next {
 /// head: a rejected or parked sealed change cannot be read, so the changes
 /// it depends on are not known.
 ///
-/// It first takes the write lock, which the operation holds until it lets
-/// go of the database's state, and reads what another handle committed
-/// before it (NOC-1080), so that no other handle takes the same sequence
-/// meanwhile. A lock that is not taken leaves the write to fail where it
-/// stores its change, with SQLite's error.
+/// The caller holds the write lock, in `crate::elsewhere::writing`, from
+/// before it reads this until its change is committed, so that no other
+/// handle of the database takes the same sequence meanwhile (NOC-1080).
 pub(crate) fn next(view: &mut View, space: SpaceId, checks: &SealChecks, me: MemberId) -> Next {
-    let _ = view.claim();
+    debug_assert!(
+        view.in_batch(),
+        "the member's next change is taken under the write lock"
+    );
     let generation = checks.resolved().current_generation();
     match view.tips(space, checks) {
         Some(tips) => Next {

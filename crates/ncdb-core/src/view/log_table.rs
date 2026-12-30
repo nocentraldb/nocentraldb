@@ -267,6 +267,90 @@ pub(super) fn load(conn: &Connection) -> Result<BTreeMap<SpaceId, Log>, Error> {
     Ok(logs)
 }
 
+/// Brings `logs` up to what the `log` table holds after another connection
+/// committed to it (NOC-1080), without decoding the frames the logs hold
+/// already: one pass reads each row's state and the relay's answers, a row
+/// the logs lack is decoded and appended, in local-position order, and a
+/// change whose state another connection changed takes the new one. A
+/// folded change keeps the parked operations it had when it stays folded.
+/// Returns `false`, having changed what it read so far, when the table
+/// holds fewer changes of a space than its log: another connection removed
+/// some, and the caller loads every log again with [`load`].
+pub(super) fn catch_up(
+    conn: &Connection,
+    logs: &mut BTreeMap<SpaceId, Log>,
+) -> Result<bool, Error> {
+    let mut statement = conn.prepare(
+        "SELECT space_id, change_id, state, reason, relay_refusal, relay_position IS NOT NULL,
+                written_at FROM log
+         ORDER BY local_position",
+    )?;
+    let mut frame_of =
+        conn.prepare("SELECT frame FROM log WHERE space_id = ?1 AND change_id = ?2")?;
+    let mut parked_of = every_parked(conn)?;
+    let mut rows_of: BTreeMap<SpaceId, usize> = BTreeMap::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let space = SpaceId(row.get(0)?);
+        let id: Vec<u8> = row.get(1)?;
+        let id = ChangeId(
+            id.try_into()
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?,
+        );
+        *rows_of.entry(space).or_default() += 1;
+        let log = logs.entry(space).or_insert_with(|| Log::new(space));
+        let held = log.state(id).is_some() || log.position_of(id).is_some();
+        if !held {
+            let frame: Vec<u8> = frame_of.query_row(params![space.0, id.0], |row| row.get(0))?;
+            let change =
+                Change::decode(&frame).map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
+            log.append(change)
+                .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_SPACE))?;
+        }
+        let reason: Option<String> = row.get(3)?;
+        let reason = reason.as_deref();
+        let name: String = row.get(2)?;
+        let state = match name.as_str() {
+            "folded" => State::Folded {
+                parked: parked_of.remove(&(space.0, id.0)).unwrap_or_default(),
+            },
+            "parked" => State::Parked(parse(&PARK, reason)?),
+            "rejected" => State::Rejected(parse(&REJECT, reason)?),
+            _ => return Err(Error::Corrupt(texts::UNREADABLE_LOG_STATE)),
+        };
+        if log.state(id) != Some(&state) {
+            log.set_state(id, state);
+        }
+        match row.get::<_, Option<String>>(4)? {
+            Some(refusal) if log.relay_refusal(id).is_none_or(|held| held.0 != refusal) => {
+                log.record_relay_refusal(id, RelayRefusal(refusal));
+            }
+            None if log.relay_refusal(id).is_some() => {
+                log.clear_relay_refusal(id);
+            }
+            _ => {}
+        }
+        if !held && let Some(at) = row.get::<_, Option<i64>>(6)? {
+            log.record_written_at(id, u64::try_from(at).unwrap_or(0));
+        }
+        match (row.get::<_, bool>(5)?, log.is_confirmed(id)) {
+            (true, false) => {
+                log.record_relay_confirmation(id);
+            }
+            // Another connection forgot the relay's positions, as on a
+            // new epoch: the logs are loaded whole.
+            (false, true) => return Ok(false),
+            _ => {}
+        }
+        if !held {
+            log.release(id);
+        }
+    }
+    Ok(logs
+        .iter()
+        .all(|(space, log)| rows_of.get(space).copied().unwrap_or(0) >= log.len()))
+}
+
 /// Whether any folded change holds an operation parked for `reason`: a
 /// pass that folds only such operations needs the log only then.
 pub(super) fn parks_any(conn: &Connection, reason: OperationParkReason) -> Result<bool, Error> {
@@ -284,6 +368,37 @@ pub(super) fn parks_any(conn: &Connection, reason: OperationParkReason) -> Resul
 /// each folded change.
 const PARKED: &str = "SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2
      ORDER BY position";
+
+/// The parked operations of each folded change, by space and change id.
+type EveryParked = BTreeMap<([u8; 16], [u8; 32]), Vec<ParkedOperation>>;
+
+/// The parked operations of every folded change, each change's in order,
+/// read in one query: [`catch_up`] compares them with what its logs hold.
+fn every_parked(conn: &Connection) -> Result<EveryParked, Error> {
+    let mut statement = conn.prepare(
+        "SELECT space_id, change_id, position, reason FROM parked
+         ORDER BY space_id, change_id, position",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut every: BTreeMap<_, Vec<ParkedOperation>> = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let id: Vec<u8> = row.get(1)?;
+        let id: [u8; 32] = id
+            .try_into()
+            .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
+        let position: i64 = row.get(2)?;
+        let reason: String = row.get(3)?;
+        every
+            .entry((row.get(0)?, id))
+            .or_default()
+            .push(ParkedOperation {
+                position: u64::try_from(position)
+                    .map_err(|_| Error::Corrupt(texts::UNREADABLE_PARKED_POSITION))?,
+                reason: parse(&OPERATION, Some(&reason))?,
+            });
+    }
+    Ok(every)
+}
 
 /// The parked operations of a folded change, in order, read with
 /// `statement`, a prepared [`PARKED`].

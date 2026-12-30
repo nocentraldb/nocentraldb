@@ -211,3 +211,74 @@ fn sealed_under(db: &Db, space: &Space) -> Option<u64> {
     let last = log.ids().last().expect("a change");
     log.fields(last).map(|fields| fields.key_generation)
 }
+
+/// Another handle rotates the key exactly after a handle took the state
+/// for a write and before the write takes the write lock (NOC-1080): the
+/// write reads the rotation once it holds the lock, and seals under the
+/// new key with the next sequence.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rotation_committed_just_before_a_write_takes_the_lock_is_what_it_seals_under() {
+    let relay = LocalRelay::start().await;
+    let dir = TempDir::new();
+    let a = open_at(&dir, Some(&relay.url())).await;
+    let space = a.spaces().create().await.unwrap();
+    let other = other_member(&relay).await;
+    add(&space, &other).await;
+    synced(&a).await;
+    let b = open_at(&dir, None).await;
+    let in_b = handle(&b, space.id().0);
+    let before = generation(&b, &space);
+
+    let (removes, removed) = (space.clone(), other.member());
+    crate::elsewhere::hook::before_lock(move || {
+        now(removes.members().remove(removed)).unwrap();
+    });
+    create(&in_b, "after the removal").await;
+
+    let after = generation(&a, &space);
+    assert_ne!(before, after, "the removal rotated the key");
+    assert_eq!(generation(&b, &space), after);
+    assert_eq!(sealed_under(&b, &space), after);
+    assert_eq!(equivocations(&a, &space), 0);
+    assert_eq!(equivocations(&b, &space), 0);
+}
+
+/// The SDK's own write at open, here the device's records in the account
+/// space, reads what another handle committed just before it takes the
+/// write lock (NOC-1080): the other handle wrote the same records, so the
+/// opening handle finds them current and writes nothing under a sequence
+/// that handle took.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_at_open_reads_what_another_handle_committed_just_before_it() {
+    let dir = std::sync::Arc::new(TempDir::new());
+    let a = open_at(&dir, None).await;
+    a.spaces().create().await.unwrap();
+    // A space the account's records do not list yet: the next open
+    // writes its membership record.
+    let model = a.lock().model_id;
+    crate::space::create_space(&mut a.lock(), model).unwrap();
+    let account = crate::account::space(&a.lock()).expect("the account space");
+    let held = a.lock().view.log(account).unwrap().len();
+
+    let records = dir.clone();
+    crate::elsewhere::hook::before_lock(move || {
+        // A third handle opens and writes the records first.
+        drop(now(open_at(&records, None)));
+    });
+    let b = open_at(&dir, None).await;
+
+    assert_eq!(
+        b.lock().view.log(account).unwrap().len(),
+        held + 1,
+        "one handle wrote the record"
+    );
+    let account = handle(&b, account);
+    assert!(account.status().current().equivocations.is_empty());
+    assert!(
+        handle(&a, account.id().0)
+            .status()
+            .current()
+            .equivocations
+            .is_empty()
+    );
+}
