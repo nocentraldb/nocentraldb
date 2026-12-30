@@ -237,3 +237,81 @@ test("a device that holds the file only at the relay moves its document, and bot
     await proxy.close();
   }
 });
+
+/** Puts a file, or takes it away again, where the database `db` of `page`'s origin keeps the stored files of `space`, so that none can be written there. */
+const blocked = (page, db, space, block) =>
+  page.evaluate(
+    async ({ db, space, block }) => {
+      const root = await navigator.storage.getDirectory();
+      const files = await root.getDirectoryHandle(".nocentraldb-files", {
+        create: true,
+      });
+      const folder = await files.getDirectoryHandle(db, { create: true });
+      if (block) await folder.getFileHandle(space, { create: true });
+      else await folder.removeEntry(space);
+    },
+    { db, space, block },
+  );
+
+/** The names of the files being added or copied in `page`'s origin, as OPFS lists them. */
+const adding = (page) =>
+  page.evaluate(async () => {
+    const names = [];
+    const walk = async (dir) => {
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "directory") await walk(handle);
+        else if (name.endsWith(".adding")) names.push(name);
+      }
+    };
+    const root = await navigator.storage.getDirectory();
+    await walk(await root.getDirectoryHandle(".nocentraldb-files"));
+    return names;
+  });
+
+test("a move whose copy cannot be written leaves the document readable where it was, and a second move goes through", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy);
+  try {
+    const writer = setup.adders[0].page;
+    const reader = setup.reader[0].page;
+    const other = await sharedSpace(writer, reader);
+    const task = await addAndWriteIn(writer, setup.space, SIZE);
+    const expected = {
+      state: "here",
+      size: SIZE,
+      digest: await digestOf(bytesOf(SIZE)),
+    };
+    await blocked(writer, "files", other, true);
+
+    const refused = await move(writer, setup.space, other, task).then(
+      () => "moved",
+      (error) => error.code ?? String(error),
+    );
+    assert.notEqual(refused, "moved", "the move fails");
+    assert.deepEqual(
+      await opened(writer, setup.space, task),
+      expected,
+      "the document reads its file where it was",
+    );
+    assert.deepEqual(await adding(writer), [], "no copy is left behind");
+
+    await blocked(writer, "files", other, false);
+    const moved = await move(writer, setup.space, other, task);
+    assert.deepEqual(moved, { notice: "objectMoved", ids: [task] });
+    assert.deepEqual(
+      await opened(writer, other, task),
+      expected,
+      "the second move reads the file in the new space",
+    );
+    assert.deepEqual(
+      await keptOn(reader, other, task, "original"),
+      expected,
+      "the other device reads it there too",
+    );
+    assert.deepEqual(setup.adders[0].errors, []);
+    assert.deepEqual(setup.reader[0].errors, []);
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
