@@ -30,6 +30,8 @@ fn entry(admin: &Db, space: &Space) -> (Record, ncdb_core::ids::ChangeId) {
     let key = PersonKey::generate();
     let id = space.id().0;
     let mut inner = admin.lock();
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -54,6 +56,7 @@ fn entry(admin: &Db, space: &Space) -> (Record, ncdb_core::ids::ChangeId) {
         ),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     let record = Record {
         person_key: PERSON,
         generation,

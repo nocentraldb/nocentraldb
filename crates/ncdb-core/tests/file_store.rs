@@ -514,3 +514,99 @@ fn a_copy_reads_on_after_a_short_read_until_its_file_ends() {
     );
     assert_eq!(store.local(to, id).unwrap(), Local::Here);
 }
+
+/// A store with `room` bytes left for files being added or copied, which
+/// fails like a full disk once a write would pass it.
+struct Full {
+    inner: MemoryStorage,
+    room: usize,
+}
+
+impl Storage for Full {
+    fn size(&self, name: &str) -> std::io::Result<Option<u64>> {
+        self.inner.size(name)
+    }
+    fn read(&self, name: &str, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(name, offset, buf)
+    }
+    fn append(&mut self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if layout::is_adding(name) {
+            if bytes.len() > self.room {
+                return Err(std::io::ErrorKind::QuotaExceeded.into());
+            }
+            self.room -= bytes.len();
+        }
+        self.inner.append(name, bytes)
+    }
+    fn truncate(&mut self, name: &str, len: u64) -> std::io::Result<()> {
+        self.inner.truncate(name, len)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn remove(&mut self, name: &str) -> std::io::Result<()> {
+        self.inner.remove(name)
+    }
+    fn list(&self) -> std::io::Result<Vec<String>> {
+        self.inner.list()
+    }
+}
+
+#[test]
+fn a_copy_that_fills_the_store_midway_leaves_no_name_behind_and_a_second_copy_goes_through() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(
+        Full {
+            inner: MemoryStorage::default(),
+            room: usize::MAX,
+        },
+        &mut view,
+    )
+    .unwrap();
+    let to = SpaceId([0x52; 16]);
+    let file = file((1 << 20) + CHUNK);
+    let (id, _) = add(&mut store, &mut view, &file, CHUNK).unwrap();
+    // Room for the copy's first piece of 1 MiB only: the second fails.
+    store.storage_mut().room = 1 << 20;
+
+    let name = store.copy_name(to);
+    let copied = store.copy_as(&mut view, SPACE, id, &name);
+    assert!(matches!(copied, Err(StoreError::Io(_))), "{copied:?}");
+    assert_eq!(store.local(to, id).unwrap(), Local::Absent);
+    assert_eq!(view.stored_file(to, id).unwrap(), None);
+    assert_eq!(store.local(SPACE, id).unwrap(), Local::Here);
+    assert!(
+        store
+            .storage()
+            .inner
+            .names()
+            .iter()
+            .all(|name| !layout::is_adding(name)),
+        "the copy's name is gone"
+    );
+
+    store.storage_mut().room = usize::MAX;
+    store.copy(&mut view, SPACE, to, id).unwrap();
+    assert_eq!(store.local(to, id).unwrap(), Local::Here);
+}
+
+#[test]
+fn a_copy_name_drawn_before_the_copy_is_kept_from_the_tidying_until_it_is_dropped() {
+    let db = MemDb::new();
+    let _keep = db.connect();
+    let mut view = view(&db);
+    let mut store = FileStore::new(MemoryStorage::default(), &mut view).unwrap();
+    let name = store.copy_name(SpaceId([0x52; 16]));
+    // A browser makes the name before the copy writes there.
+    store.storage_mut().append(name.name(), &[]).unwrap();
+    let listed = store.storage().list().unwrap();
+
+    store.tidy(&mut view, &listed).unwrap();
+    assert_eq!(store.storage().size(name.name()).unwrap(), Some(0));
+    let made = name.name().to_owned();
+    drop(name);
+    store.tidy(&mut view, &listed).unwrap();
+    assert_eq!(store.storage().size(&made).unwrap(), None);
+}

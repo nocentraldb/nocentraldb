@@ -182,7 +182,7 @@ fn forget(inner: &mut Inner, space: SpaceId, codes: &[&str]) -> Result<bool, Vie
     if ids.is_empty() {
         return Ok(false);
     }
-    let opened = inner.view.begin_batch()?;
+    let opened = crate::elsewhere::begin(inner)?;
     let cleared = ids
         .iter()
         .try_for_each(|id| inner.view.clear_refusal(space, *id));

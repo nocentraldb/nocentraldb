@@ -113,3 +113,38 @@ async fn opfs_a_settling_cut_by_giving_up_changes_no_file_after_the_step_that_ru
     assert_eq!(on_disk(&db, &b_to).await, None);
     assert_eq!(on_disk(&db, &c).await, None, "not created");
 }
+
+#[test]
+#[ignore = "needs OPFS in a dedicated worker: the sdk-keys step of browser-view.yml runs it in Chromium"]
+async fn opfs_a_copy_whose_store_was_given_up_after_its_name_was_made_writes_nothing() {
+    use super::opfs_files::on_disk;
+    let db = fresh("files");
+    let opfs = Opfs::open(&db).await.unwrap();
+    let (from, copy, to) = (named("m1"), named("m1-copy.adding"), named("m2"));
+    let mut storage = opfs.storage();
+    let made = opfs.prepare(std::slice::from_ref(&from)).await.unwrap();
+    storage.append(&from, b"MOVED").unwrap();
+    opfs.settle(&made).await.unwrap();
+    drop(made);
+
+    // A move made its copy's name, as it does before the copy, and another
+    // tab took the database over before the copy ran.
+    let call = opfs
+        .prepare(&[from.clone(), copy.clone(), to.clone()])
+        .await
+        .unwrap();
+    opfs.create(&copy).await.unwrap();
+    opfs.close();
+    assert!(storage.copy(&from, &copy).is_err(), "the copy fails");
+    // A given-up store holds no records any more, so its settling does
+    // nothing either way.
+    let _ = opfs.settle(&call).await;
+    drop(call);
+    assert_eq!(
+        on_disk(&db, &copy).await.as_deref(),
+        Some(&[][..]),
+        "nothing written into the copy's name"
+    );
+    assert_eq!(on_disk(&db, &to).await, None, "nothing named");
+    assert_eq!(on_disk(&db, &from).await.as_deref(), Some(&b"MOVED"[..]));
+}
