@@ -99,16 +99,14 @@ pub(super) async fn access(
     let mut pause = FIRST_PAUSE;
     let mut tries = 0;
     loop {
-        match awaited(file.create_sync_access_handle()).await {
+        match opened(file).await {
             // A handle that comes after the store was given up is the next
             // owner's: it is let go before anything writes through it.
             Ok(handle) if given_up() => {
-                handle
-                    .unchecked_into::<FileSystemSyncAccessHandle>()
-                    .close();
+                handle.close();
                 return Err(given_up_error());
             }
-            Ok(handle) => return Ok(handle.unchecked_into()),
+            Ok(handle) => return Ok(handle),
             // A store given up asks no longer: its tab handed the database
             // on, and the handle is the next owner's to take.
             Err(error) if error.kind() == io::ErrorKind::WouldBlock && given_up() => {
@@ -126,6 +124,43 @@ pub(super) async fn access(
                 return Err(io::Error::other(crate::texts::error::OPFS_HELD_ELSEWHERE));
             }
             Err(error) => return Err(error),
+        }
+    }
+}
+
+/// A sync access handle on `file`, opened by a task of its own: the open
+/// goes on when the call that asked is dropped, and the task closes the
+/// handle that no one takes, so that it does not keep the file locked.
+async fn opened(file: &FileSystemFileHandle) -> io::Result<FileSystemSyncAccessHandle> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let opening = file.create_sync_access_handle();
+    wasm_bindgen_futures::spawn_local(async move {
+        let handle = awaited(opening)
+            .await
+            .map(|handle| Unclaimed(Some(handle.unchecked_into())));
+        // Dropped unsent, or unread in the channel, it closes the handle.
+        let _ = sender.send(handle);
+    });
+    match receiver.await {
+        Ok(handle) => handle.map(Unclaimed::take),
+        Err(_) => Err(io::Error::from(io::ErrorKind::Interrupted)),
+    }
+}
+
+/// A handle on its way to the call that asked for it, closed when it is
+/// dropped before that call takes it.
+struct Unclaimed(Option<FileSystemSyncAccessHandle>);
+
+impl Unclaimed {
+    fn take(mut self) -> FileSystemSyncAccessHandle {
+        self.0.take().expect("a handle is taken once")
+    }
+}
+
+impl Drop for Unclaimed {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.close();
         }
     }
 }

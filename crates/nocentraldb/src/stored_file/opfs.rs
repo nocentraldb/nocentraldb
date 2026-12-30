@@ -500,9 +500,10 @@ impl Opfs {
     }
 
     /// Settles `ops`, the records of the files `ours` names, and opens the
-    /// files `moved` again, for the lease `settler`, which holds `mine`. It reports only a failure on a file
-    /// of `mine`; one on a file other leases hold is theirs, and one on a
-    /// file a cut-off call left goes to no call.
+    /// files `moved` again, for the lease `settler`, which holds `mine`.
+    /// It reports only a failure on a file of `mine`; one on a file other
+    /// leases hold is theirs, and one on a file a cut-off call left goes
+    /// to no call.
     async fn settle_own(
         &self,
         folder: &FileSystemDirectoryHandle,
@@ -645,6 +646,12 @@ impl Opfs {
                     }
                 }
                 Err(error) => {
+                    // The add failed, so its file is gone: no later
+                    // settling writes it. A dropped settling, which does
+                    // not get here, leaves the bytes to the next one.
+                    if let Some(entry) = self.state().borrow_mut().entries.get_mut(&created_id) {
+                        entry.created = None;
+                    }
                     if mine.contains(&created_id) {
                         failed.get_or_insert(error);
                     }
