@@ -31,7 +31,7 @@ use std::path::PathBuf;
 
 use ed25519_dalek::SigningKey;
 use ncdb_core::ids::MemberId;
-use ncdb_core::keys::MemberKey;
+use ncdb_core::keys::{MemberKey, MemberPublicKey};
 use ncdb_core::membership::{AccountKeyStatement, Certificate, MemberKind};
 use ncdb_core::recovery::RecoveryCode;
 use zeroize::Zeroizing;
@@ -59,20 +59,46 @@ const STATEMENT_LEN: usize = 32 + 8 + 64;
 /// The secret halves of the member key. The core's key cannot be copied,
 /// and the checks of each space hold one, so the SDK keeps the secrets and
 /// makes a key from them when it needs one.
+///
+/// It also keeps the key's public halves and the member id, derived once:
+/// each derivation is two elliptic-curve multiplications, and reads need
+/// the id for every field of every object (NOC-1099).
 #[derive(Clone)]
 pub(crate) struct Secrets {
     signing: Zeroizing<[u8; 32]>,
     agreement: Zeroizing<[u8; 32]>,
+    public: MemberPublicKey,
+    id: MemberId,
 }
 
 impl Secrets {
     /// The member key's secrets as they are given.
     #[cfg(test)]
     pub(crate) fn new(signing: [u8; 32], agreement: [u8; 32]) -> Secrets {
+        Secrets::of(Zeroizing::new(signing), Zeroizing::new(agreement))
+    }
+
+    /// The secrets, with the public halves and the id derived from them.
+    fn of(signing: Zeroizing<[u8; 32]>, agreement: Zeroizing<[u8; 32]>) -> Secrets {
+        #[cfg(test)]
+        DERIVED.with(|derived| derived.set(derived.get() + 1));
+        let public = MemberKey::from_secrets(*signing, *agreement).public();
         Secrets {
-            signing: Zeroizing::new(signing),
-            agreement: Zeroizing::new(agreement),
+            signing,
+            agreement,
+            public,
+            id: public.id(),
         }
+    }
+
+    /// The public halves of the member key.
+    pub(crate) fn public(&self) -> MemberPublicKey {
+        self.public
+    }
+
+    /// The member id of the database.
+    pub(crate) fn id(&self) -> MemberId {
+        self.id
     }
 
     /// The member key. Making it derives its public signing key, an
@@ -144,10 +170,7 @@ impl Keys {
     pub(crate) fn generate() -> Keys {
         let (account, code) = new_account(SigningKey::from_bytes(&random()));
         Keys {
-            member: Secrets {
-                signing: random(),
-                agreement: random(),
-            },
+            member: Secrets::of(random(), random()),
             account,
             code: Some(code),
             upgraded: false,
@@ -183,10 +206,7 @@ impl Keys {
         let statement =
             AccountKeyStatement::sign(&code.recovery_key(), key.verifying_key().to_bytes(), number);
         Keys {
-            member: Secrets {
-                signing: random(),
-                agreement: random(),
-            },
+            member: Secrets::of(random(), random()),
             account: Account::Holds { key, statement },
             code: None,
             upgraded: false,
@@ -197,10 +217,7 @@ impl Keys {
     /// account yet.
     pub(crate) fn pairing() -> Keys {
         Keys {
-            member: Secrets {
-                signing: random(),
-                agreement: random(),
-            },
+            member: Secrets::of(random(), random()),
             account: Account::None,
             code: None,
             upgraded: false,
@@ -264,10 +281,7 @@ impl Keys {
             }
             let (account, code) = new_account(SigningKey::from_bytes(&secret(&rest[64..96])));
             return Some(Keys {
-                member: Secrets {
-                    signing: secret(&rest[..32]),
-                    agreement: secret(&rest[32..64]),
-                },
+                member: Secrets::of(secret(&rest[..32]), secret(&rest[32..64])),
                 account,
                 code: Some(code),
                 upgraded: true,
@@ -276,10 +290,7 @@ impl Keys {
         if format != FORMAT || rest.len() < 2 * 32 + 2 {
             return None;
         }
-        let member = Secrets {
-            signing: secret(&rest[..32]),
-            agreement: secret(&rest[32..64]),
-        };
+        let member = Secrets::of(secret(&rest[..32]), secret(&rest[32..64]));
         let rest = &rest[64..];
         let statement = |account_key: [u8; 32], bytes: &[u8]| {
             let statement = AccountKeyStatement {

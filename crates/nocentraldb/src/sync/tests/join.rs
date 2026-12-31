@@ -78,7 +78,7 @@ async fn follow(db: &Db, project: &Space) -> Joined {
         joined.opened_early |= opened && !caught_up;
         joined.open_without_role |= opened && {
             let inner = crate::db::lock(&db.inner);
-            let me = inner.member.key().id();
+            let me = inner.member.id();
             inner.spaces[&project.id().0]
                 .checks
                 .resolved()

@@ -45,7 +45,7 @@ fn grants(db: &Db, space: crate::id::SpaceId, member: MemberId) -> usize {
 /// account space, those a pairing adds a new device to.
 fn administered(db: &Db) -> Vec<crate::id::SpaceId> {
     let inner = crate::db::lock(&db.inner);
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     inner
         .spaces
         .iter()

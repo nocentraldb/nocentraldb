@@ -33,7 +33,7 @@ fn an_entry_the_earlier_store_wrote_opens_the_same_keys() {
     earlier(&["write", &user, &hex(&keys.encode())]);
     let read = store::from_store(&*platform, &dir.0, true, || unreachable!()).unwrap();
 
-    assert_eq!(read.member.key().id(), keys.member.key().id());
+    assert_eq!(read.member.id(), keys.member.id());
     assert!(read.encode() == keys.encode());
     assert!(!read.upgraded);
     platform.delete(&user).unwrap();

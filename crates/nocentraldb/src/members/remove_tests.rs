@@ -24,7 +24,7 @@ fn id_of(invitation: &super::Invitation) -> MemberId {
 
 /// The id of `db`'s own member.
 fn own(db: &Db) -> MemberId {
-    MemberId(db.lock().member.key().id())
+    MemberId(db.lock().member.id())
 }
 
 /// The membership state `db` folded for `space`.

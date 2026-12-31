@@ -15,7 +15,7 @@ use crate::members::{AddMember, Fingerprint, MemberId, Role};
 use crate::space::Space;
 
 fn id(db: &Db) -> MemberId {
-    MemberId(lock(&db.inner).member.key().id())
+    MemberId(lock(&db.inner).member.id())
 }
 
 fn fingerprint(db: &Db) -> Fingerprint {

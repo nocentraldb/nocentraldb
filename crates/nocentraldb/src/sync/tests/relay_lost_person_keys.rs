@@ -157,7 +157,7 @@ async fn after_a_rotation_and_a_restore_the_member_puts_only_its_newest_record_o
 
     // The removal rotates the key; the admin re-wraps the person key
     // under the fresh generation and keeps both of its records.
-    let removed = MemberId(lock(&guest.inner).member.key().id());
+    let removed = MemberId(lock(&guest.inner).member.id());
     project.members().remove(removed).await.unwrap();
     synced(&admin).await;
     stored(&relay, &project, |generation| generation != first).await;

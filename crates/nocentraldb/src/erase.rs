@@ -354,7 +354,7 @@ impl Db {
             )
         })?;
         let inner = lock(&self.inner);
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         let mut keys = BTreeSet::new();
         for (space, state) in &inner.spaces {
             let resolved = state.checks.resolved();
@@ -391,7 +391,7 @@ impl Db {
         sign_offs: &SignOffs,
     ) -> Result<Erased, Error> {
         let mut inner = lock(&self.inner);
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         if request.performer != me {
             return Err(Error::new(
                 ErrorCode::InvalidValue,

@@ -26,7 +26,7 @@ fn report(db: &Db, storage: Storage) -> Durability {
 /// wrote.
 fn own_changes(db: &Db, space: &Space) -> Vec<ncdb_core::ids::ChangeId> {
     let inner = db.lock();
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let log = inner.view.log(space.id().0).expect("the space's log");
     log.after(
         ncdb_core::log::Position::START,
@@ -142,7 +142,7 @@ fn confirm_account(db: &Db) {
     let Some(account) = crate::account::space(&inner) else {
         return;
     };
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let own: Vec<_> = inner
         .view
         .log(account)

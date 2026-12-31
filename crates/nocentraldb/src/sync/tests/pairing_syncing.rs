@@ -21,7 +21,7 @@ async fn waiting(url: &str) -> Db {
 
 /// The member id of `db`.
 fn member(db: &Db) -> [u8; 32] {
-    crate::db::lock(&db.inner).member.key().id().0
+    crate::db::lock(&db.inner).member.id().0
 }
 
 /// The laptop pairs a phone that syncs while it waits, and the phone

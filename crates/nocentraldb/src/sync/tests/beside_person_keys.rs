@@ -171,7 +171,7 @@ fn a_person_key_another_handle_shredded_for_good_is_let_go_of_by_a_follow() {
             .contains_key(&key)
     );
 
-    let performer = a.lock().member.key().id();
+    let performer = a.lock().member.id();
     super::person_keys::write(
         &a,
         &space,

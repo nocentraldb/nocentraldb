@@ -158,7 +158,7 @@ fn an_anchored_edit_by_a_member_of_another_account_is_refused_before_it_takes_a_
     // A client id of the field the member's view holds, free again.
     let lease = |db: &Db| {
         let mut inner = db.lock();
-        let who = inner.member.key().id();
+        let who = inner.member.id();
         let lease = inner
             .view
             .lease_rich_text(who, space.id().0, "tasks", task.0, "body")
