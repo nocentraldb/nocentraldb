@@ -256,12 +256,31 @@ impl Events {
             }
             while timer.as_mut().poll(cx).is_ready() {
                 timer.set(sleep(LOOK_AGAIN));
+                // Every report is read again on the timer: a change that
+                // no notify announced comes within this look (NOC-1105).
+                events.forget_marks();
                 if events.changed(cx) {
                     return Poll::Ready(());
                 }
             }
             events.feed.poll_wait(cx)
         })
+    }
+
+    /// Makes every report's watch read again at the next look or take.
+    fn forget_marks(&self) {
+        self.sync().forget_mark();
+        if let Some(watch) = self.list().as_mut() {
+            watch.forget_mark();
+        }
+        if let Some(watch) = guard(&self.account_spaces).as_mut() {
+            watch.forget_mark();
+        }
+        guard(&self.durability).forget_mark();
+        guard(&self.view).forget_mark();
+        for watch in self.spaces().values_mut() {
+            watch.forget_mark();
+        }
     }
 
     /// Whether a watch, an ask or pairing has a message to take; each
@@ -272,10 +291,10 @@ impl Events {
         self.sync().changed_at(waker, version)
             || self
                 .list()
-                .as_ref()
+                .as_mut()
                 .is_some_and(|watch| watch.changed_at(waker, version))
             || guard(&self.account_spaces)
-                .as_ref()
+                .as_mut()
                 .is_some_and(|watch| watch.changed_at(waker, version))
             || guard(&self.durability).changed_at(waker, version)
             || guard(&self.view).changed_at(waker, version)
@@ -285,7 +304,7 @@ impl Events {
             || self.file_jobs.changed(cx.waker())
             || self
                 .spaces()
-                .values()
+                .values_mut()
                 .any(|watch| watch.changed_at(waker, version))
     }
 

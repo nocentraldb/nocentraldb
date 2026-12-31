@@ -214,12 +214,27 @@ impl<T: Clone + Same> Watch<T> {
     /// `waker` on the next change, so a caller that registers before it
     /// checks misses none.
     pub(crate) fn changed(&self, waker: &Waker) -> bool {
-        self.changed_at(waker, None)
+        let Some(open) = self.inner.upgrade() else {
+            return false;
+        };
+        let mut inner = lock(&open);
+        read_answers_from_elsewhere(&mut inner);
+        *slot_lock(&self.slot) = Some(waker.clone());
+        !self.read_now(&inner).same(&self.last)
+    }
+
+    /// Forgets what the last read was marked with, so that the next look
+    /// or take reads again: the events' look on the timer does it, so a
+    /// change that no notify announced still comes within that look
+    /// (NOC-1105).
+    pub(crate) fn forget_mark(&mut self) {
+        self.seen = None;
     }
 
     /// As [`Watch::changed`], with the data version `version` read for
-    /// this look, as [`Watch::take_at`] takes it.
-    pub(crate) fn changed_at(&self, waker: &Waker, version: Option<i64>) -> bool {
+    /// this look, as [`Watch::take_at`] takes it. A read that finds the
+    /// same value marks it, so the next take reads nothing.
+    pub(crate) fn changed_at(&mut self, waker: &Waker, version: Option<i64>) -> bool {
         let Some(open) = self.inner.upgrade() else {
             return false;
         };
@@ -232,7 +247,11 @@ impl<T: Clone + Same> Watch<T> {
         if mark.is_none() {
             read_answers_from_elsewhere(&mut inner);
         }
-        !self.read_now(&inner).same(&self.last)
+        let changed = !self.read_now(&inner).same(&self.last);
+        if !changed {
+            self.seen = mark;
+        }
+        changed
     }
 
     /// What a read is marked with: the notify count and the data version
