@@ -24,7 +24,7 @@ pub(crate) struct Plan {
 }
 
 pub(crate) fn spaces_to_join(inner: &Inner) -> Result<Plan, Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let account_space = super::space(inner);
     // The spaces where a device of the account other than this one is an
     // admin, by the account space's `memberships` records (RFC 0010, "The

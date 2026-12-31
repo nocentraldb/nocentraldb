@@ -53,7 +53,7 @@ fn carry_locked(inner: &mut Inner, statement: &AccountKeyStatement) -> Result<Ve
             crate::texts::error::STATEMENT_DOES_NOT_VERIFY,
         ));
     }
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let held: Vec<_> = inner.spaces.keys().copied().collect();
     let mut written = Vec::new();
     for id in held {

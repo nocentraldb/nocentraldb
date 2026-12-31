@@ -141,7 +141,7 @@ pub(crate) struct MembershipRecord {
 /// database has no account yet.
 pub(crate) fn space(inner: &Inner) -> Option<CoreSpaceId> {
     let shipped = id();
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let ours = Fingerprint::of(&inner.account.certificate(me, inner.kind)?);
     inner
         .spaces
@@ -530,7 +530,7 @@ fn records(inner: &mut Inner) -> Result<bool, Error> {
     // A member another device removed as lost leaves this device's spaces
     // too (RFC 0010, "Losing a device").
     remove::remove_marked(inner)?;
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let own = member_object(me.0);
     let mut tx = Transaction::reserved(model());
     let mut changed = false;

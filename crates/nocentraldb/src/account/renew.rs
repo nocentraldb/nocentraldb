@@ -94,7 +94,7 @@ pub(crate) fn renew(
     }
     let key = SigningKey::from_bytes(&crate::keys::random());
     let statement = AccountKeyStatement::sign(recovery, key.verifying_key().to_bytes(), number);
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let mut tx = Transaction::reserved(model());
     tx.create_at(
         STATEMENTS,

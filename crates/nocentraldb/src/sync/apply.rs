@@ -491,7 +491,7 @@ pub(super) fn caught_up(inner: &mut Inner, space: SpaceId) {
 /// counts as changes are written, received, confirmed and refused, and
 /// reads them back when it opens (NOC-147), so this decodes nothing.
 pub(super) fn own_counts(inner: &Inner) -> (u64, u64) {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     inner
         .spaces
         .keys()
