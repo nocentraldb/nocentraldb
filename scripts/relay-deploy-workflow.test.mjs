@@ -354,6 +354,9 @@ runWorkflowChecks({
           contents: "read",
           "id-token": "write",
         });
+        assert.deepEqual(job(ctx, "supersede").permissions, {
+          actions: "write",
+        });
       },
       mutants: {
         "an OIDC token for the whole workflow": (ctx) => {
@@ -365,18 +368,26 @@ runWorkflowChecks({
         "the deploy job writes the repository": (ctx) => {
           ctx.workflow.jobs.deploy.permissions.contents = "write";
         },
+        "supersede may ask for an OIDC token": (ctx) => {
+          ctx.workflow.jobs.supersede.permissions["id-token"] = "write";
+        },
+        "supersede reads the repository": (ctx) => {
+          ctx.workflow.jobs.supersede.permissions.contents = "read";
+        },
       },
     },
     {
       name: "the deploy runs on a push to main only, in the environment aws-prod, after the build",
       check: (ctx) => {
         const deploy = job(ctx, "deploy");
+        // supersede's result does not count: a failed supersede leaves the
+        // deploy to queue as before (NOC-1107).
         assert.equal(
           deploy.if,
-          "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+          "!cancelled() && needs.build.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'",
         );
         assert.equal(deploy.environment, "aws-prod");
-        assert.equal(deploy.needs, "build");
+        assert.deepEqual(deploy.needs, ["build", "supersede"]);
       },
       mutants: {
         "on pull requests too": (ctx) => {
@@ -387,6 +398,59 @@ runWorkflowChecks({
         },
         "without the build first": (ctx) => {
           delete ctx.workflow.jobs.deploy.needs;
+        },
+        "only after supersede passed": (ctx) => {
+          ctx.workflow.jobs.deploy.if =
+            "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+        },
+        "even after a failed build": (ctx) => {
+          ctx.workflow.jobs.deploy.if =
+            "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'";
+        },
+        "in a cancelled run": (ctx) => {
+          ctx.workflow.jobs.deploy.if =
+            "always() && needs.build.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'";
+        },
+        "before supersede": (ctx) => {
+          ctx.workflow.jobs.deploy.needs = "build";
+        },
+      },
+    },
+    {
+      name: "supersede runs on a push to main after the build, with nothing but actions: write and no checkout",
+      check: (ctx) => {
+        const supersede = job(ctx, "supersede");
+        assert.equal(
+          supersede.if,
+          "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+        );
+        assert.equal(supersede.needs, "build");
+        assert.equal(supersede.environment, undefined);
+        assert.equal(supersede.concurrency, undefined);
+        assert.ok(
+          (supersede.steps ?? []).every((step) => step.uses === undefined),
+          "no action runs in it, a checkout neither",
+        );
+        assert.equal(supersede.env?.GH_TOKEN, gh("github.token"));
+      },
+      mutants: {
+        "on pull requests too": (ctx) => {
+          delete ctx.workflow.jobs.supersede.if;
+        },
+        "before the build passed": (ctx) => {
+          delete ctx.workflow.jobs.supersede.needs;
+        },
+        "in the environment aws-prod": (ctx) => {
+          ctx.workflow.jobs.supersede.environment = "aws-prod";
+        },
+        "with a checkout": (ctx) => {
+          ctx.workflow.jobs.supersede.steps.unshift({
+            uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          });
+        },
+        "in the deploy's concurrency group": (ctx) => {
+          ctx.workflow.jobs.supersede.concurrency =
+            ctx.workflow.jobs.deploy.concurrency;
         },
       },
     },

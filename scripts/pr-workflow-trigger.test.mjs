@@ -82,7 +82,7 @@ const OTHER_EVENTS = {
     "ci.yml": PR_JOBS["ci.yml"],
     "linux-secret-service.yml": ["secret-service"],
     "macos-keychain.yml": ["keychain"],
-    "relay-deploy.yml": ["build", "deploy"],
+    "relay-deploy.yml": ["build", "supersede", "deploy"],
     "tauri-build-image.yml": ["publish"],
     "tauri.yml": ["plugin"],
   },
