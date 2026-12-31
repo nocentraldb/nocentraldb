@@ -264,6 +264,9 @@ impl<'a, T: Transport> Session<'a, T> {
         .ok_or(End::Dropped)?;
         let mut push = false;
         loop {
+            // The spaces whose next wave of files is due: each has it once
+            // in this turn of the loop, after every other space (NOC-1110).
+            let waves = std::mem::take(&mut self.files.more);
             self.mailbox().await?;
             self.added = false;
             let gaps = std::mem::take(&mut self.gaps);
@@ -276,9 +279,7 @@ impl<'a, T: Transport> Session<'a, T> {
                     if self.pull(space).await? && push {
                         self.push(space).await?;
                     }
-                } else if push && !self.files.more.contains(&space) {
-                    // A space whose files go up wave by wave has its next
-                    // wave below, after every other space (NOC-1110).
+                } else if push && !waves.contains(&space) {
                     self.push(space).await?;
                 }
             }
@@ -322,6 +323,11 @@ impl<'a, T: Transport> Session<'a, T> {
             }
             for space in self.uploads_due() {
                 self.push(space).await?;
+            }
+            for space in waves {
+                if !self.files.more.contains(&space) {
+                    self.push(space).await?;
+                }
             }
             // The stored files `keep` and `save` wait for (RFC 0022).
             self.load_files().await?;

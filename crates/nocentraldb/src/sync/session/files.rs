@@ -470,14 +470,10 @@ impl<T: Transport> Session<'_, T> {
         self.uploads.waiting(space, now) || self.files.retries.waiting(space, now)
     }
 
-    /// The spaces whose wait after a refused upload ended, and those whose
-    /// next wave of files is due; each is due once.
+    /// The spaces whose wait after a refused upload ended; each is due once.
     pub(super) fn uploads_due(&mut self) -> Vec<SpaceId> {
         let mut due = self.uploads.due(Instant::now());
         due.extend(self.files.retries.due(Instant::now()));
-        due.extend(std::mem::take(&mut self.files.more));
-        due.sort();
-        due.dedup();
         due
     }
 
