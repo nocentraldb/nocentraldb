@@ -29,6 +29,7 @@ mod find_equal;
 mod fingerprint_words;
 mod inline_files;
 mod later_edits;
+#[cfg(not(target_arch = "wasm32"))]
 mod look_again;
 mod members;
 mod moves;
