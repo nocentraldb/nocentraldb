@@ -4,6 +4,8 @@
 //! page's `spaces` listener has not heard of yet. The Tauri plugin's host
 //! sends what `Bridge::handle_in_order` gives, in that order.
 
+use std::str::FromStr;
+
 use ncdb_core::cbor::{self, Value};
 
 use super::{field, map, text};
@@ -143,4 +145,85 @@ fn the_reports_a_write_changes_reach_the_page_before_its_answer() {
             "the {kind} event comes before the write's answer: {sent:?}"
         );
     }
+}
+
+/// The unconfirmed count a `durability` answer or event carries.
+fn unconfirmed_in(report: &Value) -> u64 {
+    match field(report, "unconfirmed") {
+        Some(Value::Unsigned(count)) => *count,
+        other => panic!("not a count: {other:?}"),
+    }
+}
+
+/// Sends `call` through `handle_in_order` while `between` writes a task in
+/// `space` after the call ran and before its answer goes out; the messages
+/// in order, and where the answer is among them.
+fn with_a_write_between(
+    bridge: &mut Bridge,
+    call: &str,
+    args: Value,
+    space: &Value,
+) -> (Vec<Value>, usize) {
+    let db = bridge.db.clone().expect("an open database");
+    let id = crate::SpaceId::from_str(super::as_text(space)).unwrap();
+    crate::bridge::order::BETWEEN.with(|between| {
+        *between.borrow_mut() = Some(Box::new(move || {
+            let space = super::now(db.spaces().get(id)).unwrap();
+            super::now(crate::sync::tests::beside::write(&space, "between"));
+        }));
+    });
+    let sent: Vec<Value> = super::now(bridge.handle_in_order(&request(call, args)))
+        .iter()
+        .map(|bytes| cbor::decode(bytes).unwrap())
+        .collect();
+    let answer = sent
+        .iter()
+        .position(|message| field(message, "id") == Some(&Value::Unsigned(7)))
+        .expect("the answer");
+    (sent, answer)
+}
+
+/// A call whose answer is a report itself keeps the reports after its
+/// answer (NOC-1098): when the report changes between the call's read and
+/// its answer, the newer report still comes last, and the page keeps it.
+#[test]
+fn a_report_newer_than_a_reports_answer_comes_after_it() {
+    let mut bridge = super::opened();
+    let space = super::ok(&mut bridge, "spaces.create", map(&[]));
+    let before = unconfirmed_in(&super::ok(&mut bridge, "durability", map(&[])));
+    bridge.events().expect("an open database").take();
+
+    let (sent, answer) = with_a_write_between(&mut bridge, "durability", map(&[]), &space);
+    assert_eq!(unconfirmed_in(field(&sent[answer], "ok").unwrap()), before);
+    let newer = sent
+        .iter()
+        .position(|message| {
+            field(message, "event") == Some(&text("durability"))
+                && unconfirmed_in(field(message, "durability").unwrap()) == before + 1
+        })
+        .unwrap_or_else(|| panic!("a durability event with the write: {sent:?}"));
+    assert!(newer > answer, "the newer report comes last: {sent:?}");
+}
+
+/// A read takes no reports before its answer, which keeps a `find` as
+/// cheap as before (NOC-1098): what changed meanwhile follows the answer.
+#[test]
+fn a_read_sends_what_changed_meanwhile_after_its_answer() {
+    let mut bridge = super::opened();
+    let space = super::ok(&mut bridge, "spaces.create", map(&[]));
+    super::ok(&mut bridge, "durability", map(&[]));
+    bridge.events().expect("an open database").take();
+
+    let query = map(&[
+        ("collection", text("tasks")),
+        ("index", text("byPriority")),
+        ("take", Value::Unsigned(1)),
+    ]);
+    let args = map(&[("space", space.clone()), ("query", query)]);
+    let (sent, answer) = with_a_write_between(&mut bridge, "find", args, &space);
+    let heard = sent
+        .iter()
+        .position(|message| field(message, "event") == Some(&text("durability")))
+        .unwrap_or_else(|| panic!("a durability event: {sent:?}"));
+    assert!(heard > answer, "after the find's answer: {sent:?}");
 }
