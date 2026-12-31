@@ -42,7 +42,7 @@ pub(crate) fn acknowledge(inner: &mut Inner, space: SpaceId) -> Result<(), Error
 
 /// [`acknowledge`] under the write lock (NOC-1080).
 fn acknowledge_locked(inner: &mut Inner, space: SpaceId) -> Result<(), Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let Inner {
         view,
         spaces,

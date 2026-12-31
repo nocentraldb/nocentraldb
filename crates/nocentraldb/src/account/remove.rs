@@ -53,7 +53,7 @@ impl Db {
     pub(crate) fn mark_self_removed(&self) -> Result<(), Error> {
         let mut inner = lock(&self.inner);
         let account = space(&inner).expect("an account space");
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         mark_removed(&mut inner, account, me)
     }
 }
@@ -87,7 +87,7 @@ pub(super) fn remove_lost(inner: &mut Inner, lost: ids::MemberId) -> Result<Remo
 /// Whether [`remove_lost`] would remove `lost`: refuses what it refuses,
 /// and writes nothing.
 pub(super) fn check(inner: &Inner, lost: ids::MemberId) -> Result<(), Error> {
-    if lost == inner.member.key().id() {
+    if lost == inner.member.id() {
         return Err(Error::new(
             ErrorCode::InvalidValue,
             crate::texts::error::DEVICE_REMOVES_ITSELF,
@@ -128,7 +128,7 @@ struct Plan {
 /// it from; and those where no other device of the account is recorded
 /// as an admin and this device is none, to list.
 fn plan(inner: &Inner, lost: ids::MemberId) -> Result<Plan, Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let devices: BTreeSet<[u8; 32]> = member_rows(inner)?
         .into_values()
         .filter(|m| m.kind == Kind::Device && !m.removed && m.member != lost.0)
@@ -189,7 +189,7 @@ fn mark_removed(inner: &mut Inner, account: CoreSpaceId, lost: ids::MemberId) ->
 /// removal is not in. A space this device cannot write into or rotate
 /// keeps the member, and the next reconcile tries again.
 pub(super) fn remove_marked(inner: &mut Inner) -> Result<(), Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let marked: Vec<ids::MemberId> = member_rows(inner)?
         .into_values()
         .filter(|m| m.removed && m.member != me.0)

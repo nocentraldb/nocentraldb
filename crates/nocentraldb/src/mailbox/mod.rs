@@ -270,7 +270,7 @@ pub(crate) fn follow(inner: &Inner) -> Option<(Vec<u8>, Vec<u8>)> {
     let keys::Account::Holds { key, statement } = &inner.account else {
         return None;
     };
-    let member = inner.member.key().id();
+    let member = inner.member.id();
     let certificate = inner.account.certificate(member, MemberKind::Device)?;
     let record = MailboxRecord::sign(key, statement.clone());
     Some((certificate.encode(), record.encode()))
