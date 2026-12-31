@@ -68,6 +68,14 @@ pub(crate) const FILE_WORK_OVER: &str =
 pub(crate) const ANCHOR_VERSION_UNKNOWN: &str =
     "the version is no longer held";
 
+/// `fileChangedBetweenPasses`: The core's reason when a file sealed twice
+/// without a sealed copy (file_passes::SecondPass) gives a part the first
+/// reading did not: the file changed on disk between the readings. Not shown to
+/// a developer today: the SDK ends the add with its own error.
+pub(crate) fn file_changed_between_passes(index: impl std::fmt::Display) -> String {
+    format!("part {index} of the stored file changed between the two readings")
+}
+
 /// `fileDamagedHeader`: The core's reason when a stored file's sealed bytes do
 /// not open (sealed_file::open). Not shown to a developer today: the SDK
 /// reports the file as damaged. The sealed file's header is not this format's
