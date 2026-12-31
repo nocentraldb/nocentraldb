@@ -153,7 +153,9 @@ An invitation flows from the joining member to an admin, never the other way: an
 
 A person's devices and agents share one account. A new one joins the account by **pairing**: a device of the account confirms it and signs its certificate ([RFC 0010, "Adding a device or an agent to an account"](rfc/0010-accounts.md#adding-a-device-or-an-agent-to-an-account)). A new device joins every space where a device of the account is an admin, with the role the account's devices hold there, so the person finds their data on it; the SDK returns one notice per space, because it changes who can read. An agent joins only the spaces you name when you pair it, each with a role, and no more ([RFC 0010, "Adding a device or an agent to an account"](rfc/0010-accounts.md#adding-a-device-or-an-agent-to-an-account), "Which spaces an agent joins").
 
-Through the relay, the new device needs no scan. It opens for pairing and asks the account, by the account's identity, which the app gives it, for example from its backend's directory. Once a device of the account challenged the request, it shows two of its fingerprint words, at the positions that device drew, and nothing else of the fingerprint ([RFC 0019, "The challenge"](rfc/0019-pairing-through-the-relay.md#the-challenge)):
+[Pair a device](pairing.md) walks pairing a device end to end, in the browser, in a Tauri app and in Rust: the three equal ways in, a new phone scanning a paired desktop's code, a paired phone scanning a new desktop's code, and typed words without a camera, with every error and what to do. The short version follows.
+
+Through the relay, the new device opens for pairing and asks the account by its identity, which the app gives it. Once a device of the account challenged the request, the new device shows two of its fingerprint words and nothing else of the fingerprint ([RFC 0019, "The challenge"](rfc/0019-pairing-through-the-relay.md#the-challenge)):
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -176,7 +178,7 @@ const { notices } = await request.completed;
 console.log(notices.length);
 ```
 
-A device of the account follows the requests and shows none of their words. For the request the person chose, `challenge()` draws two positions and sends them to the new device; the person types the two words the new device then shows, in order, and the device accepts. A wrong word fails with `invalidValue`, naming the first or the second; the third pair that does not match declines the request. `nc.fingerprintWordList(position)` gives the words an app can offer to complete what the person types:
+A device of the account follows the requests, challenges the one the person chose, and accepts the two words the person types from the new device's screen:
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -197,8 +199,6 @@ const stop = db.account.pairingRequests().subscribe(async (requests) => {
 });
 console.log(typeof stop);
 ```
-
-`accept` sends the answer first and adds the new device once the relay took it. If that add still fails, `accept` rejects, and the SDK adds the device by itself the next time the database opens or connects to the relay. The app does not ask the person again.
 
 Where the device of the account has a camera, one scan does it. The new device waits for an answer from the account and shows its invitation as a QR code:
 
@@ -243,7 +243,7 @@ for (const { notice } of added) console.log(notice.text); // agentAdded
 
 `spaces` lists each space with the role the agent gets there; a role left out makes it a writer. Every space must be one this device holds and administers: a space where it is no admin fails with `notAllowed`, and a space it does not hold, the account space, or a space named twice with `invalidValue`, before the answer is sent and before anything is added. A device's pairing that names `spaces` fails with `invalidValue`: a device joins the spaces above. `db.account.pair` and the mailbox's `accept(answers, { spaces })` take the same option, and in Rust `Account::pair_agent(&invitation, &spaces)`, `pair_agent_through_relay` and `IncomingPairing::accept_agent(answers, &spaces)` take `&[(SpaceId, Role)]`. An agent paired through a channel that is not the person's own, with its invitation swapped on the way, reads the chosen spaces' whole history as soon as the add reaches the relay; pair agents only through a channel the person trusts.
 
-`pairThroughRelay` adds the scanned device or agent to the spaces only once the relay took the answer. When it no longer waits for an answer from this account, for example because the person scanned another person's device or an old screen, the call fails with `pairingExpired` and adds it nowhere; the app asks the person to scan again. An add that fails once the relay took the answer is tried again inside the call. When it still fails, the call fails with that add's error, and the app calls `db.account.pair` with the same invitation, and for an agent the same spaces, without asking the person: it adds the device or agent to the spaces it is still missing from. This stops a code scanned by mistake, not one someone planted for a device of their own that also waits: only the person scanning the screen of the device in their hand protects against that.
+`pairThroughRelay` adds the scanned device or agent to the spaces only once the relay took the answer. When an add still fails after that, the app calls `db.account.pair` with the same invitation, and for an agent the same spaces, without asking the person; [Pair a device](pairing.md#when-something-goes-wrong) lists every error and what to do.
 
 The agent reads that project and nothing else of the account. To share with people of other accounts, add them as the next sections do.
 

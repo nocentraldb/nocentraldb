@@ -54,6 +54,11 @@ export const REPO_DOCS = [
     label: "Spaces and invitations",
   },
   {
+    file: "pairing.md",
+    slug: "docs/guides/pairing",
+    label: "Pair a device",
+  },
+  {
     file: "second-account.md",
     slug: "docs/guides/second-account",
     label: "A second account's data",
