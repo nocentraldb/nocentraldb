@@ -122,3 +122,56 @@ async fn a_change_waiting_for_its_file_keeps_the_backoff_and_the_status_after_an
     assert_eq!(space.status().current().files_waiting, 1);
     assert_eq!(a.sync().current().unconfirmed, 1);
 }
+
+/// Two tasks written while A is offline, the first with a file whose
+/// upload goes through, the second with one whose upload request the relay
+/// answers with a code to try again later; `later_first` says whether the
+/// second file's id sorts first, as the files waiting are read by id.
+async fn an_earlier_file_goes_up_beside_a_later_one_that_fails(later_first: bool) {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    let (early, late) = loop {
+        let (early, late) = (add(&space, 3_000), add(&space, 3_000));
+        if (late.id() < early.id()) == later_first {
+            break (early, late);
+        }
+    };
+    crate::db::lock(&a.inner)
+        .loads
+        .push_test
+        .later_for
+        .insert(late.file_id());
+
+    relay.proxy.cut();
+    let one = now(space.create("tasks", [("original", Value::from(early.clone()))]))
+        .unwrap()
+        .ids[0];
+    let two = now(space.create("tasks", [("original", Value::from(late))]))
+        .unwrap()
+        .ids[0];
+    relay.proxy.restore();
+
+    eventually("B receives the first task", || {
+        received(&b, space.id(), one)
+    })
+    .await;
+    assert!(committed(&relay, space.id(), &early).await);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        !received(&b, space.id(), two),
+        "a change goes up only after its file"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_file_goes_up_beside_a_later_one_that_fails_whose_id_sorts_first() {
+    an_earlier_file_goes_up_beside_a_later_one_that_fails(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_file_goes_up_beside_a_later_one_that_fails_whose_id_sorts_last() {
+    an_earlier_file_goes_up_beside_a_later_one_that_fails(false).await;
+}

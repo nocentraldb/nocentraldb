@@ -248,6 +248,12 @@ impl<T: Transport> Session<'_, T> {
             let mut asked = Vec::with_capacity(uploads.len());
             let mut done = Vec::new();
             for upload in uploads {
+                #[cfg(test)]
+                if with(self.db, |inner| {
+                    inner.loads.push_test.later_for.contains(&upload.id)
+                })? {
+                    return self.blocked(space, None);
+                }
                 let req = self.req();
                 let message =
                     wire::file_upload(req, space, upload.id.0, upload.size, &upload.hashes);
