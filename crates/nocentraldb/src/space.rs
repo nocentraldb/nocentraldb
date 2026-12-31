@@ -110,7 +110,7 @@ pub(crate) fn create_space(inner: &mut Inner, model: [u8; 16]) -> Result<CoreSpa
 
 /// The id of the space this member creates with `nonce` (`create_space_with`).
 pub(crate) fn space_id_of(inner: &Inner, nonce: &[u8; 16]) -> CoreSpaceId {
-    membership::space_id(inner.member.key().id(), nonce)
+    membership::space_id(inner.member.id(), nonce)
 }
 
 /// [`create_space`] with the nonce `nonce`, for a caller that needs the
@@ -403,7 +403,7 @@ fn write_locked(
     #[cfg(ncdb_rich_text)]
     if tx.anchored() {
         allowed(inner)?;
-        let member = inner.member.key().id();
+        let member = inner.member.id();
         holds(
             inner.spaces[&space].checks.resolved(),
             member,

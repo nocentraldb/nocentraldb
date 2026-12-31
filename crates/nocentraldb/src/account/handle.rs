@@ -207,7 +207,7 @@ impl Account<'_> {
 /// that it no longer serves the account space signs nothing, and is no
 /// reason (NOC-938).
 fn removed_from_account(inner: &Inner) -> Result<bool, Error> {
-    let me = inner.member.key().id().0;
+    let me = inner.member.id().0;
     Ok(super::member_rows(inner)?
         .values()
         .any(|record| record.member == me && record.removed))

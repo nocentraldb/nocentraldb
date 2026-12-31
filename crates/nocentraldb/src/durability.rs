@@ -52,7 +52,7 @@ impl crate::sync::Same for Durability {
 /// The durability of the copy `inner` holds, stored as `storage`.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn durability(inner: &Inner, storage: Storage) -> Durability {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let unconfirmed = inner
         .view
         .spaces()

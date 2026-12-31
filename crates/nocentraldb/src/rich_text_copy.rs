@@ -52,7 +52,7 @@ pub(crate) fn re_create(
     document: &[u8],
 ) -> Result<ReCreated, Error> {
     crate::rich_text_account::refuse_re_create(inner, space, object, field)?;
-    let member = inner.member.key().id();
+    let member = inner.member.id();
     let lease = inner
         .view
         .lease_rich_text(member, space, collection, object, field)
