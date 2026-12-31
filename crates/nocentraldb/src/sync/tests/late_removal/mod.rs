@@ -101,8 +101,12 @@ impl Six {
         eventually("every member holds the relay's log", || {
             members.iter().all(|who| {
                 let inner = lock(&self.db(*who).inner);
-                let held = inner.view.log(space).expect("the space's log");
-                log.iter().all(|id| held.state(*id).is_some())
+                // A member that does not hold the space yet holds none of
+                // it: ask again (NOC-1054).
+                inner
+                    .view
+                    .log(space)
+                    .is_some_and(|held| log.iter().all(|id| held.state(*id).is_some()))
             })
         })
         .await;
