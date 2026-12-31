@@ -347,3 +347,7 @@ fn fraction() -> f64 {
         Err(_) => 1.0,
     }
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;
