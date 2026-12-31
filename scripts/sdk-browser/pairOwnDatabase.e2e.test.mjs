@@ -93,7 +93,13 @@ test(`in ${engine}, a pending pairing's own database is withdrawn, closed and de
         const { nc } = window;
         const model = new Function("nc", `return ${MODEL}`)(nc);
         const open = () =>
-          nc.open({ model, lock, name: "joining", pairing: "request", relay: url });
+          nc.open({
+            model,
+            lock,
+            name: "joining",
+            pairing: "request",
+            relay: url,
+          });
         const db = await open();
         const start = Date.now();
         let request;
