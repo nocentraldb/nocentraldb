@@ -72,9 +72,15 @@ export const startProxy = async () => {
     from.on("end", () => to.end());
   };
 
-  /** Sends a part's body from `from` to `to` at the shared rate, and stops for good after `partsStopAfter` bytes. */
+  /**
+   * Sends a part's body from `from` to `to` at the shared rate, in slices
+   * of 4 KiB, so that no connection that shares the line waits long
+   * between two pieces (the local relay ends a request that sends nothing
+   * for 10 s), and stops for good after `partsStopAfter` bytes.
+   */
   const pumpPart = (from, to, request) => {
     request.sent = 0;
+    const SLICE = 4096;
     from.on("data", (chunk) => {
       let piece = chunk;
       if (
@@ -84,19 +90,26 @@ export const startProxy = async () => {
         piece = piece.subarray(0, Math.max(partsStopAfter - request.sent, 0));
         request.stopped = true;
       }
-      if (piece.length > 0) to.write(piece);
-      request.sent += piece.length;
-      if (request.stopped) {
-        from.pause();
+      if (partRate === null) {
+        if (piece.length > 0) to.write(piece);
+        request.sent += piece.length;
+        if (request.stopped) from.pause();
         return;
       }
-      if (partRate !== null) {
-        const now = Date.now();
+      from.pause();
+      const now = Date.now();
+      let last = now;
+      for (let at = 0; at < piece.length; at += SLICE) {
+        const slice = piece.subarray(at, at + SLICE);
         lineFreeAt =
-          Math.max(now, lineFreeAt) + (piece.length / partRate) * 1000;
-        from.pause();
-        setTimeout(() => from.resume(), lineFreeAt - now);
+          Math.max(Date.now(), lineFreeAt) + (slice.length / partRate) * 1000;
+        last = lineFreeAt;
+        setTimeout(() => {
+          if (!to.destroyed) to.write(slice);
+          request.sent += slice.length;
+        }, lineFreeAt - now);
       }
+      if (!request.stopped) setTimeout(() => from.resume(), last - now);
     });
     from.on("end", () => to.end());
   };
