@@ -24,14 +24,22 @@ const parse = (head) => {
 
 /**
  * Starts the proxy on a free port; resolves to { url, ws, to(port),
- * requests, holdPartsAfter(n), holdFilesAfter(bytes), held(), release(),
- * close() }. `url` is what the relay takes as `--public-url`, `ws` what a
- * member takes as its relay, `to` names the relay's port once it listens.
+ * requests, holdPartsAfter(n), holdFilesAfter(bytes), throttleParts(rate),
+ * stopPartsAfter(bytes), held(), release(), close() }. Each request records
+ * when it came (`at`) and when its answer began (`answeredAt`). `url` is
+ * what the relay takes as `--public-url`, `ws` what a member takes as its
+ * relay, `to` names the relay's port once it listens.
  */
 export const startProxy = async () => {
   let upstream;
   let partsAfter = null;
   let filesAfter = null;
+  // The rate all part uploads share, in bytes per second, and when the
+  // shared line is free again; and after how many body bytes each part
+  // stops for good (NOC-1017).
+  let partRate = null;
+  let lineFreeAt = 0;
+  let partsStopAfter = null;
   let parts = 0;
   const waiting = [];
   const requests = [];
@@ -64,6 +72,35 @@ export const startProxy = async () => {
     from.on("end", () => to.end());
   };
 
+  /** Sends a part's body from `from` to `to` at the shared rate, and stops for good after `partsStopAfter` bytes. */
+  const pumpPart = (from, to, request) => {
+    request.sent = 0;
+    from.on("data", (chunk) => {
+      let piece = chunk;
+      if (
+        partsStopAfter !== null &&
+        request.sent + piece.length > partsStopAfter
+      ) {
+        piece = piece.subarray(0, Math.max(partsStopAfter - request.sent, 0));
+        request.stopped = true;
+      }
+      if (piece.length > 0) to.write(piece);
+      request.sent += piece.length;
+      if (request.stopped) {
+        from.pause();
+        return;
+      }
+      if (partRate !== null) {
+        const now = Date.now();
+        lineFreeAt =
+          Math.max(now, lineFreeAt) + (piece.length / partRate) * 1000;
+        from.pause();
+        setTimeout(() => from.resume(), lineFreeAt - now);
+      }
+    });
+    from.on("end", () => to.end());
+  };
+
   const forward = (client, head, request) => {
     const server = createConnection({ host: "127.0.0.1", port: upstream });
     sockets.add(server);
@@ -76,7 +113,15 @@ export const startProxy = async () => {
     client.on("error", fail);
     client.on("close", () => server.destroy());
     server.write(head);
-    client.pipe(server);
+    server.once("data", () => {
+      if (request) request.answeredAt = Date.now();
+    });
+    const isPart = request?.kind === "parts" && request.method === "PUT";
+    if (isPart && (partRate !== null || partsStopAfter !== null)) {
+      pumpPart(client, server, request);
+    } else {
+      client.pipe(server);
+    }
     if (request?.kind === "files" && request.method === "GET") {
       pipeFile(server, client, filesAfter, request);
     } else {
@@ -96,7 +141,10 @@ export const startProxy = async () => {
       client.off("data", read);
       client.pause();
       const request = parse(head);
-      if (request) requests.push(request);
+      if (request) {
+        request.at = Date.now();
+        requests.push(request);
+      }
       const isPart = request?.kind === "parts" && request.method === "PUT";
       if (isPart && partsAfter !== null && parts >= partsAfter) {
         request.held = true;
@@ -129,6 +177,15 @@ export const startProxy = async () => {
     /** Holds each download after its first `bytes` bytes. */
     holdFilesAfter: (bytes) => {
       filesAfter = bytes;
+    },
+    /** Sends the bodies of every part upload from now on at `bytesPerSecond` in all, or as fast as they come with null. */
+    throttleParts: (bytesPerSecond) => {
+      partRate = bytesPerSecond;
+      lineFreeAt = 0;
+    },
+    /** Stops each part upload from now on for good after `bytes` of its body, or never with null. */
+    stopPartsAfter: (bytes) => {
+      partsStopAfter = bytes;
     },
     /** How many requests the proxy holds now. */
     held: () => requests.filter((request) => request.held).length,
