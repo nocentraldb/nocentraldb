@@ -60,6 +60,10 @@ pub(crate) struct Loads {
     /// asked for.
     #[cfg(test)]
     pub(crate) copy_test: crate::file_copies::CopyTest,
+    /// What a test sets for a push: whether it stops once its stored files
+    /// went up, before any change, and how many it stopped (NOC-1097).
+    #[cfg(test)]
+    pub(crate) push_test: PushTest,
     /// The downloads running beside the session.
     pub(crate) running: BTreeSet<Key>,
     /// The downloads running: the file's bytes so far and its size.
@@ -137,6 +141,8 @@ impl Loads {
             copies: Vec::new(),
             #[cfg(test)]
             copy_test: Default::default(),
+            #[cfg(test)]
+            push_test: Default::default(),
             running: BTreeSet::new(),
             fetching: BTreeMap::new(),
             missing: BTreeSet::new(),
@@ -641,4 +647,14 @@ impl SpaceFiles<'_> {
             state(inner, space, &file)
         })
     }
+}
+
+/// What a test sets for a push (NOC-1097): `stop_after_files` ends a push
+/// once its stored files went up, before any change, as a connection
+/// that ends there would; `stopped` counts the pushes it ended.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct PushTest {
+    pub(crate) stop_after_files: bool,
+    pub(crate) stopped: u32,
 }

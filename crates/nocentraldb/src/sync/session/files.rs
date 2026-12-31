@@ -354,6 +354,14 @@ impl<T: Transport> Session<'_, T> {
             false => inner.loads.quota.remove(&space),
         })?;
         self.files.retries.cleared(space);
+        #[cfg(test)]
+        if with(self.db, |inner| {
+            let test = &mut inner.loads.push_test;
+            test.stopped += u32::from(test.stop_after_files);
+            test.stop_after_files
+        })? {
+            return Ok(Files::Later);
+        }
         Ok(Files::Ready)
     }
 
