@@ -228,7 +228,7 @@ impl SpaceStatusReport<'_> {
 
 /// The status of `space` in the database `inner`.
 fn status(inner: &Inner, space: CoreSpaceId) -> SpaceStatus {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let (initial_sync_complete, behind) = crate::sync::progress(inner, space);
     let counts = inner.view.state_counts(space);
     let mut parked = BTreeMap::new();

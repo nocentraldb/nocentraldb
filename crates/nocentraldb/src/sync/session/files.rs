@@ -45,6 +45,8 @@ mod part_time;
 use super::{End, Session, with};
 use crate::db::Inner;
 
+mod before_push;
+
 /// How many parts go up at once, across the files of a push (RFC 0009,
 /// "Files": "in parallel, a few parts at a time"): at 8 MiB a part, 32 MiB
 /// in memory at most.
@@ -98,6 +100,11 @@ pub(super) enum Files {
     NoSpace,
     /// A failure on the way: nothing of the space goes up this time.
     Later,
+    /// A failure on the way of some files, whose space waits before it
+    /// tries them again: the changes before the first one that names a file
+    /// not up yet go up, the others wait (RFC 0022, "Without a relay";
+    /// NOC-1097).
+    Blocked,
 }
 
 /// What the relay's code says about one file.
@@ -239,11 +246,36 @@ impl<T: Transport> Session<'_, T> {
             }
         }
         let mut quota = false;
-        while !uploads.is_empty() {
+        // A file that fails on the way waits, and the others still go up:
+        // the file of a later change must not hold back an earlier one's.
+        // A code about the relay or the connection, not about one file,
+        // such as `rate_limited` or `unavailable`, ends the asking: the
+        // parts already handed out still go up, and the other files wait.
+        let mut failed = false;
+        let mut stop = false;
+        let mut wait = None;
+        while !uploads.is_empty() && !stop {
             let mut jobs = Vec::new();
             let mut asked = Vec::with_capacity(uploads.len());
             let mut done = Vec::new();
-            for upload in uploads {
+            'files: for upload in uploads {
+                #[cfg(test)]
+                let (fails, rate_limited) = with(self.db, |inner| {
+                    let test = &mut inner.loads.push_test;
+                    test.asked += 1;
+                    (test.fails_for.contains(&upload.id), test.rate_limited)
+                })?;
+                #[cfg(test)]
+                if fails {
+                    failed = true;
+                    continue;
+                }
+                #[cfg(test)]
+                if rate_limited {
+                    (failed, stop) = (true, true);
+                    wait = wait.max(Some(1));
+                    break 'files;
+                }
                 let req = self.req();
                 let message =
                     wire::file_upload(req, space, upload.id.0, upload.size, &upload.hashes);
@@ -260,7 +292,8 @@ impl<T: Transport> Session<'_, T> {
                         // its sweep, would repeat without end: the space
                         // waits instead, and the file is kept.
                         if parts.iter().any(|(n, _)| upload.up.contains(n)) {
-                            return Ok(self.later(space, None));
+                            failed = true;
+                            continue;
                         }
                         let file = asked.len();
                         for (n, url) in parts {
@@ -268,7 +301,9 @@ impl<T: Transport> Session<'_, T> {
                             let Some(hash) =
                                 usize::try_from(n).ok().and_then(|n| upload.hashes.get(n))
                             else {
-                                return Ok(self.later(space, None));
+                                jobs.retain(|job: &Job| job.file != file);
+                                failed = true;
+                                continue 'files;
                             };
                             let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
                             jobs.push(Job {
@@ -294,15 +329,23 @@ impl<T: Transport> Session<'_, T> {
                             self.files.given_up.insert((space, upload.id));
                         }
                         Code::NoSpace => return Ok(Files::NoSpace),
-                        Code::Later => return Ok(self.later(space, retry_after)),
+                        Code::Later => {
+                            (failed, stop) = (true, true);
+                            wait = wait.max(retry_after);
+                            break 'files;
+                        }
                     },
                     answer => {
                         self.answer(space, answer)?;
-                        return Ok(self.later(space, None));
+                        (failed, stop) = (true, true);
+                        break 'files;
                     }
                 }
             }
             for upload in done {
+                if stop {
+                    break;
+                }
                 match self.commit(space, upload.id).await? {
                     None => {}
                     Some(Code::Refused { quota: q }) => quota |= q,
@@ -310,14 +353,14 @@ impl<T: Transport> Session<'_, T> {
                         self.files.given_up.insert((space, upload.id));
                     }
                     Some(Code::NoSpace) => return Ok(Files::NoSpace),
-                    Some(Code::Later) => return Ok(self.later(space, None)),
+                    Some(Code::Later) => (failed, stop) = (true, true),
                 }
             }
             let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
             let Tally {
                 up,
                 went_up,
-                failed,
+                failed: failed_parts,
                 gone,
                 slow,
             } = tally(puts);
@@ -338,14 +381,19 @@ impl<T: Transport> Session<'_, T> {
                 }
                 if went_up.contains(&file) {
                     upload.stuck = 0;
-                } else if failed.contains(&file) {
+                } else if failed_parts.contains(&file) {
                     upload.stuck += 1;
                     if upload.stuck >= ROUNDS {
-                        return Ok(self.later(space, None));
+                        failed = true;
+                        continue;
                     }
                 }
                 uploads.push(upload);
             }
+        }
+        if failed {
+            self.later(space, wait);
+            return Ok(Files::Blocked);
         }
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
@@ -354,6 +402,14 @@ impl<T: Transport> Session<'_, T> {
             false => inner.loads.quota.remove(&space),
         })?;
         self.files.retries.cleared(space);
+        #[cfg(test)]
+        if with(self.db, |inner| {
+            let test = &mut inner.loads.push_test;
+            test.stopped += u32::from(test.stop_after_files);
+            test.stop_after_files
+        })? {
+            return Ok(Files::Later);
+        }
         Ok(Files::Ready)
     }
 

@@ -210,7 +210,7 @@ impl<'a, T: Transport> Session<'a, T> {
         };
         let digest = wire::auth_digest(&relay_id, &nonce);
         let auth = with(self.db, |inner| {
-            let public = inner.member.key().public();
+            let public = inner.member.public();
             let signature = SigningKey::from_bytes(inner.member.signing()).sign(&digest);
             wire::auth(public.signing, public.agreement, signature.to_bytes())
         })?;
@@ -490,10 +490,9 @@ impl<'a, T: Transport> Session<'a, T> {
         let pages::Bounds { mut after, through } =
             with(self.db, |inner| pages::bounds(inner, space))?
                 .map_err(|error| self.ended("push", error))?;
-        let mut no_space = match self.upload_files(space).await? {
-            files::Files::Ready => false,
-            files::Files::NoSpace => true,
-            files::Files::Later => return Ok(()),
+        let Some((mut no_space, through)) = self.files_before_push(space, after, through).await?
+        else {
+            return Ok(());
         };
         let genesis = with(self.db, |inner| {
             inner
@@ -511,7 +510,7 @@ impl<'a, T: Transport> Session<'a, T> {
                     match self.upload_files(space).await? {
                         files::Files::Ready => no_space = false,
                         files::Files::NoSpace => {}
-                        files::Files::Later => return Ok(()),
+                        files::Files::Later | files::Files::Blocked => return Ok(()),
                     }
                 }
                 let req = self.req();
