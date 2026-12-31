@@ -30,6 +30,13 @@ pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
 pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
     "the pairing answer through the relay does not open for this database";
 
+/// `databaseOtherOpen` (storageFailed): nc.open in a browser, when OPFS refuses
+/// the database and the worker of another database of the same origin holds it
+/// open (NOC-1032).
+pub(crate) fn database_other_open(other: impl std::fmt::Display) -> String {
+    format!("the database cannot be opened: the database \"{other}\" of this origin is open, and the browser keeps one database of an origin on OPFS at a time; close it first, in this tab or the tab that opened it")
+}
+
 /// `opfsFailed` (storageFailed): A stored-file call in a browser whose private
 /// file system (OPFS) threw, with the name of the DOMException it threw
 /// (NOC-853); a full quota is storageFull instead.
@@ -94,10 +101,11 @@ pub(crate) fn signature_context(limit: impl std::fmt::Display) -> String {
     format!("a signature's context is 1 to {limit} printable ASCII characters other than the space")
 }
 
-/// `databaseHeld` (storageFailed): nc.open in a browser, when OPFS refuses the
-/// database: most often another tab holds it; the reason follows.
+/// `databaseHeld` (storageFailed): nc.open and nc.deleteDatabase in a browser,
+/// when OPFS refuses the database and the SDK cannot tell which database holds
+/// it (NOC-1032); the browser's reason follows.
 pub(crate) fn database_held(error: impl std::fmt::Display) -> String {
-    format!("the database cannot be opened: another tab holds it, or {error}")
+    format!("the database cannot be opened: if another tab holds it, close that tab; if another database of this origin is open, close that database first, since the browser keeps one database of an origin on OPFS at a time. The browser said: {error}")
 }
 
 /// `notARecoveryCode` (invalidValue): Account::remove_member
