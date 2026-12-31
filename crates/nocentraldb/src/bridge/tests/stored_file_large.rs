@@ -388,3 +388,91 @@ async fn an_add_in_a_space_the_relay_does_not_hold_yet_goes_up_once_its_genesis_
     let opened = call(&mut bridge, "files.open", on).await.unwrap();
     assert_eq!(field(&opened, "state"), Some(&text("remote")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_break_longer_than_fifteen_seconds_resumes_within_the_add() {
+    let relay = LocalRelay::server(None).await;
+    let (mut bridge, _b, space, _shared) = a_and_b(&relay).await;
+    // Every put fails for 20 s, as on a laptop that changes its network,
+    // then they go through.
+    let ports = [relay.addr.port(), relay.proxy.addr.port()];
+    for port in ports {
+        http_faults::set(port, Mode::Fail);
+    }
+    let back = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        for port in ports {
+            http_faults::set(port, Mode::Pass);
+        }
+    });
+    let original = bytes(2 * LIMIT as usize);
+    let file = add_twice(&mut bridge, &space, &original, &original)
+        .await
+        .unwrap();
+    back.await.unwrap();
+    let on = map(&[("space", space), ("file", file)]);
+    let opened = call(&mut bridge, "files.open", on).await.unwrap();
+    assert_eq!(field(&opened, "state"), Some(&text("remote")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_add_naming_another_space_refuses_the_handle_of_a_large_add() {
+    let relay = LocalRelay::server(None).await;
+    let (mut bridge, _b, space, _shared) = a_and_b(&relay).await;
+    let created = call(&mut bridge, "spaces.create", map(&[])).await.unwrap();
+    let other = field(&created, "id").cloned().unwrap_or(created);
+    let original = bytes(2 * LIMIT as usize);
+    let begun = call(
+        &mut bridge,
+        "files.addBegin",
+        map(&[
+            ("space", space.clone()),
+            ("size", Value::Unsigned(original.len() as u64)),
+        ]),
+    )
+    .await
+    .unwrap();
+    let adding = field(&begun, "adding").unwrap().clone();
+    let part = |bytes: &[u8]| {
+        map(&[
+            ("adding", adding.clone()),
+            ("bytes", Value::Bytes(bytes.to_vec())),
+        ])
+    };
+    for piece in original.chunks(PIECE) {
+        call(&mut bridge, "files.addPart", part(piece))
+            .await
+            .unwrap();
+    }
+    call(
+        &mut bridge,
+        "files.addSecond",
+        map(&[("adding", adding.clone())]),
+    )
+    .await
+    .unwrap();
+    for piece in original.chunks(PIECE) {
+        call(&mut bridge, "files.addPart", part(piece))
+            .await
+            .unwrap();
+    }
+    let refused = call(
+        &mut bridge,
+        "files.add",
+        map(&[("space", other), ("adding", adding.clone())]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&refused), text("invalidValue"), "{refused:?}");
+    // The add is still there for its own space.
+    let file = call(
+        &mut bridge,
+        "files.add",
+        map(&[("space", space.clone()), ("adding", adding)]),
+    )
+    .await
+    .unwrap();
+    let on = map(&[("space", space), ("file", file)]);
+    let opened = call(&mut bridge, "files.open", on).await.unwrap();
+    assert_eq!(field(&opened, "state"), Some(&text("remote")));
+}
