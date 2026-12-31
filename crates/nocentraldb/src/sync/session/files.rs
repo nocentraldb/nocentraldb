@@ -285,11 +285,10 @@ impl<T: Transport> Session<'_, T> {
                 let answer = self.ask(req).await?;
                 // A part's URL ages from when the answer came (NOC-1017).
                 let issued = Instant::now();
+                // A URL valid for `valid` and issued `aged` ago has what
+                // one valid for the difference has from now.
                 #[cfg(test)]
-                let (issued, lifetime) = match aged_urls {
-                    Some((valid, aged)) => (issued - aged, Some(valid)),
-                    None => (issued, None),
-                };
+                let lifetime = aged_urls.map(|(valid, aged)| valid.saturating_sub(aged));
                 #[cfg(not(test))]
                 let lifetime = None;
                 match answer {
