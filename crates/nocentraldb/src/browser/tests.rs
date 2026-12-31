@@ -12,7 +12,7 @@ use ncdb_core::view::View;
 use ncdb_core::view::browser::{Storage as Vfs, exists, install};
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use super::{Placed, delete, place, release, valid_name};
+use super::{Placed, delete, other_of, place, release, valid_name};
 use crate::durability::Storage;
 use crate::error::ErrorCode;
 use crate::keys::Keys;
@@ -35,6 +35,33 @@ fn same(a: &Keys, b: &Keys) -> bool {
 fn open_view(placed: &Placed) {
     let lock = ModelLock::from_json(LOCK).unwrap();
     drop(View::open(Path::new(&placed.path), &lock).unwrap());
+}
+
+#[test]
+fn another_open_database_is_read_from_its_workers_lock_name() {
+    // The worker of each open database holds `nocentraldb/<name>/worker`;
+    // the page's own lock, this database's own worker and locks of other
+    // kinds name no other database (NOC-1032).
+    let held = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        other_of(
+            "account",
+            held(&["nocentraldb/account/worker", "nocentraldb/board/worker"])
+        ),
+        Some("board".to_owned())
+    );
+    assert_eq!(
+        other_of(
+            "account",
+            held(&[
+                "nocentraldb/account/worker",
+                "nocentraldb/board",
+                "app/board/worker"
+            ])
+        ),
+        None
+    );
+    assert_eq!(other_of("account", held(&["nocentraldb/../worker"])), None);
 }
 
 #[test]
