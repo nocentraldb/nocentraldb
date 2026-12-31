@@ -276,7 +276,9 @@ impl<'a, T: Transport> Session<'a, T> {
                     if self.pull(space).await? && push {
                         self.push(space).await?;
                     }
-                } else if push {
+                } else if push && !self.files.more.contains(&space) {
+                    // A space whose files go up wave by wave has its next
+                    // wave below, after every other space (NOC-1110).
                     self.push(space).await?;
                 }
             }
@@ -364,6 +366,19 @@ impl<'a, T: Transport> Session<'a, T> {
             if self.added || !self.gaps.is_empty() {
                 // A local write during the round is pushed by the next one,
                 // so a run of rounds cannot hold it back.
+                if wake.has_changed().unwrap_or(false) {
+                    wake.mark_unchanged();
+                    push = true;
+                }
+                continue;
+            }
+            // A space with more files to upload has its next wave at once,
+            // after this loop read what arrived and took a local write
+            // (NOC-1110).
+            if !self.files.more.is_empty() {
+                while let Ok(answer) = time::timeout(Duration::ZERO, self.recv()).await {
+                    self.live(answer?)?;
+                }
                 if wake.has_changed().unwrap_or(false) {
                     wake.mark_unchanged();
                     push = true;
@@ -510,7 +525,9 @@ impl<'a, T: Transport> Session<'a, T> {
                     match self.upload_files(space).await? {
                         files::Files::Ready => no_space = false,
                         files::Files::NoSpace => {}
-                        files::Files::Later | files::Files::Blocked => return Ok(()),
+                        files::Files::Later | files::Files::Blocked | files::Files::Wave => {
+                            return Ok(());
+                        }
                     }
                 }
                 let req = self.req();
