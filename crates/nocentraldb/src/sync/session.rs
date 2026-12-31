@@ -22,7 +22,7 @@ use crate::db::{Inner, lock};
 mod added_during_ask;
 pub(super) mod admission;
 mod ended;
-mod files;
+pub(in crate::sync) mod files;
 mod io;
 mod join;
 mod loads;

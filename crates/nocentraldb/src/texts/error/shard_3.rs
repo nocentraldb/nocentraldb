@@ -194,6 +194,12 @@ pub(crate) fn no_such_index(name: impl std::fmt::Display, collection: impl std::
     format!("the model declares no index {name} of {collection}")
 }
 
+/// `storedFileAddClosed` (unavailable): space.files.add in a browser, of a file
+/// above the cache limit, when the database closes while the add waits for the
+/// relay (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_ADD_CLOSED: &str =
+    "the database closed before the stored file went up, so nothing was written";
+
 /// `noAccountSpace` (notFound): Renewing the account key, on removing a lost
 /// member, on a device that holds no account space.
 pub(crate) const NO_ACCOUNT_SPACE: &str =

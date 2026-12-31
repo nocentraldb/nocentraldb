@@ -27,7 +27,7 @@ pub(super) const SHORTEST: Duration = Duration::from_secs(30);
 /// of a presigned S3 URL, in seconds. Only the lifetime is read, never
 /// the `X-Amz-Date` against the device's clock (pm, 2026-12-30). `None`
 /// when it has none, or one that does not read as seconds.
-pub(super) fn valid_for(url: &str) -> Option<Duration> {
+pub(in crate::sync) fn valid_for(url: &str) -> Option<Duration> {
     let (_, query) = url.split_once('?')?;
     let query = query.split('#').next().unwrap_or(query);
     query
@@ -40,14 +40,14 @@ pub(super) fn valid_for(url: &str) -> Option<Duration> {
 /// Whether a part may start on a URL valid for `valid` that came `aged`
 /// ago: the first part of a round always starts, so that a round on short
 /// URLs never ends without a put; a later one only with [`LEAST`] left.
-pub(super) fn may_start(valid: Option<Duration>, aged: Duration, first: bool) -> bool {
+pub(in crate::sync) fn may_start(valid: Option<Duration>, aged: Duration, first: bool) -> bool {
     first || valid.is_none_or(|valid| valid.saturating_sub(aged) >= LEAST)
 }
 
 /// The time a part that starts on a URL valid for `valid` that came
 /// `aged` ago may take: what the URL has left, less [`MARGIN`], at least
 /// [`SHORTEST`]; [`UNKNOWN`] when the URL tells nothing.
-pub(super) fn time_for(valid: Option<Duration>, aged: Duration) -> Duration {
+pub(in crate::sync) fn time_for(valid: Option<Duration>, aged: Duration) -> Duration {
     match valid {
         Some(valid) => valid
             .saturating_sub(aged)

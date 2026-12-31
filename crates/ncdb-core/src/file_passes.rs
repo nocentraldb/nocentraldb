@@ -75,6 +75,13 @@ impl Plan {
         self.id
     }
 
+    /// The size of the sealed file, which the upload request names.
+    pub fn sealed_size(&self) -> u64 {
+        Layout::of(self.size)
+            .expect("a plan's size is at most 1 GiB")
+            .sealed_size()
+    }
+
     /// The SHA-256 of each sealed part, in order, as the upload request
     /// names them.
     pub fn parts(&self) -> &[[u8; 32]] {

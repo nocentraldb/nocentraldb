@@ -66,7 +66,7 @@ interface OpenedFile {
 
 /** The stored files of one space, `space.files` (RFC 0009, "Files"). */
 export interface SpaceFiles {
-  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser the file is kept in the origin private file system (OPFS), and a quota too small for it fails with `storageFull`. */
+  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser the file is kept in the origin private file system (OPFS), and a quota too small for it fails with `storageFull`. In a browser, a file above `fileCacheLimit`, 100 MiB by default, is not kept: it is sealed and uploaded part by part as it is read, read twice from the `Blob`, and the file is returned once the relay committed it; it then reads `"remote"` here and opens with `save`. That needs the relay: offline it fails with `unavailable`, as when the upload breaks and does not resume; a commit refused for the quota fails with `fileQuota`; a `Blob` whose bytes changed between the readings fails with `invalidValue`. Nothing is written then, and a closed tab ends the upload. */
   add(
     bytes: Uint8Array | Blob,
     options?: { name?: string; type?: string },
@@ -270,17 +270,33 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
         let begun = generation;
         let adding: unknown;
         try {
-          adding = await ask("files.addBegin", {
+          const answer = await ask("files.addBegin", {
             space: id,
             size: bytes.size,
           });
           begun = generation;
-          for (let at = 0; at < bytes.size; at += PART) {
-            if (begun !== generation) break;
-            const part = new Uint8Array(
-              await bytes.slice(at, at + PART).arrayBuffer(),
-            );
-            await ask("files.addPart", { adding, bytes: part });
+          // Above the cache limit the core reads the Blob twice: the first
+          // time to learn the file's id, the second to upload each part as
+          // it is sealed, with no copy in the browser's storage.
+          const twice =
+            typeof answer === "object" &&
+            answer !== null &&
+            !(answer instanceof Uint8Array) &&
+            (answer as { passes?: unknown }).passes === 2;
+          adding = twice ? (answer as { adding?: unknown }).adding : answer;
+          const send = async () => {
+            for (let at = 0; at < bytes.size; at += PART) {
+              if (begun !== generation) break;
+              const part = new Uint8Array(
+                await bytes.slice(at, at + PART).arrayBuffer(),
+              );
+              await ask("files.addPart", { adding, bytes: part });
+            }
+          };
+          await send();
+          if (twice && begun === generation) {
+            await ask("files.addSecond", { adding });
+            await send();
           }
           if (begun !== generation) {
             await visible();

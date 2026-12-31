@@ -8,6 +8,9 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+/// Adds above a browser's cache limit, which only the bridge makes.
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) mod large;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod opfs;
 mod prepared;

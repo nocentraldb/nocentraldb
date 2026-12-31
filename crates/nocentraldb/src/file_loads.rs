@@ -55,6 +55,9 @@ pub(crate) struct Loads {
     pub(crate) urls: Vec<UrlWanted>,
     /// The copies a move waits for.
     pub(crate) copies: Vec<crate::file_copies::CopyWanted>,
+    /// The asks of the adds above a browser's cache limit, which the
+    /// session serves (`file_adds`).
+    pub(crate) adds: Vec<crate::file_adds::AddWanted>,
     /// What a test sets for the copies: whether the session holds them,
     /// the relay's code it answers in the relay's place, and how many it
     /// asked for.
@@ -142,6 +145,7 @@ impl Loads {
             wanted: BTreeMap::new(),
             urls: Vec::new(),
             copies: Vec::new(),
+            adds: Vec::new(),
             #[cfg(test)]
             copy_test: Default::default(),
             #[cfg(test)]

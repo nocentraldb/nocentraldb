@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileAddClosed",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the database closed before the stored file went up, so nothing was written",
+  "when": "space.files.add in a browser, of a file above the cache limit, when the database closes while the add waits for the relay (RFC 0022, \"Large files in a browser\")."
+}

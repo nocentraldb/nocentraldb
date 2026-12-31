@@ -41,7 +41,7 @@ use super::upload::Retries;
 
 /// A part's time where a put has one time for the whole request.
 #[path = "part_time.rs"]
-mod part_time;
+pub(in crate::sync) mod part_time;
 use super::{End, Session, with};
 use crate::db::Inner;
 

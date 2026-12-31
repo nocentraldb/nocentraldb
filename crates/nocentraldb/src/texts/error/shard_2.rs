@@ -20,6 +20,12 @@ pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl
 pub(crate) const OPFS_LISTED_LATER: &str =
     "a browser lists its stored files only asynchronously";
 
+/// `storedFileAddLength` (invalidValue): space.files.add in a browser, of a
+/// file above the cache limit, when more or fewer bytes arrive than its size
+/// (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_ADD_LENGTH: &str =
+    "the stored file's bytes do not match the size its add began with, so nothing was written";
+
 /// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
 /// nc.richText.edit or RichTextEdit, written into another field or object than
 /// the one its version was read from (NOC-464).

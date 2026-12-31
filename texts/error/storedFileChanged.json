@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileChanged",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "part {part} of the stored file changed between the two readings of its add, so nothing was written; add the file again",
+  "when": "space.files.add in a browser, of a file above the cache limit, when the Blob gives other bytes in the second reading than in the first, as when the file changed on disk (RFC 0022, \"Large files in a browser\"; NOC-1084)."
+}
