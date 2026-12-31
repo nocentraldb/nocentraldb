@@ -220,6 +220,14 @@ async fn timed<T>(
 /// `fetch(url)` with `method` and `body`, a redirect refused, through the
 /// global's `fetch`, which a window and a worker both have; aborted
 /// through `signal` when one is given.
+/// `Unsupported` for a URL that is not `http://` or `https://`.
+fn http_only(url: &str) -> Result<(), Failed> {
+    match url.starts_with("https://") || url.starts_with("http://") {
+        true => Ok(()),
+        false => Err(Failed::Unsupported),
+    }
+}
+
 async fn fetch(
     method: &str,
     url: &str,
@@ -227,9 +235,7 @@ async fn fetch(
     headers: &[(&str, &str)],
     signal: Option<&AbortSignal>,
 ) -> Result<Response, Failed> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err(Failed::Unsupported);
-    }
+    http_only(url)?;
     let init = RequestInit::new();
     init.set_method(method);
     init.set_redirect(RequestRedirect::Error);
