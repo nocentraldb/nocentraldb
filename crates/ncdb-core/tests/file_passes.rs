@@ -110,6 +110,7 @@ fn a_part_that_changed_between_the_readings_is_never_handed_out() {
     let size = 2 * PART + 1;
     let file = file(size);
     let plan = plan(&file, CHUNK);
+    let (whole, _) = second(&plan, &file, CHUNK);
     // A byte in each part: the first, one in the middle, and the last byte
     // of the file, in the short last part.
     for (changed, part) in [(0, 0), (PART + 100_000, 1), (size - 1, 2)] {
@@ -119,7 +120,6 @@ fn a_part_that_changed_between_the_readings_is_never_handed_out() {
         assert_eq!(end, Some(Reseal::Changed { part }), "byte {changed}");
         let indexes: Vec<u64> = parts.iter().map(|part| part.index).collect();
         assert_eq!(indexes, (0..part).collect::<Vec<_>>(), "byte {changed}");
-        let (whole, _) = second(&plan, &file, CHUNK);
         assert_eq!(parts[..], whole[..part as usize], "byte {changed}");
     }
 }
@@ -155,7 +155,10 @@ fn a_file_changed_to_another_key_is_caught_as_a_change() {
     let file = file(10);
     let plan = plan(&file, 10);
     let mut pass = SecondPass::new(&FileKey::from_bytes([0x43; 32]), &plan);
-    assert_eq!(pass.push(&file), Err(Reseal::Changed { part: 0 }));
+    // Its one part is the short last one: it is checked at the end, and
+    // nothing is handed out before.
+    assert_eq!(pass.push(&file), Ok(Vec::new()));
+    assert_eq!(pass.finish(), Err(Reseal::Changed { part: 0 }));
 }
 
 #[test]

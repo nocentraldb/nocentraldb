@@ -52,6 +52,16 @@ impl fmt::Display for Length {
 
 impl std::error::Error for Length {}
 
+/// What a sealer gives once every byte of the file has arrived.
+pub(crate) struct Finished {
+    /// The sealed bytes not handed out yet.
+    pub(crate) tail: Vec<u8>,
+    /// The file id.
+    pub(crate) id: FileId,
+    /// The hash of each part, in order.
+    pub(crate) parts: Vec<[u8; 32]>,
+}
+
 impl Sealer {
     /// A sealer of a file of `size` bytes under `key`, with a random nonce
     /// for each chunk; a size above 1 GiB is refused before a byte is
@@ -137,7 +147,13 @@ impl Sealer {
 
     /// The sealed bytes not handed out yet and the file id, once every byte
     /// of the file has arrived; fewer bytes than the size are refused.
-    pub fn finish(mut self) -> Result<(Vec<u8>, FileId), Length> {
+    pub fn finish(self) -> Result<(Vec<u8>, FileId), Length> {
+        let finished = self.finish_parts()?;
+        Ok((finished.tail, finished.id))
+    }
+
+    /// [`Sealer::finish`], and the hash of each part, in order.
+    pub(crate) fn finish_parts(mut self) -> Result<Finished, Length> {
         if self.taken != self.size {
             return Err(Length);
         }
@@ -147,6 +163,7 @@ impl Sealer {
             true => self.push(&[])?,
             false => Vec::new(),
         };
-        Ok((tail, self.hasher.finish().0))
+        let (id, parts) = self.hasher.finish();
+        Ok(Finished { tail, id, parts })
     }
 }
