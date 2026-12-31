@@ -263,6 +263,44 @@ async fn a_file_refused_for_the_quota_is_asked_for_once_across_the_waves() {
     synced(&a).await;
     assert!(space.status().current().file_quota, "the quota is reported");
     // Each file that fits is asked for twice: for its parts, then for its
-    // commit; the refused one once.
-    assert_eq!(asked(&a), 2 * FILES as u32 + 1);
+    // commit; the refused one once in the pass, not once per wave. A later
+    // push of the space starts a pass of its own and may ask for it once
+    // more, as before.
+    let asked = asked(&a);
+    assert!(
+        (2 * FILES as u32 + 1..=2 * FILES as u32 + 2).contains(&asked),
+        "{asked} requests"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_removed_between_two_waves_goes_on_syncing_its_other_spaces() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    let other = now(a.spaces().create()).unwrap();
+    share(&a, &b, &other).await;
+    let of_b = now(b.spaces().get(space.id())).unwrap();
+    synced(&b).await;
+    parts(&relay, Mode::Hold);
+    backlog(&b, &of_b);
+    eventually("B's first wave is held", || held(&relay) == WAVE).await;
+    now(space.members().remove(b.member())).unwrap();
+    synced(&a).await;
+
+    next_wave_held(&relay);
+    let task = now(other.create("tasks", [("estimate", Value::from(1.0))]))
+        .unwrap()
+        .ids[0];
+    eventually("A's change in the other space reaches B", || {
+        received(&b, other.id(), task)
+    })
+    .await;
+    assert_eq!(
+        b.sync().current().connection,
+        crate::sync::Connection::Connected
+    );
+    parts(&relay, Mode::Pass);
 }
