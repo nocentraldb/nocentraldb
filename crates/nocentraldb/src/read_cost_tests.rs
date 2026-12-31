@@ -71,3 +71,14 @@ fn a_page_of_an_index_derives_no_member_key_per_object() {
         "a page of 300 objects derived {large} member keys, one of 10 {small}"
     );
 }
+
+#[test]
+fn a_page_of_an_index_loads_each_object_once() {
+    let (db, _space) = tasks(300);
+    let query = db.index("tasks", "byPriority").unwrap().take(300);
+    let before = crate::personal::ROWS_LOADED.with(std::cell::Cell::get);
+    let read = now(db.find(&query)).unwrap().items.len();
+    let loaded = crate::personal::ROWS_LOADED.with(std::cell::Cell::get) - before;
+    assert_eq!(read, 300);
+    assert_eq!(loaded, 300, "a page of 300 objects loaded {loaded} rows");
+}
