@@ -490,10 +490,8 @@ impl<'a, T: Transport> Session<'a, T> {
         let pages::Bounds { mut after, through } =
             with(self.db, |inner| pages::bounds(inner, space))?
                 .map_err(|error| self.ended("push", error))?;
-        let mut no_space = match self.upload_files(space).await? {
-            files::Files::Ready => false,
-            files::Files::NoSpace => true,
-            files::Files::Later => return Ok(()),
+        let Some((mut no_space, through)) = self.files_before_push(space, through).await? else {
+            return Ok(());
         };
         let genesis = with(self.db, |inner| {
             inner
@@ -511,7 +509,7 @@ impl<'a, T: Transport> Session<'a, T> {
                     match self.upload_files(space).await? {
                         files::Files::Ready => no_space = false,
                         files::Files::NoSpace => {}
-                        files::Files::Later => return Ok(()),
+                        files::Files::Later | files::Files::Until(_) => return Ok(()),
                     }
                 }
                 let req = self.req();

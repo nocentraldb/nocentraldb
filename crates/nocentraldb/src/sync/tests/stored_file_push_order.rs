@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::super::http_faults::Mode;
+use super::super::http_faults::{self, Mode};
 use super::stored_files::{A, B, add, committed, lock, parts, parts_relay, received, share};
 use super::support::*;
 use crate::Db;
@@ -36,11 +36,16 @@ async fn an_earlier_change_whose_file_is_up_does_not_wait_for_a_later_ones_file(
     let one = now(space.create("tasks", [("original", Value::from(first.clone()))]))
         .unwrap()
         .ids[0];
-    eventually("A's push stops once the first file went up", || {
-        stopped(&a) > 0
-    })
-    .await;
-    assert!(committed(&relay, space.id(), &first).await);
+    // A push that ran before the file was written stops too: wait for one
+    // after the file is committed.
+    let start = std::time::Instant::now();
+    while !(stopped(&a) > 0 && committed(&relay, space.id(), &first).await) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the first file goes up"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 
     // A later change whose file fails on the way.
     parts(&relay, Mode::Fail);
@@ -66,4 +71,54 @@ async fn an_earlier_change_whose_file_is_up_does_not_wait_for_a_later_ones_file(
         received(&b, space.id(), two)
     })
     .await;
+}
+
+/// Every part A put to `relay` so far.
+fn puts(relay: &LocalRelay) -> usize {
+    http_faults::puts(relay.addr.port()).len() + http_faults::puts(relay.proxy.addr.port()).len()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_waiting_for_its_file_keeps_the_backoff_and_the_status_after_an_earlier_one_went_up()
+ {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    stop_after_files(&a, true);
+    let first = add(&space, 5_000);
+    let one = now(space.create("tasks", [("original", Value::from(first.clone()))]))
+        .unwrap()
+        .ids[0];
+    let start = std::time::Instant::now();
+    while !(stopped(&a) > 0 && committed(&relay, space.id(), &first).await) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the first file goes up"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    parts(&relay, Mode::Fail);
+    stop_after_files(&a, false);
+    let second = add(&space, 5_000);
+    now(space.create("tasks", [("original", Value::from(second))])).unwrap();
+    eventually("B receives the first task", || {
+        received(&b, space.id(), one)
+    })
+    .await;
+
+    // Only the change whose file fails is left. Its retries keep doubling
+    // from 100 ms, as before: about six attempts of up to three puts in
+    // 4 s. A retry without a wait, or a backoff that started over because
+    // the earlier change went up, puts its part every 100 ms or more often.
+    let before = puts(&relay);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let made = puts(&relay) - before;
+    assert!(made <= 30, "{made} puts in 4 s");
+
+    // The space's status says so: one file waits, one change is
+    // unconfirmed.
+    assert_eq!(space.status().current().files_waiting, 1);
+    assert_eq!(a.sync().current().unconfirmed, 1);
 }
