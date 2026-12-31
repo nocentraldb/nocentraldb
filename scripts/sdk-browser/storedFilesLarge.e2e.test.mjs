@@ -136,6 +136,18 @@ test("a reload during the upload of a file above the cache limit leaves nothing 
         ),
       "nothing of the cut upload is kept",
     );
+    // The tab that took over connects first: an add above the limit
+    // needs the relay, and is refused with unavailable while it cannot
+    // reach it.
+    await eventually(
+      () =>
+        other.evaluate(
+          () =>
+            window.db.sync.current().connection === "connected" ||
+            window.db.sync.current().connection,
+        ),
+      "the tab that took over is connected",
+    );
     const added = await addLarge(other, setup.space, SIZE);
     assert.equal(added.state, "remote");
     assert.equal(added.local, 0);
