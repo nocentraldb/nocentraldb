@@ -201,3 +201,16 @@ test("in Chromium's own throttle, four parts that share a slow line go up togeth
   );
   assert.equal(parts, 4, "each went up the first time");
 });
+
+test("four parts on a line too slow for four fall back to one at a time and go up", {
+  skip: !LONG,
+}, async () => {
+  // 20 KB/s in all: each of four parts gets about 5 KB/s, too slow for
+  // what sits in its socket's buffer after its last event to drain within
+  // five minutes. After that failure the session puts one part at a time.
+  const { took, parts } = await slowly(FOUR_PARTS, 20 * 1000, 75 * 60 * 1000);
+  console.log(
+    `four parts at 20 KB/s in all: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
+  );
+  assert.ok(parts > 4, `some part was tried again: ${parts} puts`);
+});
