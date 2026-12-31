@@ -6,7 +6,7 @@
 //! bridge takes the file it gave out under the space and the id. A form
 //! naming a file the bridge never gave out is `invalidValue`.
 
-use ncdb_core::cbor::Value;
+use ncdb_core::cbor::{self, Value};
 
 use super::fields::{fields, op, opened_with, write};
 use super::{Bridge, LOCK, as_text, code, field, map, ok, send, settled, text};
@@ -225,6 +225,47 @@ fn a_space_status_counts_the_files_waiting_for_the_relay() {
         map(&[("space", space.clone())]),
     );
     assert_eq!(field(&status, "filesWaiting"), Some(&Value::Unsigned(1)));
+}
+
+/// The space's status a write changes reaches the page before the
+/// write's answer (NOC-1098): a page that reads
+/// `space.status.current().filesWaiting` when a write with a new stored
+/// file resolves already counts the file.
+#[test]
+fn the_files_waiting_a_write_adds_reach_the_page_before_its_answer() {
+    let mut bridge = opened_with(&lock());
+    let space = ok(&mut bridge, "spaces.create", map(&[]));
+    ok(
+        &mut bridge,
+        "space.status",
+        map(&[("space", space.clone())]),
+    );
+    let file = add(&mut bridge, &space, 10);
+    events(&bridge);
+
+    let ops = vec![op("create", "tasks", None, map(&[("original", file)]))];
+    let request = map(&[
+        ("id", Value::Unsigned(7)),
+        ("call", text("write")),
+        ("args", map(&[("space", space), ("ops", Value::Array(ops))])),
+    ]);
+    let sent: Vec<Value> = super::now(bridge.handle_in_order(&cbor::encode(&request)))
+        .iter()
+        .map(|bytes| cbor::decode(bytes).unwrap())
+        .collect();
+    let answer = sent
+        .iter()
+        .position(|message| field(message, "id") == Some(&Value::Unsigned(7)))
+        .expect("the answer");
+    let heard = sent
+        .iter()
+        .position(|message| {
+            field(message, "event") == Some(&text("spaceStatus"))
+                && field(message, "status").and_then(|status| field(status, "filesWaiting"))
+                    == Some(&Value::Unsigned(1))
+        })
+        .unwrap_or_else(|| panic!("a spaceStatus event with the file: {sent:?}"));
+    assert!(heard < answer, "before the write's answer: {sent:?}");
 }
 
 #[test]

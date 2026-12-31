@@ -96,12 +96,7 @@ impl Events {
         }
         let mut messages = Vec::new();
         messages.extend(self.folded());
-        if let Some(status) = self.sync().take() {
-            messages.push(cbor::encode(&entries([
-                ("event", Value::Text("sync".into())),
-                ("status", sync_status(&status)),
-            ])));
-        }
+        messages.extend(self.sync_message());
         if let Some(list) = self.list().as_mut().and_then(Watch::take) {
             messages.push(cbor::encode(&entries([
                 ("event", Value::Text("spaces".into())),
@@ -114,6 +109,46 @@ impl Events {
                 ("spaces", super::account::account_spaces(&list)),
             ])));
         }
+        messages.extend(self.durability_and_view());
+        messages.extend(self.pairing.take());
+        messages.extend(self.files.take().iter().map(cbor::encode));
+        messages.extend(self.file_jobs.take());
+        for ask in self.asks.take(self.session) {
+            messages.push(cbor::encode(&ask));
+        }
+        messages.extend(self.space_statuses());
+        messages
+    }
+
+    /// The reports a page reads at once, as [`Events::take`] gives them
+    /// when they changed: the sync status, the durability, the view and
+    /// the status of each space the SDK follows. A host sends them between
+    /// a call and its answer (NOC-1098), so that a page that reads
+    /// `db.sync.current()` or `space.status.current()` when a write
+    /// resolves already counts it. None once the database closed.
+    pub fn take_reports(&self) -> Vec<Vec<u8>> {
+        if self.feed.is_closed() {
+            return Vec::new();
+        }
+        let mut messages: Vec<Vec<u8>> = self.sync_message().into_iter().collect();
+        messages.extend(self.durability_and_view());
+        messages.extend(self.space_statuses());
+        messages
+    }
+
+    /// The sync status as `{"event": "sync", "status": status}`, when it
+    /// changed.
+    fn sync_message(&self) -> Option<Vec<u8>> {
+        let status = self.sync().take()?;
+        Some(cbor::encode(&entries([
+            ("event", Value::Text("sync".into())),
+            ("status", sync_status(&status)),
+        ])))
+    }
+
+    /// The durability and the view's report, each when it changed.
+    fn durability_and_view(&self) -> Vec<Vec<u8>> {
+        let mut messages = Vec::new();
         if let Some(durability) = guard(&self.durability).take() {
             messages.push(cbor::encode(&entries([
                 ("event", Value::Text("durability".into())),
@@ -126,12 +161,12 @@ impl Events {
                 ("view", super::reports::view(&view)),
             ])));
         }
-        messages.extend(self.pairing.take());
-        messages.extend(self.files.take().iter().map(cbor::encode));
-        messages.extend(self.file_jobs.take());
-        for ask in self.asks.take(self.session) {
-            messages.push(cbor::encode(&ask));
-        }
+        messages
+    }
+
+    /// The status of each space the SDK follows whose status changed.
+    fn space_statuses(&self) -> Vec<Vec<u8>> {
+        let mut messages = Vec::new();
         for (space, watch) in self.spaces().iter_mut() {
             if let Some(status) = watch.take() {
                 messages.push(cbor::encode(&entries([

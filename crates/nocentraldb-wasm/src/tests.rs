@@ -156,3 +156,53 @@ fn an_event_that_waited_reaches_the_listener_before_the_next_answer() {
         "delivered once"
     );
 }
+
+/// The name of the event `bytes` holds, if it is one.
+fn event_name(bytes: &[u8]) -> Option<String> {
+    let Ok(Value::Map(event)) = cbor::decode(bytes) else {
+        return None;
+    };
+    match event.get(&Key::Text("event".into())) {
+        Some(Value::Text(name)) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// The sync status and the durability a write changes reach the listener
+/// before its answer (NOC-1098): a page that reads `db.sync.current()`
+/// when the write resolves already counts it.
+#[test]
+fn the_reports_a_write_changes_reach_the_listener_before_its_answer() {
+    let core = Core::new();
+    let open = map(&[
+        ("lock", Value::Text(LOCK.into())),
+        ("inMemory", Value::Bool(true)),
+    ]);
+    now(core.answer(request(1, "open", open)));
+    let created = cbor::decode(&now(core.answer(request(2, "spaces.create", map(&[]))))).unwrap();
+    let Value::Map(created) = created else {
+        panic!()
+    };
+    let space = created.get(&Key::Text("ok".into())).cloned().unwrap();
+    core.events().unwrap().take();
+
+    let op = map(&[
+        ("op", Value::Text("create".into())),
+        ("collection", Value::Text("tasks".into())),
+        ("values", map(&[("status", Value::Text("open".into()))])),
+    ]);
+    let write = request(
+        3,
+        "write",
+        map(&[("space", space), ("ops", Value::Array(vec![op]))]),
+    );
+    let mut delivered = Vec::new();
+    now(core.answer_after_events(write, |bytes| delivered.push(bytes.to_vec())));
+    let names: Vec<String> = delivered.iter().filter_map(|b| event_name(b)).collect();
+    for kind in ["sync", "durability"] {
+        assert!(
+            names.iter().any(|name| name == kind),
+            "the {kind} event came before the answer: {names:?}"
+        );
+    }
+}
