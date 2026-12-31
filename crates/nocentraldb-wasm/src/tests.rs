@@ -97,3 +97,62 @@ fn the_core_gives_the_events_of_the_open_database() {
     now(core.answer(request(3, "close", map(&[]))));
     assert!(events.is_closed());
 }
+
+/// Whether `bytes` is a `spaces` event that lists `space`.
+fn lists(bytes: &[u8], space: &str) -> bool {
+    let Ok(Value::Map(event)) = cbor::decode(bytes) else {
+        return false;
+    };
+    let named = event.get(&Key::Text("event".into())) == Some(&Value::Text("spaces".into()));
+    let Some(Value::Array(spaces)) = event.get(&Key::Text("spaces".into())) else {
+        return false;
+    };
+    named
+        && spaces.iter().any(|entry| match entry {
+            Value::Map(entry) => {
+                entry.get(&Key::Text("id".into())) == Some(&Value::Text(space.into()))
+            }
+            _ => false,
+        })
+}
+
+#[test]
+fn an_event_that_waited_reaches_the_listener_before_the_next_answer() {
+    let core = Core::new();
+    let open = map(&[
+        ("lock", Value::Text(LOCK.into())),
+        ("inMemory", Value::Bool(true)),
+    ]);
+    now(core.answer(request(1, "open", open)));
+    now(core.answer(request(2, "spaces.follow", map(&[]))));
+    core.events().unwrap().take();
+    // A new space: its spaces event waits, as one a sync folded would.
+    let created = cbor::decode(&now(core.answer(request(3, "spaces.create", map(&[]))))).unwrap();
+    let Value::Map(created) = created else {
+        panic!()
+    };
+    let Some(Value::Text(space)) = created.get(&Key::Text("ok".into())).cloned() else {
+        panic!("{created:?}")
+    };
+
+    let mut delivered = Vec::new();
+    now(
+        core.answer_after_events(request(4, "spaces.list", map(&[])), |bytes| {
+            delivered.push(bytes.to_vec())
+        }),
+    );
+    assert!(
+        delivered.iter().any(|bytes| lists(bytes, &space)),
+        "the spaces event came before the answer"
+    );
+    // Taken once: the forward loop finds nothing more of it.
+    assert!(
+        !core
+            .events()
+            .unwrap()
+            .take()
+            .iter()
+            .any(|bytes| lists(bytes, &space)),
+        "delivered once"
+    );
+}

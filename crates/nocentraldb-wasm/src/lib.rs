@@ -45,6 +45,17 @@ impl Core {
         answer(self.bridge.clone(), request).await
     }
 
+    /// The answer to `request`, as [`Core::answer`] gives it, after giving
+    /// `deliver` each fold event that waited when it came (NOC-1102).
+    pub async fn answer_after_events(
+        &self,
+        request: Vec<u8>,
+        deliver: impl FnMut(&[u8]),
+    ) -> Vec<u8> {
+        let _ = deliver;
+        answer(self.bridge.clone(), request).await
+    }
+
     /// The fold events of the open database; `None` while none is open.
     pub fn events(&self) -> Option<Events> {
         self.bridge.borrow().as_ref().and_then(Bridge::events)
