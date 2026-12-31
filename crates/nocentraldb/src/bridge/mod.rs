@@ -345,15 +345,21 @@ impl Bridge {
 
     /// Answers one request as [`Bridge::handle`] does, with the events of
     /// the open database around it, in the order the page is to get them
-    /// (NOC-1102): the events that waited when the call came, then its
-    /// answer, then the events that came while it ran. So a change folded
-    /// before the call reaches the page before an answer that knows it,
-    /// and the events a call causes, such as a new subscription's first
-    /// one, come after the answer that names it. A change folded while the
-    /// call runs comes after its answer, which may know it already.
+    /// (NOC-1102): the events that waited when the call came, then the
+    /// reports the call changed ([`Events::take_reports`]; NOC-1098), then
+    /// its answer, then the other events that came while it ran. So a
+    /// change folded before the call reaches the page before an answer
+    /// that knows it, a write resolves with the counts that hold it, and
+    /// the events a call causes, such as a new subscription's first one,
+    /// come after the answer that names it. A change folded while the call
+    /// runs comes after its answer, which may know it already.
     pub async fn handle_in_order(&mut self, request: &[u8]) -> Vec<Vec<u8>> {
         let mut out = self.events.as_ref().map(Events::take).unwrap_or_default();
-        out.push(self.handle(request).await);
+        let answer = self.handle(request).await;
+        if let Some(events) = &self.events {
+            out.extend(events.take_reports());
+        }
+        out.push(answer);
         if let Some(events) = &self.events {
             out.extend(events.take());
         }

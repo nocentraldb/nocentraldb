@@ -46,11 +46,13 @@ impl Core {
     }
 
     /// The answer to `request`, as [`Core::answer`] gives it, after giving
-    /// `deliver` each fold event that waited when it came (NOC-1102): a
-    /// change folded before a call reaches the page before an answer that
-    /// knows it. The events are taken from the database's queue, which the
-    /// forward loop takes from too, so none is delivered twice; the events
-    /// the call causes follow its answer through that loop.
+    /// `deliver` each fold event that waited when it came (NOC-1102), and
+    /// then the reports the call changed (NOC-1098): a change folded
+    /// before a call reaches the page before an answer that knows it, and
+    /// a write resolves with the counts that hold it. The events are taken
+    /// from the database's queue, which the forward loop takes from too,
+    /// so none is delivered twice; the other events the call causes follow
+    /// its answer through that loop.
     pub async fn answer_after_events(
         &self,
         request: Vec<u8>,
@@ -61,7 +63,13 @@ impl Core {
                 deliver(&bytes);
             }
         }
-        answer(self.bridge.clone(), request).await
+        let answer = answer(self.bridge.clone(), request).await;
+        if let Some(events) = self.events() {
+            for bytes in events.take_reports() {
+                deliver(&bytes);
+            }
+        }
+        answer
     }
 
     /// The fold events of the open database; `None` while none is open.
