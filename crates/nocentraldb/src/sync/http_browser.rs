@@ -25,6 +25,14 @@ pub(crate) const MAX_FRAME: u64 = 16 * 1024 * 1024;
 /// included.
 const TRANSFER: Duration = Duration::from_secs(5 * 60);
 
+/// The longest a part of a stored file may go without handing a byte to
+/// the browser, as native parts have it (NOC-1017). The tests shorten it.
+pub(super) const PART_IDLE: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(30)
+};
+
 /// The longest a body may go without bytes, as for the native client: a
 /// stored file's download takes as long as bytes move.
 const IDLE: Duration = Duration::from_secs(30);

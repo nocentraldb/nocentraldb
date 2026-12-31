@@ -1,9 +1,14 @@
-//! A part of a stored file on its way up in a browser (NOC-1017): it has
-//! the time the session gives it, and its request is aborted when that
-//! time runs out, when the browser goes offline, and when the put is
+//! A part of a stored file on its way up in a browser (NOC-1017). It goes
+//! up through `XMLHttpRequest`, whose upload progress gives it an idle
+//! timeout as native parts have: it fails when no byte is handed over for
+//! [`PART_IDLE`](super::PART_IDLE), however long the whole part takes. After its
+//! last byte it waits for the answer as long as the session gives it,
+//! since the browser counts a byte as sent once the socket took it, and
+//! the socket's buffer still drains on a slow line. Its request is aborted
+//! when it fails, when the browser goes offline and when the put is
 //! dropped, so that no upload the session gave up keeps the line busy.
-//! Against a `fetch` that never answers and an `offline` event the test
-//! fires, so these run in Node, in the gates.
+//! Against a fake `XMLHttpRequest` that each test scripts and an
+//! `offline` event the test fires, so these run in Node, in the gates.
 
 use std::time::Duration;
 
@@ -11,7 +16,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use super::super::time::{Instant, sleep};
-use super::{Failed, put_part};
+use super::{Failed, PART_IDLE as IDLE, put_part};
 
 /// Runs `body` as a JavaScript function of no arguments and answers what
 /// it returns. The helpers are built this way, not with `inline_js`: an
@@ -30,28 +35,46 @@ fn run(body: &str) -> JsValue {
     helper.call0(&JsValue::NULL).expect("the helper runs")
 }
 
-/// Makes the global's `fetch` never answer, and keeps the signal of its
-/// last request.
-fn hang() {
-    run(r#"
-        globalThis.lastSignal = undefined;
-        globalThis.fetch = (request) => {
-            globalThis.lastSignal = request.signal;
-            return new Promise(() => {});
-        };
+/// Puts a fake `XMLHttpRequest` in place whose `send` runs `script` with
+/// the request as `x`. The script hands bytes over with
+/// `x.upload.onprogress?.({ loaded, total })`, ends the upload with
+/// `x.upload.onload?.()`, and answers with `x.status = n; x.onload?.()`.
+fn xhr(script: &str) {
+    run(&format!(
+        r#"
+        globalThis.lastXhr = undefined;
+        globalThis.XMLHttpRequest = class {{
+            constructor() {{
+                this.upload = {{}};
+                this.status = 0;
+                this.aborted = false;
+                this.headers = {{}};
+                globalThis.lastXhr = this;
+            }}
+            open(method, url) {{ this.method = method; this.url = url; }}
+            setRequestHeader(name, value) {{ this.headers[name] = value; }}
+            send(body) {{
+                this.size = body?.byteLength;
+                const x = this;
+                const later = (ms, f) => setTimeout(() => {{ if (!x.aborted) f(); }}, ms);
+                {script}
+            }}
+            abort() {{ this.aborted = true; }}
+        }};
         // Node's global is no event target, as a worker's is.
-        if (typeof globalThis.addEventListener !== "function") {
+        if (typeof globalThis.addEventListener !== "function") {{
             const target = new EventTarget();
             globalThis.addEventListener = target.addEventListener.bind(target);
             globalThis.removeEventListener = target.removeEventListener.bind(target);
             globalThis.dispatchEvent = target.dispatchEvent.bind(target);
-        }
-    "#);
+        }}
+    "#
+    ));
 }
 
-/// Whether the last request's signal was aborted.
+/// Whether the last request was aborted.
 fn aborted() -> bool {
-    run("return globalThis.lastSignal?.aborted === true;").is_truthy()
+    run("return globalThis.lastXhr?.aborted === true;").is_truthy()
 }
 
 /// Fires the global's `offline` event.
@@ -62,16 +85,89 @@ fn go_offline() {
 const URL: &str = "https://bucket.s3.test/parts/1?X-Amz-Expires=900";
 
 #[test]
-async fn a_part_whose_time_runs_out_fails_and_its_request_is_aborted() {
-    hang();
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_millis(50)).await;
+async fn a_part_that_keeps_moving_finishes_though_it_takes_longer_than_its_time() {
+    // Ten steps of 50 ms each: half a second in all, five times its time.
+    xhr(r#"
+        for (let i = 1; i <= 10; i += 1) {
+            later(50 * i, () => x.upload.onprogress?.({ loaded: i, total: 10 }));
+        }
+        later(520, () => x.upload.onload?.());
+        later(540, () => { x.status = 200; x.onload?.(); });
+    "#);
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_millis(100)).await;
+    assert_eq!(went, Ok(()));
+    assert_eq!(
+        run("return [globalThis.lastXhr.method, globalThis.lastXhr.headers['x-amz-checksum-sha256'], globalThis.lastXhr.size].join(' ');")
+            .as_string(),
+        Some("PUT c2hh 16".into())
+    );
+}
+
+#[test]
+async fn a_part_whose_bytes_stop_fails_after_the_idle_time_and_is_aborted() {
+    xhr(r#"
+        later(20, () => x.upload.onprogress?.({ loaded: 1, total: 10 }));
+        later(40, () => x.upload.onprogress?.({ loaded: 2, total: 10 }));
+    "#);
+    let start = Instant::now();
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
     assert_eq!(went, Err(Failed::Network));
+    let took = start.elapsed();
+    assert!(took >= IDLE, "not before the idle time: {took:?}");
+    assert!(took < IDLE * 4, "not after its whole time: {took:?}");
     assert!(aborted(), "the browser stops sending it");
 }
 
 #[test]
+async fn after_its_last_byte_a_part_waits_its_time_for_the_answer() {
+    // The socket's buffer drains for twice the idle time before the
+    // server answers.
+    xhr(r#"
+        later(10, () => x.upload.onprogress?.({ loaded: 10, total: 10 }));
+        later(20, () => x.upload.onload?.());
+        later(20 + 2 * IDLE_MS, () => { x.status = 200; x.onload?.(); });
+    "#
+    .replace("IDLE_MS", &IDLE.as_millis().to_string())
+    .as_str());
+    let went = put_part(URL, &[1; 16], "c2hh", IDLE * 5).await;
+    assert_eq!(went, Ok(()));
+}
+
+#[test]
+async fn a_part_whose_answer_does_not_come_within_its_time_fails_and_is_aborted() {
+    xhr(r#"
+        later(10, () => x.upload.onload?.());
+    "#);
+    let time = IDLE * 3;
+    let start = Instant::now();
+    let went = put_part(URL, &[1; 16], "c2hh", time).await;
+    assert_eq!(went, Err(Failed::Network));
+    assert!(start.elapsed() >= time, "not before its time");
+    assert!(aborted(), "the browser stops waiting for it");
+}
+
+#[test]
+async fn a_part_the_server_refuses_fails_with_its_status() {
+    xhr(r#"
+        later(10, () => x.upload.onload?.());
+        later(20, () => { x.status = 403; x.onload?.(); });
+    "#);
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    assert_eq!(went, Err(Failed::Status(403)));
+}
+
+#[test]
+async fn a_part_whose_connection_fails_fails_as_a_network_error() {
+    xhr(r#"
+        later(10, () => x.onerror?.());
+    "#);
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    assert_eq!(went, Err(Failed::Network));
+}
+
+#[test]
 async fn a_part_fails_at_once_when_the_browser_goes_offline() {
-    hang();
+    xhr("");
     wasm_bindgen_futures::spawn_local(async {
         sleep(Duration::from_millis(20)).await;
         go_offline();
@@ -79,16 +175,13 @@ async fn a_part_fails_at_once_when_the_browser_goes_offline() {
     let start = Instant::now();
     let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
     assert_eq!(went, Err(Failed::Network));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "not after its time"
-    );
+    assert!(start.elapsed() < IDLE, "before the idle time");
     assert!(aborted(), "the browser stops sending it");
 }
 
 #[test]
 async fn a_part_whose_put_is_dropped_has_its_request_aborted() {
-    hang();
+    xhr("");
     tokio::select! {
         _ = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)) => panic!("it answered"),
         () = sleep(Duration::from_millis(20)) => {}
