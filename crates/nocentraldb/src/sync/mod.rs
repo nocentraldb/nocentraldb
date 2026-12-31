@@ -60,6 +60,7 @@ pub(crate) mod person_keys;
 mod person_keys_tests;
 #[cfg(test)]
 mod person_keys_wire_tests;
+mod push_order;
 mod run;
 mod session;
 mod status;

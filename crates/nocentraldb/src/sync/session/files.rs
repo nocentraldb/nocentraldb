@@ -98,10 +98,11 @@ pub(super) enum Files {
     NoSpace,
     /// A failure on the way: nothing of the space goes up this time.
     Later,
-    /// A failure on the way: the changes up to this local position go up,
-    /// those from the first one that names a file not up yet wait (RFC
-    /// 0022, "Without a relay"; NOC-1097).
-    Until(u64),
+    /// A failure on the way of some files, whose space waits before it
+    /// tries them again: the changes before the first one that names a file
+    /// not up yet go up, the others wait (RFC 0022, "Without a relay";
+    /// NOC-1097).
+    Blocked,
 }
 
 /// What the relay's code says about one file.
@@ -243,16 +244,21 @@ impl<T: Transport> Session<'_, T> {
             }
         }
         let mut quota = false;
+        // A file that fails on the way waits, and the others still go up:
+        // the file of a later change must not hold back an earlier one's.
+        let mut failed = false;
+        let mut wait = None;
         while !uploads.is_empty() {
             let mut jobs = Vec::new();
             let mut asked = Vec::with_capacity(uploads.len());
             let mut done = Vec::new();
-            for upload in uploads {
+            'files: for upload in uploads {
                 #[cfg(test)]
                 if with(self.db, |inner| {
                     inner.loads.push_test.later_for.contains(&upload.id)
                 })? {
-                    return self.blocked(space, None);
+                    failed = true;
+                    continue;
                 }
                 let req = self.req();
                 let message =
@@ -270,7 +276,8 @@ impl<T: Transport> Session<'_, T> {
                         // its sweep, would repeat without end: the space
                         // waits instead, and the file is kept.
                         if parts.iter().any(|(n, _)| upload.up.contains(n)) {
-                            return self.blocked(space, None);
+                            failed = true;
+                            continue;
                         }
                         let file = asked.len();
                         for (n, url) in parts {
@@ -278,7 +285,9 @@ impl<T: Transport> Session<'_, T> {
                             let Some(hash) =
                                 usize::try_from(n).ok().and_then(|n| upload.hashes.get(n))
                             else {
-                                return self.blocked(space, None);
+                                jobs.retain(|job: &Job| job.file != file);
+                                failed = true;
+                                continue 'files;
                             };
                             let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
                             jobs.push(Job {
@@ -304,11 +313,14 @@ impl<T: Transport> Session<'_, T> {
                             self.files.given_up.insert((space, upload.id));
                         }
                         Code::NoSpace => return Ok(Files::NoSpace),
-                        Code::Later => return self.blocked(space, retry_after),
+                        Code::Later => {
+                            failed = true;
+                            wait = wait.max(retry_after);
+                        }
                     },
                     answer => {
                         self.answer(space, answer)?;
-                        return self.blocked(space, None);
+                        failed = true;
                     }
                 }
             }
@@ -320,14 +332,14 @@ impl<T: Transport> Session<'_, T> {
                         self.files.given_up.insert((space, upload.id));
                     }
                     Some(Code::NoSpace) => return Ok(Files::NoSpace),
-                    Some(Code::Later) => return self.blocked(space, None),
+                    Some(Code::Later) => failed = true,
                 }
             }
             let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
             let Tally {
                 up,
                 went_up,
-                failed,
+                failed: failed_parts,
                 gone,
                 slow,
             } = tally(puts);
@@ -348,14 +360,19 @@ impl<T: Transport> Session<'_, T> {
                 }
                 if went_up.contains(&file) {
                     upload.stuck = 0;
-                } else if failed.contains(&file) {
+                } else if failed_parts.contains(&file) {
                     upload.stuck += 1;
                     if upload.stuck >= ROUNDS {
-                        return self.blocked(space, None);
+                        failed = true;
+                        continue;
                     }
                 }
                 uploads.push(upload);
             }
+        }
+        if failed {
+            self.later(space, wait);
+            return Ok(Files::Blocked);
         }
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
@@ -410,56 +427,44 @@ impl<T: Transport> Session<'_, T> {
     /// A failure on the way: the space pushes nothing now and tries again
     /// after a wait that doubles, and at least the `retry_after` seconds
     /// the relay asked for (RFC 0007, "The errors").
-    /// A failure on the way ([`Self::later`]): the space waits before its
-    /// files are tried again, and a push still sends its changes before the
-    /// first one that names a file not up yet, since an earlier change does
-    /// not wait for a later one's file (RFC 0022, "Without a relay";
-    /// NOC-1097). A file the space waits on that no write in the view names,
-    /// as one whose object moved away, holds every change, as before.
-    fn blocked(&mut self, space: SpaceId, retry_after: Option<u64>) -> Result<Files, End> {
-        let later = self.later(space, retry_after);
-        let skipped: BTreeSet<FileId> = (self.files.given_up.iter())
-            .chain(self.files.refused.keys())
-            .filter(|(at, _)| *at == space)
-            .map(|(_, id)| *id)
-            .collect();
-        let first = with(
-            self.db,
-            |inner| -> Result<Option<u64>, ncdb_core::view::Error> {
-                let mut first = None;
-                for id in crate::stored_file::waiting(inner, space)? {
-                    if skipped.contains(&id) {
-                        continue;
-                    }
-                    let Some(at) = inner.view.first_reference_position(space, id)? else {
-                        return Ok(None);
-                    };
-                    first = Some(first.map_or(at, |first: u64| first.min(at)));
-                }
-                Ok(first)
-            },
-        )?
-        .map_err(|error| self.ended("files", error))?;
-        Ok(first.map_or(later, |at| Files::Until(at.saturating_sub(1))))
-    }
-
     /// The stored files a push of `space` sends before its changes (RFC
     /// 0022, "Writing"): whether the relay does not hold the space yet, and
-    /// the local position of the last change the push may carry, at most
-    /// `through`. `None` when nothing of the space goes up this time.
+    /// the local position of the last change the push may carry, after
+    /// `after` and at most `through`; while a file fails on the way, the one
+    /// before the first change that names a file not up yet
+    /// (`push_order`). `None` when nothing of the space goes up this time.
     pub(super) async fn files_before_push(
         &mut self,
         space: SpaceId,
+        after: u64,
         through: u64,
     ) -> Result<Option<(bool, u64)>, End> {
         Ok(match self.upload_files(space).await? {
             Files::Ready => Some((false, through)),
             Files::NoSpace => Some((true, through)),
             Files::Later => None,
-            Files::Until(last) => Some((false, through.min(last))),
+            Files::Blocked => {
+                let skipped: BTreeSet<FileId> = (self.files.given_up.iter())
+                    .chain(self.files.refused.keys())
+                    .filter(|(at, _)| *at == space)
+                    .map(|(_, id)| *id)
+                    .collect();
+                let last = with(self.db, |inner| {
+                    let waiting: BTreeSet<FileId> = crate::stored_file::waiting(inner, space)?
+                        .into_iter()
+                        .filter(|id| !skipped.contains(id))
+                        .collect();
+                    super::super::push_order::last_pushable(inner, space, after, through, &waiting)
+                })?
+                .map_err(|error| self.ended("files", error))?;
+                Some((false, last))
+            }
         })
     }
 
+    /// A failure on the way: the space pushes nothing now and tries again
+    /// after a wait that doubles, and at least the `retry_after` seconds
+    /// the relay asked for (RFC 0007, "The errors").
     fn later(&mut self, space: SpaceId, retry_after: Option<u64>) -> Files {
         self.files.retries.refused(space);
         if let Some(secs) = retry_after {
