@@ -60,6 +60,7 @@ mod shared;
 mod stored_file_large;
 #[cfg(not(target_arch = "wasm32"))]
 mod stored_file_save;
+#[cfg(not(target_arch = "wasm32"))]
 mod stored_file_waits;
 #[cfg(not(target_arch = "wasm32"))]
 mod stored_files_shared;

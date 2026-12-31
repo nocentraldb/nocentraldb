@@ -393,6 +393,7 @@ interface OpenOptions {
     ifStorageLost?: "refuse" | "open-empty";
     pairing?: "request";
     files?: "all";
+    fileCacheLimit?: number;
     recover?: string;
     admission?: (identity: string) => Promise<string>;
     core?: NativeCore;
