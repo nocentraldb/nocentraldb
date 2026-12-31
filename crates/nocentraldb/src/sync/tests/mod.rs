@@ -80,6 +80,7 @@ mod stored_file_moves;
 mod stored_file_part_ends;
 mod stored_file_push_order;
 mod stored_file_smoke;
+mod stored_file_waves;
 mod stored_files;
 // The editor binding (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
