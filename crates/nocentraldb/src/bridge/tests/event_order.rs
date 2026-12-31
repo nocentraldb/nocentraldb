@@ -98,3 +98,49 @@ async fn a_removal_folded_before_a_call_reaches_the_page_before_its_answer() {
         "the page hears of the removal before the answer that knows it: {sent:?}"
     );
 }
+
+/// What a write changes in the reports a page reads at once, the sync
+/// status and the durability, reaches the page before the write's answer
+/// (NOC-1098): a page that reads `db.sync.current()` when the write
+/// resolves already counts it, whatever else ran in the worker meanwhile.
+/// stored_files.rs shows the same of the space's status.
+#[test]
+fn the_reports_a_write_changes_reach_the_page_before_its_answer() {
+    let mut bridge = super::opened();
+    let space = super::ok(&mut bridge, "spaces.create", map(&[]));
+    super::ok(
+        &mut bridge,
+        "space.status",
+        map(&[("space", space.clone())]),
+    );
+    super::ok(&mut bridge, "durability", map(&[]));
+    bridge.events().expect("an open database").take();
+
+    let op = super::fields::op("create", "tasks", None, map(&[("status", text("open"))]));
+    let write = cbor::encode(&map(&[
+        ("id", Value::Unsigned(7)),
+        ("call", text("write")),
+        (
+            "args",
+            map(&[("space", space.clone()), ("ops", Value::Array(vec![op]))]),
+        ),
+    ]));
+    let sent: Vec<Value> = super::now(bridge.handle_in_order(&write))
+        .iter()
+        .map(|bytes| cbor::decode(bytes).unwrap())
+        .collect();
+    let answer = sent
+        .iter()
+        .position(|message| field(message, "id") == Some(&Value::Unsigned(7)))
+        .expect("the answer");
+    for kind in ["sync", "durability"] {
+        let heard = sent
+            .iter()
+            .position(|message| field(message, "event") == Some(&text(kind)))
+            .unwrap_or_else(|| panic!("a {kind} event: {sent:?}"));
+        assert!(
+            heard < answer,
+            "the {kind} event comes before the write's answer: {sent:?}"
+        );
+    }
+}
