@@ -24,6 +24,13 @@ impl View {
     /// unconfirmed first, as [`View::forget_relay_positions`] counts them.
     /// When no other connection committed, it reads only SQLite's data
     /// version.
+    /// SQLite's data version when the view last read the relay's answers
+    /// that another connection committed; `None` before it first looked.
+    /// It changes whenever another connection committed since.
+    pub fn answers_seen_at(&self) -> Option<i64> {
+        self.answers_seen_at
+    }
+
     pub fn read_answers_from_elsewhere(&mut self) -> Result<(), Error> {
         let version: i64 = self
             .conn

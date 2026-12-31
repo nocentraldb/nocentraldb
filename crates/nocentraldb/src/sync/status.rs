@@ -6,6 +6,7 @@
 //! lock, so no change slips between its check and its wait.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 
@@ -23,11 +24,19 @@ pub(super) type Slot = Mutex<Option<Waker>>;
 #[derive(Default)]
 pub(crate) struct Notify {
     slots: Vec<Weak<Slot>>,
+    /// How often [`Notify::notify`] ran: a [`Watch`] reads its value again
+    /// only once it changed, or the file's data version did (NOC-1105).
+    /// Shared, so that a watch reads it without the database's lock,
+    /// whose catch-up reads SQLite (NOC-1080).
+    notified: Arc<AtomicU64>,
 }
 
 impl Notify {
     /// Wakes every follower that waits; it checks again what it waits for.
+    /// The count goes up before any waker is taken: a watch that registers
+    /// its waker and then reads the count either is woken or sees it.
     pub(crate) fn notify(&self) {
+        self.notified.fetch_add(1, Ordering::SeqCst);
         for slot in &self.slots {
             if let Some(slot) = slot.upgrade()
                 && let Some(waker) = slot_lock(&slot).take()
@@ -145,13 +154,21 @@ where
 /// handle calls [`Notify::notify`], as for [`Follow`]. Each read counts
 /// the relay's answers that another handle of the same file recorded
 /// too (NOC-914), which no notify announces: the bridge's events look
-/// again on a timer for those.
+/// again on a timer for those. Given the file's data version, read once
+/// for every watch of a take ([`Watch::data_version`]), a watch reads
+/// its value again only when a notify ran since its last read or the
+/// data version changed, so that a call that changes nothing costs no
+/// read per followed space (NOC-1105).
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) struct Watch<T> {
     inner: Weak<crate::handle::Open>,
     slot: Arc<Slot>,
     last: T,
     read: Box<dyn Fn(&Inner) -> T + Send>,
+    /// The database's notify count ([`Notify`]).
+    notified: Arc<AtomicU64>,
+    /// The notify count and the data version of the last read.
+    seen: Option<(u64, i64)>,
 }
 
 #[cfg(test)]
@@ -161,22 +178,30 @@ thread_local! {
     pub(crate) static WATCH_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-fn counted() {
-    WATCH_READS.with(|reads| reads.set(reads.get() + 1));
-}
-
 #[cfg(any(test, feature = "bridge"))]
 impl<T: Clone + Same> Watch<T> {
     /// What `read` reads now, when it is not the [`Same`] as what was last
     /// taken; `None` when it is, or the database is gone.
     pub(crate) fn take(&mut self) -> Option<T> {
-        let inner = self.inner.upgrade()?;
-        let mut inner = lock(&inner);
-        read_answers_from_elsewhere(&mut inner);
-        #[cfg(test)]
-        counted();
-        let now = (self.read)(&inner);
+        self.take_at(None)
+    }
+
+    /// As [`Watch::take`], with the data version `version` read for this
+    /// take: `None` without a read when no notify ran since the last read
+    /// and the version is the same. Without a version it reads the
+    /// relay's answers from elsewhere itself, and always reads.
+    pub(crate) fn take_at(&mut self, version: Option<i64>) -> Option<T> {
+        let open = self.inner.upgrade()?;
+        let mark = self.mark(version);
+        if mark.is_some() && mark == self.seen {
+            return None;
+        }
+        let mut inner = lock(&open);
+        if mark.is_none() {
+            read_answers_from_elsewhere(&mut inner);
+        }
+        let now = self.read_now(&inner);
+        self.seen = mark;
         if now.same(&self.last) {
             return None;
         }
@@ -189,15 +214,48 @@ impl<T: Clone + Same> Watch<T> {
     /// `waker` on the next change, so a caller that registers before it
     /// checks misses none.
     pub(crate) fn changed(&self, waker: &Waker) -> bool {
-        let Some(inner) = self.inner.upgrade() else {
+        self.changed_at(waker, None)
+    }
+
+    /// As [`Watch::changed`], with the data version `version` read for
+    /// this look, as [`Watch::take_at`] takes it.
+    pub(crate) fn changed_at(&self, waker: &Waker, version: Option<i64>) -> bool {
+        let Some(open) = self.inner.upgrade() else {
             return false;
         };
-        let mut inner = lock(&inner);
-        read_answers_from_elsewhere(&mut inner);
         *slot_lock(&self.slot) = Some(waker.clone());
+        let mark = self.mark(version);
+        if mark.is_some() && mark == self.seen {
+            return false;
+        }
+        let mut inner = lock(&open);
+        if mark.is_none() {
+            read_answers_from_elsewhere(&mut inner);
+        }
+        !self.read_now(&inner).same(&self.last)
+    }
+
+    /// What a read is marked with: the notify count and the data version
+    /// given, or nothing without a version, so that the watch reads.
+    fn mark(&self, version: Option<i64>) -> Option<(u64, i64)> {
+        version.map(|version| (self.notified.load(Ordering::SeqCst), version))
+    }
+
+    /// The file's data version, after reading the relay's answers that
+    /// another handle of the same file recorded: what [`Watch::take_at`]
+    /// takes, read once for all the watches of one database. `None` when
+    /// the database is gone or the read failed.
+    pub(crate) fn data_version(&self) -> Option<i64> {
+        let inner = self.inner.upgrade()?;
+        let mut inner = lock(&inner);
+        inner.view.read_answers_from_elsewhere().ok()?;
+        inner.view.answers_seen_at()
+    }
+
+    fn read_now(&self, inner: &Inner) -> T {
         #[cfg(test)]
-        counted();
-        !(self.read)(&inner).same(&self.last)
+        WATCH_READS.with(|reads| reads.set(reads.get() + 1));
+        (self.read)(inner)
     }
 }
 
@@ -217,6 +275,7 @@ pub(crate) fn watch<T: Clone>(
 ) -> (T, Watch<T>) {
     let mut locked = lock(inner);
     let slot = locked.status.slot();
+    let notified = locked.status.notified.clone();
     let now = read(&locked);
     drop(locked);
     (
@@ -226,6 +285,8 @@ pub(crate) fn watch<T: Clone>(
             slot,
             last: now,
             read: Box::new(read),
+            notified,
+            seen: None,
         },
     )
 }
