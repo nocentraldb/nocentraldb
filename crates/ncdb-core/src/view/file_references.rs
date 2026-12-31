@@ -344,25 +344,6 @@ impl View {
             .transpose()
     }
 
-    /// The local position of the first change in this device's log whose
-    /// write referred to the file `id` in `space`, live or replaced since:
-    /// a push sends no change from there on before the file went up (RFC
-    /// 0022, "Without a relay"; NOC-1097). `None` for a file no write in
-    /// the view referred to.
-    pub fn first_reference_position(
-        &self,
-        space: SpaceId,
-        id: FileId,
-    ) -> Result<Option<u64>, Error> {
-        let at: Option<i64> = self.conn.query_row(
-            "SELECT MIN(folded) FROM file_references WHERE space_id = ?1 AND file_id = ?2",
-            params![space.0, id.0],
-            |row| row.get(0),
-        )?;
-        at.map(|at| u64::try_from(at).map_err(|_| corrupt()))
-            .transpose()
-    }
-
     /// Every object field whose write referred to the file `id` in
     /// `space`: live references first, then in the order their writes
     /// arrived on this device. A field's value names the file's reference,

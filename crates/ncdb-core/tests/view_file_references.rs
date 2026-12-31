@@ -282,32 +282,6 @@ fn a_file_two_fields_refer_to_is_named_after_the_reference_that_arrived_first() 
 }
 
 #[test]
-fn a_file_names_the_local_position_of_the_first_change_that_referred_to_it() {
-    // A push sends the changes before the first one that names a file not
-    // up yet (RFC 0022; NOC-1097).
-    let db = MemDb::new();
-    let (mut view, mut control) = opened(&db);
-    assert_eq!(view.first_reference_position(SPACE, FILE).unwrap(), None);
-    let first = change(FOUNDER, 3, vec![create(T), set(T, reference(FILE))]);
-    view.receive(&first, &mut control).unwrap();
-    let at = view.newest_local_position().unwrap();
-    let second = change(1, 1, vec![create(U), set(U, reference(FILE))]);
-    view.receive(&second, &mut control).unwrap();
-    assert_eq!(
-        view.first_reference_position(SPACE, FILE).unwrap(),
-        Some(at)
-    );
-
-    // A later write that replaces it leaves the first change naming it.
-    let cleared = change(FOUNDER, 4, vec![set(T, Value::Null)]);
-    view.receive(&cleared, &mut control).unwrap();
-    assert_eq!(
-        view.first_reference_position(SPACE, FILE).unwrap(),
-        Some(at)
-    );
-}
-
-#[test]
 fn the_reference_that_arrived_first_names_the_file_whatever_its_object_s_id() {
     let db = MemDb::new();
     let (mut view, mut control) = opened(&db);
