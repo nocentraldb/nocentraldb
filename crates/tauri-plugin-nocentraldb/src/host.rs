@@ -241,7 +241,9 @@ async fn run(
     flushed: Arc<Flushed>,
 ) {
     let mut failed = false;
-    sink(answer(&mut bridge, &open, &mut failed).await);
+    for message in answer(&mut bridge, &open, &mut failed).await {
+        sink(message);
+    }
     let mut events = bridge.events();
     forward(&events, &sink);
     let mut next = 1;
@@ -251,7 +253,11 @@ async fn run(
             next += 1;
             match input {
                 Input::Call(_, request) => {
-                    sink(answer(&mut bridge, &request, &mut failed).await);
+                    // The events that waited, the answer, then the events
+                    // that came while the call ran (NOC-1102).
+                    for message in answer(&mut bridge, &request, &mut failed).await {
+                        sink(message);
+                    }
                     events = if failed { None } else { bridge.events() };
                     forward(&events, &sink);
                 }
@@ -304,13 +310,14 @@ fn forward(events: &Option<Events>, sink: &Sink) {
     }
 }
 
-/// The bridge's answer to `request`. A panic in the core fails the call,
-/// and every later call of the session, with `storageFailed` (RFC 0020,
-/// "What no longer applies from the browser").
-async fn answer(bridge: &mut Bridge, request: &[u8], failed: &mut bool) -> Vec<u8> {
+/// The bridge's answer to `request`, with the events around it in the
+/// order the page is to get them (`Bridge::handle_in_order`). A panic in
+/// the core fails the call, and every later call of the session, with
+/// `storageFailed` (RFC 0020, "What no longer applies from the browser").
+async fn answer(bridge: &mut Bridge, request: &[u8], failed: &mut bool) -> Vec<Vec<u8>> {
     if !*failed {
-        match CatchUnwind(Box::pin(bridge.handle(request))).await {
-            Ok(answer) => return answer,
+        match CatchUnwind(Box::pin(bridge.handle_in_order(request))).await {
+            Ok(messages) => return messages,
             Err(()) => *failed = true,
         }
     }
@@ -321,7 +328,7 @@ async fn answer(bridge: &mut Bridge, request: &[u8], failed: &mut bool) -> Vec<u
         },
         _ => 0,
     };
-    cbor::encode(&Value::Map(BTreeMap::from([
+    vec![cbor::encode(&Value::Map(BTreeMap::from([
         (Key::Text("id".into()), Value::Unsigned(id)),
         (
             Key::Text("error".into()),
@@ -336,7 +343,7 @@ async fn answer(bridge: &mut Bridge, request: &[u8], failed: &mut bool) -> Vec<u
                 ),
             ])),
         ),
-    ])))
+    ])))]
 }
 
 /// A future that resolves with `Err` instead of unwinding when it panics.
