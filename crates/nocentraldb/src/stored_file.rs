@@ -187,7 +187,7 @@ impl Holder {
     pub(crate) fn of(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Holder {
         Holder {
             space,
-            member: inner.member.key().id().0,
+            member: inner.member.id().0,
         }
     }
 }

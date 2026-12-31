@@ -31,7 +31,7 @@ impl Space {
         let space = self.id();
         writable(&inner, space)?;
         not_stopped(&inner, space)?;
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         {
             let resolved = inner.spaces[&space.0].checks.resolved();
             holds(

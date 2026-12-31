@@ -154,7 +154,7 @@ pub(crate) fn put_done(
 /// descends. A shred has already removed the records of the key it
 /// destroyed.
 pub(crate) fn again(inner: &mut Inner) -> Result<(), ncdb_core::view::Error> {
-    let me = inner.member.key().id().0;
+    let me = inner.member.id().0;
     let Inner {
         view, spaces, sync, ..
     } = inner;

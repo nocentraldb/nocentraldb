@@ -210,7 +210,7 @@ impl<'a, T: Transport> Session<'a, T> {
         };
         let digest = wire::auth_digest(&relay_id, &nonce);
         let auth = with(self.db, |inner| {
-            let public = inner.member.key().public();
+            let public = inner.member.public();
             let signature = SigningKey::from_bytes(inner.member.signing()).sign(&digest);
             wire::auth(public.signing, public.agreement, signature.to_bytes())
         })?;

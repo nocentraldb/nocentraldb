@@ -26,7 +26,7 @@ use super::rotate;
 /// it is an admin, and the space's current generation is exposed.
 pub(crate) fn wanted(inner: &Inner, state: &SpaceState) -> bool {
     let resolved = state.checks.resolved();
-    resolved.role(inner.member.key().id()) == Some(Role::Admin)
+    resolved.role(inner.member.id()) == Some(Role::Admin)
         && resolved
             .current_generation()
             .is_some_and(|generation| resolved.exposed(generation))
@@ -45,7 +45,7 @@ pub(crate) fn merge(inner: &mut Inner, space: SpaceId) -> Result<bool, Error> {
         return Ok(false);
     }
     rotate::rotatable(state)?;
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     write(inner, space, me, |batch, state, key, _| {
         rotate::rotate(batch, state, key, space, BTreeSet::new(), None);
     })?;

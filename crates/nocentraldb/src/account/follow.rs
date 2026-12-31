@@ -39,7 +39,7 @@ pub(super) fn add_devices(inner: &mut Inner) -> Result<Vec<(SpaceId, MemberId)>,
     if devices.is_empty() {
         return Ok(Vec::new());
     }
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let app = inner.model_id;
     let administered: Vec<CoreSpaceId> = inner
         .spaces
@@ -84,7 +84,7 @@ fn devices(inner: &Inner) -> Result<Vec<Invitation>, Error> {
     let Some(account) = space(inner) else {
         return Ok(Vec::new());
     };
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let removed: Vec<[u8; 32]> = member_rows(inner)?
         .into_values()
         .filter(|record| record.removed)
