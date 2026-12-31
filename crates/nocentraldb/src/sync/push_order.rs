@@ -27,36 +27,47 @@ use ncdb_core::view::{Error as ViewError, Field};
 use super::wire;
 use crate::db::Inner;
 
-/// The local position of the last change of `space`, after `after` and up
-/// to `through`, that a push sends while the files `waiting` are not up:
-/// the one before the first change that names one of them, or that the
-/// push cannot read; `through` when there is none.
-pub(super) fn last_pushable(
+/// What one page of the scan found.
+pub(super) enum Scan {
+    /// The change at this position names a file that waits, or holds
+    /// something the push cannot read: the push stops before it.
+    Stop(u64),
+    /// No change of the page does; the next page reads after this position.
+    Next(u64),
+    /// No change up to `through` does.
+    Through,
+}
+
+/// Reads one page of the unconfirmed changes of `space` the push would
+/// send, at most [`wire::MAX_PUSH`] of them after the local position `at`
+/// and up to `through`, as the push itself reads them a page at a time:
+/// where the first change that names one of the files `waiting` stands, or
+/// where the next page starts. The caller takes the database's lock for
+/// each page, so a long scan after a big import does not hold every read
+/// of the app.
+pub(super) fn scan_page(
     inner: &mut Inner,
     space: SpaceId,
-    after: u64,
+    at: u64,
     through: u64,
     waiting: &BTreeSet<FileId>,
-) -> Result<u64, ViewError> {
-    if waiting.is_empty() {
-        return Ok(through);
-    }
-    let mut at = after;
-    loop {
-        let read = inner
-            .view
-            .unconfirmed_to_push(space, at, through, wire::MAX_PUSH)?;
-        let last = read.len() < wire::MAX_PUSH;
-        for (position, change) in read {
-            if names_one_of(inner, space, &change, waiting) {
-                return Ok(position.saturating_sub(1).max(after));
-            }
-            at = position;
+) -> Result<Scan, ViewError> {
+    let read = inner
+        .view
+        .unconfirmed_to_push(space, at, through, wire::MAX_PUSH)?;
+    let last = read.len() < wire::MAX_PUSH;
+    let mut next = at;
+    for (position, change) in read {
+        if names_one_of(inner, space, &change, waiting) {
+            return Ok(Scan::Stop(position));
         }
-        if last {
-            return Ok(through);
-        }
+        next = position;
     }
+    Ok(if last {
+        Scan::Through
+    } else {
+        Scan::Next(next)
+    })
 }
 
 /// Whether `change` of `space` names one of the files `waiting`, or holds
@@ -78,9 +89,12 @@ fn names_one_of(
         let Some(name) = operation.field.as_deref() else {
             return false;
         };
-        match inner.model.field(&operation.collection, name) {
-            None | Some(Field::Plugin(..)) => true,
-            Some(Field::Basic(field_type)) if field_type.kind == Kind::StoredFile => {
+        let Some(field) = inner.model.field(&operation.collection, name) else {
+            return true;
+        };
+        match field {
+            Field::Plugin(..) => true,
+            Field::Basic(field_type) if field_type.kind == Kind::StoredFile => {
                 if inner.model.person(&operation.collection, name).is_some() {
                     return true;
                 }
@@ -97,8 +111,18 @@ fn names_one_of(
                 }
             }
             // A set of stored files: its elements are not read here.
-            Some(Field::Set(set)) => set.kind == Kind::StoredFile,
-            Some(_) => false,
+            Field::Set(set) => set.kind == Kind::StoredFile,
+            // Neither holds a stored file. A field type that can must say
+            // here how the push reads it.
+            Field::Basic(_)
+            | Field::Link(_)
+            | Field::Links(_)
+            | Field::Ref(_)
+            | Field::Person(_) => false,
+            // A rich-text document names a file only through an embed of
+            // an object, whose own field holds the file.
+            #[cfg(ncdb_rich_text)]
+            Field::RichText(_) => false,
         }
     })
 }

@@ -45,6 +45,8 @@ mod part_time;
 use super::{End, Session, with};
 use crate::db::Inner;
 
+mod before_push;
+
 /// How many parts go up at once, across the files of a push (RFC 0009,
 /// "Files": "in parallel, a few parts at a time"): at 8 MiB a part, 32 MiB
 /// in memory at most.
@@ -246,9 +248,13 @@ impl<T: Transport> Session<'_, T> {
         let mut quota = false;
         // A file that fails on the way waits, and the others still go up:
         // the file of a later change must not hold back an earlier one's.
+        // A code about the relay or the connection, not about one file,
+        // such as `rate_limited` or `unavailable`, ends the asking: the
+        // parts already handed out still go up, and the other files wait.
         let mut failed = false;
+        let mut stop = false;
         let mut wait = None;
-        while !uploads.is_empty() {
+        while !uploads.is_empty() && !stop {
             let mut jobs = Vec::new();
             let mut asked = Vec::with_capacity(uploads.len());
             let mut done = Vec::new();
@@ -266,9 +272,9 @@ impl<T: Transport> Session<'_, T> {
                 }
                 #[cfg(test)]
                 if rate_limited {
-                    failed = true;
+                    (failed, stop) = (true, true);
                     wait = wait.max(Some(1));
-                    continue;
+                    break 'files;
                 }
                 let req = self.req();
                 let message =
@@ -324,17 +330,22 @@ impl<T: Transport> Session<'_, T> {
                         }
                         Code::NoSpace => return Ok(Files::NoSpace),
                         Code::Later => {
-                            failed = true;
+                            (failed, stop) = (true, true);
                             wait = wait.max(retry_after);
+                            break 'files;
                         }
                     },
                     answer => {
                         self.answer(space, answer)?;
-                        failed = true;
+                        (failed, stop) = (true, true);
+                        break 'files;
                     }
                 }
             }
             for upload in done {
+                if stop {
+                    break;
+                }
                 match self.commit(space, upload.id).await? {
                     None => {}
                     Some(Code::Refused { quota: q }) => quota |= q,
@@ -342,7 +353,7 @@ impl<T: Transport> Session<'_, T> {
                         self.files.given_up.insert((space, upload.id));
                     }
                     Some(Code::NoSpace) => return Ok(Files::NoSpace),
-                    Some(Code::Later) => failed = true,
+                    Some(Code::Later) => (failed, stop) = (true, true),
                 }
             }
             let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
@@ -432,41 +443,6 @@ impl<T: Transport> Session<'_, T> {
             .chain(files)
             .chain(loads)
             .min()
-    }
-
-    /// The stored files a push of `space` sends before its changes (RFC
-    /// 0022, "Writing"): whether the relay does not hold the space yet, and
-    /// the local position of the last change the push may carry, after
-    /// `after` and at most `through`; while a file fails on the way, the one
-    /// before the first change that names a file not up yet
-    /// (`push_order`). `None` when nothing of the space goes up this time.
-    pub(super) async fn files_before_push(
-        &mut self,
-        space: SpaceId,
-        after: u64,
-        through: u64,
-    ) -> Result<Option<(bool, u64)>, End> {
-        Ok(match self.upload_files(space).await? {
-            Files::Ready => Some((false, through)),
-            Files::NoSpace => Some((true, through)),
-            Files::Later => None,
-            Files::Blocked => {
-                let skipped: BTreeSet<FileId> = (self.files.given_up.iter())
-                    .chain(self.files.refused.keys())
-                    .filter(|(at, _)| *at == space)
-                    .map(|(_, id)| *id)
-                    .collect();
-                let last = with(self.db, |inner| {
-                    let waiting: BTreeSet<FileId> = crate::stored_file::waiting(inner, space)?
-                        .into_iter()
-                        .filter(|id| !skipped.contains(id))
-                        .collect();
-                    super::super::push_order::last_pushable(inner, space, after, through, &waiting)
-                })?
-                .map_err(|error| self.ended("files", error))?;
-                Some((false, last))
-            }
-        })
     }
 
     /// A failure on the way: the space pushes nothing now and tries again
