@@ -30,7 +30,7 @@ pub(crate) fn finalizable(
     state: &SpaceState,
 ) -> Vec<(ChangeId, Option<u64>)> {
     let resolved = state.checks.resolved();
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     if resolved.role(me) != Some(Role::Admin) {
         return Vec::new();
     }
@@ -53,7 +53,7 @@ pub(crate) fn finalize(inner: &mut Inner, space: SpaceId, shred: ChangeId) -> Re
     {
         return Ok(false);
     }
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     write(inner, space, me, |batch, _, key, _| {
         let entry = Entry::ErasureDecision(ErasureDecision {
             shred,
@@ -73,7 +73,7 @@ pub(crate) fn shred(
     space: SpaceId,
     signed: Vec<([u8; 16], SignOff)>,
 ) -> Result<Vec<ChangeId>, Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let mut ids = Vec::new();
     write(inner, space, me, |batch, _, key, _| {
         for (person_key, sign_off) in signed {
@@ -111,7 +111,7 @@ pub(crate) fn take_back(
     writable(inner, id)?;
     not_stopped(inner, id)?;
     let resolved = inner.spaces[&space].checks.resolved();
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let pending = resolved.person_keys().find(|(_, key)| {
         key.shred == Some(shred)
             && key.provisional

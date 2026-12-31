@@ -100,7 +100,7 @@ impl Members<'_> {
         let space = self.space.id();
         writable(inner, space)?;
         not_stopped(inner, space)?;
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         let subject = member.0;
         let new: membership::Role = role.into();
         let regrant = {
@@ -186,7 +186,7 @@ fn remove_locked(
     space: ids::SpaceId,
     subject: ids::MemberId,
 ) -> Result<Notice, Error> {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     {
         let resolved = inner.spaces[&space].checks.resolved();
         holds(

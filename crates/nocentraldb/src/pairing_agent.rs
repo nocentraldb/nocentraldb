@@ -71,7 +71,7 @@ pub(super) fn chosen(
             crate::texts::error::DEVICE_PAIRED_WITH_SPACES,
         ));
     }
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let account = crate::account::space(inner);
     let mut named = BTreeSet::new();
     for (space, _) in spaces {

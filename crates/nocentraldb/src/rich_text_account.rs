@@ -24,7 +24,7 @@ const UPDATE: u64 = 5;
 /// space's creating account; false for a space the member does not hold,
 /// which the write's own checks refuse.
 pub(crate) fn other_account(inner: &Inner, space: CoreSpaceId) -> bool {
-    let member = inner.member.key().id();
+    let member = inner.member.id();
     inner.spaces.get(&space).is_some_and(|state| {
         state.checks.resolved().genesis().is_some()
             && state.checks.resolved().writes_as_other_account(member)
