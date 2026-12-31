@@ -33,6 +33,7 @@ mod members;
 mod moves;
 mod references;
 mod refs;
+mod take_cost;
 mod through;
 // Two handles on one file, one of them syncing with a relay (NOC-914).
 #[cfg(not(target_arch = "wasm32"))]

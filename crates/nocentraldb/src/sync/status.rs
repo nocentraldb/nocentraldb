@@ -154,6 +154,18 @@ pub(crate) struct Watch<T> {
     read: Box<dyn Fn(&Inner) -> T + Send>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often a [`Watch`] read its value on this thread: the guard of
+    /// NOC-1105 counts them.
+    pub(crate) static WATCH_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn counted() {
+    WATCH_READS.with(|reads| reads.set(reads.get() + 1));
+}
+
 #[cfg(any(test, feature = "bridge"))]
 impl<T: Clone + Same> Watch<T> {
     /// What `read` reads now, when it is not the [`Same`] as what was last
@@ -162,6 +174,8 @@ impl<T: Clone + Same> Watch<T> {
         let inner = self.inner.upgrade()?;
         let mut inner = lock(&inner);
         read_answers_from_elsewhere(&mut inner);
+        #[cfg(test)]
+        counted();
         let now = (self.read)(&inner);
         if now.same(&self.last) {
             return None;
@@ -181,6 +195,8 @@ impl<T: Clone + Same> Watch<T> {
         let mut inner = lock(&inner);
         read_answers_from_elsewhere(&mut inner);
         *slot_lock(&self.slot) = Some(waker.clone());
+        #[cfg(test)]
+        counted();
         !(self.read)(&inner).same(&self.last)
     }
 }
