@@ -21,6 +21,10 @@ import { setUp } from "./storedFilesTabsKit.mjs";
 setUp();
 
 const MIB = 1024 * 1024;
+// A part is 8 MiB of sealed bytes, and sealing adds a little, so a file of
+// 7 MiB is one part and one of 28 MiB is four.
+const ONE_PART = 7 * MIB;
+const FOUR_PARTS = 28 * MIB;
 const LONG = process.env.SDK_BROWSER_LONG_PARTS === "1";
 
 /** The part uploads the proxy saw, in order. */
@@ -96,8 +100,9 @@ const stopped = async (size, after, ms) => {
 
 test("a part whose bytes keep moving goes up, though its last megabytes drain for longer than the idle time", async () => {
   // 100 KB/s: the browser hands about 4 MB to the socket at once, which
-  // drains for about 40 s after the last progress event.
-  const { took, parts } = await slowly(8 * MIB, 100 * 1000, 4 * 60 * 1000);
+  // drains for about 40 s after the last progress event (in Chromium on
+  // Linux; other systems buffer less).
+  const { took, parts } = await slowly(ONE_PART, 100 * 1000, 4 * 60 * 1000);
   console.log(
     `one part at 100 KB/s: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
   );
@@ -105,7 +110,7 @@ test("a part whose bytes keep moving goes up, though its last megabytes drain fo
 });
 
 test("a part whose bytes stop is given up after the idle time and tried again", async () => {
-  const gap = await stopped(8 * MIB, MIB, 3 * 60 * 1000);
+  const gap = await stopped(ONE_PART, MIB, 3 * 60 * 1000);
   console.log(
     `a part stopped after 1 MiB was tried again after ${(gap / 1000).toFixed(1)} s`,
   );
@@ -119,7 +124,7 @@ test("a part whose bytes stop is given up after the idle time and tried again", 
 test("one part that takes longer than five minutes goes up while it keeps moving", {
   skip: !LONG,
 }, async () => {
-  const { took, parts } = await slowly(8 * MIB, 20 * 1000, 15 * 60 * 1000);
+  const { took, parts } = await slowly(ONE_PART, 20 * 1000, 15 * 60 * 1000);
   console.log(
     `one part at 20 KB/s: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
   );
@@ -130,7 +135,7 @@ test("one part that takes longer than five minutes goes up while it keeps moving
 test("four parts that share a slow line go up together", {
   skip: !LONG,
 }, async () => {
-  const { took, parts } = await slowly(32 * MIB, 100 * 1000, 15 * 60 * 1000);
+  const { took, parts } = await slowly(FOUR_PARTS, 100 * 1000, 15 * 60 * 1000);
   console.log(
     `four parts at 100 KB/s in all: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
   );
@@ -142,7 +147,7 @@ test("a part whose last bytes stop fails after today's limit, not after the idle
 }, async () => {
   // All but the last 100 KB fit through; the rest sits in the socket's
   // buffer, so every byte counts as handed over.
-  const gap = await stopped(8 * MIB, 8 * MIB - 100 * 1000, 10 * 60 * 1000);
+  const gap = await stopped(ONE_PART, ONE_PART - 100 * 1000, 10 * 60 * 1000);
   console.log(
     `a part whose last 100 KB stopped was tried again after ${(gap / 1000).toFixed(1)} s`,
   );
