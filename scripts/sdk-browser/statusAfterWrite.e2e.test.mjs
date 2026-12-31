@@ -57,8 +57,7 @@ test("the counts already hold a write when it resolves, and a fresh handle reads
     const writer = setup.adders[0].page;
     await eventually(
       async () =>
-        (await counts(writer, setup.space)).unconfirmed === 0 ||
-        "unconfirmed",
+        (await counts(writer, setup.space)).unconfirmed === 0 || "unconfirmed",
       "the space's own changes are confirmed",
     );
     proxy.holdPartsAfter(0);
