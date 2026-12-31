@@ -217,9 +217,6 @@ async fn timed<T>(
         .unwrap_or(Err(Failed::Network))
 }
 
-/// `fetch(url)` with `method` and `body`, a redirect refused, through the
-/// global's `fetch`, which a window and a worker both have; aborted
-/// through `signal` when one is given.
 /// `Unsupported` for a URL that is not `http://` or `https://`.
 fn http_only(url: &str) -> Result<(), Failed> {
     match url.starts_with("https://") || url.starts_with("http://") {
@@ -228,6 +225,9 @@ fn http_only(url: &str) -> Result<(), Failed> {
     }
 }
 
+/// `fetch(url)` with `method` and `body`, a redirect refused, through the
+/// global's `fetch`, which a window and a worker both have; aborted
+/// through `signal` when one is given.
 async fn fetch(
     method: &str,
     url: &str,
