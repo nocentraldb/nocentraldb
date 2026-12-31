@@ -154,10 +154,11 @@ struct Upload {
     stuck: u32,
 }
 
-/// One part to put, with when its URL came.
+/// One part to put, with when its URL came and how long it is valid.
 struct Job {
     file: usize,
     n: u64,
+    valid: Option<std::time::Duration>,
     url: String,
     checksum: String,
     issued: Instant,
@@ -260,10 +261,11 @@ impl<T: Transport> Session<'_, T> {
             let mut done = Vec::new();
             'files: for upload in uploads {
                 #[cfg(test)]
-                let (fails, rate_limited) = with(self.db, |inner| {
+                let (fails, rate_limited, aged_urls) = with(self.db, |inner| {
                     let test = &mut inner.loads.push_test;
                     test.asked += 1;
-                    (test.fails_for.contains(&upload.id), test.rate_limited)
+                    let fails = test.fails_for.contains(&upload.id);
+                    (fails, test.rate_limited, test.aged_urls)
                 })?;
                 #[cfg(test)]
                 if fails {
@@ -283,6 +285,13 @@ impl<T: Transport> Session<'_, T> {
                 let answer = self.ask(req).await?;
                 // A part's URL ages from when the answer came (NOC-1017).
                 let issued = Instant::now();
+                #[cfg(test)]
+                let (issued, lifetime) = match aged_urls {
+                    Some((valid, aged)) => (issued - aged, Some(valid)),
+                    None => (issued, None),
+                };
+                #[cfg(not(test))]
+                let lifetime = None;
                 match answer {
                     Answer::FileUpload { stored: true, .. } => done.push(upload),
                     Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
@@ -309,6 +318,7 @@ impl<T: Transport> Session<'_, T> {
                             jobs.push(Job {
                                 file,
                                 n,
+                                valid: lifetime.or_else(|| part_time::valid_for(&url)),
                                 url,
                                 checksum,
                                 issued,
@@ -575,7 +585,7 @@ async fn put_all(
         loop {
             while running.len() < at_once {
                 let Some(job) = queue.next() else { break };
-                let valid = part_time::valid_for(&job.url);
+                let valid = job.valid;
                 let aged = job.issued.elapsed();
                 if AGES && !part_time::may_start(valid, aged, !started) {
                     puts.push(Put {

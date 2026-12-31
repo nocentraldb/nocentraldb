@@ -72,6 +72,7 @@ mod pairing_replaced;
 mod pairing_requests_list;
 mod pairing_syncing;
 mod pause;
+mod stored_file_aged_urls;
 mod stored_file_all;
 mod stored_file_cache_limit;
 mod stored_file_loads;
