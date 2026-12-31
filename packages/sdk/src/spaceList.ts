@@ -20,7 +20,9 @@ export const spaceListOf = <E>(ask: Ask) => {
   };
   const follow = () =>
     ask("spaces.follow", {}).then(changed, () => {
-      // A closed database answers nothing more; its listeners are gone.
+      // A failed follow, or a closed database: the next subscribe asks
+      // again (NOC-1102). A closed database's listeners are gone.
+      following = false;
     });
 
   return {
@@ -41,7 +43,12 @@ export const spaceListOf = <E>(ask: Ask) => {
     changed,
     /** Another tab took the database over (NOC-177): its core follows no list yet. */
     reopened() {
-      if (following) void follow();
+      // While a listener is left, also after a follow that failed; and as
+      // before while the page followed (NOC-1102).
+      if (following || listeners.size() > 0) {
+        following = true;
+        void follow();
+      }
     },
     /** The database closed: no listener hears anything more. */
     clear() {

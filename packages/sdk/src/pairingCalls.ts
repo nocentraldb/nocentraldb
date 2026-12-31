@@ -203,6 +203,9 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
   const later = laterOf(ask, lost);
   let shown: readonly Shown[] = [];
   const listeners = new Set<(requests: readonly IncomingPairing[]) => void>();
+  // Whether the core follows the mailbox for this page; a failed follow
+  // leaves it false, so the next subscribe asks again (NOC-1102).
+  let following = false;
   const incoming = (raw: Shown): IncomingPairing => {
     const request = raw.request;
     return Object.freeze({
@@ -234,6 +237,12 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
   const changed = (requests: unknown) => {
     shown = Array.isArray(requests) ? (requests as Shown[]) : [];
     for (const listener of [...listeners]) listener(current());
+  };
+  const follow = () => {
+    following = true;
+    ask("account.followPairingRequests", {}).then(changed, () => {
+      following = false;
+    });
   };
   /** The `completed`, `until` and `withdraw` of a request or a wait the core posted under the handle `request`. */
   const held = (
@@ -312,12 +321,11 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
       current,
       subscribe: (listener: (requests: readonly IncomingPairing[]) => void) => {
         listeners.add(listener);
-        if (listeners.size === 1) {
-          ask("account.followPairingRequests", {}).then(changed, () => {});
-        }
+        if (!following) follow();
         listener(current());
         return () => {
           if (!listeners.delete(listener) || listeners.size > 0) return;
+          following = false;
           shown = [];
           ask("account.unfollowPairingRequests", {}).catch(() => {});
         };
@@ -336,9 +344,7 @@ export const pairingOf = (ask: Ask, paired: (answer: Cbor) => void) => {
   const reopened = (answered: Owner | undefined) => {
     owner = answered;
     later.reopened();
-    if (listeners.size > 0) {
-      ask("account.followPairingRequests", {}).then(changed, () => {});
-    }
+    if (listeners.size > 0) follow();
   };
   return { calls, event, reopened };
 };

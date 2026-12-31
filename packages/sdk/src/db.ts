@@ -322,7 +322,7 @@ export interface Db {
     get(id: Id): Promise<Space>;
     /** Every space of this member, with its role, a space it is still joining too. */
     list(): Promise<SpaceEntry[]>;
-    /** Calls `listener` with the list, then with each new list when a space is added, starts joining or opens, is left or removed, or its role changes (RFC 0009, "Spaces"). */
+    /** Calls `listener` with the list, then with each new list when a space is added, starts joining or opens, is left or removed, or its role changes (RFC 0009, "Spaces"). A change the database took before a call reaches `listener` before that call answers; a change it takes while the call runs may already be in the answer, and reaches `listener` right after it. If the core could not start following the list, as when its storage failed, `listener` hears nothing until the next `subscribe`, which asks again. */
     subscribe(listener: (spaces: SpaceEntry[]) => void): Stop;
     /**
      * Creates an ad-hoc space for a sub-agent: a space with a fresh key, which syncs as any other, holding a copy of each object of `copy` as a new object with a fresh id (RFC 0009, "Sub-agents and ad-hoc spaces"; Carsten, 2026-11-16, NOC-351).
