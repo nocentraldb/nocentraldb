@@ -240,3 +240,29 @@ async fn two_spaces_with_files_waiting_take_turns_wave_by_wave() {
         "no space has two waves in a row while the other waits: {waves:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_refused_for_the_quota_is_asked_for_once_across_the_waves() {
+    let relay = LocalRelay::with_file_bytes(200_000).await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    synced(&a).await;
+    now(a.sync().pause());
+    // Too large for the quota; the files after it fit, in two waves.
+    let refused = add(&space, 300_000);
+    now(space.create("tasks", [("original", Value::from(refused))])).unwrap();
+    for _ in 0..FILES {
+        let file = add(&space, 3_000);
+        now(space.create("tasks", [("original", Value::from(file))])).unwrap();
+    }
+    now(a.sync().resume());
+    eventually("every file that fits goes up", || {
+        space.status().current().files_waiting == 1
+    })
+    .await;
+    synced(&a).await;
+    assert!(space.status().current().file_quota, "the quota is reported");
+    // Each file that fits is asked for twice: for its parts, then for its
+    // commit; the refused one once.
+    assert_eq!(asked(&a), 2 * FILES as u32 + 1);
+}
