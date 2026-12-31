@@ -16,6 +16,13 @@ use super::{Error, View};
 use crate::log::RelayRefusal;
 
 impl View {
+    /// SQLite's data version when the view last read the relay's answers
+    /// that another connection committed; `None` before it first looked.
+    /// It changes whenever another connection committed since.
+    pub fn answers_seen_at(&self) -> Option<i64> {
+        self.answers_seen_at
+    }
+
     /// Reads the relay's confirmations and refusals that another
     /// connection committed to the view's file since the view last
     /// looked, for the changes its log holds as unconfirmed, and counts
