@@ -185,7 +185,9 @@ fn waiting_puts(db: &Db, space: CoreSpaceId) -> String {
         .and_then(|sync| sync.puts.get(&space))
         .map(|records| records.iter().map(|record| record.generation).collect())
         .unwrap_or_default();
-    let log = inner.view.log(space).expect("the space's log");
+    let Some(log) = inner.view.log(space) else {
+        return format!("waiting to put: generations {waiting:?}; no log of the space yet");
+    };
     let entries: Vec<(u64, bool)> = log
         .after(
             ncdb_core::log::Position::START,
@@ -387,11 +389,16 @@ async fn a_member_drops_the_person_key_as_soon_as_it_folds_its_shred() {
 }
 
 /// The acknowledgements `db`'s own member wrote in `space`, in its order:
-/// the shred each names, and whether it says "deleted".
+/// the shred each names, and whether it says "deleted". None while `db`
+/// does not hold the space yet.
 pub(super) fn acknowledgements(db: &Db, space: CoreSpaceId) -> Vec<(CoreChangeId, bool)> {
     let inner = lock(&db.inner);
     let me = inner.member.key().id();
-    let log = inner.view.log(space).expect("the space's log");
+    // A member that does not hold the space yet wrote nothing in it: the
+    // caller's `eventually` asks again (NOC-1054).
+    let Some(log) = inner.view.log(space) else {
+        return Vec::new();
+    };
     let mut own: Vec<_> = log
         .after(
             ncdb_core::log::Position::START,
