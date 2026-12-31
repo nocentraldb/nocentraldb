@@ -31,7 +31,9 @@ type Call = { call: string; args: Record<string, unknown> };
 const fake = (
   results: Record<string, { ok?: unknown; error?: unknown }> = {},
   opened: string | null = IDENTITY,
+  failFollows = 0,
 ) => {
+  let failing = failFollows;
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: Call[] = [];
   const waiting: { n: number; call: string }[] = [];
@@ -63,6 +65,13 @@ const fake = (
         next += 1;
         waiting.push({ n: next, call });
         return encode({ id, ok: { later: next } });
+      }
+      if (call === "account.followPairingRequests" && failing > 0) {
+        failing -= 1;
+        return encode({
+          id,
+          error: { code: "storageFailed", message: "the follow failed" },
+        });
       }
       if (call === "account.followPairingRequests") {
         return encode({ id, ok: [] });
@@ -216,6 +225,19 @@ test("pairingRequests follows the mailbox while subscribed and shows each reques
   expect(calls.some((c) => c.call === "account.unfollowPairingRequests")).toBe(
     true,
   );
+});
+
+test("a follow of pairingRequests that failed is asked again by the next subscribe (NOC-1102)", async () => {
+  const { core, calls } = fake({}, IDENTITY, 1);
+  const db = await connect(core, { model, lock, relay });
+  const requests = db.account.pairingRequests();
+  requests.subscribe(() => {});
+  await tick();
+  requests.subscribe(() => {});
+  await tick();
+  expect(
+    calls.filter((c) => c.call === "account.followPairingRequests"),
+  ).toHaveLength(2);
 });
 
 test("a request the relay sends twice leaves one entry in pairingRequests (NOC-806)", async () => {
