@@ -28,10 +28,9 @@ async fn answering_after(length: usize, after: Duration) -> String {
                 return;
             }
             read.extend_from_slice(&buf[..n]);
-            if let Some(end) = read.windows(4).position(|w| w == b"\r\n\r\n") {
-                if read.len() >= end + 4 + length {
-                    break;
-                }
+            let end = read.windows(4).position(|w| w == b"\r\n\r\n");
+            if end.is_some_and(|end| read.len() >= end + 4 + length) {
+                break;
             }
         }
         tokio::time::sleep(after).await;
@@ -84,5 +83,20 @@ async fn a_stored_file_download_without_an_answer_fails_after_the_short_idle() {
     assert!(
         took >= IDLE && took < IDLE + Duration::from_secs(3),
         "a download keeps the short idle: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_part_without_an_answer_fails_after_the_long_idle() {
+    let url = silent().await;
+    let started = Instant::now();
+    assert_eq!(
+        put_part(&url, &[7u8; 3], CHECKSUM, Duration::ZERO).await,
+        Err(Failed::Network)
+    );
+    let took = started.elapsed();
+    assert!(
+        took >= PART_IDLE && took < PART_IDLE + Duration::from_secs(3),
+        "a part waits the long idle for its answer, and no longer: {took:?}"
     );
 }

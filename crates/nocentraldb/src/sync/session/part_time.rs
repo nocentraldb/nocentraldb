@@ -20,6 +20,22 @@ pub(super) const LEAST: Duration = Duration::from_secs(2 * 60);
 /// relay's own URLs do.
 pub(super) const UNKNOWN: Duration = Duration::from_secs(5 * 60);
 
+/// The longest a part of a stored file may go without progress once it
+/// is connected, natively: each of its writes, its flush and the wait for
+/// its answer (NOC-1106). Five minutes, as a browser's part has between
+/// two of its upload events (NOC-1017). The system takes the
+/// first megabytes of a part into the socket's buffer at once and wakes a
+/// writer only once about a third of it drained, and the answer comes only
+/// after the rest drained, so on a slow line a step waits minutes while
+/// bytes still move (pm, 2026-12-31). The tests shorten it, above the
+/// short idle of every other request.
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::sync) const PART_IDLE: Duration = if cfg!(test) {
+    Duration::from_secs(10)
+} else {
+    Duration::from_secs(5 * 60)
+};
+
 /// The shortest time a part that starts gets.
 pub(super) const SHORTEST: Duration = Duration::from_secs(30);
 
