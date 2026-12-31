@@ -262,7 +262,7 @@ pub(crate) fn update(
     let lease = match inner.agent.leases.get(&key) {
         Some(lease) => *lease,
         None => {
-            let member = inner.member.key().id();
+            let member = inner.member.id();
             let lease = inner
                 .view
                 .lease_rich_text_avoiding(

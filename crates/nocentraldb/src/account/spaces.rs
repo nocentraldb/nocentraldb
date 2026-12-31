@@ -142,7 +142,7 @@ fn held(inner: &Inner, space: CoreSpaceId) -> bool {
     let Some(state) = inner.spaces.get(&space) else {
         return false;
     };
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     state.checks.model_id() == Some(inner.model_id)
         && state.checks.resolved().role(me).is_some()
         && !crate::sync::stopped(inner, space)

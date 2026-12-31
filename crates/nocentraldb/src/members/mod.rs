@@ -172,7 +172,7 @@ fn add_locked(
     crate::space::writable_or_account(inner, space)?;
     not_stopped(inner, space)?;
     let resolved = inner.spaces[&space.0].checks.resolved();
-    let former = allowed(resolved, inner.member.key().id(), invitation.key.id())?;
+    let former = allowed(resolved, inner.member.id(), invitation.key.id())?;
     let (certificate, confirming) = match invitation.form {
         // A sub-agent's account is its parent's own: no fingerprint to
         // compare (NOC-320 Q2).
