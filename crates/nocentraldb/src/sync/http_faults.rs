@@ -16,6 +16,9 @@ pub(crate) enum Mode {
     Pass,
     /// It waits while the mode stays `Hold`, then goes through.
     Hold,
+    /// A put held until then goes through; every new one waits while the
+    /// mode stays `HoldNew` (NOC-1110).
+    HoldNew,
     /// It fails as a server would with 500.
     Fail,
     /// The next `n` puts fail, then they go through.
@@ -91,6 +94,8 @@ pub(crate) fn puts(port: u16) -> Vec<(String, bool)> {
 pub(crate) async fn before(url: &str) -> Option<Result<(), Failed>> {
     let port = port(url)?;
     let mut counted = false;
+    // Whether this put was held by `HoldNew`, not before it.
+    let mut held_new = false;
     loop {
         {
             let mut ports = ports();
@@ -102,6 +107,11 @@ pub(crate) async fn before(url: &str) -> Option<Result<(), Failed>> {
                         counted = true;
                     }
                 }
+                Some(Mode::HoldNew) if !counted => {
+                    entry.held += 1;
+                    (counted, held_new) = (true, true);
+                }
+                Some(Mode::HoldNew) if held_new => {}
                 Some(Mode::Fail) if !counted => {
                     entry.puts.push((url.to_owned(), false));
                     return Some(Err(Failed::Status(500)));
