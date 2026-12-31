@@ -266,6 +266,13 @@ pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std:
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
 
+/// `storedFileNotAdmitted` (unavailable): space.files.add in a browser, of a
+/// file above the cache limit, in a space the relay refused on this connection,
+/// as for an admission it did not take (RFC 0022, "Large files in a browser";
+/// NOC-1084).
+pub(crate) const STORED_FILE_NOT_ADMITTED: &str =
+    "the relay did not admit this space, so the stored file cannot go up; nothing was written";
+
 /// `storedFileAddEnded` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a part or the end of an add above the cache limit that
 /// already failed or ended (NOC-1084).

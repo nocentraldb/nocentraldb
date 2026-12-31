@@ -15,7 +15,8 @@
 //!
 //! The add needs the relay: offline it is refused with `Unavailable` at
 //! once. A put or an ask that fails on the way is tried again after a wait
-//! that doubles, a few times, then the add ends with `Unavailable`. A
+//! that doubles, up to 10 s, and the add ends with `Unavailable` once two
+//! minutes passed with no part up and no answer from the relay. A
 //! commit the relay refuses for the quota is `FileQuota`. A file that
 //! changed between the two readings is `InvalidValue`, with no part of the
 //! changed part sent. In each case nothing is returned and nothing is
@@ -40,11 +41,21 @@ use crate::file_adds::{AddAnswer, AddAsk, AddFailed, AddWanted};
 use crate::handle::Shared;
 use crate::sync::time::Instant;
 
-/// How many times a put or an ask is tried before the add ends.
-const TRIES: u32 = 5;
+/// How long the add goes on without progress before it ends: no part
+/// went up and the relay answered no ask (pm, 2026-12-31). A broken
+/// connection resumes within the call while this lasts.
+const IDLE: Duration = Duration::from_secs(120);
 
-/// The first wait after a failure on the way; it doubles each time.
+/// The first wait after a failure on the way; it doubles each time, up to
+/// [`LONGEST_WAIT`].
 const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// The longest wait between two tries.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
+
+/// While the database cannot reach the relay, how often the add looks
+/// again.
+const OFFLINE_LOOK: Duration = Duration::from_millis(250);
 
 /// An add of one file above the cache limit, read twice.
 pub(crate) struct LargeAdd {
@@ -53,6 +64,9 @@ pub(crate) struct LargeAdd {
     size: u64,
     key: FileKey,
     stage: Stage,
+    /// When the add last made progress: a part went up, or the relay
+    /// answered an ask.
+    progress: Instant,
 }
 
 enum Stage {
@@ -118,7 +132,13 @@ impl LargeAdd {
             size,
             key,
             stage: Stage::First(Box::new(first)),
+            progress: Instant::now(),
         })
+    }
+
+    /// The space the add was begun in.
+    pub(crate) fn space(&self) -> SpaceId {
+        self.space
     }
 
     /// The file's size, which the add was begun with.
@@ -161,6 +181,8 @@ impl LargeAdd {
             unreachable!("matched above");
         };
         let plan = first.finish().map_err(|_| reseal(Reseal::Length))?;
+        // The second reading begins now: the first one was no wait.
+        self.progress = Instant::now();
         let pass = Some(SecondPass::new(&self.key, &plan));
         let mut second = Second {
             plan,
@@ -226,7 +248,7 @@ impl LargeAdd {
     }
 
     /// Asks the relay for the URLs of the parts it lacks.
-    async fn ask_urls(&self, second: &mut Second) -> Result<(), Error> {
+    async fn ask_urls(&mut self, second: &mut Second) -> Result<(), Error> {
         let ask = AddAsk::Upload {
             id: second.plan.id(),
             size: second.plan.sealed_size(),
@@ -246,10 +268,11 @@ impl LargeAdd {
     }
 
     /// Puts `part`, checked against the plan, to its URL; a URL that is
-    /// missing or has too little time left is asked for again first, and a
-    /// part the relay no longer lacks is done. A put that fails is tried
-    /// again with the same part, on a fresh URL.
-    async fn put(&self, second: &mut Second, part: Part) -> Result<(), Error> {
+    /// missing or has too little time left is asked for again first, which
+    /// counts as no failure, and a part the relay no longer lacks is done. A
+    /// put that fails is tried again with the same part, on a fresh URL,
+    /// after a wait, until the add went [`IDLE`] without progress.
+    async fn put(&mut self, second: &mut Second, part: Part) -> Result<(), Error> {
         let Some(hash) = usize::try_from(part.index)
             .ok()
             .and_then(|n| second.plan.parts().get(n))
@@ -258,7 +281,7 @@ impl LargeAdd {
         };
         let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
         let mut wait = FIRST_WAIT;
-        for tried in 0..TRIES {
+        loop {
             if second.stored {
                 return Ok(());
             }
@@ -278,49 +301,77 @@ impl LargeAdd {
                 continue;
             };
             if crate::sync::large_put::put_part(&url, &part.bytes, &checksum, issued).await {
+                self.progress = Instant::now();
                 return Ok(());
             }
-            if tried + 1 < TRIES {
-                crate::sync::time::sleep(wait).await;
-                wait *= 2;
-            }
+            self.wait(&mut wait, None).await?;
         }
-        Err(unavailable(crate::texts::error::STORED_FILE_UPLOAD_BROKE))
     }
 
-    /// Asks the session for `ask`, and the relay through it. A failure on
-    /// the way, or a connection that ended, is asked again after a wait
-    /// that doubles, at least the `retry_after` the relay asked for.
-    async fn ask(&self, ask: AddAsk) -> Result<AddAnswer, Error> {
+    /// Waits after a failure on the way: `wait`, at least the `after`
+    /// seconds the relay asked for, never past the end of the time without
+    /// progress; `Unavailable` once that time is over.
+    async fn wait(&self, wait: &mut Duration, after: Option<u64>) -> Result<(), Error> {
+        let left = self.left()?;
+        let least = Duration::from_secs(after.unwrap_or(0));
+        crate::sync::time::sleep((*wait).max(least).min(left)).await;
+        *wait = (*wait * 2).min(LONGEST_WAIT);
+        self.left().map(drop)
+    }
+
+    /// What is left of the time without progress; `Unavailable` once it is
+    /// over.
+    fn left(&self) -> Result<Duration, Error> {
+        match IDLE.checked_sub(self.progress.elapsed()) {
+            Some(left) if !left.is_zero() => Ok(left),
+            _ => Err(unavailable(crate::texts::error::STORED_FILE_UPLOAD_BROKE)),
+        }
+    }
+
+    /// Asks the session for `ask`, and the relay through it. While the
+    /// database cannot reach the relay, the add waits for it; a failure on
+    /// the way, or a connection that ended, is asked again after a wait.
+    /// Both end once the add went [`IDLE`] without progress; an answer of
+    /// the relay is progress.
+    async fn ask(&mut self, ask: AddAsk) -> Result<AddAnswer, Error> {
         let mut wait = FIRST_WAIT;
-        for tried in 0..TRIES {
+        loop {
+            let left = self.left()?;
             let reply = {
                 let mut inner = lock(&self.inner);
-                if inner.sync.is_none() {
-                    return Err(unavailable(crate::texts::error::STORED_FILE_NEEDS_RELAY));
+                match inner.sync.as_ref().map(|sync| sync.connection) {
+                    None => return Err(unavailable(crate::texts::error::STORED_FILE_NEEDS_RELAY)),
+                    Some(crate::sync::Connection::Connected) => {
+                        let (wanted, reply) = AddWanted::new(self.space, ask.clone());
+                        inner.loads.adds.push(wanted);
+                        crate::sync::wake(&inner);
+                        Some(reply)
+                    }
+                    // Offline: only the time without progress passes.
+                    Some(_) => None,
                 }
-                let (wanted, reply) = AddWanted::new(self.space, ask.clone());
-                inner.loads.adds.push(wanted);
-                crate::sync::wake(&inner);
-                reply
             };
-            let after = match reply.await {
-                Ok(Ok(answer)) => return Ok(answer),
-                Ok(Err(AddFailed::Refused((code, message)))) => {
+            let Some(reply) = reply else {
+                crate::sync::time::sleep(OFFLINE_LOOK.min(left)).await;
+                continue;
+            };
+            let after = match crate::sync::time::timeout(left, reply).await {
+                Ok(Ok(Ok(answer))) => {
+                    self.progress = Instant::now();
+                    return Ok(answer);
+                }
+                Ok(Ok(Err(AddFailed::Refused((code, message))))) => {
                     return Err(Error::new(code, message));
                 }
-                Ok(Err(AddFailed::Later(after))) => after,
+                Ok(Ok(Err(AddFailed::Later(after)))) => after,
                 // The database closed.
-                Err(_) => {
+                Ok(Err(_)) => {
                     return Err(unavailable(crate::texts::error::STORED_FILE_ADD_CLOSED));
                 }
+                // No answer within the time left: the loop ends the add.
+                Err(_) => continue,
             };
-            if tried + 1 < TRIES {
-                let least = Duration::from_secs(after.unwrap_or(0));
-                crate::sync::time::sleep(wait.max(least)).await;
-                wait *= 2;
-            }
+            self.wait(&mut wait, after).await?;
         }
-        Err(unavailable(crate::texts::error::STORED_FILE_UPLOAD_BROKE))
     }
 }

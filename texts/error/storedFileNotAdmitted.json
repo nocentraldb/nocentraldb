@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileNotAdmitted",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "the relay did not admit this space, so the stored file cannot go up; nothing was written",
+  "when": "space.files.add in a browser, of a file above the cache limit, in a space the relay refused on this connection, as for an admission it did not take (RFC 0022, \"Large files in a browser\"; NOC-1084)."
+}

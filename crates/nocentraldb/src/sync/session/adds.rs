@@ -30,7 +30,8 @@ impl Drop for Waiting {
 
 impl<T: Transport> Session<'_, T> {
     /// Asks the relay for every ask an add waits on, in order. An ask of a
-    /// space the relay did not admit fails at once, on the way.
+    /// space the relay did not admit on this connection ends its add at
+    /// once with `Unavailable`, as a move's copy does.
     pub(super) async fn add_files(&mut self) -> Result<(), End> {
         let adds = with(self.db, |inner| std::mem::take(&mut inner.loads.adds))?;
         let mut queue = Waiting(adds);
@@ -41,8 +42,13 @@ impl<T: Transport> Session<'_, T> {
                 queue.0.pop();
                 continue;
             }
+            // A space the relay refused on this connection would hold the
+            // add until its time without progress is over.
             let answer = match self.not_admitted.contains(&wanted.space) {
-                true => Err(AddFailed::Later(None)),
+                true => Err(AddFailed::Refused((
+                    ErrorCode::Unavailable,
+                    crate::texts::error::STORED_FILE_NOT_ADMITTED.to_owned(),
+                ))),
                 false => self.ask_add(wanted.space, wanted.ask.clone()).await?,
             };
             if let Some(wanted) = queue.0.pop() {

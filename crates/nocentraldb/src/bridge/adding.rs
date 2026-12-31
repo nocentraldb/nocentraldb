@@ -219,6 +219,15 @@ async fn add(
         Some(_) => Some(adding_handle(args)?),
     };
     if let Some(slot) = handle.and_then(|handle| readers.adding.large.remove(&handle)) {
+        // As for a small addition: a handle of another space is refused.
+        let of_space = lock_slot(&slot)
+            .as_ref()
+            .is_none_or(|add| add.space() == space.id().0);
+        if !of_space {
+            let handle = handle.unwrap_or_default();
+            readers.adding.large.insert(handle, slot);
+            return Err(invalid(crate::texts::bridge::no_such_addition(handle)));
+        }
         let add = take(&slot)?;
         let meta = meta(args, add.size())?;
         let issued = issued.clone();
