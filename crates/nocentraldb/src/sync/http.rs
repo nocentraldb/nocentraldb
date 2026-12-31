@@ -429,6 +429,10 @@ fn parse(head: &str) -> Result<(u16, Option<u64>), Failed> {
 }
 
 #[cfg(test)]
+#[path = "http_part_tests.rs"]
+mod part_tests;
+
+#[cfg(test)]
 mod tests {
     use tokio::net::TcpListener;
 
