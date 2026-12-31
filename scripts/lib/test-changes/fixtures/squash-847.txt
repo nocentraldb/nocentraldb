@@ -1,0 +1,92 @@
+NOC-408: the Linux keystore moves to secret-service 6 and zbus 6 through upstream PR #39's store (release/0.7) (#847)
+
+* NOC-408 test: deny.toml keeps no exception for the Linux keystore's chain
+
+cargo deny check advisories now fails on main's tree through
+zbus-secret-service-keyring-store 1.0.1 and zbus 5.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit d443f95a2f713cdaeae737f91965ee080ee25f50)
+
+* NOC-408: the Linux keystore through upstream PR #39's store on zbus 6
+
+nocentraldb carries the Secret Service store of
+open-source-cooperative/zbus-secret-service-keyring-store#39 (head 9c08ee2,
+MIT OR Apache-2.0, with its MIT notice) in src/keys/secret_service/, in place
+of zbus-secret-service-keyring-store 1.0.1, and pins secret-service =6.0.0
+and zbus =6.9.0. Cargo.lock drops zbus 5 and its crates; nothing else
+changes in it.
+
+The upstream files are carried with crate:: paths made super::, and without
+the methods the SDK never calls (labels, paths, target collections, a store
+from a configuration). The entry stays as it was: the default collection,
+attributes service and username, label keyring:{user}@{service}, bytes set
+with set_secret as application/octet-stream.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit 9162085f97eb4802f4a73a897cf5d981eeaf3fe1)
+
+* NOC-408 test: the device's entry reads across the earlier and the carried store
+
+scripts/secret-service-compat is a workspace of its own that writes and
+reads an entry through zbus-secret-service-keyring-store 1.0.1, as the SDK
+did. Ignored tests in keys::secret_service::compat_tests run it under a real
+Secret Service: an entry it wrote opens the same keys through from_store,
+the SDK writes the same item (collection, attributes, label, content type),
+which it reads, and the SDK rewrites an earlier entry in place.
+scripts/secret-service-compat/run.sh runs them under gnome-keyring in
+dbus-run-session; all pass. A changed label, and a changed search attribute,
+each fail them.
+
+These tests describe behaviour the earlier store had as well; they guard the
+move, so there is no red run against main's code.
+
+Test-change: the three tests of keys::secret_service::compat_tests are ignored by default, since they need a real Secret Service and the program of scripts/secret-service-compat; linux-secret-service.yml runs them under gnome-keyring.
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit 604832b88be7db8699bf6222c3075f0938b44748)
+
+* NOC-408 test: linux-secret-service.yml runs as the other pull request checks do
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit f96dd69b4134794d8061874a8319890a36641992)
+
+* NOC-408: linux-secret-service.yml runs the entry check under gnome-keyring
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit 98e0a59fcad1ef57d19a1ab1ff5d3f8b6ee741fa)
+
+* NOC-408: change fragment
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit b9f556eac420983280d26b0ee0e51e309a9aeb47)
+
+* NOC-408: decision file, the Linux keystore carries upstream PR #39's store now
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit 5d08064d8cebfeebfd0ac4ef305f6ec3371ecc33)
+
+* NOC-408: the nested lockfiles follow the move to zbus 6
+
+The Tauri test app and the first-sync benchmark build nocentraldb by path,
+so their Cargo.lock drops zbus 5 and its crates as the root one does.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit 582b14a129a9f31bb04a8a13b63713d5a5086e42)
+
+* NOC-408: the decision file names pm as decider, after the owner's approval
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nc8j4GBTZ9minoZEJvhbiE
+(cherry picked from commit bbe3afd0f50db4f8e36d52a0c8b3d131a10de204)
+
+---------
+
+Co-authored-by: Claude <noreply@anthropic.com>
