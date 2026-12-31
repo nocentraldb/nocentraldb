@@ -48,13 +48,14 @@ const COUNT = 5_000;
 const LONGEST = engine === "firefox" ? 40_000 : 20_000;
 
 test(`a second device reads 5,000 small changes within ${LONGEST / 1000} s of syncing again`, async () => {
-  const { firstMs, lastMs, perSecond, errors } = await catchUp({
+  const { firstMs, lastMs, writeMs, perSecond, errors } = await catchUp({
     browser,
     server,
     count: COUNT,
   });
   console.log(
-    `first readable ${(firstMs / 1000).toFixed(1)} s, all readable ${(lastMs / 1000).toFixed(1)} s, ${perSecond.toFixed(0)} changes/s`,
+    `first readable ${(firstMs / 1000).toFixed(1)} s, all readable ${(lastMs / 1000).toFixed(1)} s, ${perSecond.toFixed(0)} changes/s; ` +
+      `the writes took ${(writeMs / 1000).toFixed(1)} s, catch-up / writes ${(lastMs / writeMs).toFixed(3)}`,
   );
   assert.deepEqual(errors, []);
   assert.ok(

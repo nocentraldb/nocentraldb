@@ -8,6 +8,11 @@
 // device folds a space's changes in the relay's order, so the last object
 // readable means every object is.
 //
+// It also times the first device's own writes of those objects, from the
+// first write to the last, without the wait for the relay (NOC-1109): a
+// piece of work on the same machine in the same run, which catch-up time
+// can be set in relation to.
+//
 // measure-catchup.mjs prints it; long/catchUp.e2e.test.mjs keeps 5,000
 // changes within a minute. The pairing follows richTextTwoDevices.e2e.test.mjs.
 import { readFileSync } from "node:fs";
@@ -47,6 +52,7 @@ const device = async (browser, server) => {
  * Runs one catch-up of `count` changes in `browser`, with the pages that
  * `server` serves. Resolves to the milliseconds from the second device's
  * resume until its first object and its last object are readable, the
+ * milliseconds the first device took to write them, the
  * changes per second over the whole catch-up, and the page errors of both
  * windows.
  */
@@ -105,6 +111,7 @@ export const catchUp = async ({ browser, server, count }) => {
     const ids = await laptop.evaluate(async (count) => {
       const { model, space, db } = window;
       const ids = [];
+      const start = performance.now();
       for (let i = 0; i < count; i++) {
         const created = await space.create(model.tasks, {
           title: `Task ${i}`,
@@ -112,12 +119,13 @@ export const catchUp = async ({ browser, server, count }) => {
         });
         ids.push(created.ids[0]);
       }
+      const writeMs = performance.now() - start;
       await window.until(
         "the relay holds every change",
         () => db.sync.current().unconfirmed === 0,
         200,
       );
-      return { first: ids[0], last: ids[ids.length - 1] };
+      return { first: ids[0], last: ids[ids.length - 1], writeMs };
     }, count);
 
     const timing = await phone.evaluate(async ({ first, last }) => {
@@ -136,6 +144,7 @@ export const catchUp = async ({ browser, server, count }) => {
     }, ids);
     return {
       ...timing,
+      writeMs: ids.writeMs,
       perSecond: count / (timing.lastMs / 1000),
       errors: [...errors, ...phoneErrors],
     };
