@@ -24,6 +24,22 @@
 #   again in its own job, shows `cdk diff`, then runs `cdk deploy`.
 #   Until the owner's one-time setup gives the environment its role, the job
 #   skips every step with a notice and stays green.
+# - supersede: on a push to main only, after this run's build passed. A
+#   deploy that only waits for the owner's approval holds the deploy's
+#   concurrency group, so every newer deploy stayed pending behind it,
+#   without an approve button (NOC-1107). This job cancels the older runs of
+#   this workflow on main whose deploy is `pending` or `waiting`, the
+#   pending ones first, so that none of them takes the free place; it never
+#   cancels a deploy that runs. It reads each run's deploy job again just
+#   before it cancels it. If the owner approves that run in the moment
+#   between the read and the cancel, the cancel reaches a deploy job that
+#   has only just started: its set-up (checkout, toolchain, building the
+#   package again) comes minutes before `cdk diff` and `cdk deploy` touch
+#   AWS, so the cancel stops only that set-up, and the newer run deploys a
+#   commit that holds the older one. It holds `actions: write` and nothing
+#   else: no checkout, no OIDC token, and no reviewer's token, which
+#   rejecting a pending deployment would need. The deploy queues whether
+#   this job passed or failed; a failed supersede stays red, to be seen.
 #
 # Every action is pinned by commit SHA. scripts/relay-deploy-workflow.test.mjs
 # asserts this file.
@@ -113,9 +129,48 @@ jobs:
       - name: The package holds bootstrap
         run: test -x "$LAMBDA_PACKAGE/bootstrap"
 
-  deploy:
+  supersede:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Cancel the older deploys that are pending or waiting for approval
+        run: |
+          set -euo pipefail
+          runs="repos/$REPO/actions/workflows/relay-deploy.yml/runs"
+          # The pending runs first: queued behind a waiting one, they would
+          # take its place once it is cancelled.
+          for state in pending waiting; do
+            # Read into a variable first: a failed call in the loop's own list
+            # would not stop the step.
+            older=$(gh api "$runs?branch=main&status=$state&per_page=100" \
+              --jq ".workflow_runs[] | select(.run_number < $RUN_NUMBER) | .id")
+            for run in $older; do
+              # Read the run's deploy job again just before the cancel: one
+              # the owner approved meanwhile is no longer pending or waiting.
+              deploy=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "deploy") | .status')
+              if [ "$deploy" = pending ] || [ "$deploy" = waiting ]; then
+                gh api -X POST "repos/$REPO/actions/runs/$run/cancel" > /dev/null
+                echo "::notice title=relay-deploy superseded::Cancelled run $run, whose deploy was $deploy."
+              fi
+            done
+          done
+
+  deploy:
+    # After the build passed, whether supersede passed or failed, as before
+    # supersede existed; a cancelled run starts no deploy.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, supersede]
     # One deploy at a time; a running deploy is never cancelled, so the stack
     # is never left half updated by this workflow.
     concurrency:
