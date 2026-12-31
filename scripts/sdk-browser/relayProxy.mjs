@@ -73,45 +73,76 @@ export const startProxy = async () => {
   };
 
   /**
-   * Sends a part's body from `from` to `to` at the shared rate, in slices
-   * of 4 KiB, so that no connection that shares the line waits long
-   * between two pieces (the local relay ends a request that sends nothing
-   * for 10 s), and stops for good after `partsStopAfter` bytes.
+   * Sends a part's body from `from` to `to` at the shared rate, one slice
+   * of 4 KiB at a time: a connection reserves the line for its next slice
+   * only once its last one went, so that parts sharing the line take turns
+   * every slice and none waits long (the local relay ends a request that
+   * sends nothing for 10 s). Stops for good after `partsStopAfter` bytes;
+   * ends `to` behind the last slice.
    */
   const pumpPart = (from, to, request) => {
-    request.sent = 0;
     const SLICE = 4096;
+    const queue = [];
+    let busy = false;
+    let ended = false;
+    request.sent = 0;
+    request.longestGap = 0;
+    let lastWrite = null;
+    const write = (slice) => {
+      if (to.destroyed) return;
+      const now = Date.now();
+      if (lastWrite !== null) {
+        request.longestGap = Math.max(request.longestGap, now - lastWrite);
+      }
+      lastWrite = now;
+      to.write(slice);
+      request.sent += slice.length;
+    };
+    const next = () => {
+      if (busy) return;
+      const slice = queue.shift();
+      if (slice === undefined) {
+        if (ended) to.end();
+        else if (!request.stopped) from.resume();
+        return;
+      }
+      if (partRate === null) {
+        write(slice);
+        next();
+        return;
+      }
+      busy = true;
+      const now = Date.now();
+      lineFreeAt = Math.max(now, lineFreeAt) + (slice.length / partRate) * 1000;
+      setTimeout(() => {
+        busy = false;
+        write(slice);
+        next();
+      }, lineFreeAt - now);
+    };
     from.on("data", (chunk) => {
       let piece = chunk;
       if (
         partsStopAfter !== null &&
-        request.sent + piece.length > partsStopAfter
+        request.sent + queue.length * SLICE + piece.length > partsStopAfter
       ) {
-        piece = piece.subarray(0, Math.max(partsStopAfter - request.sent, 0));
+        const room =
+          partsStopAfter -
+          request.sent -
+          queue.reduce((n, q) => n + q.length, 0);
+        piece = piece.subarray(0, Math.max(room, 0));
         request.stopped = true;
       }
-      if (partRate === null) {
-        if (piece.length > 0) to.write(piece);
-        request.sent += piece.length;
-        if (request.stopped) from.pause();
-        return;
-      }
       from.pause();
-      const now = Date.now();
-      let last = now;
       for (let at = 0; at < piece.length; at += SLICE) {
-        const slice = piece.subarray(at, at + SLICE);
-        lineFreeAt =
-          Math.max(Date.now(), lineFreeAt) + (slice.length / partRate) * 1000;
-        last = lineFreeAt;
-        setTimeout(() => {
-          if (!to.destroyed) to.write(slice);
-          request.sent += slice.length;
-        }, lineFreeAt - now);
+        queue.push(piece.subarray(at, at + SLICE));
       }
-      if (!request.stopped) setTimeout(() => from.resume(), last - now);
+      next();
     });
-    from.on("end", () => to.end());
+    from.on("end", () => {
+      ended = true;
+      if (!busy && queue.length === 0) to.end();
+    });
   };
 
   const forward = (client, head, request) => {
