@@ -354,8 +354,13 @@ impl View {
         space: SpaceId,
         id: FileId,
     ) -> Result<Option<u64>, Error> {
-        let _ = (space, id);
-        Ok(None)
+        let at: Option<i64> = self.conn.query_row(
+            "SELECT MIN(folded) FROM file_references WHERE space_id = ?1 AND file_id = ?2",
+            params![space.0, id.0],
+            |row| row.get(0),
+        )?;
+        at.map(|at| u64::try_from(at).map_err(|_| corrupt()))
+            .transpose()
     }
 
     /// Every object field whose write referred to the file `id` in
