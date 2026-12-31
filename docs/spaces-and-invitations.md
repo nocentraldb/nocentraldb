@@ -178,26 +178,29 @@ const { notices } = await request.completed;
 console.log(notices.length);
 ```
 
-A device of the account follows the requests, challenges the one the person chose, and accepts the two words the person types from the new device's screen:
+A device of the account shows the requests; the person picks the one of the device in their hand, and the device challenges it and accepts the two words the person types from the new device's screen. [The guide's sample](pairing.md#the-new-phone-scans-the-paired-desktop) shows why the person picks, and how to ask again for a word that does not match:
 
 ```ts
-import { nc } from "@nocentraldb/sdk";
+import { type IncomingPairing, nc } from "@nocentraldb/sdk";
 import { model } from "../model.ts";
 
 const lock: unknown = await (await fetch("/model.lock.json")).json();
 const db = await nc.open({ model, lock, name: "notes", relay: "wss://relay.example.com" });
 
-const stop = db.account.pairingRequests().subscribe(async (requests) => {
-  const [chosen] = requests;
-  if (!chosen) return;
-  await chosen.challenge();
-  const { added, askAdmins } = await chosen.accept([
-    prompt(`The first word on the new ${chosen.kind}`) ?? "",
-    prompt(`The second word on the new ${chosen.kind}`) ?? "",
-  ]);
-  console.log(`paired ${chosen.memberId}: added to ${added.length} spaces, ask ${askAdmins.length} admins`);
+const stop = db.account.pairingRequests().subscribe((requests) => {
+  for (const request of requests) console.log(request.kind, request.postedAt);
 });
-console.log(typeof stop);
+
+/** Pairs the request the person picked. */
+export async function pair(chosen: IncomingPairing): Promise<void> {
+  await chosen.challenge();
+  const { added } = await chosen.accept([
+    prompt("The first word on the new device") ?? "",
+    prompt("The second word on the new device") ?? "",
+  ]);
+  console.log(`added to ${added.length} spaces`);
+  stop();
+}
 ```
 
 Where the device of the account has a camera, one scan does it. The new device waits for an answer from the account and shows its invitation as a QR code:

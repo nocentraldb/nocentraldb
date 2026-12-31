@@ -69,32 +69,50 @@ On the account's device, nothing special is needed: any database of the account 
 
 The desktop is paired and its camera cannot read a phone's screen. The desktop shows a code that holds only the account's identity; the phone scans it, asks to join, and shows two words, which the person types on the desktop ([RFC 0019, "In the SDK"](rfc/0019-pairing-through-the-relay.md#in-the-sdk)).
 
-On the desktop, show the identity as a QR code, and follow the requests while the code is shown:
+On the desktop, show the identity as a QR code, and follow the requests while the code is shown. Let the person pick the request of the device in their hand: the identity is public, so a request from someone else's device can be in the list too, and only the person knows which one is theirs; the two words then confirm the pick. The listener only shows the list, since it runs again whenever the list changes. One function pairs the request the person picked: it challenges it, asks for the two words, and asks again for a word that does not match while tries are left:
 
 ```ts
-import { nc } from "@nocentraldb/sdk";
+import { type IncomingPairing, nc } from "@nocentraldb/sdk";
 import { model } from "../model.ts";
 
 const lock: unknown = await (await fetch("/model.lock.json")).json();
 const db = await nc.open({ model, lock, name: "notes", relay: "wss://relay.example.com" });
 
-const identity = db.account.identity ?? "";
-console.log(identity); // the text to show as a QR code
+console.log(db.account.identity ?? ""); // the text to show as a QR code
 
-const stop = db.account.pairingRequests().subscribe(async (requests) => {
-  const [chosen] = requests;
-  if (!chosen) return;
-  await chosen.challenge();
-  const { added } = await chosen.accept([
-    prompt(`The first word on the new ${chosen.kind}`) ?? "",
-    prompt(`The second word on the new ${chosen.kind}`) ?? "",
-  ]);
-  console.log(`added to ${added.length} spaces`);
-  stop();
+// Shows the open requests, each with its kind and when it arrived; the
+// app calls `pair` with the one the person picks.
+const stop = db.account.pairingRequests().subscribe((requests) => {
+  for (const request of requests) console.log(request.kind, request.postedAt);
 });
+
+const ask = (which: string) => prompt(`The ${which} word on the new device`) ?? "";
+
+/** Pairs the request the person picked, asking again for a word that does not match while tries are left. */
+export async function pair(chosen: IncomingPairing): Promise<void> {
+  await chosen.challenge();
+  const words: [string, string] = [ask("first"), ask("second")];
+  for (;;) {
+    try {
+      const { added } = await chosen.accept(words);
+      console.log(`added to ${added.length} spaces`);
+      stop();
+      return;
+    } catch (error) {
+      if (
+        !(error instanceof nc.Error) ||
+        error.code !== "invalidValue" ||
+        error.position === undefined ||
+        (error.triesLeft ?? 0) === 0
+      )
+        throw error; // any other error ends this pairing
+      words[error.position - 1] = ask(error.position === 1 ? "first" : "second");
+    }
+  }
+}
 ```
 
-On the phone, scan the code and **check that the identity you read is the account of the person signed in on the phone** before you request pairing. The identity is public, and a code anyone can show carries one: without this check, a code someone else put in front of the camera makes the phone ask to join their account. Then show the two words of `challenged`, and nothing else of the fingerprint:
+On the phone, scan the code and **check that the identity you read is the account of the person signed in on the phone** before you request pairing. The identity is public, and a code anyone can show carries one: without this check, a code someone else put in front of the camera makes the phone ask to join their account. An app without a sign-in has no account to check the identity against, so it does not offer this way: it pairs with the paired phone's scan below, where the identity comes from the code the paired device scans, or with the two codes. Then show the two words of `challenged`, and nothing else of the fingerprint:
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -198,11 +216,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The account's device follows the requests and takes the two words:
+The account's device shows the requests, the person picks one, and one function pairs it, asking again for a word that does not match:
 
 ```rust no_run
 use futures_util::StreamExt;
-use nocentraldb::{Db, OpenOptions};
+use nocentraldb::{Db, ErrorCode, IncomingPairing, OpenOptions};
+
+/// Reads a line the person types after `question`.
+fn ask(question: &str) -> String {
+    println!("{question}");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap_or_default();
+    line.trim().to_owned()
+}
+
+const FIRST: &str = "The first word on the new device:";
+const SECOND: &str = "The second word on the new device:";
+
+/// Pairs the request the person picked, asking again for a word that does
+/// not match while tries are left; any other error ends it.
+async fn pair(chosen: &IncomingPairing) -> Result<(), nocentraldb::Error> {
+    chosen.challenge().await?;
+    let mut words = [ask(FIRST), ask(SECOND)];
+    loop {
+        match chosen.accept([words[0].as_str(), words[1].as_str()]).await {
+            Ok(paired) => {
+                println!("added to {} spaces", paired.added.len());
+                return Ok(());
+            }
+            Err(error) if error.code() == ErrorCode::InvalidValue && error.tries_left() > Some(0) => {
+                let position = error.position().unwrap_or(1);
+                words[usize::from(position) - 1] = ask(if position == 1 { FIRST } else { SECOND });
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -213,12 +262,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let account = db.account();
     let mut requests = account.pairing_requests()?.subscribe();
     while let Some(list) = requests.next().await {
-        let Some(chosen) = list.into_iter().next() else { continue };
-        chosen.challenge().await?;
-        let words = ["first", "second"]; // as the person typed them
-        let paired = chosen.accept(words).await?;
-        println!("added to {} spaces", paired.added.len());
-        break;
+        for (n, request) in list.iter().enumerate() {
+            println!("{n}: a {:?} that asked at {:?}", request.kind(), request.posted_at());
+        }
+        let picked: usize = ask("The number of the request:").parse().unwrap_or(usize::MAX);
+        if let Some(chosen) = list.get(picked) {
+            pair(chosen).await?;
+            break;
+        }
     }
     Ok(())
 }
