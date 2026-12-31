@@ -38,6 +38,8 @@ fn run(body: &str) -> JsValue {
 /// the request as `x`. The script hands bytes over with
 /// `x.upload.onprogress?.({ loaded, total })`, ends the upload with
 /// `x.upload.onload?.()`, and answers with `x.status = n; x.onload?.()`.
+/// The request's `responseURL` is the URL it opened, unless the script
+/// sets another, as a redirect does.
 fn xhr(script: &str) {
     run(&format!(
         r#"
@@ -50,7 +52,7 @@ fn xhr(script: &str) {
                 this.headers = {{}};
                 globalThis.lastXhr = this;
             }}
-            open(method, url) {{ this.method = method; this.url = url; }}
+            open(method, url) {{ this.method = method; this.url = url; this.responseURL = url; }}
             setRequestHeader(name, value) {{ this.headers[name] = value; }}
             send(body) {{
                 this.size = body?.byteLength;
@@ -187,5 +189,61 @@ async fn a_part_whose_put_is_dropped_has_its_request_aborted() {
         _ = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)) => panic!("it answered"),
         () = sleep(Duration::from_millis(20)) => {}
     }
+    assert!(aborted(), "the browser stops sending it");
+}
+
+#[test]
+async fn a_part_to_a_url_that_is_not_http_is_refused_before_it_is_sent() {
+    xhr(r#"
+        later(10, () => { x.status = 200; x.onload?.(); });
+    "#);
+    let went = put_part(
+        "ftp://bucket.s3.test/parts/1",
+        &[1; 16],
+        "c2hh",
+        Duration::from_secs(30),
+    )
+    .await;
+    assert_eq!(went, Err(Failed::Unsupported));
+    assert!(
+        run("return globalThis.lastXhr === undefined;").is_truthy(),
+        "no request was made"
+    );
+}
+
+#[test]
+async fn a_part_whose_answer_comes_from_another_url_fails() {
+    // A redirect the browser followed: a login page answering 200 is no
+    // part that went up.
+    xhr(r#"
+        later(10, () => x.upload.onload?.());
+        later(20, () => {
+            x.responseURL = "https://login.example.test/?next=1";
+            x.status = 200;
+            x.onload?.();
+        });
+    "#);
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    assert_eq!(went, Err(Failed::Network));
+}
+
+#[test]
+async fn upload_events_that_hand_over_no_more_bytes_are_no_progress() {
+    // An engine that repeats its last event on a stalled upload.
+    xhr(r#"
+        later(10, () => x.upload.onprogress?.({ loaded: 4, total: 10 }));
+        for (let i = 1; i <= 40; i += 1) {
+            later(10 + 50 * i, () => x.upload.onprogress?.({ loaded: 4, total: 10 }));
+        }
+    "#);
+    let start = Instant::now();
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    assert_eq!(went, Err(Failed::Network));
+    let took = start.elapsed();
+    assert!(took >= IDLE, "not before the limit: {took:?}");
+    assert!(
+        took < IDLE * 4,
+        "the repeated events did not keep it alive: {took:?}"
+    );
     assert!(aborted(), "the browser stops sending it");
 }
