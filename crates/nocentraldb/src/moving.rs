@@ -100,7 +100,7 @@ impl Space {
             let resolved = inner.spaces[&space.0].checks.resolved();
             holds(
                 resolved,
-                inner.member.key().id(),
+                inner.member.id(),
                 Role::Writer,
                 crate::texts::part::DOING_WRITE,
             )?;

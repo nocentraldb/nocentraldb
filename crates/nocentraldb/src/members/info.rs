@@ -81,7 +81,7 @@ impl Members<'_> {
                 crate::texts::error::no_such_space(space),
             )
         })?;
-        let me = inner.member.key().id();
+        let me = inner.member.id();
         let linked = crate::account::linked(&inner)?;
         let resolved = state.checks.resolved();
         Ok(resolved

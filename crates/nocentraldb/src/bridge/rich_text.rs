@@ -60,7 +60,7 @@ impl Bindings {
             // The member an outbox entry names (NOC-655).
             (
                 "member",
-                Value::Text(crate::id::MemberId(inner.member.key().id()).to_string()),
+                Value::Text(crate::id::MemberId(inner.member.id()).to_string()),
             ),
         ];
         if opened.other_account {
@@ -150,7 +150,7 @@ impl Bindings {
         let (lease, adds) = {
             let mut inner = db.lock();
             held(&inner, space)?;
-            let member = crate::id::MemberId(inner.member.key().id()).to_string();
+            let member = crate::id::MemberId(inner.member.id()).to_string();
             if named.is_some_and(|named| named != member) {
                 return Ok(outcome("unreadable"));
             }
