@@ -92,6 +92,11 @@ struct Pass {
     /// The files that failed on the way: they wait for the space's next
     /// try, and the others still go up.
     failing: BTreeSet<FileId>,
+    /// The files the relay refused in this pass: they are not asked for
+    /// again until the space's next pass.
+    refused: BTreeSet<FileId>,
+    /// Whether the relay refused one of them for the quota.
+    quota: bool,
     /// The longest wait the relay asked for.
     wait: Option<u64>,
 }
@@ -255,9 +260,8 @@ impl<T: Transport> Session<'_, T> {
             .iter()
             .copied()
             .filter(|id| !self.files.given_up.contains(&(space, *id)))
-            .filter(|id| !pass.failing.contains(id))
+            .filter(|id| !pass.failing.contains(id) && !pass.refused.contains(id))
             .collect();
-        let mut quota = false;
         // A file that fails on the way waits, and the others still go up:
         // the file of a later change must not hold back an earlier one's.
         // A code about the relay or the connection, not about one file,
@@ -358,7 +362,8 @@ impl<T: Transport> Session<'_, T> {
                     ..
                 } => match code(&c) {
                     Code::Refused { quota: q } => {
-                        quota |= q;
+                        pass.quota |= q;
+                        pass.refused.insert(upload.id);
                         self.files.refused.insert((space, upload.id), c);
                     }
                     Code::GiveUp => {
@@ -385,7 +390,10 @@ impl<T: Transport> Session<'_, T> {
             pass.files.remove(&upload.id);
             match self.commit(space, upload.id).await? {
                 None => {}
-                Some(Code::Refused { quota: q }) => quota |= q,
+                Some(Code::Refused { quota: q }) => {
+                    pass.quota |= q;
+                    pass.refused.insert(upload.id);
+                }
                 Some(Code::GiveUp) => {
                     self.files.given_up.insert((space, upload.id));
                 }
@@ -447,7 +455,7 @@ impl<T: Transport> Session<'_, T> {
         }
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
-        with(self.db, |inner| match quota {
+        with(self.db, |inner| match pass.quota {
             true => inner.loads.quota.insert(space),
             false => inner.loads.quota.remove(&space),
         })?;
