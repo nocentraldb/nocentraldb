@@ -43,7 +43,9 @@ export const accountSpacesOf = (ask: Ask) => {
   };
   const follow = () =>
     ask("account.followSpaces", {}).then(changed, () => {
-      // A closed database answers nothing more; its listeners are gone.
+      // A failed follow, or a closed database: the next subscribe asks
+      // again (NOC-1102). A closed database's listeners are gone.
+      following = false;
     });
 
   return {
