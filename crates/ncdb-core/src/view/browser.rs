@@ -63,20 +63,18 @@ impl std::error::Error for InstallError {}
 impl InstallError {
     /// Whether the browser refused a sync access handle of the pool because
     /// another worker holds it, as when another database of the origin is
-    /// open (NOC-1032): the File System standard's `NoModificationAllowedError`,
-    /// which Chromium and Firefox throw, and WebKit's `InvalidStateError`.
-    /// Any other refusal, such as a full quota, is not.
+    /// open (NOC-1032), by the browser's exception: the File System
+    /// standard's `NoModificationAllowedError`, which Chromium and Firefox
+    /// throw, and WebKit's `InvalidStateError`. Any other refusal, such as a
+    /// full quota, is not.
     pub fn handle_taken(&self) -> bool {
-        let InstallError::Opfs(OpfsSAHError::Opfs {
-            operation, value, ..
-        }) = self
-        else {
+        let InstallError::Opfs(OpfsSAHError::Opfs { value, .. }) = self else {
             return false;
         };
         let name = js_sys::Reflect::get(value, &wasm_bindgen::JsValue::from_str("name"))
             .ok()
             .and_then(|name| name.as_string());
-        taken(operation, name.as_deref())
+        taken(name.as_deref())
     }
 }
 
@@ -90,27 +88,24 @@ impl InstallError {
         error.set_name(name);
         InstallError::Opfs(OpfsSAHError::Opfs {
             operation,
-            message: [name, ": ", message].concat(),
+            message: message.to_owned(),
             value: error.into(),
         })
     }
 }
 
-/// The operation of `sqlite-wasm-vfs` that takes a file's sync access handle.
-const ACQUIRE: &str = "acquire sync access handle";
-
-/// Whether `operation` failing with the exception `name` means that another
-/// worker holds the handle.
-fn taken(operation: &str, name: Option<&str>) -> bool {
-    operation == ACQUIRE
-        && matches!(
-            name,
-            Some("NoModificationAllowedError" | "InvalidStateError")
-        )
+/// Whether the browser's exception `name` says that another worker holds
+/// a handle of the pool.
+fn taken(name: Option<&str>) -> bool {
+    matches!(
+        name,
+        Some("NoModificationAllowedError" | "InvalidStateError")
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::taken;
@@ -118,22 +113,12 @@ mod tests {
     #[test]
     fn only_a_handle_another_worker_holds_counts_as_taken() {
         // Chromium and Firefox, then WebKit.
-        assert!(taken(
-            "acquire sync access handle",
-            Some("NoModificationAllowedError")
-        ));
-        assert!(taken(
-            "acquire sync access handle",
-            Some("InvalidStateError")
-        ));
-        // A full quota, an unknown exception, or another step.
-        assert!(!taken(
-            "acquire sync access handle",
-            Some("QuotaExceededError")
-        ));
-        assert!(!taken("acquire sync access handle", None));
-        assert!(!taken("get OPFS root", Some("NoModificationAllowedError")));
-        assert!(!taken("write file", Some("InvalidStateError")));
+        assert!(taken(Some("NoModificationAllowedError")));
+        assert!(taken(Some("InvalidStateError")));
+        // A full quota, or an unknown exception.
+        assert!(!taken(Some("QuotaExceededError")));
+        assert!(!taken(Some("NotFoundError")));
+        assert!(!taken(None));
     }
 }
 

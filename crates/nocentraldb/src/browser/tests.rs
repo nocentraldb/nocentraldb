@@ -87,10 +87,7 @@ fn only_a_handle_another_worker_holds_names_the_open_database() {
     );
     assert_eq!(full.code(), ErrorCode::StorageFailed);
     assert!(!full.to_string().contains("board"), "{}", full.to_string());
-    assert!(
-        full.to_string()
-            .contains("QuotaExceededError: the quota is full")
-    );
+    assert!(full.to_string().contains("the quota is full"));
     // A taken handle with no other database's lock names both causes.
     let unknown = named(
         InstallError::refused_by_browser(acquire, "NoModificationAllowedError", "taken"),
