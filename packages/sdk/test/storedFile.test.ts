@@ -326,6 +326,40 @@ describe("calls that wait answer later", () => {
 });
 
 describe("a Blob added in parts", () => {
+  test("above the cache limit, is read twice when the core asks for it", async () => {
+    const { db, space, calls } = await opened({
+      "files.addBegin": () => ({ adding: 7, passes: 2 }),
+    });
+    const blob = new Blob([new Uint8Array(2 * 1024 * 1024 + 10)]);
+    await space.files.add(blob, { name: "big.bin" });
+    const sent = calls
+      .filter((c) => c.call.startsWith("files.add"))
+      .map((c) =>
+        c.call === "files.addPart"
+          ? (c.args.bytes as Uint8Array).length
+          : c.call,
+      );
+    expect(sent).toEqual([
+      "files.addBegin",
+      1024 * 1024,
+      1024 * 1024,
+      10,
+      "files.addSecond",
+      1024 * 1024,
+      1024 * 1024,
+      10,
+      "files.add",
+    ]);
+    expect(calls.find((c) => c.call === "files.addSecond")?.args).toEqual({
+      adding: 7,
+    });
+    expect(calls.at(-1)).toEqual({
+      call: "files.add",
+      args: { space: SPACE, adding: 7, name: "big.bin" },
+    });
+    await db.close();
+  });
+
   test("names its size first", async () => {
     const { db, space, calls } = await opened();
     await space.files.add(new Blob([new Uint8Array(10)]));
