@@ -121,6 +121,19 @@ test("a follow that failed is asked again by the next subscribe (NOC-1102)", asy
   expect(second).toEqual([listOf(true, true, true)]);
 });
 
+test("after a follow that failed, a takeover follows again for the listeners (NOC-1102)", async () => {
+  const { core, calls, send } = fake(() => listOf(true, true, true), 1);
+  const db = await connect(core, { model, lock, relay });
+  const heard: List[] = [];
+  db.account.spaces().subscribe((list) => heard.push(list));
+  await tick();
+  expect(heard).toEqual([]);
+  send({ event: "reopened", sync: { connection: "connected" } });
+  await tick();
+  expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(2);
+  expect(heard).toEqual([listOf(true, true, true)]);
+});
+
 test("caughtUp turns true once the account space has caught up", async () => {
   const { core, send } = fake(() => NONE);
   const db = await connect(core, { model, lock, relay });

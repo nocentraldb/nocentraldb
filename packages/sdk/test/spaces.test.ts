@@ -129,6 +129,19 @@ test("a follow that failed is asked again by the next db.spaces.subscribe (NOC-1
   expect(second).toEqual([ONE]);
 });
 
+test("after a follow that failed, a takeover follows again for the listeners (NOC-1102)", async () => {
+  const { core, calls, send } = fake(ONE, 1);
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  db.spaces.subscribe((all) => seen.push(all));
+  await settle();
+  expect(seen).toEqual([]);
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(2);
+  expect(seen).toEqual([ONE]);
+});
+
 test("db.spaces.subscribe gives the list, then each new list the core sends", async () => {
   const { core, calls, send } = fake();
   const db = await connect(core, { model, lock });
