@@ -243,8 +243,7 @@ impl Object {
             })
             .chain(unregistered(&inner.model, collection))
             .collect();
-        let person = crate::personal::held_person(&inner.view, space, collection, object)?
-            .map(|person| person.person);
+        let person = crate::personal::person_of(&row).map(|person| person.person);
         Ok(Some(Object {
             id: ObjectId(object),
             space: SpaceId(space),
