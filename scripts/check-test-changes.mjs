@@ -24,6 +24,13 @@
 // request's own commits, since the squash commit's message does not keep
 // them as trailers.
 //
+// Without --pr-head, as in a release's verify on release/X.Y (NOC-1061),
+// the range holds squash commits, whose message GitHub writes from the
+// pull request's commits one after another: a `Test-change:` line sits in
+// the middle of the body, where git reads no trailer. There, a
+// `Test-change:` line anywhere in a commit's body counts. With --pr-head,
+// in pull requests and the merge queue, only trailers count, as before.
+//
 // Exit 0 when nothing is flagged or a reason is given, 1 with one line per
 // finding (a git error is a failure too, never a pass), 2 on a usage error.
 import { realpathSync } from "node:fs";
@@ -72,24 +79,47 @@ function scansAt(ref, paths) {
 export const isReason = (text) =>
   !/^<.*>$/.test(text) && (text.match(/\p{L}{2,}/gu) ?? []).length >= 2;
 
-/** The `Test-change:` reasons of the commits in base..head, each with its commit. */
-function reasons(base, head) {
-  const log = git([
-    "log",
-    "--format=%h%x1f%(trailers:key=Test-change,valueonly,separator=%x1e)%x00",
-    `${base}..${head}`,
-  ]);
+/**
+ * The `Test-change:` reasons of the commits in base..head, each with its
+ * commit: from the trailers of each message, or, with `anywhere`, from a
+ * `Test-change:` line anywhere in its body (NOC-1061).
+ */
+function reasons(base, head, anywhere = false) {
+  const format = anywhere
+    ? "%h%x1f%B%x00"
+    : "%h%x1f%(trailers:key=Test-change,valueonly,separator=%x1e)%x00";
+  const log = git(["log", `--format=${format}`, `${base}..${head}`]);
   return log
     .split("\0")
     .filter((entry) => entry.trim())
     .flatMap((entry) => {
       const [commit, values = ""] = entry.trim().split("\x1f");
-      return values
-        .split("\x1e")
+      return (anywhere ? lines(values) : values.split("\x1e"))
         .map((value) => value.trim())
         .filter(isReason)
         .map((reason) => ({ commit, reason }));
     });
+}
+
+/**
+ * The values of the `Test-change:` lines of `body`, each with the lines
+ * that continue it, indented, as a trailer's value continues.
+ */
+function lines(body) {
+  const values = [];
+  let open;
+  for (const line of body.split("\n")) {
+    const start = line.match(/^Test-change:\s*(.*)$/);
+    if (start) {
+      open = [start[1]];
+      values.push(open);
+    } else if (open && /^\s+\S/.test(line)) {
+      open.push(line.trim());
+    } else {
+      open = undefined;
+    }
+  }
+  return values.map((value) => value.join(" "));
 }
 
 const HOW = `The pull request removes, skips or loosens tests (above). If that is
@@ -130,7 +160,10 @@ export function main(argv) {
   const paths = changedPaths(args.base, args.head).filter(kindOf);
   const findings = compare(scansAt(from, paths), scansAt(args.head, paths));
   if (findings.length === 0) return 0;
-  const given = reasons(args.base, args.prHead ?? args.head);
+  const given =
+    args.prHead === undefined
+      ? reasons(args.base, args.head, true)
+      : reasons(args.base, args.prHead);
   const print = given.length ? console.log : console.error;
   for (const f of findings) print(`${NAME}: ${f.path}: ${f.text}`);
   if (given.length === 0) {
