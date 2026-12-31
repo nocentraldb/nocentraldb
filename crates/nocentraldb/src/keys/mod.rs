@@ -75,8 +75,11 @@ impl Secrets {
         }
     }
 
-    /// The member key.
+    /// The member key. Making it derives its public signing key, an
+    /// elliptic-curve multiplication.
     pub(crate) fn key(&self) -> MemberKey {
+        #[cfg(test)]
+        DERIVED.with(|derived| derived.set(derived.get() + 1));
         MemberKey::from_secrets(*self.signing, *self.agreement)
     }
 
@@ -87,6 +90,13 @@ impl Secrets {
     pub(crate) fn signing(&self) -> &[u8; 32] {
         &self.signing
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread derived a public half of a member key from
+    /// its secrets, for the tests that check what a read costs (NOC-1099).
+    pub(crate) static DERIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// What a database holds of its account (RFC 0010).
