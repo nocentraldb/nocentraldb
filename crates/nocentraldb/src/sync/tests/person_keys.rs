@@ -421,6 +421,18 @@ pub(super) fn acknowledgements(db: &Db, space: CoreSpaceId) -> Vec<(CoreChangeId
         .collect()
 }
 
+/// A member that does not hold the space yet has written no
+/// acknowledgement in it: the helper says so, and the `eventually` that
+/// asks it asks again, instead of panicking (NOC-1054).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_without_the_space_has_no_acknowledgements_yet() {
+    let relay = LocalRelay::start().await;
+    let (_admin, _member, project) = shared(&relay).await;
+    let outsider = open(GUEST, &relay.url()).await;
+
+    assert_eq!(acknowledgements(&outsider, project.id().0), vec![]);
+}
+
 /// RFC 0008, "Acknowledgement" (NOC-238): a member that folds a shred
 /// writes "seen" and then "deleted" for it, once, and pushes both. The
 /// performer acknowledges its own shred as well once it folds what others
