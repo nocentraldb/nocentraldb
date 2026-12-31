@@ -173,6 +173,7 @@ export const connect = async (
       relay: typeof options.relay === "function" ? true : options.relay,
       pairing: options.pairing === "request" ? true : undefined,
       files: options.files === "all" ? "all" : undefined,
+      fileCacheLimit: options.fileCacheLimit,
       recover: options.recover,
       admission: options.admission ? true : undefined,
     });

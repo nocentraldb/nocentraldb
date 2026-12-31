@@ -331,11 +331,14 @@ impl Loads {
                 continue;
             }
             let object = crate::object::Object::read(inner, at.space, &at.collection, at.object);
+            // A file above a browser's cache limit is skipped, and refused
+            // by nothing (RFC 0022, "Large files in a browser").
+            let limit = inner.loads.cache_limit.unwrap_or(u64::MAX);
             let file = object
                 .ok()
                 .flatten()
                 .and_then(|object| object.get::<File>(&at.field).ok().flatten())
-                .filter(|file| file.file_id() == at.file);
+                .filter(|file| file.file_id() == at.file && file.size() <= limit);
             if let Some(file) = file {
                 inner.loads.wanted.insert(
                     key,
@@ -487,6 +490,13 @@ impl SpaceFiles<'_> {
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             if state(&inner, space, file) == FileState::Here {
                 return Ok(());
+            }
+            // Above a browser's cache limit, the file is opened with `save`.
+            if let Some(limit) = inner.loads.cache_limit.filter(|limit| file.size() > *limit) {
+                return Err(Error::new(
+                    ErrorCode::NotCacheable,
+                    crate::texts::error::stored_file_not_cacheable(limit, file.size()),
+                ));
             }
             relay(&inner)?;
             let (sender, receiver) = oneshot::channel();

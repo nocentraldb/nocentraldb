@@ -1,0 +1,7 @@
+{
+  "id": "error.bridgeFileCacheLimitIsBytes",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "fileCacheLimit is a whole number of bytes, or left out",
+  "when": "The bridge, on a request from the TypeScript SDK: open given a fileCacheLimit that is not a whole number of bytes."
+}

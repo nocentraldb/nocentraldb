@@ -73,7 +73,7 @@ export interface SpaceFiles {
   ): Promise<NcStoredFile>;
   /** The file's state on this member, from its copy, without waiting for the network, and, once it is here, its bytes. */
   open(file: NcStoredFile): Promise<OpenedFile>;
-  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. Other calls go on while it waits; closing the database ends it with `closed`. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. */
+  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. Other calls go on while it waits; closing the database ends it with `closed`. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. In a browser, a file above `fileCacheLimit` that this device does not hold fails with `notCacheable`: the app opens it with `save`. */
   keep(file: NcStoredFile): Promise<void>;
   /** Deletes this device's copy of the file; the reference and every other field stay, and `keep` loads it again. A file whose upload the relay has not committed fails with `notAllowed`: its copy is the only one. */
   release(file: NcStoredFile): Promise<void>;

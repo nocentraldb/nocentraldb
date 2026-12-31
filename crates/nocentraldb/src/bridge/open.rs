@@ -28,6 +28,7 @@ impl Bridge {
         if let Some(policy) = files::policy(args)? {
             options = options.files(policy);
         }
+        options.file_cache_limit = files::cache_limit(args)?;
         match get(args, "relay") {
             Some(Value::Text(relay)) => options = options.relay(relay),
             Some(Value::Bool(true)) => {

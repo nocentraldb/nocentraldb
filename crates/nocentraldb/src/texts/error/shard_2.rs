@@ -152,6 +152,13 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
     format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
 }
 
+/// `storedFileNotCacheable` (notCacheable): space.files.keep in a browser, of a
+/// stored file above the cache limit that the device does not hold (RFC 0022,
+/// "Large files in a browser").
+pub(crate) fn stored_file_not_cacheable(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("this browser keeps stored files of at most {limit} bytes (fileCacheLimit), and this one holds {size}; open it with space.files.save")
+}
+
 /// `answerOfAnotherAccount` (invalidCertificate): PairingRequest::completed and
 /// PairingWait::completed (request.completed, wait.completed) when the answer
 /// that came through the relay carries another recovery key than the identity

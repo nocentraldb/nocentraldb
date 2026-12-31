@@ -126,6 +126,12 @@ pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
     format!("this database holds no reference to the stored file {id} in this space: read it again")
 }
 
+/// `bridgeFileCacheLimitIsBytes` (invalidValue): The bridge, on a request from
+/// the TypeScript SDK: open given a fileCacheLimit that is not a whole number
+/// of bytes.
+pub(crate) const FILE_CACHE_LIMIT_IS_BYTES: &str =
+    "fileCacheLimit is a whole number of bytes, or left out";
+
 /// `bridgeNoSuchReader` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: files.readerNext or files.readerClose naming a reader that
 /// files.readerOpen did not answer, or that is closed or read to its end.

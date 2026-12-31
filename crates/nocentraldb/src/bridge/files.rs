@@ -661,6 +661,23 @@ pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
     }
 }
 
+/// The largest stored file a browser keeps, 100 MiB, unless `open` names
+/// another `fileCacheLimit` (RFC 0022, "Large files in a browser").
+pub(super) const CACHE_LIMIT: u64 = 104_857_600;
+
+/// The cache limit `open` asks for: `fileCacheLimit` in bytes, and in a
+/// browser [`CACHE_LIMIT`] when left out. Natively, as in the tests of
+/// the bridge, only one `open` names; a Tauri app opens elsewhere
+/// (`bridge::native`) and keeps any file.
+pub(super) fn cache_limit(args: &Value) -> Result<Option<u64>, Failed> {
+    match get(args, "fileCacheLimit") {
+        None | Some(Value::Null) if cfg!(target_arch = "wasm32") => Ok(Some(CACHE_LIMIT)),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Unsigned(limit)) => Ok(Some(*limit)),
+        Some(_) => Err(invalid(crate::texts::bridge::FILE_CACHE_LIMIT_IS_BYTES)),
+    }
+}
+
 /// Forgets the files and readers `bridge` gave out, as its database
 /// closes, and in a browser closes the store's handles on OPFS first, so
 /// that they are free before the tab reports that it gave the database up
