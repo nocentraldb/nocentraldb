@@ -47,6 +47,8 @@ async fn at_most_one_wave_of_files_is_asked_for_at_a_time() {
     let relay = parts_relay().await;
     let a = open_with(A, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
+    // The relay holds the space, so no file is asked for before it.
+    synced(&a).await;
     parts(&relay, Mode::Hold);
     backlog(&a, &space);
     eventually("the first wave is held", || held(&relay) == WAVE).await;
