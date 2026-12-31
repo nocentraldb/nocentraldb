@@ -178,6 +178,11 @@ pub struct GettingStarted;
 #[doc = include_str!("../../../docs/bulk-import.md")]
 pub struct BulkImport;
 
+// The Rust snippets of docs/pairing.md, compiled the same way (NOC-1036).
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pairing.md")]
+pub struct PairingGuide;
+
 // The Rust code of the landing page's code section, compiled the same way, so
 // the page cannot drift from the SDK either.
 #[cfg(doctest)]
