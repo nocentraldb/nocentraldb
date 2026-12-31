@@ -227,3 +227,20 @@ fn a_read_sends_what_changed_meanwhile_after_its_answer() {
         .unwrap_or_else(|| panic!("a durability event: {sent:?}"));
     assert!(heard > answer, "after the find's answer: {sent:?}");
 }
+
+/// Each call the bridge counts as a read is one it answers: a name in the
+/// list that is no call would never be sent, and a call it misspells
+/// would send its reports before its answer for nothing (NOC-1098).
+#[test]
+fn every_call_counted_as_a_read_is_a_call() {
+    let mut bridge = super::opened();
+    for call in crate::bridge::order::READS {
+        if *call == "open" || (*call == "richText.read" && !cfg!(ncdb_rich_text)) {
+            continue;
+        }
+        let answer = super::send(&mut bridge, 7, call, map(&[]));
+        let unknown = crate::texts::bridge::no_such_call(call);
+        let message = field(&answer, "error").and_then(|error| field(error, "message"));
+        assert_ne!(message, Some(&text(&unknown)), "{call} is no call");
+    }
+}

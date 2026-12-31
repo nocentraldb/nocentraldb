@@ -5,10 +5,48 @@
 
 use super::{Bridge, Events};
 
+/// The calls that change no report the page reads at once (the sync
+/// status, the durability, the view's report, a space's status), or whose
+/// answer is such a report itself. Every other call, a new one included,
+/// sends the reports it changed before its answer (NOC-1098). The calls
+/// whose answer is a report keep them after it: a report taken between the
+/// call's own read and its answer is newer than the answer, and the page
+/// would keep the older one.
+pub(super) const READS: &[&str] = &[
+    // Their answer is a report, or holds one.
+    "open",
+    "space.status",
+    "durability",
+    "view",
+    // Reads.
+    "find",
+    "get",
+    "spaces.get",
+    "spaces.list",
+    "spaces.follow",
+    "members.list",
+    "invitation",
+    "sync.isConfirmed",
+    "space.version",
+    "space.compare",
+    "space.sourceOf",
+    "space.copyOf",
+    "references.throughTraces",
+    "references.follow",
+    "erasures.list",
+    "account.spaces",
+    "account.followSpaces",
+    "account.fingerprint",
+    "account.fingerprintWordsMatch",
+    "account.pairingFingerprint",
+    "account.pairingFingerprintWords",
+    "richText.read",
+];
+
 /// Whether `call` may change a report the page reads at once, so that its
-/// answer waits for those reports: every call, for now.
-pub(super) fn may_change_reports(_call: &str) -> bool {
-    true
+/// answer waits for those reports: every call but the [`READS`].
+pub(super) fn may_change_reports(call: &str) -> bool {
+    !READS.contains(&call)
 }
 
 /// A call's answer, and whether the call may change a report the page

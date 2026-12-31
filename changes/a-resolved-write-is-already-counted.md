@@ -14,4 +14,4 @@ In a browser and in a Tauri app, after any write: more often after a write that 
 The core sent the status a write changed as events after the write's answer, so the page resolved the write before it heard the new counts.
 
 ## Fix
-The core now sends the sync status, the durability, the view's report and each followed space's status that a call changed before that call's answer. When a write resolves, `current()` already counts it.
+The core now sends the sync status, the durability, the view's report and each followed space's status that a call changed before that call's answer. When a write resolves, `current()` already counts it. Reads, such as `find`, and the calls whose answer is one of these reports keep them after their answer, so reads cost what they did and a newer report is never overwritten by an older answer.
