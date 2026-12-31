@@ -366,3 +366,25 @@ async fn an_add_the_page_gave_up_leaves_no_file_and_takes_no_more_parts() {
         .unwrap();
     assert_eq!(local, Value::Unsigned(0));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_in_a_space_the_relay_does_not_hold_yet_goes_up_once_its_genesis_did() {
+    let relay = LocalRelay::server(None).await;
+    let (mut bridge, _b, _space, _shared) = a_and_b(&relay).await;
+    // A new space: the upload request may meet unknown_space until the
+    // push sent its genesis; the add asks again, and goes through.
+    let created = call(&mut bridge, "spaces.create", map(&[])).await.unwrap();
+    let space = field(&created, "id").cloned().unwrap_or(created);
+    let original = bytes(2 * LIMIT as usize);
+    let started = std::time::Instant::now();
+    let file = add_twice(&mut bridge, &space, &original, &original)
+        .await
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "no wait without an end"
+    );
+    let on = map(&[("space", space), ("file", file)]);
+    let opened = call(&mut bridge, "files.open", on).await.unwrap();
+    assert_eq!(field(&opened, "state"), Some(&text("remote")));
+}
