@@ -240,20 +240,51 @@ fn an_object_whose_rich_text_field_nobody_wrote_is_copied_into_an_ad_hoc_space()
     assert!(body(&db, created.space.id(), copy).is_empty());
 }
 
-#[test]
-fn a_move_back_of_a_written_rich_text_document_is_refused_until_it_writes_only_the_difference() {
-    // The old space's log already holds the document: re-creating it there
-    // would show its text twice. Until a move back writes only the
-    // difference (NOC-560; NOC-581), the move is refused, naming the object
-    // and the field, and writes nothing.
-    let db = db();
-    let personal = now(db.spaces().create()).unwrap();
-    let shared = now(db.spaces().create()).unwrap();
-    let (t, _) = task(&db, &personal, true);
-    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
-    let before = body(&db, shared.id(), t);
+/// Writes `edit` to the body of `id` in `space`, as a member does: under a
+/// client id leased there, over the document the copy holds.
+fn edit_body(
+    db: &Db,
+    space: &Space,
+    id: ObjectId,
+    edit: impl FnOnce(&mut yrs::TransactionMut, &yrs::XmlFragmentRef),
+) {
+    let opened = rich_text::open(&mut db.lock(), space.id(), "tasks", id, "body").unwrap();
+    let lease = opened.binding.lease;
+    let doc = Doc::with_options(Options {
+        client_id: ClientID::new(lease.client),
+        ..Options::default()
+    });
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&body(db, space.id(), id)).unwrap())
+        .unwrap();
+    let root = doc.get_or_insert_xml_fragment("default");
+    let before = doc.transact().state_vector();
+    edit(&mut doc.transact_mut(), &root);
+    let update = RichTextUpdate {
+        update: doc.transact().encode_state_as_update_v1(&before),
+        client: lease.client,
+        nonce: lease.nonce,
+    };
+    now(space.update("tasks", id, [("body", update.value())])).unwrap();
+}
 
-    let refused = now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap_err();
+/// The first paragraph's text in `root`.
+fn first_text<T: ReadTxn>(txn: &T, root: &yrs::XmlFragmentRef) -> yrs::XmlTextRef {
+    let Some(XmlOut::Element(paragraph)) = root.get(txn, 0) else {
+        panic!("a paragraph first");
+    };
+    let Some(XmlOut::Text(text)) = paragraph.get(txn, 0) else {
+        panic!("a text in it");
+    };
+    text
+}
+
+/// A move back of `t` from `from` into `into` is refused, naming the
+/// object and the field without content, and writes nothing in either
+/// space.
+fn refused_back(db: &Db, from: &Space, into: &Space, t: ObjectId) {
+    let before = body(db, from.id(), t);
+    let refused = now(from.move_objects(&[read(from, t)], into)).unwrap_err();
     assert_eq!(refused.code(), crate::ErrorCode::NotAllowed);
     let message = refused.to_string();
     assert!(
@@ -264,13 +295,140 @@ fn a_move_back_of_a_written_rich_text_document_is_refused_until_it_writes_only_t
         !message.contains("draft"),
         "no content in an error: {message}"
     );
-    assert_eq!(
-        read(&personal, t).moved_to(),
-        Some(shared.id()),
-        "still a trace"
-    );
-    assert_eq!(read(&shared, t).moved_to(), None, "still live");
-    assert_eq!(body(&db, shared.id(), t), before);
+    assert_eq!(read(into, t).moved_to(), Some(from.id()), "still a trace");
+    assert_eq!(read(from, t).moved_to(), None, "still live");
+    assert_eq!(body(db, from.id(), t), before);
+}
+
+#[test]
+fn a_move_back_of_a_rich_text_document_changed_since_the_move_is_refused() {
+    // Until a move back writes only the difference (NOC-581), the move of a
+    // document whose text changed in the other space is refused.
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    edit_body(&db, &shared, t, |txn, root| {
+        first_text(txn, root).insert(txn, 0, "Final ");
+    });
+
+    refused_back(&db, &shared, &personal, t);
+}
+
+#[test]
+fn a_move_back_of_a_rich_text_document_whose_marks_changed_since_the_move_is_refused() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    // "draft" is no longer bold; the text stays.
+    edit_body(&db, &shared, t, |txn, root| {
+        let plain: HashMap<Arc<str>, Any> = HashMap::from([("bold".into(), Any::Null)]);
+        first_text(txn, root).format(txn, 9, 5, plain);
+    });
+
+    refused_back(&db, &shared, &personal, t);
+}
+
+#[test]
+fn a_move_back_of_a_rich_text_document_unchanged_since_the_move_writes_no_update() {
+    // The old space folds its own document again from its log: its items
+    // and who wrote them stay, and the move writes no rich-text update
+    // there (NOC-581).
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, client) = task(&db, &personal, true);
+    let before = body(&db, personal.id(), t);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+
+    now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap();
+
+    assert_eq!(read(&personal, t).moved_to(), None, "live again");
+    assert_eq!(read(&shared, t).moved_to(), Some(personal.id()), "a trace");
+    assert_eq!(body(&db, personal.id(), t), before, "the same document");
+    assert_eq!(clients(&before), vec![client.unwrap()], "by its author");
+}
+
+#[test]
+fn an_edit_undone_in_the_other_space_moves_back_as_unchanged() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    let before = body(&db, personal.id(), t);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    edit_body(&db, &shared, t, |txn, root| {
+        first_text(txn, root).insert(txn, 0, "Final ");
+    });
+    edit_body(&db, &shared, t, |txn, root| {
+        first_text(txn, root).remove_range(txn, 0, 6);
+    });
+
+    now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap();
+    assert_eq!(body(&db, personal.id(), t), before);
+}
+
+/// Adds an app's own node, a `mention` TipTap does not know, holding the
+/// attribute `id`, at the end of the body.
+fn add_mention(db: &Db, space: &Space, t: ObjectId, id: &str) {
+    edit_body(db, space, t, |txn, root| {
+        let at = root.len(txn);
+        let mention = root.insert(txn, at, XmlElementPrelim::empty("mention"));
+        mention.insert_attribute(txn, "id", id);
+        mention.insert(txn, 0, XmlTextPrelim::new("@ana"));
+    });
+}
+
+#[test]
+fn an_apps_own_node_unchanged_since_the_move_moves_back() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    add_mention(&db, &personal, t, "ana");
+    let before = body(&db, personal.id(), t);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+
+    now(shared.move_objects(&[read(&shared, t)], &personal)).unwrap();
+    assert_eq!(body(&db, personal.id(), t), before);
+}
+
+#[test]
+fn an_apps_own_node_whose_attribute_changed_since_the_move_is_refused() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    add_mention(&db, &personal, t, "ana");
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    edit_body(&db, &shared, t, |txn, root| {
+        let at = root.len(txn) - 1;
+        let Some(XmlOut::Element(mention)) = root.get(txn, at) else {
+            panic!("the mention last");
+        };
+        mention.insert_attribute(txn, "id", "ben");
+    });
+
+    refused_back(&db, &shared, &personal, t);
+}
+
+#[test]
+fn a_move_back_through_a_third_space_unchanged_writes_no_update() {
+    let db = db();
+    let personal = now(db.spaces().create()).unwrap();
+    let shared = now(db.spaces().create()).unwrap();
+    let third = now(db.spaces().create()).unwrap();
+    let (t, _) = task(&db, &personal, true);
+    let before = body(&db, personal.id(), t);
+    now(personal.move_objects(&[read(&personal, t)], &shared)).unwrap();
+    now(shared.move_objects(&[read(&shared, t)], &third)).unwrap();
+
+    now(third.move_objects(&[read(&third, t)], &personal)).unwrap();
+    assert_eq!(read(&personal, t).moved_to(), None);
+    assert_eq!(body(&db, personal.id(), t), before);
 }
 
 #[test]
