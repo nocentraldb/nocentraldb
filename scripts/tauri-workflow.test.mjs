@@ -6,6 +6,8 @@
 // Keyring and also runs the app without a Secret Service; the workflow runs
 // on pull requests that touch the plugin, the bridge or the SDK, and on
 // main; it reads the repository only; and every action is pinned by SHA.
+// The native file store's directory tests run on Windows and macOS too,
+// where a rename behaves otherwise than on Linux (NOC-1087).
 // Each check also rejects its mutants (scripts/lib/workflow-checks.mjs).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -27,6 +29,8 @@ const PLUGIN_TESTS = "cargo test --locked -p tauri-plugin-nocentraldb";
 const BRIDGE_TESTS =
   "cargo test --locked -p nocentraldb --features bridge --lib bridge::tests::shared";
 const APP = "node crates/tauri-plugin-nocentraldb/tests/app/run.mjs";
+const FILE_STORE =
+  "cargo test --locked -p ncdb-core --test file_store_directory";
 const PATHS = [
   "crates/tauri-plugin-nocentraldb/**",
   "crates/nocentraldb/**",
@@ -105,6 +109,29 @@ runWorkflowChecks({
         "no plugin tests": (ctx) => {
           const step = stepOf(ctx, PLUGIN_TESTS);
           step.run = step.run.replace(PLUGIN_TESTS, "true");
+        },
+      },
+    },
+    {
+      name: "Windows and macOS run the native file store's directory tests",
+      check: (ctx) => {
+        const step = stepOf(ctx, FILE_STORE);
+        assert.ok(step, `no step runs ${FILE_STORE}`);
+        assert.equal(
+          step.if,
+          "runner.os != 'Linux'",
+          "the file store's tests run on Windows and macOS, as gates run them on Linux",
+        );
+      },
+      mutants: {
+        "no file store tests": (ctx) => {
+          ctx.workflow.jobs.plugin.steps =
+            ctx.workflow.jobs.plugin.steps.filter(
+              (step) => step.run?.trim() !== FILE_STORE,
+            );
+        },
+        "on Linux only": (ctx) => {
+          stepOf(ctx, FILE_STORE).if = "runner.os == 'Linux'";
         },
       },
     },
