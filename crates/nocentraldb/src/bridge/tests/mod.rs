@@ -29,6 +29,7 @@ mod find_equal;
 mod fingerprint_words;
 mod inline_files;
 mod later_edits;
+mod look_again;
 mod members;
 mod moves;
 mod references;
