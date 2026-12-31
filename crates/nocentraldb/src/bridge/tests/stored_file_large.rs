@@ -45,6 +45,15 @@ fn bytes(len: usize) -> Vec<u8> {
 /// A's database with the cache limit, adopted by a bridge, B's database,
 /// and a space A created and shared with B as a writer.
 async fn a_and_b(relay: &LocalRelay) -> (Bridge, Db, Value, crate::Space) {
+    a_and_b_failing(relay, None).await
+}
+
+/// [`a_and_b`], with a put or an ask of an add going on failing for
+/// `failing`, in the two minutes' place.
+async fn a_and_b_failing(
+    relay: &LocalRelay,
+    failing: Option<Duration>,
+) -> (Bridge, Db, Value, crate::Space) {
     let a = open_with(1, &relay.url(), &lock()).await;
     let b = open_with(2, &relay.url(), &lock()).await;
     let space = now(a.spaces().create()).unwrap();
@@ -55,6 +64,7 @@ async fn a_and_b(relay: &LocalRelay) -> (Bridge, Db, Value, crate::Space) {
     now(space.members().add(&now(b.invitation()), writer)).unwrap();
     synced(&a).await;
     lock_inner(&a.inner).loads.cache_limit = Some(LIMIT);
+    lock_inner(&a.inner).loads.push_test.large_add_failing = failing;
     let mut bridge = Bridge::new();
     let _ = bridge.adopt(a, asks::Asks::default());
     let id = Value::Text(space.id().to_string());
@@ -390,17 +400,20 @@ async fn an_add_in_a_space_the_relay_does_not_hold_yet_goes_up_once_its_genesis_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_break_longer_than_fifteen_seconds_resumes_within_the_add() {
+async fn a_break_shorter_than_the_failing_time_resumes_within_the_add() {
     let relay = LocalRelay::server(None).await;
-    let (mut bridge, _b, space, _shared) = a_and_b(&relay).await;
-    // Every put fails for 20 s, as on a laptop that changes its network,
+    // The failing time is 6 s here, in the two minutes' place: a break of
+    // 3 s, longer than five tries with the waits of the first ones, ends
+    // in time. Every put fails, as on a laptop that changes its network,
     // then they go through.
+    let (mut bridge, _b, space, _shared) =
+        a_and_b_failing(&relay, Some(Duration::from_secs(6))).await;
     let ports = [relay.addr.port(), relay.proxy.addr.port()];
     for port in ports {
         http_faults::set(port, Mode::Fail);
     }
     let back = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(20)).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
         for port in ports {
             http_faults::set(port, Mode::Pass);
         }
@@ -472,6 +485,71 @@ async fn files_add_naming_another_space_refuses_the_handle_of_a_large_add() {
     )
     .await
     .unwrap();
+    let on = map(&[("space", space), ("file", file)]);
+    let opened = call(&mut bridge, "files.open", on).await.unwrap();
+    assert_eq!(field(&opened, "state"), Some(&text("remote")));
+}
+
+/// A Tauri app runs the bridge's calls on a runtime that needs them `Send`
+/// (crates/tauri-plugin-nocentraldb), an add above the cache limit among
+/// them; this fails to compile when one is not.
+#[test]
+fn a_call_of_the_bridge_can_move_between_threads() {
+    fn send<T: Send>(_: &T) {}
+    let mut bridge = Bridge::new();
+    let call = bridge.handle(&[]);
+    send(&call);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn puts_that_keep_failing_end_the_add_although_the_relay_answers() {
+    let relay = LocalRelay::server(None).await;
+    // The storage refuses every put, while the relay answers each ask for
+    // fresh URLs: the add ends with unavailable once the put failed for
+    // its time, 1 s here.
+    let (mut bridge, _b, space, _shared) =
+        a_and_b_failing(&relay, Some(Duration::from_secs(1))).await;
+    for port in [relay.addr.port(), relay.proxy.addr.port()] {
+        http_faults::set(port, Mode::Fail);
+    }
+    let original = bytes(2 * LIMIT as usize);
+    let ended = tokio::time::timeout(
+        Duration::from_secs(30),
+        add_twice(&mut bridge, &space, &original, &original),
+    )
+    .await
+    .expect("the add ends");
+    assert_eq!(code(&ended.unwrap_err()), text("unavailable"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_put_that_fails_after_more_than_the_failing_time_is_put_again() {
+    let relay = LocalRelay::server(None).await;
+    let (mut bridge, _b, space, _shared) =
+        a_and_b_failing(&relay, Some(Duration::from_secs(1))).await;
+    // The first put takes 2 s, more than the failing time, then fails; the
+    // next one goes through.
+    let ports = [relay.addr.port(), relay.proxy.addr.port()];
+    for port in ports {
+        http_faults::set(port, Mode::Hold);
+    }
+    let fail = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        for port in ports {
+            http_faults::set(port, Mode::FailNext(1));
+        }
+    });
+    let original = bytes(2 * LIMIT as usize);
+    let file = add_twice(&mut bridge, &space, &original, &original)
+        .await
+        .unwrap();
+    fail.await.unwrap();
+    let failed = ports
+        .iter()
+        .flat_map(|port| http_faults::puts(*port))
+        .filter(|(_, went)| !went)
+        .count();
+    assert_eq!(failed, 1, "the held put failed once, and went up again");
     let on = map(&[("space", space), ("file", file)]);
     let opened = call(&mut bridge, "files.open", on).await.unwrap();
     assert_eq!(field(&opened, "state"), Some(&text("remote")));

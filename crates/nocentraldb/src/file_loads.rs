@@ -685,4 +685,7 @@ pub(crate) struct PushTest {
     pub(crate) rate_limited: bool,
     /// How many upload requests the session asked.
     pub(crate) asked: u32,
+    /// How long an add above the cache limit goes on failing, in the
+    /// two minutes' place (`stored_file::large`).
+    pub(crate) large_add_failing: Option<std::time::Duration>,
 }
