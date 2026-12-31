@@ -342,6 +342,17 @@ impl Bridge {
         })
     }
 
+    /// Answers one request as [`Bridge::handle`] does, with the events of
+    /// the open database around it, in the order the page sees them
+    /// (NOC-1102).
+    pub async fn handle_in_order(&mut self, request: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = vec![self.handle(request).await];
+        if let Some(events) = &self.events {
+            out.extend(events.take());
+        }
+        out
+    }
+
     /// The fold events of the open database; `None` before `open`.
     pub fn events(&self) -> Option<Events> {
         self.events.clone()

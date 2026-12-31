@@ -21,6 +21,8 @@ mod edges;
 mod erase;
 mod erasures;
 mod error_fields;
+#[cfg(not(target_arch = "wasm32"))]
+mod event_order;
 mod fields;
 mod find;
 mod find_equal;
