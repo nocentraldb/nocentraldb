@@ -556,16 +556,12 @@ fn read_part(
     })
 }
 
-/// Whether a part's URL ages: where a put has one time for the whole
-/// request, as in a browser, a part gets what its URL has left, and a later
-/// part of a round whose URL has too little left is not started
-/// (`part_time`, NOC-1017). Natively each step of a put has an idle
-/// timeout, and a part starts as before.
-const AGES: bool = cfg!(target_arch = "wasm32");
-
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each
-/// part only when its put begins. Where URLs age ([`AGES`]), a later part
-/// whose URL has too little time left goes to the next round, unread.
+/// part only when its put begins. A later part whose URL has too little
+/// time left goes to the next round, unread (`part_time`): in a browser a
+/// part gets what its URL has left (NOC-1017), and natively a part on a
+/// slow line can take minutes, so a late one would send its bytes to a URL
+/// that ran out (NOC-1106).
 async fn put_all(
     db: Weak<Mutex<Inner>>,
     space: SpaceId,
@@ -587,7 +583,7 @@ async fn put_all(
                 let Some(job) = queue.next() else { break };
                 let valid = job.valid;
                 let aged = job.issued.elapsed();
-                if AGES && !part_time::may_start(valid, aged, !started) {
+                if !part_time::may_start(valid, aged, !started) {
                     puts.push(Put {
                         file: job.file,
                         n: job.n,

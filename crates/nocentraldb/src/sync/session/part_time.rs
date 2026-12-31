@@ -1,10 +1,10 @@
-//! How long a part of a stored file may take to go up where the client
-//! sees no upload progress, as in a browser (NOC-1017): a part gets the
-//! time its presigned URL has left, counted on the monotonic clock from
-//! when the URLs came, and a later part of a round whose URL has too
-//! little left waits for the next round, which asks for fresh URLs.
-//! Natively each step of a put has its own idle timeout, and none of this
-//! applies (`files::AGES`).
+//! How long a part of a stored file may take to go up, and on which URL it
+//! may start. A later part of a round whose presigned URL has too little
+//! left, counted on the monotonic clock from when the URLs came, waits for
+//! the next round, which asks for fresh URLs (NOC-1017; natively too,
+//! NOC-1106). Where the client sees no upload progress, a part also gets
+//! the time its URL has left ([`time_for`]); natively each step of a put
+//! has its own idle timeout instead (`PART_IDLE`).
 
 use std::time::Duration;
 
