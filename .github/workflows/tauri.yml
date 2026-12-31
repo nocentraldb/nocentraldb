@@ -112,6 +112,13 @@ jobs:
           cargo test --locked -p tauri-plugin-nocentraldb
           cargo test --locked -p nocentraldb --features bridge --lib bridge::tests::shared
 
+      # The native file store's directory tests rename files as an add
+      # does, which Windows handles otherwise than Linux (NOC-1085,
+      # NOC-1087). `pnpm gates` runs them on Linux.
+      - name: The native file store's directory tests
+        if: runner.os != 'Linux'
+        run: cargo test --locked -p ncdb-core --test file_store_directory
+
       - name: The test app in the platform's WebView, with its keystore
         run: node crates/tauri-plugin-nocentraldb/tests/app/run.mjs
 
