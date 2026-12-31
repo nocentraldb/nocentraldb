@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileNotCacheable",
+  "kind": "error",
+  "code": "notCacheable",
+  "text": "this browser keeps stored files of at most {limit} bytes (fileCacheLimit), and this one holds {size}; open it with space.files.save",
+  "when": "space.files.keep in a browser, of a stored file above the cache limit that the device does not hold (RFC 0022, \"Large files in a browser\")."
+}

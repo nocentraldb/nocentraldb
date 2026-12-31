@@ -55,6 +55,9 @@ pub(crate) struct Loads {
     pub(crate) urls: Vec<UrlWanted>,
     /// The copies a move waits for.
     pub(crate) copies: Vec<crate::file_copies::CopyWanted>,
+    /// The asks of the adds above a browser's cache limit, which the
+    /// session serves (`file_adds`).
+    pub(crate) adds: Vec<crate::file_adds::AddWanted>,
     /// What a test sets for the copies: whether the session holds them,
     /// the relay's code it answers in the relay's place, and how many it
     /// asked for.
@@ -76,6 +79,9 @@ pub(crate) struct Loads {
     retry: BTreeMap<Key, (Instant, Duration)>,
     /// Which stored files the database keeps.
     pub(crate) policy: crate::FilePolicy,
+    /// The largest stored file the database keeps, in a browser
+    /// (`OpenOptions::file_cache_limit`).
+    pub(crate) cache_limit: Option<u64>,
     /// How many times the session asked `file-fetch` for each file, which
     /// a test counts.
     #[cfg(test)]
@@ -132,13 +138,14 @@ pub struct FileEvent {
 
 impl Loads {
     /// What the member knows on opening: the files this handle added.
-    pub(crate) fn new(added: Added, policy: crate::FilePolicy) -> Loads {
+    pub(crate) fn new(added: Added, policy: crate::FilePolicy, cache_limit: Option<u64>) -> Loads {
         Loads {
             added,
             quota: BTreeSet::new(),
             wanted: BTreeMap::new(),
             urls: Vec::new(),
             copies: Vec::new(),
+            adds: Vec::new(),
             #[cfg(test)]
             copy_test: Default::default(),
             #[cfg(test)]
@@ -148,6 +155,7 @@ impl Loads {
             missing: BTreeSet::new(),
             retry: BTreeMap::new(),
             policy,
+            cache_limit,
             #[cfg(test)]
             fetched: BTreeMap::new(),
             look: Look {
@@ -327,11 +335,14 @@ impl Loads {
                 continue;
             }
             let object = crate::object::Object::read(inner, at.space, &at.collection, at.object);
+            // A file above a browser's cache limit is skipped, and refused
+            // by nothing (RFC 0022, "Large files in a browser").
+            let limit = inner.loads.cache_limit.unwrap_or(u64::MAX);
             let file = object
                 .ok()
                 .flatten()
                 .and_then(|object| object.get::<File>(&at.field).ok().flatten())
-                .filter(|file| file.file_id() == at.file);
+                .filter(|file| file.file_id() == at.file && file.size() <= limit);
             if let Some(file) = file {
                 inner.loads.wanted.insert(
                     key,
@@ -483,6 +494,13 @@ impl SpaceFiles<'_> {
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             if state(&inner, space, file) == FileState::Here {
                 return Ok(());
+            }
+            // Above a browser's cache limit, the file is opened with `save`.
+            if let Some(limit) = inner.loads.cache_limit.filter(|limit| file.size() > *limit) {
+                return Err(Error::new(
+                    ErrorCode::NotCacheable,
+                    crate::texts::error::stored_file_not_cacheable(limit, file.size()),
+                ));
             }
             relay(&inner)?;
             let (sender, receiver) = oneshot::channel();
@@ -667,4 +685,7 @@ pub(crate) struct PushTest {
     pub(crate) rate_limited: bool,
     /// How many upload requests the session asked.
     pub(crate) asked: u32,
+    /// How long an add above the cache limit goes on failing, in the
+    /// two minutes' place (`stored_file::large`).
+    pub(crate) large_add_failing: Option<std::time::Duration>,
 }

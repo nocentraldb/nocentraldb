@@ -66,14 +66,14 @@ interface OpenedFile {
 
 /** The stored files of one space, `space.files` (RFC 0009, "Files"). */
 export interface SpaceFiles {
-  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser the file is kept in the origin private file system (OPFS), and a quota too small for it fails with `storageFull`. */
+  /** Seals a stored file into this member's file store and returns it to set in a write; it is local on this device at once and needs no relay. A `Blob`, such as the `File` a person picked, is read part by part, so the page never holds the whole file. `type` is `"application/octet-stream"` when left out. A file above 1 GiB is refused with `fileTooLarge` before anything is written; a file no write sets is never uploaded and is deleted when the database closes. In a browser the file is kept in the origin private file system (OPFS), and a quota too small for it fails with `storageFull`. In a browser, a file above `fileCacheLimit`, 100 MiB by default, is not kept: it is sealed and uploaded part by part as it is read, read twice from the `Blob`, and the file is returned once the relay committed it; it then reads `"remote"` here and opens with `save`. That needs the relay: offline it fails with `unavailable`, as when the upload breaks and does not resume; a commit refused for the quota fails with `fileQuota`; a `Blob` whose bytes changed between the readings fails with `invalidValue`. Nothing is written then, and a closed tab ends the upload. Write such a file right after `add` resolves: until stored files can be deleted, one above the limit that no write sets stays on the relay and counts against the quota. */
   add(
     bytes: Uint8Array | Blob,
     options?: { name?: string; type?: string },
   ): Promise<NcStoredFile>;
   /** The file's state on this member, from its copy, without waiting for the network, and, once it is here, its bytes. */
   open(file: NcStoredFile): Promise<OpenedFile>;
-  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. Other calls go on while it waits; closing the database ends it with `closed`. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. */
+  /** Loads the file if this device does not hold it, and resolves once it is local; the SDK never deletes it on its own then. Other calls go on while it waits; closing the database ends it with `closed`. While the relay does not hold it, it reads `"waiting"` and `keep` waits on. A database opened without a relay fails with `unavailable` for a file it does not hold; bytes that do not open with the file's reference fail with `fileDamaged`. In a browser, a file above `fileCacheLimit` that this device does not hold fails with `notCacheable`: the app opens it with `save`. */
   keep(file: NcStoredFile): Promise<void>;
   /** Deletes this device's copy of the file; the reference and every other field stay, and `keep` loads it again. A file whose upload the relay has not committed fails with `notAllowed`: its copy is the only one. */
   release(file: NcStoredFile): Promise<void>;
@@ -270,17 +270,33 @@ export const filesOf = (asked: Ask, closed: () => boolean) => {
         let begun = generation;
         let adding: unknown;
         try {
-          adding = await ask("files.addBegin", {
+          const answer = await ask("files.addBegin", {
             space: id,
             size: bytes.size,
           });
           begun = generation;
-          for (let at = 0; at < bytes.size; at += PART) {
-            if (begun !== generation) break;
-            const part = new Uint8Array(
-              await bytes.slice(at, at + PART).arrayBuffer(),
-            );
-            await ask("files.addPart", { adding, bytes: part });
+          // Above the cache limit the core reads the Blob twice: the first
+          // time to learn the file's id, the second to upload each part as
+          // it is sealed, with no copy in the browser's storage.
+          const twice =
+            typeof answer === "object" &&
+            answer !== null &&
+            !(answer instanceof Uint8Array) &&
+            (answer as { passes?: unknown }).passes === 2;
+          adding = twice ? (answer as { adding?: unknown }).adding : answer;
+          const send = async () => {
+            for (let at = 0; at < bytes.size; at += PART) {
+              if (begun !== generation) break;
+              const part = new Uint8Array(
+                await bytes.slice(at, at + PART).arrayBuffer(),
+              );
+              await ask("files.addPart", { adding, bytes: part });
+            }
+          };
+          await send();
+          if (twice && begun === generation) {
+            await ask("files.addSecond", { adding });
+            await send();
           }
           if (begun !== generation) {
             await visible();

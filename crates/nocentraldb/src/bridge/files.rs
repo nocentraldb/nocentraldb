@@ -19,16 +19,8 @@
 //! The calls, each with `{"space": id, "file": file}` but `add` and
 //! `localSize`:
 //!
-//! - `files.add` `{"space": id, "bytes": bytes, "name": text?, "type":
-//!   text?}`: seals the bytes into the member's store and answers the file.
-//! - `files.addBegin` `{"space": id}`: opens a file to add in parts and
-//!   answers its handle; `files.addPart` `{"adding": u64, "bytes": bytes}`
-//!   appends its next bytes; `files.add` with `"adding"` in place of
-//!   `"bytes"` seals what the parts held, so the SDK reads a `Blob` part by
-//!   part and the page never holds the whole file. `files.addBegin` takes
-//!   the file's `"size"` and refuses one above 1 GiB at once; a part beyond
-//!   it is refused, and `files.addAbort` `{"adding": u64}` drops an
-//!   addition the page gave up.
+//! - `files.add`, `files.addBegin`, `files.addPart`, `files.addSecond` and
+//!   `files.addAbort`: the additions, in `bridge::adding`.
 //! - `files.open`: answers `{"state": text, "size": u64, "received": u64?,
 //!   "author": id?}`, the state as RFC 0009 names it.
 //! - `files.read`: the bytes of a local file, checked against its
@@ -65,7 +57,7 @@ use ncdb_core::cbor::{Key, Value};
 use super::{Failed, entries, get, invalid, space_id};
 use crate::db::Db;
 use crate::options::FilePolicy;
-use crate::stored_file::{File, FileMeta, FileState};
+use crate::stored_file::{File, FileState};
 
 /// The stored files `add` returned in this session, by space and file id,
 /// which no field may refer to yet: a file the page names comes back with
@@ -197,17 +189,9 @@ fn referred(
 /// start at random (`start::random_start`).
 pub(super) struct Readers {
     open: BTreeMap<u64, Reader>,
-    next: u64,
-    /// The files the SDK adds in parts, by their handle.
-    adding: BTreeMap<u64, Adding>,
-}
-
-/// A file the SDK adds in parts: its space, the size `files.addBegin`
-/// named, and the bytes so far, which never pass that size.
-struct Adding {
-    space: ncdb_core::ids::SpaceId,
-    size: u64,
-    bytes: Vec<u8>,
+    pub(super) next: u64,
+    /// The files the SDK adds, by their handle (`bridge::adding`).
+    pub(super) adding: super::adding::Additions,
 }
 
 enum Reader {
@@ -318,7 +302,7 @@ impl Default for Readers {
         Readers {
             open: BTreeMap::new(),
             next: super::start::random_start(),
-            adding: BTreeMap::new(),
+            adding: Default::default(),
         }
     }
 }
@@ -417,27 +401,10 @@ pub(super) async fn call(
     name: &str,
     args: &Value,
 ) -> Result<Value, Failed> {
+    if let Some(answer) = super::adding::call(db, issued, readers, jobs, name, args).await {
+        return answer;
+    }
     match name {
-        "files.addPart" => {
-            let handle = adding_handle(args)?;
-            let Some(Value::Bytes(part)) = get(args, "bytes") else {
-                return Err(invalid(crate::texts::bridge::ADD_TAKES_BYTES));
-            };
-            let adding = readers
-                .adding
-                .get_mut(&handle)
-                .ok_or_else(|| invalid(crate::texts::bridge::no_such_addition(handle)))?;
-            if (adding.bytes.len() + part.len()) as u64 > adding.size {
-                return Err(invalid(crate::texts::bridge::part_beyond_size(adding.size)));
-            }
-            adding.bytes.extend_from_slice(part);
-            return Ok(Value::Null);
-        }
-        // The page gave the addition up, as when reading its Blob failed.
-        "files.addAbort" => {
-            readers.adding.remove(&adding_handle(args)?);
-            return Ok(Value::Null);
-        }
         // By the space and the id alone: a file whose field another device
         // replaced since no longer resolves, and its watch must still go.
         "files.unsubscribe" => {
@@ -475,55 +442,6 @@ pub(super) async fn call(
     }
     let space = db.spaces().get(space_id(args)?).await?;
     let files = space.files();
-    if name == "files.addBegin" {
-        let Some(Value::Unsigned(size)) = get(args, "size") else {
-            return Err(invalid(crate::texts::bridge::ADD_BEGIN_TAKES_SIZE));
-        };
-        if *size > crate::stored_file::LARGEST {
-            return Err(crate::Error::new(
-                crate::ErrorCode::FileTooLarge,
-                crate::texts::error::stored_file_too_large(crate::stored_file::LARGEST, *size),
-            )
-            .into());
-        }
-        readers.next += 1;
-        readers.adding.insert(
-            readers.next,
-            Adding {
-                space: space.id().0,
-                size: *size,
-                bytes: Vec::new(),
-            },
-        );
-        return Ok(Value::Unsigned(readers.next));
-    }
-    if name == "files.add" {
-        let parts = match get(args, "adding") {
-            None => None,
-            Some(_) => {
-                let handle = adding_handle(args)?;
-                match readers.adding.remove(&handle) {
-                    Some(adding) if adding.space == space.id().0 => {
-                        Some((adding.bytes, adding.size))
-                    }
-                    Some(other) => {
-                        readers.adding.insert(handle, other);
-                        return Err(invalid(crate::texts::bridge::no_such_addition(handle)));
-                    }
-                    None => return Err(invalid(crate::texts::bridge::no_such_addition(handle))),
-                }
-            }
-        };
-        let declared = parts.as_ref().map(|(_, size)| *size);
-        let (bytes, mut meta) = added(args, parts.map(|(bytes, _)| bytes))?;
-        // Sealed at the size files.addBegin named: fewer bytes are refused.
-        if let Some(size) = declared {
-            meta.size = size;
-        }
-        let file = files.add(bytes.as_slice(), meta).await?;
-        issued.added(&file);
-        return Ok(issued.give(&file));
-    }
     let file = issued.take(db, get(args, "file").unwrap_or(&Value::Null))?;
     match name {
         "files.open" => Ok(state(&files.open(&file).await?, file.size())),
@@ -587,36 +505,6 @@ pub(super) async fn call(
     }
 }
 
-fn adding_handle(args: &Value) -> Result<u64, Failed> {
-    match get(args, "adding") {
-        Some(Value::Unsigned(handle)) => Ok(*handle),
-        _ => Err(invalid(crate::texts::bridge::no_such_addition("?"))),
-    }
-}
-
-/// The bytes and the meta of `files.add`: its `bytes`, or the `parts` of
-/// its addition.
-fn added(args: &Value, parts: Option<Vec<u8>>) -> Result<(Vec<u8>, FileMeta), Failed> {
-    let not_one = || invalid(crate::texts::bridge::ADD_TAKES_BYTES);
-    let bytes = match (parts, get(args, "bytes")) {
-        (Some(parts), None) => parts,
-        (None, Some(Value::Bytes(bytes))) => bytes.clone(),
-        _ => return Err(not_one()),
-    };
-    let mut meta = FileMeta::new(bytes.len() as u64);
-    match get(args, "name") {
-        Some(Value::Text(name)) => meta = meta.name(name.clone()),
-        None | Some(Value::Null) => {}
-        Some(_) => return Err(not_one()),
-    }
-    match get(args, "type") {
-        Some(Value::Text(media_type)) => meta = meta.media_type(media_type.clone()),
-        None | Some(Value::Null) => {}
-        Some(_) => return Err(not_one()),
-    }
-    Ok((bytes, meta))
-}
-
 /// A point in time in milliseconds, as a read gives one.
 fn millis(n: i64) -> Value {
     match n {
@@ -658,6 +546,23 @@ pub(super) fn policy(args: &Value) -> Result<Option<FilePolicy>, Failed> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Text(all)) if all == "all" => Ok(Some(FilePolicy::All)),
         Some(_) => Err(invalid(crate::texts::bridge::FILES_IS_ALL)),
+    }
+}
+
+/// The largest stored file a browser keeps, 100 MiB, unless `open` names
+/// another `fileCacheLimit` (RFC 0022, "Large files in a browser").
+pub(super) const CACHE_LIMIT: u64 = 104_857_600;
+
+/// The cache limit `open` asks for: `fileCacheLimit` in bytes, and in a
+/// browser [`CACHE_LIMIT`] when left out. Natively, as in the tests of
+/// the bridge, only one `open` names; a Tauri app opens elsewhere
+/// (`bridge::native`) and keeps any file.
+pub(super) fn cache_limit(args: &Value) -> Result<Option<u64>, Failed> {
+    match get(args, "fileCacheLimit") {
+        None | Some(Value::Null) if cfg!(target_arch = "wasm32") => Ok(Some(CACHE_LIMIT)),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Unsigned(limit)) => Ok(Some(*limit)),
+        Some(_) => Err(invalid(crate::texts::bridge::FILE_CACHE_LIMIT_IS_BYTES)),
     }
 }
 

@@ -266,11 +266,32 @@ pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std:
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
 
+/// `storedFileNotAdmitted` (unavailable): space.files.add in a browser, of a
+/// file above the cache limit, in a space the relay refused on this connection,
+/// as for an admission it did not take (RFC 0022, "Large files in a browser";
+/// NOC-1084).
+pub(crate) const STORED_FILE_NOT_ADMITTED: &str =
+    "the relay did not admit this space, so the stored file cannot go up; nothing was written";
+
+/// `storedFileAddEnded` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a part or the end of an add above the cache limit that
+/// already failed or ended (NOC-1084).
+pub(crate) const STORED_FILE_ADD_ENDED: &str =
+    "this add of a stored file has ended; add the file again";
+
 /// `pairingNotWaiting` (pairingExpired): Account::pair_through_relay
 /// (db.account.pairThroughRelay) when the scanned device waits for no answer
 /// from this account.
 pub(crate) const PAIRING_NOT_WAITING: &str =
     "the scanned device is not waiting for an answer from this account; scan the code it shows now, or start pairing again on it";
+
+/// `storedFileChanged` (invalidValue): space.files.add in a browser, of a file
+/// above the cache limit, when the Blob gives other bytes in the second reading
+/// than in the first, as when the file changed on disk (RFC 0022, "Large files
+/// in a browser"; NOC-1084).
+pub(crate) fn stored_file_changed(part: impl std::fmt::Display) -> String {
+    format!("part {part} of the stored file changed between the two readings of its add, so nothing was written; add the file again")
+}
 
 /// `pairingRequestsNeedAccountKey` (notAllowed): Account::pairing_requests
 /// (db.account.pairingRequests) on a database that holds no account key: one

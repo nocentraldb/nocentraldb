@@ -204,6 +204,7 @@
 
 mod account;
 mod ad_hoc;
+mod adding;
 mod asks;
 mod causal;
 mod delete;

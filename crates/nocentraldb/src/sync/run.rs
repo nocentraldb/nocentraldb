@@ -144,6 +144,7 @@ fn set(inner: &Mutex<Inner>, connection: Connection, error: Option<String>) {
     }
     // Nor does a move wait for a copy of its stored files (NOC-954).
     crate::file_copies::end_all(&mut inner);
+    crate::file_adds::end_all(&mut inner);
     inner.status.notify();
 }
 

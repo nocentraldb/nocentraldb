@@ -33,6 +33,8 @@ use crate::error::ErrorCode;
 use crate::file_loads::Failure;
 use crate::stored_file::File;
 
+#[path = "adds.rs"]
+mod adds;
 #[path = "copies.rs"]
 mod copies;
 
@@ -64,8 +66,9 @@ impl<T: Transport> Session<'_, T> {
     /// Serves every load that waits: the URLs `save` asks for, and the
     /// files `keep` waits for whose wait ended, as many as may run.
     pub(super) async fn load_files(&mut self) -> Result<(), End> {
-        // The copies a move waits for.
+        // The copies a move waits for, and the asks of a large add.
         self.copy_files().await?;
+        self.add_files().await?;
         if !self.files.loads_seen {
             // A new connection asks again for every file that waits.
             self.files.loads_seen = true;

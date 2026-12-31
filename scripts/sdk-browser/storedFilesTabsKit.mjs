@@ -65,16 +65,22 @@ export const MODEL = `nc.model({
  * A page of `context` with the package loaded and the database `name`
  * opened as `window.db`. With `relayed`, the database syncs through the
  * relay URL the test gives with `giveRelay(page, url)`, or at once when
- * `relayed` is that URL.
+ * `relayed` is that URL. `options` go to `nc.open` as well, such as a
+ * `fileCacheLimit`.
  */
-export const tab = async (context, name = "files", relayed = undefined) => {
+export const tab = async (
+  context,
+  name = "files",
+  relayed = undefined,
+  options = {},
+) => {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error));
   await page.goto(`${env.server.url}/`);
   await page.waitForFunction(() => window.ready === true);
   await page.evaluate(
-    async ({ lock, MODEL, name, relayed }) => {
+    async ({ lock, MODEL, name, relayed, options }) => {
       const { nc } = window;
       window.model = new Function("nc", `return ${MODEL}`)(nc);
       window.relayUrl = new Promise((resolve) => {
@@ -86,9 +92,10 @@ export const tab = async (context, name = "files", relayed = undefined) => {
         lock,
         name,
         ...(relayed ? { relay: () => window.relayUrl } : {}),
+        ...options,
       });
     },
-    { lock, MODEL, name, relayed },
+    { lock, MODEL, name, relayed, options },
   );
   return { page, errors };
 };

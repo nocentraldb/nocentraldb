@@ -129,6 +129,12 @@ pub(crate) const STORAGE_LOST: &str =
 pub(crate) const NO_ACCOUNT_KEY_TO_SIGN_OFF: &str =
     "this database holds no account key; a device that holds it signs off";
 
+/// `storedFileUploadBroke` (unavailable): space.files.add in a browser, of a
+/// file above the cache limit, when its parts or its asks to the relay keep
+/// failing (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_UPLOAD_BROKE: &str =
+    "the upload of the stored file broke and did not resume, so nothing was written; add it again once the relay can be reached";
+
 /// `pairingCreatesNoSpace` (notAllowed): Spaces::create (db.spaces.create) on a
 /// database waiting to be paired.
 pub(crate) const PAIRING_CREATES_NO_SPACE: &str =

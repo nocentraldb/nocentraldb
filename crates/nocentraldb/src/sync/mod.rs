@@ -51,6 +51,8 @@ mod http;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod http_faults;
 mod large;
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) mod large_put;
 mod look_again;
 mod merge;
 mod pages;

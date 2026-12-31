@@ -106,7 +106,8 @@ pub(crate) async fn before(url: &str) -> Option<Result<(), Failed>> {
                     entry.puts.push((url.to_owned(), false));
                     return Some(Err(Failed::Status(500)));
                 }
-                Some(Mode::FailNext(n)) if n > 0 && !counted => {
+                // A put held until then fails too: it is among the next.
+                Some(Mode::FailNext(n)) if n > 0 => {
                     entry.mode = Some(Mode::FailNext(n - 1));
                     entry.puts.push((url.to_owned(), false));
                     return Some(Err(Failed::Status(500)));
