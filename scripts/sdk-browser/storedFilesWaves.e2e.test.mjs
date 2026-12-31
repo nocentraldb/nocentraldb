@@ -21,6 +21,9 @@ const FILES = 8;
 /** One wave: as many parts as go up at once. */
 const WAVE = 4;
 
+/** The size of a part a file goes up in (crates/ncdb-core, `sealed_file::PART`). */
+const UPLOAD_PART = 8 * 1024 * 1024;
+
 /** What `page` reads now of the space's files waiting and the database's unconfirmed changes. */
 const counts = (page, space) =>
   page.evaluate(async (space) => {
@@ -96,6 +99,63 @@ test("another device's change reaches a tab between two waves of its files", asy
       const now = await counts(writer, setup.space);
       return (now.filesWaiting === 0 && now.unconfirmed === 0) || now;
     }, "every file goes up");
+    assert.deepEqual(setup.adders[0].errors, []);
+  } finally {
+    await setup.close();
+    await proxy.close();
+  }
+});
+
+test("another device's change reaches a tab before the last wave of a file of five parts", async () => {
+  const proxy = await startProxy();
+  const setup = await relayed(proxy);
+  try {
+    const writer = setup.adders[0].page;
+    const reader = setup.reader[0].page;
+    await eventually(
+      async () =>
+        (await counts(writer, setup.space)).unconfirmed === 0 || "unconfirmed",
+      "the space's own changes are confirmed",
+    );
+    proxy.holdPartsAfter(0);
+    // Five parts: four in the first wave, one in the second.
+    await addAndWriteIn(writer, setup.space, WAVE * UPLOAD_PART + 100_000);
+    await eventually(
+      () => proxy.held() === WAVE || `held ${proxy.held()}`,
+      "the first wave is held",
+    );
+    const task = await reader.evaluate(async (space) => {
+      const project = await window.db.spaces.get(space);
+      const { ids } = await project.create(window.model.tasks, {
+        title: "from the reader",
+        status: "open",
+        priority: 1,
+      });
+      return ids[0];
+    }, setup.space);
+    await eventually(
+      async () =>
+        (await counts(reader, setup.space)).unconfirmed === 0 || "unconfirmed",
+      "the relay holds the reader's change",
+    );
+
+    proxy.release();
+    proxy.holdPartsAfter(WAVE);
+    await eventually(
+      () => proxy.held() > 0 || "nothing held",
+      "the file's last part is held",
+    );
+    await eventually(
+      async () => (await holds(writer, setup.space, task)) || "not arrived",
+      "the reader's change reaches the tab before the file is up",
+    );
+    assert.equal((await counts(writer, setup.space)).filesWaiting, 1);
+
+    proxy.release();
+    await eventually(async () => {
+      const now = await counts(writer, setup.space);
+      return (now.filesWaiting === 0 && now.unconfirmed === 0) || now;
+    }, "the file goes up");
     assert.deepEqual(setup.adders[0].errors, []);
   } finally {
     await setup.close();
