@@ -37,12 +37,12 @@ export const sharedSpace = async (page, readerPage) => {
 /**
  * Two tabs of one origin that add files, and a reader in another browser
  * context, all syncing through the local relay behind `proxy`; the reader
- * is a writer of a space the adders created. Answers { adders, reader,
- * space, relay, close }.
+ * is a writer of a space the adders created. The adders open with
+ * `options` as well. Answers { adders, reader, space, relay, close }.
  */
-export const relayed = async (proxy, readers = 1) => {
+export const relayed = async (proxy, readers = 1, options = {}) => {
   const adding = await env.browser.newContext();
-  const first = await tab(adding, "files", true);
+  const first = await tab(adding, "files", true, options);
   const invitation = await first.page.evaluate(async () =>
     String(await window.db.invitation()),
   );
@@ -54,7 +54,7 @@ export const relayed = async (proxy, readers = 1) => {
   ]);
   proxy.to(Number(new URL(relay.url).port));
   await first.page.evaluate((url) => window.giveRelay(url), proxy.ws);
-  const second = await tab(adding, "files", proxy.ws);
+  const second = await tab(adding, "files", proxy.ws, options);
   const reading = await env.browser.newContext();
   const reader = [];
   for (let i = 0; i < readers; i += 1) {
