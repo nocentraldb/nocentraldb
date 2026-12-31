@@ -153,3 +153,90 @@ async fn a_close_between_two_waves_drops_the_wave_that_goes_up() {
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert_eq!(ended(&relay), WAVE, "only the first wave went up");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_of_a_file_half_up_waits_for_its_last_wave() {
+    use std::time::Duration;
+
+    use super::stored_files::bytes;
+    use crate::File;
+
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let old = now(a.spaces().create()).unwrap();
+    share(&a, &b, &old).await;
+    let new = now(a.spaces().create()).unwrap();
+    share(&a, &b, &new).await;
+    // Five parts: four in the first wave, one in the second.
+    let len = 4 * ncdb_core::sealed_file::PART + 100_000;
+    parts(&relay, Mode::Hold);
+    let file = add(&old, len);
+    let task = now(old.create("tasks", [("original", Value::from(file))]))
+        .unwrap()
+        .ids[0];
+    eventually("the first wave is held", || held(&relay) == WAVE).await;
+    next_wave_held(&relay);
+    eventually("the second wave is held", || held(&relay) == WAVE + 1).await;
+
+    let moving = {
+        let (old, new) = (old.clone(), new.clone());
+        tokio::spawn(async move {
+            let read = now(old.get("tasks", task)).unwrap().unwrap();
+            tokio::time::timeout(Duration::from_secs(30), old.move_objects(&[read], &new))
+                .await
+                .expect("the move ends in time")
+                .map(|moved| moved.ids[0])
+        })
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        !moving.is_finished(),
+        "the move waits for the file's last wave"
+    );
+    parts(&relay, Mode::Pass);
+    let id = moving.await.unwrap().unwrap();
+
+    eventually("B receives the moved task", || received(&b, new.id(), id)).await;
+    let theirs = now(b.spaces().get(new.id())).unwrap();
+    let file: File = now(theirs.get("tasks", id))
+        .unwrap()
+        .unwrap()
+        .get::<File>("original")
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), theirs.files().keep(&file))
+        .await
+        .expect("keep ends in time")
+        .unwrap();
+    let mut read = Vec::new();
+    std::io::Read::read_to_end(&mut now(theirs.files().reader(&file)).unwrap(), &mut read).unwrap();
+    assert!(read == bytes(len), "the moved file is whole");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_spaces_with_files_waiting_take_turns_wave_by_wave() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let one = now(a.spaces().create()).unwrap();
+    let two = now(a.spaces().create()).unwrap();
+    synced(&a).await;
+    now(a.sync().pause());
+    for space in [&one, &two] {
+        for _ in 0..FILES {
+            let file = add(space, 3_000);
+            now(space.create("tasks", [("original", Value::from(file))])).unwrap();
+        }
+    }
+    now(a.sync().resume());
+    eventually("every file goes up", || {
+        one.status().current().files_waiting == 0 && two.status().current().files_waiting == 0
+    })
+    .await;
+    let waves = crate::db::lock(&a.inner).loads.push_test.waves.clone();
+    assert_eq!(waves.len(), 4, "two waves for each space: {waves:?}");
+    assert!(
+        waves.windows(2).all(|pair| pair[0] != pair[1]),
+        "no space has two waves in a row while the other waits: {waves:?}"
+    );
+}

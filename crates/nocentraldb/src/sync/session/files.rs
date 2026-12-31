@@ -397,6 +397,10 @@ impl<T: Transport> Session<'_, T> {
         // A wave puts as many parts as go up at once; a file's other parts
         // are asked for again in the next wave.
         jobs.truncate(self.files.at_once);
+        #[cfg(test)]
+        if !jobs.is_empty() {
+            with(self.db, |inner| inner.loads.push_test.waves.push(space))?;
+        }
         let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
         let Tally {
             up,
