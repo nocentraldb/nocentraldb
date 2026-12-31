@@ -59,7 +59,7 @@ fn operations(
         .operations(
             &inner.view,
             space.id().0,
-            inner.member.id(),
+            inner.member.key().id(),
             &mut persons,
             &inner.vocabularies,
         )

@@ -252,7 +252,7 @@ async fn a_rotation_re_wraps_the_person_key_and_the_relay_keeps_the_new_record()
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
     assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].writer.0, lock(&admin.inner).member.id().0);
+    assert_eq!(stored[0].writer.0, lock(&admin.inner).member.key().id().0);
 
     eventually("the member reaches the fresh generation", || {
         current(&member, space) == Some(fresh)
@@ -308,7 +308,7 @@ pub(super) fn shred_signed(
     space: &Space,
     account: &ed25519_dalek::SigningKey,
 ) -> CoreChangeId {
-    let performer = lock(&admin.inner).member.id();
+    let performer = lock(&admin.inner).member.key().id();
     let entry = Entry::Shred(membership::ShredEntry {
         person_key: PERSON,
         sign_off: membership::SignOff::sign(account, space.id().0, PERSON, performer),
@@ -390,7 +390,7 @@ async fn a_member_drops_the_person_key_as_soon_as_it_folds_its_shred() {
 /// the shred each names, and whether it says "deleted".
 pub(super) fn acknowledgements(db: &Db, space: CoreSpaceId) -> Vec<(CoreChangeId, bool)> {
     let inner = lock(&db.inner);
-    let me = inner.member.id();
+    let me = inner.member.key().id();
     let log = inner.view.log(space).expect("the space's log");
     let mut own: Vec<_> = log
         .after(

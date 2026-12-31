@@ -45,7 +45,7 @@ fn spaces_of(db: &Db, member: [u8; 32]) -> Vec<SpaceId> {
 }
 
 fn member_id(db: &Db) -> [u8; 32] {
-    lock(&db.inner).member.id().0
+    lock(&db.inner).member.key().id().0
 }
 
 #[tokio::test(flavor = "multi_thread")]

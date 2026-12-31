@@ -43,7 +43,7 @@ pub(super) fn account_space(db: &Db) -> SpaceId {
 }
 
 pub(super) fn member_id(db: &Db) -> [u8; 32] {
-    lock(&db.inner).member.id().0
+    lock(&db.inner).member.key().id().0
 }
 
 pub(super) fn member(db: &Db) -> MemberId {

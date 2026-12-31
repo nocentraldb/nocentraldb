@@ -16,7 +16,7 @@ const ME: Who = 1;
 /// refused, by decoding every change of every space's log.
 fn recount(db: &Db) -> (u64, u64) {
     let inner = db.lock();
-    let me = inner.member.id();
+    let me = inner.member.key().id();
     let (mut unconfirmed, mut refused) = (0, 0);
     for space in inner.view.spaces() {
         let changes = inner.view.unconfirmed(space).unwrap();

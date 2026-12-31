@@ -79,7 +79,10 @@ async fn every_device_of_the_account_sees_the_provisional_erasure() {
     let erasure = &mine[0];
     assert_eq!(erasure.change, shred);
     assert!(erasure.age < Duration::from_secs(60));
-    assert_eq!(erasure.performer, MemberId(lock(&admin.inner).member.id()));
+    assert_eq!(
+        erasure.performer,
+        MemberId(lock(&admin.inner).member.key().id())
+    );
     assert_eq!(erasure.notice.code, NoticeCode::ErasurePending);
     assert!(erasure.can_undo, "an admin of the performer's account");
 

@@ -21,7 +21,7 @@ fn a_key_record_reads_back_as_the_same_keys() {
 
     let read = Keys::decode(&keys.encode()).unwrap();
 
-    assert_eq!(read.member.id(), keys.member.id());
+    assert_eq!(read.member.key().id(), keys.member.key().id());
     assert!(read.encode() == keys.encode());
     assert_eq!(
         keys.encode().len(),
@@ -72,7 +72,7 @@ fn a_record_of_format_1_gets_a_code_and_statement_1_for_its_account_key() {
     let keys = Keys::decode(&format_1(0x61, 0x62, 0x11)).unwrap();
     assert!(keys.upgraded, "it is to be written again as format 2");
     assert_eq!(
-        keys.member.id(),
+        keys.member.key().id(),
         Secrets::new([0x61; 32], [0x62; 32]).key().id()
     );
     let Account::Holds { key, statement } = &keys.account else {
@@ -101,7 +101,7 @@ fn a_record_waiting_to_be_paired_or_of_an_agent_reads_back() {
     let Account::Holds { key, statement } = &device.account else {
         panic!("a new account holds the account key");
     };
-    let member = pairing.member.id();
+    let member = pairing.member.key().id();
     let certificate = Certificate::sign(key, member, MemberKind::Agent);
     let agent = Keys {
         member: pairing.member.clone(),
@@ -356,7 +356,7 @@ fn the_key_record_vectors_read_as_their_state_and_write_back() {
         let record = read(state);
         let keys = Keys::decode(&record).unwrap_or_else(|| panic!("{state} reads"));
         assert!(!keys.upgraded, "{state}");
-        assert_eq!(keys.member.id(), member, "{state}");
+        assert_eq!(keys.member.key().id(), member, "{state}");
         assert!(*keys.encode() == record, "{state} is written back the same");
         let certificate = keys.account.certificate(member, MemberKind::Device);
         match state {

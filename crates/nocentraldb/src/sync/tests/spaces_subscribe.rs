@@ -39,7 +39,7 @@ async fn until(
 }
 
 fn member_id(db: &Db) -> MemberId {
-    MemberId(lock(&db.inner).member.id())
+    MemberId(lock(&db.inner).member.key().id())
 }
 
 #[tokio::test]

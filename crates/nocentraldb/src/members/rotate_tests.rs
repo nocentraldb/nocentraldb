@@ -176,7 +176,7 @@ fn the_re_wrapped_record_unwraps_to_the_person_key_under_the_fresh_generation() 
     let record = &records[0];
     assert_eq!(record.person_key, PERSON);
     assert_eq!(record.generation, fresh);
-    assert_eq!(record.writer, admin.lock().member.id().0);
+    assert_eq!(record.writer, admin.lock().member.key().id().0);
     let (announced, _) = announced(&admin, &project);
     assert!(announced.contains(&(fresh, record_hash(&record.wrapped))));
     let id = project.id().0;

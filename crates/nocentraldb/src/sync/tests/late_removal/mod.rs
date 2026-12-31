@@ -89,7 +89,7 @@ impl Six {
     /// Member 2 removes member 1, with the highest sequence of member 1 it
     /// holds as the cutoff (RFC 0008, "The cutoff").
     pub fn remove_member_1(&self) {
-        let id = MemberId(lock(&self.db(REMOVED).inner).member.id());
+        let id = MemberId(lock(&self.db(REMOVED).inner).member.key().id());
         now(self.space(ADMIN).members().remove(id)).unwrap();
     }
 

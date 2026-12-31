@@ -47,7 +47,7 @@ async fn paired_phone(laptop: &Db, url: &str) -> Db {
 
 /// The member id of `db`.
 fn id_of(db: &Db) -> MemberId {
-    crate::db::lock(&db.inner).member.id()
+    crate::db::lock(&db.inner).member.key().id()
 }
 
 /// The role of `member` in `space`, as `db` folded it.

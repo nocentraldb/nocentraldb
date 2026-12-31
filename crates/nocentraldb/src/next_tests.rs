@@ -132,7 +132,7 @@ fn assert_next(db: &Db, space: &Space) -> BTreeSet<ChangeId> {
     let mut inner = db.lock();
     // Under the write lock, as a write (NOC-1080).
     inner.view.begin_batch().unwrap();
-    let me = inner.member.id();
+    let me = inner.member.key().id();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = &spaces[&space.id().0];
     let expected = recount(view, space.id().0, &state.checks, me);
