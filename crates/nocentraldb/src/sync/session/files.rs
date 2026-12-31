@@ -254,10 +254,20 @@ impl<T: Transport> Session<'_, T> {
             let mut done = Vec::new();
             'files: for upload in uploads {
                 #[cfg(test)]
-                if with(self.db, |inner| {
-                    inner.loads.push_test.later_for.contains(&upload.id)
-                })? {
+                let (fails, rate_limited) = with(self.db, |inner| {
+                    let test = &mut inner.loads.push_test;
+                    test.asked += 1;
+                    (test.fails_for.contains(&upload.id), test.rate_limited)
+                })?;
+                #[cfg(test)]
+                if fails {
                     failed = true;
+                    continue;
+                }
+                #[cfg(test)]
+                if rate_limited {
+                    failed = true;
+                    wait = wait.max(Some(1));
                     continue;
                 }
                 let req = self.req();
@@ -424,9 +434,6 @@ impl<T: Transport> Session<'_, T> {
             .min()
     }
 
-    /// A failure on the way: the space pushes nothing now and tries again
-    /// after a wait that doubles, and at least the `retry_after` seconds
-    /// the relay asked for (RFC 0007, "The errors").
     /// The stored files a push of `space` sends before its changes (RFC
     /// 0022, "Writing"): whether the relay does not hold the space yet, and
     /// the local position of the last change the push may carry, after

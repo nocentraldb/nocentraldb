@@ -124,8 +124,8 @@ async fn a_change_waiting_for_its_file_keeps_the_backoff_and_the_status_after_an
 }
 
 /// Two tasks written while A is offline, the first with a file whose
-/// upload goes through, the second with one whose upload request the relay
-/// answers with a code to try again later; `later_first` says whether the
+/// upload goes through, the second with one that fails on the way on its
+/// own; `later_first` says whether the
 /// second file's id sorts first, as the files waiting are read by id.
 async fn an_earlier_file_goes_up_beside_a_later_one_that_fails(later_first: bool) {
     let relay = parts_relay().await;
@@ -142,7 +142,7 @@ async fn an_earlier_file_goes_up_beside_a_later_one_that_fails(later_first: bool
     crate::db::lock(&a.inner)
         .loads
         .push_test
-        .later_for
+        .fails_for
         .insert(late.file_id());
 
     relay.proxy.cut();
@@ -174,4 +174,32 @@ async fn an_earlier_file_goes_up_beside_a_later_one_that_fails_whose_id_sorts_fi
 #[tokio::test(flavor = "multi_thread")]
 async fn an_earlier_file_goes_up_beside_a_later_one_that_fails_whose_id_sorts_last() {
     an_earlier_file_goes_up_beside_a_later_one_that_fails(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_asks_to_slow_down_is_not_asked_for_every_other_file() {
+    let relay = parts_relay().await;
+    let a = open_with(A, &relay.url(), &lock()).await;
+    let b = open_with(B, &relay.url(), &lock()).await;
+    let space = now(a.spaces().create()).unwrap();
+    share(&a, &b, &space).await;
+    crate::db::lock(&a.inner).loads.push_test.rate_limited = true;
+
+    // Twenty files wait, written while A is offline.
+    relay.proxy.cut();
+    for _ in 0..20 {
+        let file = add(&space, 1_000);
+        now(space.create("tasks", [("original", Value::from(file))])).unwrap();
+    }
+    relay.proxy.restore();
+    eventually("A asks for an upload", || {
+        crate::db::lock(&a.inner).loads.push_test.asked > 0
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+
+    // A relay that answers `rate_limited` is not asked for the nineteen
+    // others: one request per attempt, and the attempts wait as before.
+    let asked = crate::db::lock(&a.inner).loads.push_test.asked;
+    assert!(asked <= 12, "{asked} upload requests in 4 s");
 }

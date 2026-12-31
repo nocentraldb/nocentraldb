@@ -651,15 +651,20 @@ impl SpaceFiles<'_> {
 
 /// What a test sets for a push (NOC-1097): `stop_after_files` ends a push
 /// once its stored files went up, before any change, as a connection
-/// that ends there would; `stopped` counts the pushes it ended; and
-/// `later_for` answers the upload request of those files with a code to
-/// try again later.
+/// that ends there would; `stopped` counts the pushes it ended;
+/// `fails_for` lets those files fail on their own; `rate_limited`
+/// answers every upload request as a relay that asks to slow down; and
+/// `asked` counts the upload requests.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct PushTest {
     pub(crate) stop_after_files: bool,
     pub(crate) stopped: u32,
-    /// The files whose upload request the relay answers with a code to try
-    /// again later, in the test's place.
-    pub(crate) later_for: BTreeSet<ncdb_core::sealed_file::FileId>,
+    /// The files that fail on the way on their own, in the test's place.
+    pub(crate) fails_for: BTreeSet<ncdb_core::sealed_file::FileId>,
+    /// Whether the relay answers every upload request with `rate_limited`,
+    /// in the test's place.
+    pub(crate) rate_limited: bool,
+    /// How many upload requests the session asked.
+    pub(crate) asked: u32,
 }
