@@ -1,0 +1,7 @@
+{
+  "id": "error.databaseOtherOpen",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the database cannot be opened or deleted: the database \"{other}\" of this origin is open, and the browser keeps one database of an origin on OPFS at a time; close it first, in this tab or the tab that opened it",
+  "when": "nc.open and nc.deleteDatabase in a browser, when OPFS refuses the database because another worker holds it, and the worker of another database of the same origin holds that database open (NOC-1032)."
+}

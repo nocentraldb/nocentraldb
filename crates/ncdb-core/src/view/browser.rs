@@ -60,6 +60,68 @@ impl fmt::Display for InstallError {
 
 impl std::error::Error for InstallError {}
 
+impl InstallError {
+    /// Whether the browser refused a sync access handle of the pool because
+    /// another worker holds it, as when another database of the origin is
+    /// open (NOC-1032), by the browser's exception: the File System
+    /// standard's `NoModificationAllowedError`, which Chromium and Firefox
+    /// throw, and WebKit's `InvalidStateError`. Any other refusal, such as a
+    /// full quota, is not.
+    pub fn handle_taken(&self) -> bool {
+        let InstallError::Opfs(OpfsSAHError::Opfs { value, .. }) = self else {
+            return false;
+        };
+        let name = js_sys::Reflect::get(value, &wasm_bindgen::JsValue::from_str("name"))
+            .ok()
+            .and_then(|name| name.as_string());
+        taken(name.as_deref())
+    }
+}
+
+impl InstallError {
+    /// A refusal of the browser at the step `operation`, with the exception
+    /// `name` and `message`, as `sqlite-wasm-vfs` reports one: for the
+    /// SDK's tests, which cannot make the browser refuse at will.
+    #[doc(hidden)]
+    pub fn refused_by_browser(operation: &'static str, name: &str, message: &str) -> Self {
+        let error = js_sys::Error::new(message);
+        error.set_name(name);
+        InstallError::Opfs(OpfsSAHError::Opfs {
+            operation,
+            message: message.to_owned(),
+            value: error.into(),
+        })
+    }
+}
+
+/// Whether the browser's exception `name` says that another worker holds
+/// a handle of the pool.
+fn taken(name: Option<&str>) -> bool {
+    matches!(
+        name,
+        Some("NoModificationAllowedError" | "InvalidStateError")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::taken;
+
+    #[test]
+    fn only_a_handle_another_worker_holds_counts_as_taken() {
+        // Chromium and Firefox, then WebKit.
+        assert!(taken(Some("NoModificationAllowedError")));
+        assert!(taken(Some("InvalidStateError")));
+        // A full quota, or an unknown exception.
+        assert!(!taken(Some("QuotaExceededError")));
+        assert!(!taken(Some("NotFoundError")));
+        assert!(!taken(None));
+    }
+}
+
 /// Makes `opfs-sahpool` SQLite's default VFS in this worker, so that a
 /// view opened afterwards lives on OPFS; a second call reuses the pool, and
 /// takes its handles again after [`release`].
