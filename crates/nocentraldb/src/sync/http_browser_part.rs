@@ -1,14 +1,11 @@
 //! A part of a stored file on its way up in a browser, through
 //! `XMLHttpRequest` (NOC-1017). `fetch` reports no upload progress, so a
 //! part through it could only have a total time; the request's upload
-//! events give it an idle timeout as native parts have. While its bytes
-//! are handed to the browser, a part fails after [`PART_IDLE`] without
-//! one. After the last byte it waits for the answer as long as the
-//! session gives it: the browser counts a byte once the socket took it,
-//! and on a slow line the socket's buffer, megabytes on some systems,
-//! still drains for longer than the idle time. Its request is aborted when
-//! it fails, when the browser goes offline and when the put is dropped,
-//! so that no upload the session gave up keeps the line busy.
+//! events let it go on as long as it makes progress. A part fails after
+//! [`PART_IDLE`] without progress, between two events or from its last
+//! one to the answer, however long the whole part takes. Its request is
+//! aborted when it fails, when the browser goes offline and when the put
+//! is dropped, so that no upload the session gave up keeps the line busy.
 
 use std::time::Duration;
 
@@ -18,7 +15,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::XmlHttpRequest;
 
-use super::super::time::{Instant, timeout};
+use super::super::time::timeout;
 use super::{Failed, Offline, PART_IDLE};
 
 /// What a part's request tells its put.
@@ -35,30 +32,23 @@ enum Heard {
 
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
-/// 0007, "How stored files go to S3"). `time` is how long the part waits
-/// for the answer after its last byte; the session gives it from what its
-/// URL has left (NOC-1017).
+/// 0007, "How stored files go to S3"). `time` is for a client with one
+/// time for the whole request; a part here has [`PART_IDLE`] for each
+/// step instead, and it is not read.
 pub(crate) async fn put_part(
     url: &str,
     part: &[u8],
     checksum: &str,
     time: Duration,
 ) -> Result<(), Failed> {
+    let _ = time;
     let offline = Offline::new();
     let (tx, mut rx) = unbounded_channel();
     let request = Request::send(url, part, checksum, tx)?;
     let heard = async {
-        let mut answer_by = None;
         loop {
-            let wait = match answer_by {
-                None => PART_IDLE,
-                Some(by) => Instant::saturating_duration_since(&by, Instant::now()),
-            };
-            match timeout(wait, rx.recv()).await {
-                Ok(Some(Heard::Progress)) => {}
-                Ok(Some(Heard::Sent)) => {
-                    answer_by.get_or_insert(Instant::now() + time);
-                }
+            match timeout(PART_IDLE, rx.recv()).await {
+                Ok(Some(Heard::Progress | Heard::Sent)) => {}
                 Ok(Some(Heard::Answered(status))) => {
                     return match status {
                         200..=299 => Ok(()),

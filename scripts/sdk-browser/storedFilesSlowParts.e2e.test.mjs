@@ -1,13 +1,19 @@
 // A stored file's parts on a slow line in the browser (NOC-1017). A part
-// goes up through XMLHttpRequest: while its bytes are handed over it
-// fails after 30 s without progress, however long it takes; after its last
-// byte it waits for the answer as long as its URL had left, today's limit,
-// since the socket's buffer still drains. The proxy in front of the local
-// relay sends the parts' bodies at a rate all parts share, or stops them.
+// goes up through XMLHttpRequest and fails only after 5 minutes without
+// progress, between two of its upload events or from its last one to the
+// answer, however long it takes. The proxy in front of the local relay
+// sends the parts' bodies at a rate all parts share, or stops them; then
+// the browser hands megabytes to the socket at once, and its events come
+// far apart while bytes still move. Chromium's own throttle, in the long
+// cases, limits the line before the socket instead.
 //
-// The short cases run in each engine. The long ones take several minutes
+// The short case runs in each engine. The long ones take several minutes
 // each and run only with SDK_BROWSER_LONG_PARTS=1; their numbers are in
-// the pull request of NOC-1017.
+// the pull request of NOC-1017. That a part fails after the limit without
+// progress, and only then, the Rust tests of the part show with a short
+// limit (crates/nocentraldb/src/sync/http_browser_put_tests.rs). The local
+// relay ends a request whose body sends nothing for 10 s, so a part whose
+// last bytes stop for good fails there first; S3 has its own limit.
 //
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it, once per
@@ -123,10 +129,9 @@ const stopped = async (size, after, ms) => {
   }
 };
 
-test("a part whose bytes keep moving goes up, though its last megabytes drain for longer than the idle time", async () => {
+test("a part on a slow line goes up while its bytes keep moving", async () => {
   // 100 KB/s: the browser hands about 4 MB to the socket at once, which
-  // drains for about 40 s after the last progress event (in Chromium on
-  // Linux; other systems buffer less).
+  // then drains for about 40 s (in Chromium on Linux).
   const { took, parts } = await slowly(ONE_PART, 100 * 1000, 4 * 60 * 1000);
   console.log(
     `one part at 100 KB/s: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
@@ -134,26 +139,10 @@ test("a part whose bytes keep moving goes up, though its last megabytes drain fo
   assert.equal(parts, 1, "it went up the first time");
 });
 
-test("a part whose bytes stop is given up after the idle time and tried again", async () => {
-  const gap = await stopped(ONE_PART, MIB, 3 * 60 * 1000);
-  console.log(
-    `a part stopped after 1 MiB was tried again after ${(gap / 1000).toFixed(1)} s`,
-  );
-  assert.ok(gap >= 29 * 1000, `not before the idle time: ${gap} ms`);
-  assert.ok(
-    gap < 2 * 60 * 1000,
-    `long before today's limit of 5 min: ${gap} ms`,
-  );
-});
-
 test("one part that takes longer than five minutes goes up while it keeps moving", {
   skip: !LONG,
 }, async () => {
-  const { took, parts } = await slowly(
-    ONE_PART,
-    20 * 1000,
-    Number(process.env.SLOW_CAP ?? 15 * 60 * 1000),
-  );
+  const { took, parts } = await slowly(ONE_PART, 20 * 1000, 15 * 60 * 1000);
   console.log(
     `one part at 20 KB/s: ${(took / 1000).toFixed(1)} s, ${parts} put(s)`,
   );
@@ -171,16 +160,15 @@ test("four parts that share a slow line go up together", {
   assert.equal(parts, 4, "each went up the first time");
 });
 
-test("a part whose last bytes stop fails after today's limit, not after the idle time", {
+test("a part whose bytes stop is given up after five minutes and tried again", {
   skip: !LONG,
 }, async () => {
-  // All but the last 100 KB fit through; the rest sits in the socket's
-  // buffer, so every byte counts as handed over.
-  const gap = await stopped(ONE_PART, ONE_PART - 100 * 1000, 10 * 60 * 1000);
+  const gap = await stopped(ONE_PART, MIB, 10 * 60 * 1000);
   console.log(
-    `a part whose last 100 KB stopped was tried again after ${(gap / 1000).toFixed(1)} s`,
+    `a part stopped after 1 MiB was tried again after ${(gap / 1000).toFixed(1)} s`,
   );
-  assert.ok(gap >= 4.5 * 60 * 1000, `after today's limit: ${gap} ms`);
+  assert.ok(gap >= 5 * 60 * 1000, `not before the limit: ${gap} ms`);
+  assert.ok(gap < 7 * 60 * 1000, `soon after it: ${gap} ms`);
 });
 
 test("in Chromium's own throttle, one part that takes longer than five minutes goes up", {

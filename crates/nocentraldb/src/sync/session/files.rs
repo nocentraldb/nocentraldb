@@ -546,12 +546,11 @@ fn read_part(
     })
 }
 
-/// Whether a part's URL ages: in a browser a part's bytes have an idle
-/// timeout, and once they are all handed over it waits for the answer as
-/// long as its URL had left when it started, since the socket's buffer
-/// still drains; a later part of a round whose URL has too little left is
-/// not started (`part_time`, NOC-1017). Natively each step of a put has
-/// an idle timeout, and a part starts as before.
+/// Whether a part's URL ages: in a browser a later part of a round whose
+/// URL has too little left is not started, since the URL may run out while
+/// the parts before it go up (`part_time`, NOC-1017). Once started, a part
+/// goes on as long as it makes progress, as natively. Natively a part
+/// starts as before.
 const AGES: bool = cfg!(target_arch = "wasm32");
 
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each

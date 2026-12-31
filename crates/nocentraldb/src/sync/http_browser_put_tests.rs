@@ -1,14 +1,13 @@
 //! A part of a stored file on its way up in a browser (NOC-1017). It goes
-//! up through `XMLHttpRequest`, whose upload progress gives it an idle
-//! timeout as native parts have: it fails when no byte is handed over for
-//! [`PART_IDLE`](super::PART_IDLE), however long the whole part takes. After its
-//! last byte it waits for the answer as long as the session gives it,
-//! since the browser counts a byte as sent once the socket took it, and
-//! the socket's buffer still drains on a slow line. Its request is aborted
-//! when it fails, when the browser goes offline and when the put is
-//! dropped, so that no upload the session gave up keeps the line busy.
-//! Against a fake `XMLHttpRequest` that each test scripts and an
-//! `offline` event the test fires, so these run in Node, in the gates.
+//! up through `XMLHttpRequest`, whose upload events let it go on as long
+//! as it makes progress: it fails after [`PART_IDLE`](super::PART_IDLE)
+//! without progress, between two events or from its last one to the
+//! answer, however long the whole part takes, and whatever time the
+//! session gives it. Its request is aborted when it fails, when the
+//! browser goes offline and when the put is dropped, so that no upload
+//! the session gave up keeps the line busy. Against a fake
+//! `XMLHttpRequest` that each test scripts and an `offline` event the test
+//! fires, so these run in Node, in the gates.
 
 use std::time::Duration;
 
@@ -86,7 +85,8 @@ const URL: &str = "https://bucket.s3.test/parts/1?X-Amz-Expires=900";
 
 #[test]
 async fn a_part_that_keeps_moving_finishes_though_it_takes_longer_than_its_time() {
-    // Ten steps of 50 ms each: half a second in all, five times its time.
+    // Ten steps of 50 ms each: half a second in all, longer than the idle
+    // time and five times its own time.
     xhr(r#"
         for (let i = 1; i <= 10; i += 1) {
             later(50 * i, () => x.upload.onprogress?.({ loaded: i, total: 10 }));
@@ -119,30 +119,31 @@ async fn a_part_whose_bytes_stop_fails_after_the_idle_time_and_is_aborted() {
 }
 
 #[test]
-async fn after_its_last_byte_a_part_waits_its_time_for_the_answer() {
-    // The socket's buffer drains for twice the idle time before the
-    // server answers.
+async fn after_its_last_byte_a_part_waits_the_idle_time_for_the_answer() {
+    // The socket's buffer drains for most of the idle time before the
+    // server answers, and the part's own time is far shorter.
     xhr(r#"
         later(10, () => x.upload.onprogress?.({ loaded: 10, total: 10 }));
         later(20, () => x.upload.onload?.());
-        later(20 + 2 * IDLE_MS, () => { x.status = 200; x.onload?.(); });
+        later(20 + IDLE_MS * 3 / 4, () => { x.status = 200; x.onload?.(); });
     "#
     .replace("IDLE_MS", &IDLE.as_millis().to_string())
     .as_str());
-    let went = put_part(URL, &[1; 16], "c2hh", IDLE * 5).await;
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_millis(1)).await;
     assert_eq!(went, Ok(()));
 }
 
 #[test]
-async fn a_part_whose_answer_does_not_come_within_its_time_fails_and_is_aborted() {
+async fn a_part_whose_answer_does_not_come_within_the_idle_time_fails_and_is_aborted() {
     xhr(r#"
         later(10, () => x.upload.onload?.());
     "#);
-    let time = IDLE * 3;
     let start = Instant::now();
-    let went = put_part(URL, &[1; 16], "c2hh", time).await;
+    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
     assert_eq!(went, Err(Failed::Network));
-    assert!(start.elapsed() >= time, "not before its time");
+    let took = start.elapsed();
+    assert!(took >= IDLE, "not before the idle time: {took:?}");
+    assert!(took < IDLE * 4, "not after its whole time: {took:?}");
     assert!(aborted(), "the browser stops waiting for it");
 }
 

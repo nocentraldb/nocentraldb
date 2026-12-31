@@ -1,7 +1,7 @@
 //! A part of an `add` above a browser's cache limit, put as the push puts
 //! one (RFC 0022, "Large files in a browser"; NOC-1084): to its presigned
-//! URL with its checksum, with the time the URL has left where a put waits
-//! that long for its answer, as in a browser (NOC-1017).
+//! URL with its checksum; a URL with too little time left is asked for
+//! again first (NOC-1017).
 
 use super::session::files::part_time;
 use super::time::Instant;
