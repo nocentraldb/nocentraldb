@@ -50,6 +50,11 @@ pub struct OpenOptions {
     pub(crate) connect_after: Option<std::time::Duration>,
     /// Which stored files the database keeps (RFC 0022, "On a member").
     pub(crate) files: FilePolicy,
+    /// The largest stored file the database keeps, in bytes: a browser's
+    /// `fileCacheLimit`, which the bridge sets (RFC 0022, "Large files in
+    /// a browser"; NOC-1084). `None` natively and in a Tauri app, where a
+    /// member keeps any file. No public name: the option is the browser's.
+    pub(crate) file_cache_limit: Option<u64>,
 }
 
 /// Which stored files a database keeps (RFC 0022, "On a member";
@@ -92,6 +97,7 @@ impl OpenOptions {
             browser: None,
             admission: None,
             files: FilePolicy::OnDemand,
+            file_cache_limit: None,
         }
     }
 

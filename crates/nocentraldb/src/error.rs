@@ -189,6 +189,10 @@ pub enum ErrorCode {
     /// to take it: the copy a move of an object asks for (RFC 0022, "Cost
     /// and quota", "Moving and copying an object").
     FileQuota,
+    /// In a browser: a stored file above the cache limit, `fileCacheLimit`,
+    /// which `space.files().keep` refuses to load; the app opens it with
+    /// `save` (RFC 0022, "Large files in a browser").
+    NotCacheable,
 }
 
 impl Error {

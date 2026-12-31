@@ -76,6 +76,9 @@ pub(crate) struct Loads {
     retry: BTreeMap<Key, (Instant, Duration)>,
     /// Which stored files the database keeps.
     pub(crate) policy: crate::FilePolicy,
+    /// The largest stored file the database keeps, in a browser
+    /// (`OpenOptions::file_cache_limit`).
+    pub(crate) cache_limit: Option<u64>,
     /// How many times the session asked `file-fetch` for each file, which
     /// a test counts.
     #[cfg(test)]
@@ -132,7 +135,7 @@ pub struct FileEvent {
 
 impl Loads {
     /// What the member knows on opening: the files this handle added.
-    pub(crate) fn new(added: Added, policy: crate::FilePolicy) -> Loads {
+    pub(crate) fn new(added: Added, policy: crate::FilePolicy, cache_limit: Option<u64>) -> Loads {
         Loads {
             added,
             quota: BTreeSet::new(),
@@ -148,6 +151,7 @@ impl Loads {
             missing: BTreeSet::new(),
             retry: BTreeMap::new(),
             policy,
+            cache_limit,
             #[cfg(test)]
             fetched: BTreeMap::new(),
             look: Look {

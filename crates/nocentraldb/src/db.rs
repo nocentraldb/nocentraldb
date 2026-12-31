@@ -480,7 +480,7 @@ impl Db {
             agent: Default::default(),
             held,
             files,
-            loads: crate::file_loads::Loads::new(added, options.files),
+            loads: crate::file_loads::Loads::new(added, options.files, options.file_cache_limit),
         };
         let mut inner = inner;
         // Before reconcile, which deletes the `joined` row (NOC-682 Q1).
