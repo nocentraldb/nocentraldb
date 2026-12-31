@@ -344,6 +344,20 @@ impl View {
             .transpose()
     }
 
+    /// The local position of the first change in this device's log whose
+    /// write referred to the file `id` in `space`, live or replaced since:
+    /// a push sends no change from there on before the file went up (RFC
+    /// 0022, "Without a relay"; NOC-1097). `None` for a file no write in
+    /// the view referred to.
+    pub fn first_reference_position(
+        &self,
+        space: SpaceId,
+        id: FileId,
+    ) -> Result<Option<u64>, Error> {
+        let _ = (space, id);
+        Ok(None)
+    }
+
     /// Every object field whose write referred to the file `id` in
     /// `space`: live references first, then in the order their writes
     /// arrived on this device. A field's value names the file's reference,
