@@ -92,7 +92,7 @@ pub(crate) fn settle(inner: &mut Inner) -> Result<(), Error> {
 /// Whether the copy holds the account space, and its genesis creator, the
 /// first member by seniority, is another member than this database's.
 fn created_by_another(inner: &Inner) -> bool {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     super::space(inner).is_some_and(|space| {
         inner.spaces[&space]
             .checks

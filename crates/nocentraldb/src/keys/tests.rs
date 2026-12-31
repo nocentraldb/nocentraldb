@@ -58,6 +58,16 @@ fn format_1(signing: u8, agreement: u8, account: u8) -> Vec<u8> {
 }
 
 #[test]
+fn the_member_id_and_public_key_kept_are_those_of_the_secrets() {
+    let secrets = Secrets::new([0x61; 32], [0x62; 32]);
+    assert_eq!(secrets.public(), secrets.key().public());
+    assert_eq!(secrets.id(), secrets.key().id());
+    let keys = Keys::decode(&Keys::generate().encode()).unwrap();
+    assert_eq!(keys.member.id(), keys.member.key().id());
+    assert_eq!(keys.member.public(), keys.member.key().public());
+}
+
+#[test]
 fn a_record_of_format_1_gets_a_code_and_statement_1_for_its_account_key() {
     let keys = Keys::decode(&format_1(0x61, 0x62, 0x11)).unwrap();
     assert!(keys.upgraded, "it is to be written again as format 2");

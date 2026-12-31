@@ -530,7 +530,7 @@ impl Db {
     /// member, and what [`Invitation::member`](crate::Invitation::member)
     /// gives. It is public (Carsten, 2026-11-29, NOC-661).
     pub fn member(&self) -> crate::MemberId {
-        crate::MemberId(self.lock().member.key().id())
+        crate::MemberId(self.lock().member.id())
     }
 
     /// The invitation of this database's member: its public identity,

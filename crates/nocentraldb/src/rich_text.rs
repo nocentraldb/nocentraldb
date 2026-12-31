@@ -88,7 +88,7 @@ pub(crate) fn open_preferring(
     avoid: &[u64],
 ) -> Result<Opened, Error> {
     let document = document(inner, space, collection, object, field)?;
-    let member = inner.member.key().id();
+    let member = inner.member.id();
     let lease = inner
         .view
         .lease_rich_text_avoiding(member, space.0, collection, object.0, field, prefer, avoid)
