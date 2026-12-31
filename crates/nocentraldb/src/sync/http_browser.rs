@@ -82,22 +82,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
-    put_with(url, body, None, TRANSFER).await
-}
-
-/// `PUT url` with a part of a stored file and its SHA-256 in base64 as
-/// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
-/// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
-/// of an upload's progress, so a part has `time`, which the session gives
-/// it from what its URL has left (NOC-1017); after one that times out, the
-/// session puts one part at a time.
-pub(crate) async fn put_part(
-    url: &str,
-    part: &[u8],
-    checksum: &str,
-    time: Duration,
-) -> Result<(), Failed> {
-    put_with(url, part, Some(checksum), time).await
+    put_with(url, body, TRANSFER).await
 }
 
 /// A `PUT` that may take `time`. Its request is aborted when the time runs
@@ -105,21 +90,12 @@ pub(crate) async fn put_part(
 /// that no upload the session gave up keeps sending (NOC-1017). Offline
 /// only ends this request: the session's usual retry goes on, and nothing
 /// waits for the browser to come back online.
-async fn put_with(
-    url: &str,
-    body: &[u8],
-    checksum: Option<&str>,
-    time: Duration,
-) -> Result<(), Failed> {
+async fn put_with(url: &str, body: &[u8], time: Duration) -> Result<(), Failed> {
     let abort = Abort::new()?;
     let offline = Offline::new();
     let request = async {
         let body = Uint8Array::from(body);
-        let headers: &[(&str, &str)] = match checksum {
-            Some(checksum) => &[("x-amz-checksum-sha256", checksum)],
-            None => &[],
-        };
-        let response = fetch("PUT", url, Some(&body), headers, Some(&abort.signal())).await?;
+        let response = fetch("PUT", url, Some(&body), &[], Some(&abort.signal())).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -367,6 +343,10 @@ impl Drop for Body {
         }
     }
 }
+
+#[path = "http_browser_part.rs"]
+mod part;
+pub(crate) use part::put_part;
 
 #[cfg(test)]
 #[path = "http_browser_tests.rs"]
