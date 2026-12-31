@@ -94,46 +94,97 @@ impl Events {
         if self.feed.is_closed() {
             return Vec::new();
         }
+        let version = self.data_version();
         let mut messages = Vec::new();
         messages.extend(self.folded());
-        if let Some(status) = self.sync().take() {
-            messages.push(cbor::encode(&entries([
-                ("event", Value::Text("sync".into())),
-                ("status", sync_status(&status)),
-            ])));
-        }
-        if let Some(list) = self.list().as_mut().and_then(Watch::take) {
+        messages.extend(self.sync_message(version));
+        if let Some(list) = self
+            .list()
+            .as_mut()
+            .and_then(|watch| watch.take_at(version))
+        {
             messages.push(cbor::encode(&entries([
                 ("event", Value::Text("spaces".into())),
                 ("spaces", space_list(&list)),
             ])));
         }
-        if let Some(list) = guard(&self.account_spaces).as_mut().and_then(Watch::take) {
+        if let Some(list) = guard(&self.account_spaces)
+            .as_mut()
+            .and_then(|watch| watch.take_at(version))
+        {
             messages.push(cbor::encode(&entries([
                 ("event", Value::Text("accountSpaces".into())),
                 ("spaces", super::account::account_spaces(&list)),
             ])));
         }
-        if let Some(durability) = guard(&self.durability).take() {
-            messages.push(cbor::encode(&entries([
-                ("event", Value::Text("durability".into())),
-                ("durability", super::reports::durability(&durability)),
-            ])));
-        }
-        if let Some(view) = guard(&self.view).take() {
-            messages.push(cbor::encode(&entries([
-                ("event", Value::Text("view".into())),
-                ("view", super::reports::view(&view)),
-            ])));
-        }
+        messages.extend(self.durability_and_view(version));
         messages.extend(self.pairing.take());
         messages.extend(self.files.take().iter().map(cbor::encode));
         messages.extend(self.file_jobs.take());
         for ask in self.asks.take(self.session) {
             messages.push(cbor::encode(&ask));
         }
+        messages.extend(self.space_statuses(version));
+        messages
+    }
+
+    /// The file's data version, read once for all the watches of one take
+    /// or look (NOC-1105): each watch reads again only when it changed or
+    /// a notify ran since its last read.
+    fn data_version(&self) -> Option<i64> {
+        self.sync().data_version()
+    }
+
+    /// The reports a page reads at once, as [`Events::take`] gives them
+    /// when they changed: the sync status, the durability, the view and
+    /// the status of each space the SDK follows. A host sends them between
+    /// a call and its answer (NOC-1098), so that a page that reads
+    /// `db.sync.current()` or `space.status.current()` when a write
+    /// resolves already counts it. None once the database closed.
+    pub fn take_reports(&self) -> Vec<Vec<u8>> {
+        if self.feed.is_closed() {
+            return Vec::new();
+        }
+        let version = self.data_version();
+        let mut messages: Vec<Vec<u8>> = self.sync_message(version).into_iter().collect();
+        messages.extend(self.durability_and_view(version));
+        messages.extend(self.space_statuses(version));
+        messages
+    }
+
+    /// The sync status as `{"event": "sync", "status": status}`, when it
+    /// changed.
+    fn sync_message(&self, version: Option<i64>) -> Option<Vec<u8>> {
+        let status = self.sync().take_at(version)?;
+        Some(cbor::encode(&entries([
+            ("event", Value::Text("sync".into())),
+            ("status", sync_status(&status)),
+        ])))
+    }
+
+    /// The durability and the view's report, each when it changed.
+    fn durability_and_view(&self, version: Option<i64>) -> Vec<Vec<u8>> {
+        let mut messages = Vec::new();
+        if let Some(durability) = guard(&self.durability).take_at(version) {
+            messages.push(cbor::encode(&entries([
+                ("event", Value::Text("durability".into())),
+                ("durability", super::reports::durability(&durability)),
+            ])));
+        }
+        if let Some(view) = guard(&self.view).take_at(version) {
+            messages.push(cbor::encode(&entries([
+                ("event", Value::Text("view".into())),
+                ("view", super::reports::view(&view)),
+            ])));
+        }
+        messages
+    }
+
+    /// The status of each space the SDK follows whose status changed.
+    fn space_statuses(&self, version: Option<i64>) -> Vec<Vec<u8>> {
+        let mut messages = Vec::new();
         for (space, watch) in self.spaces().iter_mut() {
-            if let Some(status) = watch.take() {
+            if let Some(status) = watch.take_at(version) {
                 messages.push(cbor::encode(&entries([
                     ("event", Value::Text("spaceStatus".into())),
                     ("space", Value::Text(space.to_string())),
@@ -205,6 +256,9 @@ impl Events {
             }
             while timer.as_mut().poll(cx).is_ready() {
                 timer.set(sleep(LOOK_AGAIN));
+                // Every report is read again on the timer: a change that
+                // no notify announced comes within this look (NOC-1105).
+                events.forget_marks();
                 if events.changed(cx) {
                     return Poll::Ready(());
                 }
@@ -213,27 +267,45 @@ impl Events {
         })
     }
 
+    /// Makes every report's watch read again at the next look or take.
+    fn forget_marks(&self) {
+        self.sync().forget_mark();
+        if let Some(watch) = self.list().as_mut() {
+            watch.forget_mark();
+        }
+        if let Some(watch) = guard(&self.account_spaces).as_mut() {
+            watch.forget_mark();
+        }
+        guard(&self.durability).forget_mark();
+        guard(&self.view).forget_mark();
+        for watch in self.spaces().values_mut() {
+            watch.forget_mark();
+        }
+    }
+
     /// Whether a watch, an ask or pairing has a message to take; each
     /// wakes `cx` on its next change.
     fn changed(&self, cx: &mut Context<'_>) -> bool {
-        self.sync().changed(cx.waker())
+        let version = self.data_version();
+        let waker = cx.waker();
+        self.sync().changed_at(waker, version)
             || self
                 .list()
-                .as_ref()
-                .is_some_and(|watch| watch.changed(cx.waker()))
+                .as_mut()
+                .is_some_and(|watch| watch.changed_at(waker, version))
             || guard(&self.account_spaces)
-                .as_ref()
-                .is_some_and(|watch| watch.changed(cx.waker()))
-            || guard(&self.durability).changed(cx.waker())
-            || guard(&self.view).changed(cx.waker())
+                .as_mut()
+                .is_some_and(|watch| watch.changed_at(waker, version))
+            || guard(&self.durability).changed_at(waker, version)
+            || guard(&self.view).changed_at(waker, version)
             || self.asks.changed(self.session, cx)
             || self.pairing.changed(cx.waker())
             || self.files.changed(cx.waker())
             || self.file_jobs.changed(cx.waker())
             || self
                 .spaces()
-                .values()
-                .any(|watch| watch.changed(cx.waker()))
+                .values_mut()
+                .any(|watch| watch.changed_at(waker, version))
     }
 
     /// Whether the database these events follow is closed.

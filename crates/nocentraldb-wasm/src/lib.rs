@@ -15,7 +15,7 @@ mod tests;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nocentraldb::bridge::{Bridge, Events};
+use nocentraldb::bridge::{Answered, Bridge, Events};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -42,15 +42,18 @@ impl Core {
     /// the bridge is free; a request that arrives while another is
     /// answered is refused rather than run at once.
     pub async fn answer(&self, request: Vec<u8>) -> Vec<u8> {
-        answer(self.bridge.clone(), request).await
+        answer(self.bridge.clone(), request).await.bytes
     }
 
     /// The answer to `request`, as [`Core::answer`] gives it, after giving
-    /// `deliver` each fold event that waited when it came (NOC-1102): a
-    /// change folded before a call reaches the page before an answer that
-    /// knows it. The events are taken from the database's queue, which the
-    /// forward loop takes from too, so none is delivered twice; the events
-    /// the call causes follow its answer through that loop.
+    /// `deliver` each fold event that waited when it came (NOC-1102), and
+    /// then, for a call that may change one, the reports it changed
+    /// (NOC-1098; the bridge's `order` module names the calls that
+    /// cannot): a change folded before a call reaches the page before an
+    /// answer that knows it, and a write resolves with the counts that hold
+    /// it. The events are taken from the database's queue, which the
+    /// forward loop takes from too, so none is delivered twice; the other
+    /// events the call causes follow its answer through that loop.
     pub async fn answer_after_events(
         &self,
         request: Vec<u8>,
@@ -61,7 +64,15 @@ impl Core {
                 deliver(&bytes);
             }
         }
-        answer(self.bridge.clone(), request).await
+        let answered = answer(self.bridge.clone(), request).await;
+        if answered.may_change_reports
+            && let Some(events) = self.events()
+        {
+            for bytes in events.take_reports() {
+                deliver(&bytes);
+            }
+        }
+        answered.bytes
     }
 
     /// The fold events of the open database; `None` while none is open.
@@ -83,14 +94,17 @@ impl Core {
     }
 }
 
-async fn answer(bridge: Rc<RefCell<Option<Bridge>>>, request: Vec<u8>) -> Vec<u8> {
+async fn answer(bridge: Rc<RefCell<Option<Bridge>>>, request: Vec<u8>) -> Answered {
     #[cfg(all(feature = "test-trap", target_arch = "wasm32"))]
     test_trap::trap_on_marker(&request);
     let taken = bridge.borrow_mut().take();
     let Some(mut held) = taken else {
-        return busy(&request);
+        return Answered {
+            bytes: busy(&request),
+            may_change_reports: false,
+        };
     };
-    let answer = held.handle(&request).await;
+    let answer = held.answer(&request).await;
     *bridge.borrow_mut() = Some(held);
     answer
 }
