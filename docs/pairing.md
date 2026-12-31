@@ -23,7 +23,7 @@ There are three equal ways in. Pick by which device has a camera that can read t
 | A paired phone and a new desktop | Shows its invitation as a code | Scans it | [The paired phone scans the new desktop](#the-paired-phone-scans-the-new-desktop) |
 | Two devices without a camera | Shows two words | Takes the two words | [Typed words without a camera](#typed-words-without-a-camera) |
 
-In each, the person confirms with their own eyes that the device in their hand is the one that joins: either the account's device scans the new device's screen, or the person types two words from the new device's screen into the account's device.
+In each, the person confirms with their own eyes that the device in their hand is the one that joins: either the account's device scans the new device's screen, or the person types two words from the new device's screen into the account's device. All three need an app that knows the person's account on the new device, from a sign-in; an app without one pairs with the two codes of [Spaces and invitations](spaces-and-invitations.md#add-your-own-devices-and-agents).
 
 ## Open the databases
 
@@ -112,7 +112,7 @@ export async function pair(chosen: IncomingPairing): Promise<void> {
 }
 ```
 
-On the phone, scan the code and **check that the identity you read is the account of the person signed in on the phone** before you request pairing. The identity is public, and a code anyone can show carries one: without this check, a code someone else put in front of the camera makes the phone ask to join their account. An app without a sign-in has no account to check the identity against, so it does not offer this way: it pairs with the paired phone's scan below, where the identity comes from the code the paired device scans, or with the two codes. Then show the two words of `challenged`, and nothing else of the fingerprint:
+On the phone, scan the code and **check that the identity you read is the account of the person signed in on the phone** before you request pairing. The identity is public, and a code anyone can show carries one: without this check, a code someone else put in front of the camera makes the phone ask to join their account. An app without a sign-in has no account to check the identity against, so it does not offer this way and pairs with the two codes. Then show the two words of `challenged`, and nothing else of the fingerprint:
 
 ```ts
 import { nc } from "@nocentraldb/sdk";
@@ -262,6 +262,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let account = db.account();
     let mut requests = account.pairing_requests()?.subscribe();
     while let Some(list) = requests.next().await {
+        if list.is_empty() {
+            continue;
+        }
         for (n, request) in list.iter().enumerate() {
             println!("{n}: a {:?} that asked at {:?}", request.kind(), request.posted_at());
         }
