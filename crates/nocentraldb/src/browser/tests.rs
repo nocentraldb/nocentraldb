@@ -9,10 +9,10 @@ use std::path::Path;
 
 use ncdb_core::model_lock::ModelLock;
 use ncdb_core::view::View;
-use ncdb_core::view::browser::{Storage as Vfs, exists, install};
+use ncdb_core::view::browser::{InstallError, Storage as Vfs, exists, install};
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use super::{Placed, delete, other_of, place, release, valid_name};
+use super::{Placed, delete, named, other_of, place, release, valid_name};
 use crate::durability::Storage;
 use crate::error::ErrorCode;
 use crate::keys::Keys;
@@ -62,6 +62,41 @@ fn another_open_database_is_read_from_its_workers_lock_name() {
         None
     );
     assert_eq!(other_of("account", held(&["nocentraldb/../worker"])), None);
+}
+
+#[test]
+fn only_a_handle_another_worker_holds_names_the_open_database() {
+    let acquire = "acquire sync access handle";
+    let other = || Some("board".to_owned());
+    // The handle is taken, and the lock of "board" is held: name it.
+    let taken = named(
+        InstallError::refused_by_browser(acquire, "NoModificationAllowedError", "taken"),
+        other(),
+    );
+    assert_eq!(taken.code(), ErrorCode::StorageFailed);
+    assert!(
+        taken
+            .to_string()
+            .contains("the database \"board\" of this origin is open")
+    );
+    // Another refusal, such as a full quota, keeps the browser's reason,
+    // though "board" is open beside it (NOC-1032).
+    let full = named(
+        InstallError::refused_by_browser(acquire, "QuotaExceededError", "the quota is full"),
+        other(),
+    );
+    assert_eq!(full.code(), ErrorCode::StorageFailed);
+    assert!(!full.to_string().contains("board"), "{}", full.to_string());
+    assert!(
+        full.to_string()
+            .contains("QuotaExceededError: the quota is full")
+    );
+    // A taken handle with no other database's lock names both causes.
+    let unknown = named(
+        InstallError::refused_by_browser(acquire, "NoModificationAllowedError", "taken"),
+        None,
+    );
+    assert!(unknown.to_string().contains("if another tab holds it"));
 }
 
 #[test]

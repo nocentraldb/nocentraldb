@@ -169,18 +169,28 @@ pub(crate) async fn persisted() -> bool {
 }
 
 /// What a failure of the VFS means for the open of `name`, as [`refused`]
-/// says, naming the other database of this origin whose worker holds the
-/// pool when the browser's Web Locks show one (NOC-1032).
+/// says. When the browser refused a handle because another worker holds
+/// it, and the browser's Web Locks show another database of this origin
+/// open, it names that database instead (NOC-1032).
 async fn refused_at(name: &str, error: InstallError) -> Error {
-    if matches!(error, InstallError::NotInWorker) {
-        return refused(error);
-    }
-    match other_open(name).await {
-        Some(other) => Error::new(
+    let other = match error.handle_taken() {
+        true => other_open(name).await,
+        false => None,
+    };
+    named(error, other)
+}
+
+/// The refusal `error`, naming the database `other` of this origin only
+/// when the browser refused a handle another worker holds: any other
+/// refusal, such as a full quota, keeps the browser's reason, whichever
+/// database is open beside it.
+fn named(error: InstallError, other: Option<String>) -> Error {
+    match (error.handle_taken(), other) {
+        (true, Some(other)) => Error::new(
             ErrorCode::StorageFailed,
             crate::texts::error::database_other_open(other),
         ),
-        None => refused(error),
+        _ => refused(error),
     }
 }
 

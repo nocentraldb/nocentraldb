@@ -60,6 +60,83 @@ impl fmt::Display for InstallError {
 
 impl std::error::Error for InstallError {}
 
+impl InstallError {
+    /// Whether the browser refused a sync access handle of the pool because
+    /// another worker holds it, as when another database of the origin is
+    /// open (NOC-1032): the File System standard's `NoModificationAllowedError`,
+    /// which Chromium and Firefox throw, and WebKit's `InvalidStateError`.
+    /// Any other refusal, such as a full quota, is not.
+    pub fn handle_taken(&self) -> bool {
+        let InstallError::Opfs(OpfsSAHError::Opfs {
+            operation, value, ..
+        }) = self
+        else {
+            return false;
+        };
+        let name = js_sys::Reflect::get(value, &wasm_bindgen::JsValue::from_str("name"))
+            .ok()
+            .and_then(|name| name.as_string());
+        taken(operation, name.as_deref())
+    }
+}
+
+impl InstallError {
+    /// A refusal of the browser at the step `operation`, with the exception
+    /// `name` and `message`, as `sqlite-wasm-vfs` reports one: for the
+    /// SDK's tests, which cannot make the browser refuse at will.
+    #[doc(hidden)]
+    pub fn refused_by_browser(operation: &'static str, name: &str, message: &str) -> Self {
+        let error = js_sys::Error::new(message);
+        error.set_name(name);
+        InstallError::Opfs(OpfsSAHError::Opfs {
+            operation,
+            message: [name, ": ", message].concat(),
+            value: error.into(),
+        })
+    }
+}
+
+/// The operation of `sqlite-wasm-vfs` that takes a file's sync access handle.
+const ACQUIRE: &str = "acquire sync access handle";
+
+/// Whether `operation` failing with the exception `name` means that another
+/// worker holds the handle.
+fn taken(operation: &str, name: Option<&str>) -> bool {
+    operation == ACQUIRE
+        && matches!(
+            name,
+            Some("NoModificationAllowedError" | "InvalidStateError")
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::taken;
+
+    #[test]
+    fn only_a_handle_another_worker_holds_counts_as_taken() {
+        // Chromium and Firefox, then WebKit.
+        assert!(taken(
+            "acquire sync access handle",
+            Some("NoModificationAllowedError")
+        ));
+        assert!(taken(
+            "acquire sync access handle",
+            Some("InvalidStateError")
+        ));
+        // A full quota, an unknown exception, or another step.
+        assert!(!taken(
+            "acquire sync access handle",
+            Some("QuotaExceededError")
+        ));
+        assert!(!taken("acquire sync access handle", None));
+        assert!(!taken("get OPFS root", Some("NoModificationAllowedError")));
+        assert!(!taken("write file", Some("InvalidStateError")));
+    }
+}
+
 /// Makes `opfs-sahpool` SQLite's default VFS in this worker, so that a
 /// view opened afterwards lives on OPFS; a second call reuses the pool, and
 /// takes its handles again after [`release`].

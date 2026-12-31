@@ -18,4 +18,4 @@ The browser keeps the OPFS storage of all databases of an origin in one pool, an
 
 ## Fix
 
-The open still fails with `storageFailed`, and its text now names the database of the origin that is open and says to close it first. When the SDK cannot tell which database holds the storage, the text names both causes, another tab holding this database or another database of the origin, with what to do for each. Once the other database is closed, the second one opens. A database opened with `inMemory: true` needs no OPFS and opens beside it.
+The open, and `nc.deleteDatabase`, still fail with `storageFailed`. When the browser refused because another worker holds the storage, and another database of the origin is open, the text now names that database and says to close it first. Any other refusal of the browser, such as a full quota, keeps the browser's reason. When the SDK cannot tell which database holds the storage, the text names both causes, another tab holding this database or another database of the origin, with what to do for each. Once the other database is closed, the second one opens. A database opened with `inMemory: true` needs no OPFS and opens beside it.
