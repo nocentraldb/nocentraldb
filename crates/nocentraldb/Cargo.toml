@@ -95,8 +95,9 @@ wasm-bindgen-futures = { version = "=0.4.80", default-features = false, features
 # size, and the sync loop on the page's event loop through
 # wasm-bindgen-futures, with tokio's select! from its "macros" feature.
 # Stored files on OPFS (NOC-853): the folder, file and sync access handles
-# of the worker's private file system.
-web-sys = { version = "=0.3.107", default-features = false, features = ["std", "AbortController", "AbortSignal", "AesGcmParams", "AesKeyGenParams", "BinaryType", "Crypto", "CryptoKey", "DomException", "Event", "EventTarget", "File", "FileSystemDirectoryHandle", "FileSystemFileHandle", "FileSystemGetDirectoryOptions", "FileSystemGetFileOptions", "FileSystemHandle", "FileSystemReadWriteOptions", "FileSystemRemoveOptions", "FileSystemSyncAccessHandle", "Headers", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "MessageEvent", "ReadableStream", "ReadableStreamDefaultReader", "Request", "RequestInit", "RequestRedirect", "Response", "StorageManager", "SubtleCrypto", "WebSocket", "WorkerGlobalScope", "WorkerNavigator"] }
+# of the worker's private file system. A stored file's parts go up through
+# XMLHttpRequest, whose upload events give them an idle timeout (NOC-1017).
+web-sys = { version = "=0.3.107", default-features = false, features = ["std", "AbortController", "AbortSignal", "AesGcmParams", "AesKeyGenParams", "BinaryType", "Crypto", "CryptoKey", "DomException", "Event", "EventTarget", "File", "FileSystemDirectoryHandle", "FileSystemFileHandle", "FileSystemGetDirectoryOptions", "FileSystemGetFileOptions", "FileSystemHandle", "FileSystemReadWriteOptions", "FileSystemRemoveOptions", "FileSystemSyncAccessHandle", "Headers", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "MessageEvent", "ReadableStream", "ReadableStreamDefaultReader", "Request", "RequestInit", "RequestRedirect", "Response", "StorageManager", "SubtleCrypto", "Url", "WebSocket", "WorkerGlobalScope", "WorkerNavigator", "XmlHttpRequest", "XmlHttpRequestEventTarget", "XmlHttpRequestUpload"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["sync", "macros"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
