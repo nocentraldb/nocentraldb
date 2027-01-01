@@ -7,21 +7,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RELAY } from "./build.mjs";
 
-/** The relays still running, which end with the process that started them. */
-const running = new Set();
-process.on("exit", () => {
-  for (const relay of running) relay.kill();
-});
-
-/**
- * Starts `binary` with `args` as a relay; resolves to { url, pid, stop }
- * once it prints the URL it listens on. A relay a test never stops, as
- * when it fails first, neither keeps the test process alive nor outlives
- * it (NOC-1056).
- */
-export const startRelayWith = async (binary, args, cleanUp = () => {}) => {
-  const relay = spawn(binary, args, { stdio: ["ignore", "pipe", "inherit"] });
-  running.add(relay);
+/** Starts the relay; resolves to { url, stop } once it listens. `allow` lists `--allow-*` arguments. */
+export const startRelay = async (allow = []) => {
+  const dir = mkdtempSync(join(tmpdir(), "sdk-browser-relay-"));
+  const relay = spawn(
+    RELAY,
+    [
+      "--database",
+      join(dir, "relay.sqlite"),
+      "--listen",
+      "127.0.0.1:0",
+      ...allow,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
   const url = await new Promise((resolve, reject) => {
     let out = "";
     relay.stdout.on("data", (chunk) => {
@@ -33,31 +32,11 @@ export const startRelayWith = async (binary, args, cleanUp = () => {}) => {
       reject(new Error(`ncdb-relay ended (${code}): ${out}`)),
     );
   });
-  relay.unref();
-  relay.stdout.unref();
   return {
     url,
-    pid: relay.pid,
     stop: () => {
       relay.kill();
-      running.delete(relay);
-      cleanUp();
+      rmSync(dir, { recursive: true, force: true });
     },
   };
-};
-
-/** Starts the relay; resolves to { url, pid, stop } once it listens. `allow` lists `--allow-*` arguments. */
-export const startRelay = async (allow = []) => {
-  const dir = mkdtempSync(join(tmpdir(), "sdk-browser-relay-"));
-  return startRelayWith(
-    RELAY,
-    [
-      "--database",
-      join(dir, "relay.sqlite"),
-      "--listen",
-      "127.0.0.1:0",
-      ...allow,
-    ],
-    () => rmSync(dir, { recursive: true, force: true }),
-  );
 };

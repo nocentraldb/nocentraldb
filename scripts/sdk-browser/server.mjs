@@ -67,13 +67,11 @@ const handle = async (request, response, served) => {
  * Starts the server; resolves to { url, close }. Port 0 picks a free one.
  * `dist` serves another copy of the package under /sdk/, as
  * scripts/memory-budget/browser.test.mjs serves an instrumented one.
- * Only `keepAlive` keeps the process running while the server listens.
  */
 export const startServer = ({
   port = 8335,
   host = "127.0.0.1",
   dist = DIST,
-  keepAlive = false,
 } = {}) =>
   new Promise((done, reject) => {
     const served = roots(dist);
@@ -85,9 +83,6 @@ export const startServer = ({
     });
     server.on("error", reject);
     server.listen(port, host, () => {
-      // A server a test never closes, as when it fails first, does not keep
-      // the test process alive (NOC-1056); the command keeps it.
-      if (!keepAlive) server.unref();
       done({
         url: `http://localhost:${server.address().port}`,
         close: () =>
@@ -103,9 +98,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: { port: { type: "string", default: "8335" } },
   });
-  const { url } = await startServer({
-    port: Number(values.port),
-    keepAlive: true,
-  });
+  const { url } = await startServer({ port: Number(values.port) });
   console.log(`SDK browser page: ${url}/`);
 }
