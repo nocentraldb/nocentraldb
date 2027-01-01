@@ -120,7 +120,7 @@ windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 # src/keys/secret_service/, on secret-service 6 and zbus 6 with the pure-Rust
 # crypto, so no system library is needed to build.
 secret-service = { version = "=6.0.0", features = ["crypto-rust"] }
-zbus = { version = "=6.10.0", default-features = false }
+zbus = { version = "=6.12.0", default-features = false }
 
 # The sync tests run the relay server on SQLite locally and talk to it as a
 # simulated member would. Natively only: they need sockets and threads.
