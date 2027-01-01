@@ -395,6 +395,59 @@ test("in a merge-queue commit, a pull request without the trailer still fails", 
   assert.match(out, /removes the test `goes`/);
 });
 
+/**
+ * The message of the squash commit of #847 on release/0.7 (345a7ee7, NOC-1061),
+ * with its co-author lines written without the model's name: its
+ * `Test-change:` line sits in the middle of the body, where git reads no
+ * trailer.
+ */
+const SQUASH_847 = readFileSync(
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    "lib/test-changes/fixtures/squash-847.txt",
+  ),
+  "utf8",
+);
+const IGNORED = [
+  { [RS]: rust(rustTest("runs")) },
+  { [RS]: rust(rustTest("runs", undefined, "#[test]\n#[ignore]")) },
+];
+
+test("on a release branch, a Test-change line in the middle of a squash commit's body counts", () => {
+  // As the release's verify runs it: no --pr-head, and the range holds only
+  // squash commits.
+  const dir = repo(IGNORED[0], [{ files: IGNORED[1], message: SQUASH_847 }]);
+  const git = gitIn(dir);
+  assert.equal(
+    git(["log", "-1", "--format=%(trailers:key=Test-change,valueonly)"]).trim(),
+    "",
+    "git reads no trailer from it",
+  );
+  const { status, out } = check(dir);
+  assert.equal(status, 0, out);
+  assert.match(out, /ignores the test `runs`/);
+  assert.match(
+    out,
+    /Test-change: the three tests of keys::secret_service::compat_tests are ignored by default/,
+  );
+});
+
+test("with a --pr-head, a Test-change line in the middle of a body still does not count", () => {
+  // Pull requests and the merge queue read the trailers of the pull
+  // request's own commits, as before (NOC-1061).
+  const dir = repo(IGNORED[0], [{ files: IGNORED[1], message: SQUASH_847 }]);
+  const { status, out } = check(dir, [
+    "--base",
+    "main",
+    "--head",
+    "HEAD",
+    "--pr-head",
+    "HEAD",
+  ]);
+  assert.equal(status, 1, out);
+  assert.match(out, /ignores the test `runs`/);
+});
+
 test("a --pr-head that does not exist is an error, never a pass", () => {
   const dir = squashed([{ files: REMOVED[1], message: "NOC-1: drop" }]);
   const { status, out } = check(dir, [...QUEUE, "--pr-head", "nowhere"]);
