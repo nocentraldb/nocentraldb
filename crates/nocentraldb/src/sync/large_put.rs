@@ -6,13 +6,10 @@
 use super::session::files::part_time;
 use super::time::Instant;
 
-/// Puts `part`, whose SHA-256 in base64 is `checksum`, to `url`, which
-/// came at `issued`; whether it went up.
-pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str, issued: Instant) -> bool {
-    let time = part_time::time_for(part_time::valid_for(url), issued.elapsed());
-    super::http::put_part(url, part, checksum, time)
-        .await
-        .is_ok()
+/// Puts `part`, whose SHA-256 in base64 is `checksum`, to `url`; whether
+/// it went up.
+pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> bool {
+    super::http::put_part(url, part, checksum).await.is_ok()
 }
 
 /// Whether a part may start on `url`, which came at `issued`: a URL with

@@ -308,10 +308,10 @@ impl LargeAdd {
                     return Ok(());
                 }
             }
-            let Some((url, issued)) = second.urls.remove(&part.index) else {
+            let Some((url, _)) = second.urls.remove(&part.index) else {
                 continue;
             };
-            if crate::sync::large_put::put_part(&url, &part.bytes, &checksum, issued).await {
+            if crate::sync::large_put::put_part(&url, &part.bytes, &checksum).await {
                 return Ok(());
             }
             failing.wait(None).await?;

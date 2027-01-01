@@ -86,9 +86,9 @@ fn go_offline() {
 const URL: &str = "https://bucket.s3.test/parts/1?X-Amz-Expires=900";
 
 #[test]
-async fn a_part_that_keeps_moving_finishes_though_it_takes_longer_than_its_time() {
+async fn a_part_that_keeps_moving_finishes_though_it_takes_longer_than_the_idle_time() {
     // Ten steps of 50 ms each: half a second in all, longer than the idle
-    // time and five times its own time.
+    // time.
     xhr(r#"
         for (let i = 1; i <= 10; i += 1) {
             later(50 * i, () => x.upload.onprogress?.({ loaded: i, total: 10 }));
@@ -96,7 +96,7 @@ async fn a_part_that_keeps_moving_finishes_though_it_takes_longer_than_its_time(
         later(520, () => x.upload.onload?.());
         later(540, () => { x.status = 200; x.onload?.(); });
     "#);
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_millis(100)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Ok(()));
     assert_eq!(
         run("return [globalThis.lastXhr.method, globalThis.lastXhr.headers['x-amz-checksum-sha256'], globalThis.lastXhr.size].join(' ');")
@@ -112,18 +112,18 @@ async fn a_part_whose_bytes_stop_fails_after_the_idle_time_and_is_aborted() {
         later(40, () => x.upload.onprogress?.({ loaded: 2, total: 10 }));
     "#);
     let start = Instant::now();
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
     let took = start.elapsed();
     assert!(took >= IDLE, "not before the idle time: {took:?}");
-    assert!(took < IDLE * 4, "not after its whole time: {took:?}");
+    assert!(took < IDLE * 4, "nor long after it: {took:?}");
     assert!(aborted(), "the browser stops sending it");
 }
 
 #[test]
 async fn after_its_last_byte_a_part_waits_the_idle_time_for_the_answer() {
     // The socket's buffer drains for most of the idle time before the
-    // server answers, and the part's own time is far shorter.
+    // server answers.
     xhr(r#"
         later(10, () => x.upload.onprogress?.({ loaded: 10, total: 10 }));
         later(20, () => x.upload.onload?.());
@@ -131,7 +131,7 @@ async fn after_its_last_byte_a_part_waits_the_idle_time_for_the_answer() {
     "#
     .replace("IDLE_MS", &IDLE.as_millis().to_string())
     .as_str());
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_millis(1)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Ok(()));
 }
 
@@ -141,11 +141,11 @@ async fn a_part_whose_answer_does_not_come_within_the_idle_time_fails_and_is_abo
         later(10, () => x.upload.onload?.());
     "#);
     let start = Instant::now();
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
     let took = start.elapsed();
     assert!(took >= IDLE, "not before the idle time: {took:?}");
-    assert!(took < IDLE * 4, "not after its whole time: {took:?}");
+    assert!(took < IDLE * 4, "nor long after it: {took:?}");
     assert!(aborted(), "the browser stops waiting for it");
 }
 
@@ -155,7 +155,7 @@ async fn a_part_the_server_refuses_fails_with_its_status() {
         later(10, () => x.upload.onload?.());
         later(20, () => { x.status = 403; x.onload?.(); });
     "#);
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Status(403)));
 }
 
@@ -164,7 +164,7 @@ async fn a_part_whose_connection_fails_fails_as_a_network_error() {
     xhr(r#"
         later(10, () => x.onerror?.());
     "#);
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
 }
 
@@ -176,7 +176,7 @@ async fn a_part_fails_at_once_when_the_browser_goes_offline() {
         go_offline();
     });
     let start = Instant::now();
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
     assert!(start.elapsed() < IDLE, "before the idle time");
     assert!(aborted(), "the browser stops sending it");
@@ -186,7 +186,7 @@ async fn a_part_fails_at_once_when_the_browser_goes_offline() {
 async fn a_part_whose_put_is_dropped_has_its_request_aborted() {
     xhr("");
     tokio::select! {
-        _ = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)) => panic!("it answered"),
+        _ = put_part(URL, &[1; 16], "c2hh") => panic!("it answered"),
         () = sleep(Duration::from_millis(20)) => {}
     }
     assert!(aborted(), "the browser stops sending it");
@@ -197,13 +197,7 @@ async fn a_part_to_a_url_that_is_not_http_is_refused_before_it_is_sent() {
     xhr(r#"
         later(10, () => { x.status = 200; x.onload?.(); });
     "#);
-    let went = put_part(
-        "ftp://bucket.s3.test/parts/1",
-        &[1; 16],
-        "c2hh",
-        Duration::from_secs(30),
-    )
-    .await;
+    let went = put_part("ftp://bucket.s3.test/parts/1", &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Unsupported));
     assert!(
         run("return globalThis.lastXhr === undefined;").is_truthy(),
@@ -223,7 +217,7 @@ async fn a_part_whose_answer_comes_from_another_url_fails() {
             x.onload?.();
         });
     "#);
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
 }
 
@@ -237,7 +231,7 @@ async fn upload_events_that_hand_over_no_more_bytes_are_no_progress() {
         }
     "#);
     let start = Instant::now();
-    let went = put_part(URL, &[1; 16], "c2hh", Duration::from_secs(30)).await;
+    let went = put_part(URL, &[1; 16], "c2hh").await;
     assert_eq!(went, Err(Failed::Network));
     let took = start.elapsed();
     assert!(took >= IDLE, "not before the limit: {took:?}");

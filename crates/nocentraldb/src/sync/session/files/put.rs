@@ -75,11 +75,10 @@ pub(super) async fn put_all(
                     });
                     continue;
                 }
-                let time = part_time::time_for(valid, aged);
                 match read_part(&db, space, uploads[job.file].id, job.n) {
                     Ok(Some(part)) => {
                         started = true;
-                        running.push(Box::pin(put(job, part, time)));
+                        running.push(Box::pin(put(job, part)));
                     }
                     Ok(None) => puts.push(Put {
                         file: job.file,
@@ -115,10 +114,9 @@ pub(super) async fn put_all(
     }
 }
 
-/// Puts one part, which may take `time` where a put has one time for the
-/// whole request.
-async fn put(job: Job, part: Vec<u8>, time: std::time::Duration) -> Put {
-    let went = match http::put_part(&job.url, &part, &job.checksum, time).await {
+/// Puts one part.
+async fn put(job: Job, part: Vec<u8>) -> Put {
+    let went = match http::put_part(&job.url, &part, &job.checksum).await {
         Ok(()) => Went::Up,
         Err(failed) => Went::Failed(failed),
     };
