@@ -546,11 +546,11 @@ fn read_part(
     })
 }
 
-/// Whether a part's URL ages: in a browser a later part of a round whose
-/// URL has too little left is not started, since the URL may run out while
-/// the parts before it go up (`part_time`, NOC-1017). Once started, a part
-/// goes on as long as it makes progress, as natively. Natively a part
-/// starts as before.
+/// Whether a part's URL ages: where a put has one time for the whole
+/// request, as in a browser, a part gets what its URL has left, and a later
+/// part of a round whose URL has too little left is not started
+/// (`part_time`, NOC-1017). Natively each step of a put has an idle
+/// timeout, and a part starts as before.
 const AGES: bool = cfg!(target_arch = "wasm32");
 
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each
