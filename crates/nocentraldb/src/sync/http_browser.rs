@@ -25,6 +25,21 @@ pub(crate) const MAX_FRAME: u64 = 16 * 1024 * 1024;
 /// included.
 const TRANSFER: Duration = Duration::from_secs(5 * 60);
 
+/// The longest a part of a stored file may go without progress in a
+/// browser: between two of its upload events, and from its last one to the
+/// answer (pm, 2026-12-31, NOC-1017). The browser counts a byte once the
+/// socket took it, and the system wakes a writer only once about a third
+/// of the socket's buffer drained, megabytes on some systems, so on a slow
+/// line events come far apart while bytes still move. Five minutes, as a
+/// part had in all before, and as each step of a native part has
+/// (`session::files::part_time::PART_IDLE`, NOC-1106). The tests shorten
+/// it.
+pub(super) const PART_IDLE: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(5 * 60)
+};
+
 /// The longest a body may go without bytes, as for the native client: a
 /// stored file's download takes as long as bytes move.
 const IDLE: Duration = Duration::from_secs(30);
@@ -74,22 +89,7 @@ pub(crate) async fn get(url: &str, size: u64) -> Result<Vec<u8>, Failed> {
 
 /// `PUT url` with `body`.
 pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
-    put_with(url, body, None, TRANSFER).await
-}
-
-/// `PUT url` with a part of a stored file and its SHA-256 in base64 as
-/// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
-/// 0007, "How stored files go to S3"). A browser's `fetch` tells nothing
-/// of an upload's progress, so a part has `time`, which the session gives
-/// it from what its URL has left (NOC-1017); after one that times out, the
-/// session puts one part at a time.
-pub(crate) async fn put_part(
-    url: &str,
-    part: &[u8],
-    checksum: &str,
-    time: Duration,
-) -> Result<(), Failed> {
-    put_with(url, part, Some(checksum), time).await
+    put_with(url, body, TRANSFER).await
 }
 
 /// A `PUT` that may take `time`. Its request is aborted when the time runs
@@ -97,21 +97,12 @@ pub(crate) async fn put_part(
 /// that no upload the session gave up keeps sending (NOC-1017). Offline
 /// only ends this request: the session's usual retry goes on, and nothing
 /// waits for the browser to come back online.
-async fn put_with(
-    url: &str,
-    body: &[u8],
-    checksum: Option<&str>,
-    time: Duration,
-) -> Result<(), Failed> {
+async fn put_with(url: &str, body: &[u8], time: Duration) -> Result<(), Failed> {
     let abort = Abort::new()?;
     let offline = Offline::new();
     let request = async {
         let body = Uint8Array::from(body);
-        let headers: &[(&str, &str)] = match checksum {
-            Some(checksum) => &[("x-amz-checksum-sha256", checksum)],
-            None => &[],
-        };
-        let response = fetch("PUT", url, Some(&body), headers, Some(&abort.signal())).await?;
+        let response = fetch("PUT", url, Some(&body), &[], Some(&abort.signal())).await?;
         match response.status() {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -228,6 +219,14 @@ async fn timed<T>(
         .unwrap_or(Err(Failed::Network))
 }
 
+/// `Unsupported` for a URL that is not `http://` or `https://`.
+fn http_only(url: &str) -> Result<(), Failed> {
+    match url.starts_with("https://") || url.starts_with("http://") {
+        true => Ok(()),
+        false => Err(Failed::Unsupported),
+    }
+}
+
 /// `fetch(url)` with `method` and `body`, a redirect refused, through the
 /// global's `fetch`, which a window and a worker both have; aborted
 /// through `signal` when one is given.
@@ -238,9 +237,7 @@ async fn fetch(
     headers: &[(&str, &str)],
     signal: Option<&AbortSignal>,
 ) -> Result<Response, Failed> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err(Failed::Unsupported);
-    }
+    http_only(url)?;
     let init = RequestInit::new();
     init.set_method(method);
     init.set_redirect(RequestRedirect::Error);
@@ -359,6 +356,10 @@ impl Drop for Body {
         }
     }
 }
+
+#[path = "http_browser_part.rs"]
+mod part;
+pub(crate) use part::put_part;
 
 #[cfg(test)]
 #[path = "http_browser_tests.rs"]

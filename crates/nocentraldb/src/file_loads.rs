@@ -667,4 +667,7 @@ pub(crate) struct PushTest {
     pub(crate) rate_limited: bool,
     /// How many upload requests the session asked.
     pub(crate) asked: u32,
+    /// The lifetime the part URLs of every upload answer read as, and how
+    /// long ago they read as issued, in the URLs' place (NOC-1106).
+    pub(crate) aged_urls: Option<(std::time::Duration, std::time::Duration)>,
 }
