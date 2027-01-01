@@ -28,14 +28,18 @@ Members then see the new epoch, pull every space from the start and push again e
 
 Point-in-time recovery keeps 35 days of every table. It never restores over an existing table: it writes a new one, which comes back without point-in-time recovery and without TTL. The steps below put the restored data back under the names the stack uses, `ncdb-<stage>-<name>`, so the stack and the function need no change. The examples use the stage `prod`. Each table is restored twice, which takes from minutes to hours depending on its size, and the relay stays closed throughout.
 
-1. **Close the relay.** Throttle the stage to zero ([relay-deploy.md, section 4](relay-deploy.md#4-rollback)):
+1. **Close the relay and stop the orphan sweep.** Throttle the stage to zero ([relay-deploy.md, section 4](relay-deploy.md#4-rollback)), and disable the hourly rule that runs the orphan sweep, which invokes the function directly and so passes the stage:
 
    ```sh
    aws apigatewayv2 update-stage --api-id <api id> --stage-name prod \
      --default-route-settings ThrottlingBurstLimit=0,ThrottlingRateLimit=0
+   RULE=$(aws cloudformation describe-stack-resources --stack-name NoCentralDbRelay-prod \
+     --query "StackResources[?ResourceType=='AWS::Events::Rule' && contains(LogicalResourceId, 'SweepOrphans')].PhysicalResourceId" \
+     --output text)
+   aws events disable-rule --name "$RULE"
    ```
 
-   A connection that stays open gets no answers until step 7, and `epoch_changed` on its first pull after it.
+   A connection that stays open gets no answers until step 7, and `epoch_changed` on its first pull after it. With the rule running, a sweep would fail while a table is deleted or being restored, and once the tables are back at `T` it would delete the frames of changes after `T`, which a later choice of `T` would then need (step 5).
 2. **Pick one restore time** `T`, in UTC, and use it for every table.
 3. **Restore a copy of each table at `T`.** Every table except `connections`: `log`, `changes`, `spaces`, `members`, `person-keys`, `uploads`, `pairing` and `files`. `connections` holds only live connections and stays as it is.
 
@@ -76,7 +80,7 @@ Point-in-time recovery keeps 35 days of every table. It never restores over an e
 
    When every table is back, check that each has point-in-time recovery for 35 days (`aws dynamodb describe-continuous-backups`) and that `uploads` and `pairing` have TTL (`aws dynamodb describe-time-to-live`), then delete the copies `ncdb-prod-<name>-at-t` and their backups.
 5. **Check the frames and the stored files.** The bucket is not versioned, so a table restore leaves S3 as it is.
-   - **Frames.** A frame above 8 KiB lives in S3 under its log item's `frame_key`. An object without a log item belongs to a change appended after `T`: the orphan sweep deletes it after a day, and the member that holds the change pushes it again in the new epoch, with its frame. A log item whose object is gone is different: the relay holds that change, so members answer `duplicate` and do not push the frame again, and no member can pull that space past that change until its frame is back in S3 under the same key. List such items before you open the relay:
+   - **Frames.** A frame above 8 KiB lives in S3 under its log item's `frame_key`. An object without a log item belongs to a change appended after `T`. It stays while the sweep's rule is disabled, so a later `T` finds it again; once the rule runs again, the orphan sweep deletes it after a day, and the member that holds the change pushes it again in the new epoch, with its frame. A log item whose object is gone is different: the relay holds that change, so members answer `duplicate` and do not push the frame again, and no member can pull that space past that change until its frame is back in S3 under the same key. List such items before you open the relay:
 
      ```sh
      aws dynamodb scan --table-name ncdb-prod-log --output json \
@@ -97,7 +101,11 @@ Point-in-time recovery keeps 35 days of every table. It never restores over an e
    ```
 
    The last line is `{"restore":"end","phase":"end","spaces":…,"deleted":…,"state":"…",…}`. While `state` is `paused`, the run stopped before its time ran out: invoke it again with the `after` the line names, `--payload '{"ncdb-relay":"end-restore","after":"<32 hex digits>"}'`. The restore is ended when `state` is `done`; that line names the new `epoch`. A line with `"failed":true` counts as an error of the function, so the error alarm mails you: invoke it again with the last `after` you had, or without one.
-7. **Open the relay.** Set the stage's limits back, for example to `ThrottlingBurstLimit=5000,ThrottlingRateLimit=10000`.
+7. **Open the relay and start the orphan sweep again.** Set the stage's limits back, for example to `ThrottlingBurstLimit=5000,ThrottlingRateLimit=10000`, and enable the rule you disabled in step 1:
+
+   ```sh
+   aws events enable-rule --name "$RULE"
+   ```
 
 ## What it does not do
 

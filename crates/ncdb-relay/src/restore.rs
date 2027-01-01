@@ -16,7 +16,7 @@
 //!
 //! The relay does not refuse requests by itself while a restore is not
 //! ended: the operator keeps it closed until a run reports
-//! [`EndRestore::Done`] (`docs/relay-deploy.md`, "Restore the relay").
+//! [`EndRestore::Done`] (`docs/relay-restore.md`).
 
 use ncdb_core::ids::SpaceId;
 
