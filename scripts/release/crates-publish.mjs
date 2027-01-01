@@ -33,11 +33,21 @@
 //    built them already. cargo waits until crates.io serves a crate before
 //    it returns, so the next one resolves it. cargo reads its token from
 //    CARGO_REGISTRY_TOKEN, which the job sets from Trusted Publishing; this
-//    script reads no token. The first failed publish fails the run.
+//    script reads no token.
+// C8 A publish that fails with a server error (status 5xx) or a broken
+//    connection (a curl error such as [7] or [56]) is tried again (NOC-1115:
+//    crates.io answered one upload of 0.7.0-beta.6 with a 500). Before
+//    each retry the script pauses, 15, 45, then 90 s, and asks the index
+//    for the version, since the upload may have gone through: a version it
+//    lists counts as published. Each try is logged on stderr. A crate gets
+//    at most four tries, and the pauses of a whole run at most twice one
+//    crate's, 300 s, well inside the job's 45 minutes and its token's 30.
+//    Any other failure, or the last try of a crate the index does not list
+//    either, fails the run at once, as the first failed publish did before.
 //
-// CRATES_PUBLISH_CARGO names the cargo to run and CRATES_PUBLISH_INDEX the
-// sparse index, for the tests; they default to `cargo` and
-// https://index.crates.io.
+// CRATES_PUBLISH_CARGO names the cargo to run, CRATES_PUBLISH_INDEX the
+// sparse index and CRATES_PUBLISH_PAUSES the pauses in seconds, for the
+// tests; they default to `cargo`, https://index.crates.io and 15,45,90.
 //
 // Exit 0 when every crate is published, verified or skipped, 1 on a failure,
 // named on stderr, 2 on a usage error.
@@ -60,6 +70,20 @@ const CARGO = process.env.CRATES_PUBLISH_CARGO || "cargo";
 const INDEX = (
   process.env.CRATES_PUBLISH_INDEX || "https://index.crates.io"
 ).replace(/\/$/, "");
+/** The pauses before the retries of one crate, in seconds (C8). */
+const PAUSES = (process.env.CRATES_PUBLISH_PAUSES || "15,45,90")
+  .split(",")
+  .map(Number);
+/** The most a whole run pauses, in seconds (C8). */
+const BUDGET = 2 * PAUSES.reduce((sum, pause) => sum + pause, 0);
+/** What cargo prints for a server error: the API's status, or a bare one. */
+const SERVER_ERROR = /\(status 5\d\d\b|\bgot 5\d\d\b/;
+/**
+ * curl's errors for a broken connection, as cargo prints them: resolve,
+ * connect, HTTP/2 framing, partial file, timeout, TLS handshake, empty
+ * reply, send, receive, HTTP/2 stream.
+ */
+const BROKEN_CONNECTION = /^\s*\[(?:6|7|16|18|28|35|52|55|56|92)\] /m;
 const PUBLISHABLE = join(
   dirname(fileURLToPath(import.meta.url)),
   "publishable.mjs",
@@ -141,6 +165,17 @@ const published = async (name, version) => {
     .some((line) => JSON.parse(line).vers === version);
 };
 
+/** Seconds as the log writes them: 15 s, 0.01 s. */
+const seconds = (s) => `${Number(s.toFixed(2))} s`;
+
+/** The last line cargo printed, which names the cause. */
+const reason = (stderr) =>
+  stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .at(-1) ?? "no output";
+
 const main = async () => {
   const opts = parseArgs(process.argv.slice(2), {
     flags: ["--verify-only"],
@@ -209,18 +244,59 @@ const main = async () => {
     return;
   }
 
+  let paused = 0;
   for (const entry of missing) {
     const spec = `${entry.name}@${version}`;
-    const r = spawnSync(
-      CARGO,
-      ["publish", "--locked", "--allow-dirty", "--no-verify", "-p", entry.name],
-      { stdio: ["ignore", "inherit", "inherit"] },
-    );
-    if (r.status !== 0) {
-      fail(`cargo publish of ${spec} failed`);
-      return;
+    for (let tries = 1; ; tries++) {
+      const r = spawnSync(
+        CARGO,
+        [
+          "publish",
+          "--locked",
+          "--allow-dirty",
+          "--no-verify",
+          "-p",
+          entry.name,
+        ],
+        { stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" },
+      );
+      const stderr = r.stderr ?? "";
+      process.stderr.write(stderr);
+      if (r.status === 0) {
+        console.log(`published ${spec}`);
+        break;
+      }
+      if (!SERVER_ERROR.test(stderr) && !BROKEN_CONNECTION.test(stderr)) {
+        fail(`cargo publish of ${spec} failed`);
+        return;
+      }
+      const pause = PAUSES[tries - 1];
+      const left =
+        pause === undefined
+          ? `failed after ${tries} tries`
+          : paused + pause > BUDGET + 1e-9
+            ? `failed: the run has paused ${seconds(paused)} of ${seconds(BUDGET)} already`
+            : null;
+      if (left === null) {
+        console.error(
+          `crates-publish: try ${tries + 1} of ${PAUSES.length + 1} for ${spec} in ${seconds(pause)}: ${reason(stderr)}`,
+        );
+        paused += pause;
+        await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+      }
+      const there = await published(entry.name, version);
+      if (there === null) return;
+      if (there) {
+        console.log(
+          `published ${spec}: crates.io holds it in spite of the error`,
+        );
+        break;
+      }
+      if (left !== null) {
+        fail(`cargo publish of ${spec} ${left}`);
+        return;
+      }
     }
-    console.log(`published ${spec}`);
   }
 };
 
