@@ -557,10 +557,9 @@ fn read_part(
 
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each
 /// part only when its put begins. A later part whose URL has too little
-/// time left goes to the next round, unread (`part_time`): in a browser a
-/// part gets what its URL has left (NOC-1017), and natively a part on a
-/// slow line can take minutes, so a late one would send its bytes to a URL
-/// that ran out (NOC-1106).
+/// time left goes to the next round, unread (`part_time`): the URL may run
+/// out while the parts before it go up, on a slow line for minutes
+/// (NOC-1017, NOC-1106).
 async fn put_all(
     db: Weak<Mutex<Inner>>,
     space: SpaceId,
