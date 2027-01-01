@@ -30,6 +30,28 @@ pub(crate) fn relay_no_longer_serves(id: impl std::fmt::Display) -> String {
 pub(crate) const ANSWER_DOES_NOT_OPEN: &str =
     "the pairing answer through the relay does not open for this database";
 
+/// `databaseOtherOpen` (storageFailed): nc.open and nc.deleteDatabase in a
+/// browser, when OPFS refuses the database because another worker holds it, and
+/// the worker of another database of the same origin holds that database open
+/// (NOC-1032).
+pub(crate) fn database_other_open(other: impl std::fmt::Display) -> String {
+    format!("the database cannot be opened or deleted: the database \"{other}\" of this origin is open, and the browser keeps one database of an origin on OPFS at a time; close it first, in this tab or the tab that opened it")
+}
+
+/// `opfsFailed` (storageFailed): A stored-file call in a browser whose private
+/// file system (OPFS) threw, with the name of the DOMException it threw
+/// (NOC-853); a full quota is storageFull instead.
+pub(crate) fn opfs_failed(error: impl std::fmt::Display) -> String {
+    format!("the browser's private storage failed: {error}")
+}
+
+/// `moveFilesConnectionEnded` (unavailable): Space::move_objects (space.move),
+/// when the connection to the relay ends, or syncing pauses, while the move
+/// waits for the relay to copy its stored files; nothing of the move is written
+/// (pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_CONNECTION_ENDED: &str =
+    "the connection to the relay ended before it copied the stored files of the move";
+
 /// `removeMemberNeedsAccountKey` (notAllowed): Account::remove_member
 /// (db.account.removeMember) on a database that holds no account key: only a
 /// device of the account removes a member of it.
@@ -80,10 +102,11 @@ pub(crate) fn signature_context(limit: impl std::fmt::Display) -> String {
     format!("a signature's context is 1 to {limit} printable ASCII characters other than the space")
 }
 
-/// `databaseHeld` (storageFailed): nc.open in a browser, when OPFS refuses the
-/// database: most often another tab holds it; the reason follows.
+/// `databaseHeld` (storageFailed): nc.open and nc.deleteDatabase in a browser,
+/// when OPFS refuses the database and the SDK cannot tell that another database
+/// of the origin holds it (NOC-1032); the browser's reason follows.
 pub(crate) fn database_held(error: impl std::fmt::Display) -> String {
-    format!("the database cannot be opened: another tab holds it, or {error}")
+    format!("the database cannot be opened or deleted: if another tab holds it, close that tab; if another database of this origin is open, close that database first, since the browser keeps one database of an origin on OPFS at a time. The browser said: {error}")
 }
 
 /// `notARecoveryCode` (invalidValue): Account::remove_member
@@ -114,6 +137,12 @@ pub(crate) const STORAGE_LOST: &str =
 /// holds no account key, an agent's or one waiting to be paired (NOC-325).
 pub(crate) const NO_ACCOUNT_KEY_TO_SIGN_OFF: &str =
     "this database holds no account key; a device that holds it signs off";
+
+/// `storedFileUploadBroke` (unavailable): space.files.add in a browser, of a
+/// file above the cache limit, when its parts or its asks to the relay keep
+/// failing (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_UPLOAD_BROKE: &str =
+    "the upload of the stored file broke and did not resume, so nothing was written; add it again once the relay can be reached";
 
 /// `pairingCreatesNoSpace` (notAllowed): Spaces::create (db.spaces.create) on a
 /// database waiting to be paired.
@@ -225,6 +254,12 @@ pub(crate) const PAIRING_DECLINED_AFTER_THREE_TRIES: &str =
 pub(crate) const ERASURE_REQUEST_OF_ANOTHER_MEMBER: &str =
     "the erasure request is another member's";
 
+/// `opfsFolderUnavailable` (storageFailed): A stored-file call in a browser
+/// whose private file system (OPFS) gives no folder for the database's stored
+/// files, .nocentraldb-files/<name> (RFC 0022, "On a member"; NOC-853).
+pub(crate) const OPFS_FOLDER_UNAVAILABLE: &str =
+    "the folder of this database's stored files could not be opened in the browser's storage";
+
 /// `optionsKeyFileAndMemory` (invalidValue): Opening with options that name
 /// both a key file and in_memory().
 pub(crate) const OPTIONS_KEY_FILE_AND_MEMORY: &str =
@@ -300,6 +335,12 @@ pub(crate) const PAIRING_WITHDRAWN: &str =
 /// parent adds it to.
 pub(crate) const SUB_AGENT_CREATES_NO_SPACE: &str =
     "a sub-agent creates no space: its parent adds it to the spaces it works in";
+
+/// `moveFilesClosed` (unavailable): Space::move_objects (space.move), when the
+/// database closes while the move waits for the relay to copy its stored files;
+/// nothing of the move is written (pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_CLOSED: &str =
+    "the database closed before the relay copied the stored files of the move";
 
 /// `objectIsNoPerson` (noPerson): Db::erasure_request with an object that has
 /// no personal field, so it names no person to erase (NOC-325).

@@ -10,6 +10,18 @@
 //! A plugin's read is no value its write takes, so an object with a set
 //! plugin field is refused with `NotAllowed` too, until a plugin can carry
 //! its state (NOC-475).
+//!
+//! An object that holds a stored file moves with it (RFC 0022, "Moving and
+//! copying an object"; pm, 2026-12-22, NOC-954): once the move's own
+//! checks pass, and before anything is written, the relay copies each file
+//! from the old space's store into the new space's, one after another
+//! (`crate::moving_files`, `sync::session::copies`). A copy it refuses, an
+//! upload it refused, a relay out of reach, or a connection that ends
+//! ends the move unwritten. A file set while the copies run is copied once
+//! more. A device that holds a file whole copies it into the new space's
+//! store too, where it reads `here`; one that does not reads it `remote`
+//! there. A move back copies them as any move does: the relay's copy of a
+//! file the old space's store still holds costs nothing (NOC-581).
 
 use std::collections::BTreeSet;
 
@@ -17,12 +29,14 @@ use ncdb_core::change::WriterModel;
 use ncdb_core::field::FieldType;
 use ncdb_core::ids::{ObjectId as CoreObjectId, SpaceId as CoreSpaceId};
 use ncdb_core::membership::Role;
+use ncdb_core::sealed_file::FileId;
 use ncdb_core::view::{Field, FieldState};
 
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode, storage};
 use crate::id::{ObjectId, SpaceId};
 use crate::members::{Notice, holds};
+use crate::moving_files::{CopyNames, copy_files, copy_here, prepare_copies, stored_files};
 use crate::object::Object;
 use crate::space::{Space, not_stopped, writable, write_change};
 use crate::tx::Transaction;
@@ -65,53 +79,77 @@ impl Space {
     /// (`InvalidValue`); an object this copy does not hold (`NotFound`); a
     /// member that may not write in either space (`NotAllowed`,
     /// `NotMember`); a destination of another model
-    /// (`SpaceOfAnotherModel`); until NOC-477, an object that holds a
-    /// personal value, or a set plugin field (`NotAllowed`); and, until
-    /// NOC-954, an object that holds a stored file (`NotAllowed`).
+    /// (`SpaceOfAnotherModel`); and, until NOC-477, an object that holds a
+    /// personal value, or a set plugin field (`NotAllowed`).
+    ///
+    /// Once those checks pass, the relay copies each stored file the
+    /// objects hold into the new space's store, one after another,
+    /// uploading one whose upload is open first, and a device that holds a
+    /// file keeps a copy of its own there. Refused, with nothing written
+    /// but the copies done so far, which a move again finds there: a copy
+    /// or an upload the relay
+    /// refuses for the new space's quota (`FileQuota`), because the member
+    /// may not read the one space or write the other (`NotAllowed`), or as
+    /// too large (`FileTooLarge`); and a relay out of reach, a connection
+    /// that ends while the move waits, or a copy that keeps failing on the
+    /// way (`Unavailable`).
     pub async fn move_objects(
         &self,
         objects: &[Object],
         destination: &Space,
     ) -> Result<Moved, Error> {
-        self.move_objects_in_steps(objects, destination, true)
+        // The move's own checks come before any copy (pm, 2026-12-22,
+        // NOC-954).
+        let mut copied: BTreeSet<FileId> = {
+            let inner = lock(self.inner());
+            let sources = checked(&inner, self.id(), destination.id(), objects)?;
+            sources.iter().flat_map(stored_files).collect()
+        };
+        copy_files(self, destination, &copied).await?;
+        // A file set while the copies ran is copied once more; set again,
+        // the move gives up.
+        let (prepared, names) = prepare_copies(self, destination.id().0, &copied).await?;
+        let steps = self.move_objects_in_steps(objects, destination, true, &copied, &names)?;
+        prepared.settle().await?;
+        let missing = match steps {
+            Steps::Moved(moved) => return Ok(moved),
+            Steps::Missing(missing) => missing,
+        };
+        copy_files(self, destination, &missing).await?;
+        copied.extend(missing);
+        let (prepared, names) = prepare_copies(self, destination.id().0, &copied).await?;
+        let steps = self.move_objects_in_steps(objects, destination, true, &copied, &names)?;
+        prepared.settle().await?;
+        match steps {
+            Steps::Moved(moved) => Ok(moved),
+            Steps::Missing(_) => Err(Error::new(
+                ErrorCode::Unavailable,
+                crate::texts::error::MOVE_FILES_CHANGED,
+            )),
+        }
     }
 
     /// [`Space::move_objects`], stopping after the new space's change
     /// when `finish` is false, as a device that stops between the two
     /// changes (`crate::moving_tests`). Only a test asks for that; every
-    /// other caller finishes the move.
+    /// other caller finishes the move. Writes nothing, and says which,
+    /// when the objects hold a stored file that is not of `copied`.
     fn move_objects_in_steps(
         &self,
         objects: &[Object],
         destination: &Space,
         finish_now: bool,
-    ) -> Result<Moved, Error> {
+        copied: &BTreeSet<FileId>,
+        names: &CopyNames,
+    ) -> Result<Steps, Error> {
         let (old, new) = (self.id(), destination.id());
-        if old == new {
-            return Err(Error::new(
-                ErrorCode::InvalidValue,
-                crate::texts::error::MOVE_INTO_ITS_OWN_SPACE,
-            ));
-        }
         let mut inner = lock(self.inner());
-        for space in [old, new] {
-            writable(&inner, space)?;
-            not_stopped(&inner, space)?;
-            let resolved = inner.spaces[&space.0].checks.resolved();
-            holds(
-                resolved,
-                inner.member.key().id(),
-                Role::Writer,
-                crate::texts::part::DOING_WRITE,
-            )?;
+        let sources = checked(&inner, old, new, objects)?;
+        let files: BTreeSet<FileId> = sources.iter().flat_map(stored_files).collect();
+        if !files.is_subset(copied) {
+            return Ok(Steps::Missing(files.difference(copied).copied().collect()));
         }
-        let sources = sources(&inner, old.0, objects)?;
         let moved: BTreeSet<CoreObjectId> = sources.iter().map(|o| o.id().0).collect();
-        #[cfg(ncdb_rich_text)]
-        for object in &sources {
-            let id = crate::edge::moved_id(&inner.model, object, &moved, (old.0, new.0));
-            back_without_rich_text(&inner, new.0, object, id)?;
-        }
         let model = inner.model.clone();
         let mut create = Transaction::new(&model);
         let mut cleared_links = 0;
@@ -125,7 +163,24 @@ impl Space {
             let id = crate::edge::moved_id(&model, object, &moved, (old.0, new.0));
             ids.push(ObjectId(id));
             let mut carried = carried(&inner, object, &moved, (old, new))?;
+            // The relay copied each stored file into the new space's store.
+            let holder = crate::stored_file::Holder::of(&inner, new.0);
+            carried.values = std::mem::take(&mut carried.values)
+                .into_iter()
+                .map(|(name, value)| (name, value.held_by(holder)))
+                .collect();
             cleared_links += carried.cleared_links;
+            // A move back: the new space holds the object as a trace, whose
+            // move the create takes back, writing the difference to what it
+            // held then (RFC 0016, "Moving back, and moving again").
+            let back = crate::move_back::base(&inner, new.0, object, id)?;
+            // Its written rich-text documents read as that space's did when
+            // the object left, or the checks refused the move: that space
+            // folds its own documents again, so none is written (NOC-581).
+            #[cfg(ncdb_rich_text)]
+            if back.is_some() {
+                carried.documents.clear();
+            }
             #[cfg(ncdb_rich_text)]
             for (name, document) in std::mem::take(&mut carried.documents) {
                 let collection = object.collection();
@@ -142,10 +197,6 @@ impl Space {
                 carried.values.push((name, re_created.value.clone()));
                 leased.push(re_created);
             }
-            // A move back: the new space holds the object as a trace, whose
-            // move the create takes back, writing the difference to what it
-            // held then (RFC 0016, "Moving back, and moving again").
-            let back = crate::move_back::base(&inner, new.0, object, id)?;
             if let Some(base) = &back {
                 let values = std::mem::take(&mut carried.values);
                 carried.values = crate::move_back::difference(
@@ -167,6 +218,8 @@ impl Space {
             }
             conflicts.extend(conflicted(&inner, old.0, object, ObjectId(id))?);
         }
+        // Only files the relay copied, as checked above.
+        copy_here(&mut inner, old.0, &files, names)?;
         let pending: Vec<(String, CoreObjectId)> = sources
             .iter()
             .map(|object| (object.collection().to_owned(), object.id().0))
@@ -185,13 +238,59 @@ impl Space {
         if finish_now {
             finish(&mut inner, old.0, new.0, &pending)?;
         }
-        Ok(Moved {
+        Ok(Steps::Moved(Moved {
             notice: Notice::OBJECT_MOVED,
             ids,
             cleared_links,
             conflicts,
-        })
+        }))
     }
+}
+
+/// What [`Space::move_objects_in_steps`] did.
+enum Steps {
+    Moved(Moved),
+    /// Nothing: the objects hold these stored files the relay did not
+    /// copy.
+    Missing(BTreeSet<FileId>),
+}
+
+/// The checks of a move of `objects` from `old` to `new`, each object read
+/// again: the two spaces, the member's role in each, the objects
+/// themselves (`sources`), and a move of a written rich-text field into a
+/// space that already holds the object (NOC-581). Refused with what fails
+/// first.
+fn checked(
+    inner: &Inner,
+    old: SpaceId,
+    new: SpaceId,
+    objects: &[Object],
+) -> Result<Vec<Object>, Error> {
+    if old == new {
+        return Err(Error::new(
+            ErrorCode::InvalidValue,
+            crate::texts::error::MOVE_INTO_ITS_OWN_SPACE,
+        ));
+    }
+    for space in [old, new] {
+        writable(inner, space)?;
+        not_stopped(inner, space)?;
+        let resolved = inner.spaces[&space.0].checks.resolved();
+        holds(
+            resolved,
+            inner.member.id(),
+            Role::Writer,
+            crate::texts::part::DOING_WRITE,
+        )?;
+    }
+    let sources = sources(inner, old.0, objects)?;
+    let moved: BTreeSet<CoreObjectId> = sources.iter().map(|o| o.id().0).collect();
+    for object in &sources {
+        let id = crate::edge::moved_id(&inner.model, object, &moved, (old.0, new.0));
+        #[cfg(ncdb_rich_text)]
+        back_without_rich_text(inner, new.0, object, id)?;
+    }
+    Ok(sources)
 }
 
 /// The writer of a change by this database's lock (RFC 0002, "The
@@ -289,12 +388,24 @@ pub(crate) fn move_without_finishing(
     objects: &[Object],
     destination: &Space,
 ) -> Result<Moved, Error> {
-    space.move_objects_in_steps(objects, destination, false)
+    match space.move_objects_in_steps(
+        objects,
+        destination,
+        false,
+        &BTreeSet::new(),
+        &CopyNames::new(),
+    )? {
+        Steps::Moved(moved) => Ok(moved),
+        Steps::Missing(_) => Err(Error::new(
+            ErrorCode::Unavailable,
+            crate::texts::error::MOVE_FILES_CHANGED,
+        )),
+    }
 }
 
 /// Each object of `objects`, read again from the view of `space`: refused
 /// when it is of another space, named twice, not held, moved already, or
-/// holds a personal value.
+/// holds a personal value or a set plugin field.
 fn sources(inner: &Inner, space: CoreSpaceId, objects: &[Object]) -> Result<Vec<Object>, Error> {
     let mut named = BTreeSet::new();
     objects
@@ -329,25 +440,19 @@ fn sources(inner: &Inner, space: CoreSpaceId, objects: &[Object]) -> Result<Vec<
                     crate::texts::error::move_personal_later(id),
                 ));
             }
-            // The relay's copy of a stored file comes with NOC-954 (RFC
-            // 0022, "Moving and copying an object"; pm, 2026-12-20).
-            if holds_stored_file(&read) {
+            let fields = &inner.model.collections[read.collection()];
+            let plugin = read.fields().iter().find(|(name, value)| {
+                value.is_some() && matches!(fields.get(*name), Some(Field::Plugin(_)))
+            });
+            if let Some((name, _)) = plugin {
                 return Err(Error::new(
                     ErrorCode::NotAllowed,
-                    crate::texts::error::move_stored_file_later(id),
+                    crate::texts::error::move_plugin_later(id, name),
                 ));
             }
             Ok(read)
         })
         .collect()
-}
-
-/// Whether `object` holds a stored file.
-pub(crate) fn holds_stored_file(object: &Object) -> bool {
-    object
-        .fields()
-        .iter()
-        .any(|(_, value)| value.as_ref().is_some_and(Value::is_stored_file))
 }
 
 /// What the new space's create of one object is written with.
@@ -441,10 +546,14 @@ fn carried(
 }
 
 /// Refuses a move of `object` into `space` when the copy of `space`
-/// already holds the object, as after a move back, and one of its
-/// rich-text fields was written: re-creating the document there would show
-/// its text twice. Refused until a move back writes only the difference
-/// (Carsten, 2026-11-27, NOC-560; NOC-581).
+/// already holds the object and one of its rich-text fields was written:
+/// re-creating the document there would show its text twice. A move back,
+/// into a space that holds the object as a trace, goes through when each
+/// written document reads as that space's did when the object left, since
+/// that space folds its own document again (NOC-581). A document that
+/// reads otherwise, one that cannot be compared, and a live copy, as after
+/// two moves at once, stay refused until a move back writes only the
+/// difference (Carsten, 2026-11-27, NOC-560; NOC-581).
 #[cfg(ncdb_rich_text)]
 fn back_without_rich_text(
     inner: &Inner,
@@ -452,24 +561,56 @@ fn back_without_rich_text(
     object: &Object,
     id: CoreObjectId,
 ) -> Result<(), Error> {
-    let held = inner
-        .view
-        .get(space, object.collection(), id)
-        .map_err(storage)?;
-    if held.is_none() {
+    let Some(held) = Object::read(inner, space, object.collection(), id)? else {
         return Ok(());
-    }
+    };
+    let trace = held.moved_to().is_some();
     let fields = &inner.model.collections[object.collection()];
     for (name, field) in fields {
         let Field::RichText(_) = field else { continue };
-        if !object.rich_text_document(inner, name)?.is_empty() {
-            return Err(Error::new(
-                ErrorCode::NotAllowed,
-                crate::texts::error::move_rich_text_back_later(object.id(), name),
-            ));
+        let document = object.rich_text_document(inner, name)?;
+        if document.is_empty() || trace && unchanged(inner, space, object, id, name, &document) {
+            continue;
         }
+        return Err(Error::new(
+            ErrorCode::NotAllowed,
+            crate::texts::error::move_rich_text_back_later(object.id(), name),
+        ));
     }
     Ok(())
+}
+
+/// Whether `document`, the rich-text field `name` of `object`, reads as the
+/// copy of `space` read it, which holds the object as `id`, when the object
+/// moved out: in the causal past of its winning move (NOC-562). Anything
+/// the core cannot vouch for reads as changed.
+#[cfg(ncdb_rich_text)]
+fn unchanged(
+    inner: &Inner,
+    space: CoreSpaceId,
+    object: &Object,
+    id: CoreObjectId,
+    name: &str,
+    document: &[u8],
+) -> bool {
+    use ncdb_core::rich_text::same::{Same, same};
+    let (Some(state), Some(log)) = (inner.spaces.get(&space), inner.view.log(space)) else {
+        return false;
+    };
+    let mut frames = inner.view.stored_frames();
+    let before = ncdb_core::moves::rich_text_before_move(
+        log,
+        &state.checks,
+        &mut frames,
+        &inner.model,
+        object.collection(),
+        id,
+        name,
+    );
+    if frames.finish().is_err() {
+        return false;
+    }
+    before.is_ok_and(|before| same(before.document(), document) == Same::Same)
 }
 
 /// The fields of `object` whose basic value, link or reference holds a

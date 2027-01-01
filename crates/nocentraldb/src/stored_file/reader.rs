@@ -29,6 +29,8 @@ pub struct FileReader {
     sealed: u64,
     download: Option<Download>,
     ready: Cursor<Zeroizing<Vec<u8>>>,
+    /// Keeps the file's handle open in a browser while the reader lives.
+    _prepared: super::Prepared,
 }
 
 impl fmt::Debug for FileReader {
@@ -48,6 +50,7 @@ impl FileReader {
         space: ncdb_core::ids::SpaceId,
         file: &File,
         sealed: u64,
+        prepared: super::Prepared,
     ) -> Result<FileReader, Error> {
         let reference = file.reference();
         let download = Download::new(&reference.key, reference.id, reference.size)
@@ -59,10 +62,11 @@ impl FileReader {
             sealed,
             download: Some(download),
             ready: Cursor::new(Zeroizing::new(Vec::new())),
+            _prepared: prepared,
         };
         reader.fill().map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData => Error::new(ErrorCode::FileDamaged, error.to_string()),
-            _ => Error::new(ErrorCode::StorageFailed, error.to_string()),
+            _ => Error::new(super::io_code(&error), error.to_string()),
         })?;
         Ok(reader)
     }

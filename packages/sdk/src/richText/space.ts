@@ -25,6 +25,7 @@
 
 import type { Vocabulary } from "../editor.ts";
 import { NcError } from "../error.ts";
+import { onPageShown, pageVisible } from "../pageHidden.ts";
 import * as texts from "../texts.ts";
 import type { Binding, RichTextPort } from "./binding.ts";
 import { openRichText } from "./port.ts";
@@ -65,6 +66,7 @@ export const richTextOf =
     onChange: (listener: (change: Change) => void) => () => void,
     onReopened: (listener: () => void) => () => void,
     onHide: (hook: () => Promise<unknown>) => () => void,
+    onGaveUp: (listener: () => void) => () => void,
     outbox: Outbox,
     replayed: () => Promise<void>,
   ) =>
@@ -94,9 +96,16 @@ export const richTextOf =
     let current = port;
     let renewals = 0;
     let renewing: Promise<void> = Promise.resolve();
+    // Whether a renewal runs, whether the tab gave the database up while
+    // it ran, and whether the lease went with a core that a hidden page
+    // left and was renewed not yet (NOC-1073).
+    let running = false;
+    let lostWhileRunning = false;
+    let stale = false;
     /** Runs `call` on the current port; one that fails as the lease is renewed runs again under the new one. */
     const leased = async <T>(call: (port: RichTextPort) => Promise<T>) => {
       for (;;) {
+        if (stale) renew();
         await renewing;
         const at = renewals;
         try {
@@ -114,7 +123,8 @@ export const richTextOf =
         close: async () => {
           stop();
           try {
-            await leased((port) => port.close());
+            // A stale lease went with the core that held it.
+            if (!stale) await leased((port) => port.close());
           } finally {
             for (const release of releases) release();
           }
@@ -147,7 +157,14 @@ export const richTextOf =
         body.folded().catch(() => {});
       }
     });
-    const stopReopened = onReopened(() => {
+    // While the lease is stale, the page's show renews it.
+    let stopShown = () => {};
+    /** Opens the lease again on the database's current core, pulls what it missed, and writes again what the old one refused. */
+    const renew = () => {
+      stale = false;
+      stopShown();
+      stopShown = () => {};
+      running = true;
       renewals += 1;
       renewing = (async () => {
         try {
@@ -163,11 +180,52 @@ export const richTextOf =
           body.leased(again.opened.client);
         } catch {
           // The lease could not be opened again: the calls fail as before.
+        } finally {
+          running = false;
+        }
+        if (lostWhileRunning) {
+          lostWhileRunning = false;
+          lost();
         }
       })();
       void renewing.then(() => body.folded().catch(() => {}));
+    };
+    // The lease is gone: on a new core, the binding opens it again at
+    // once, unless the page is hidden and nothing it wrote waits for an
+    // answer. A hidden tab takes the database over for each of its calls,
+    // and a renewal is a call, which would take it over again: the lease
+    // is then stale, and renewed before the binding's next call or once
+    // the page is shown (NOC-1073).
+    function lost() {
+      if (!pageVisible() && body.unanswered() === undefined) {
+        renewals += 1;
+        if (!stale) {
+          stale = true;
+          stopShown = onPageShown(() => {
+            if (stale) renew();
+          });
+        }
+        return;
+      }
+      renew();
+    }
+    // A hidden page's renewal takes the database over itself, and its
+    // call runs in the new core: that `reopened` leaves it as it is.
+    const stopReopened = onReopened(() => {
+      if (running && !pageVisible()) return;
+      lost();
+    });
+    // The tab gave the database up, and with it the lease, also when the
+    // next owner opens it without a takeover, which says nothing here.
+    // While a renewal runs, its answer came from the core that went: the
+    // lease is gone once it ends.
+    const stopGaveUp = onGaveUp(() => {
+      if (running) lostWhileRunning = true;
+      else lost();
     });
     stop = () => {
+      stopShown();
+      stopGaveUp();
       stopChanges();
       stopReopened();
       stopHidden();

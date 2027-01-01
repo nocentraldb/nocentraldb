@@ -94,7 +94,10 @@ wasm-bindgen-futures = { version = "=0.4.80", default-features = false, features
 # with redirects refused and the body read as a stream up to its declared
 # size, and the sync loop on the page's event loop through
 # wasm-bindgen-futures, with tokio's select! from its "macros" feature.
-web-sys = { version = "=0.3.107", default-features = false, features = ["std", "AesGcmParams", "AesKeyGenParams", "BinaryType", "Crypto", "CryptoKey", "DomException", "Event", "Headers", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "MessageEvent", "ReadableStream", "ReadableStreamDefaultReader", "Request", "RequestInit", "RequestRedirect", "Response", "SubtleCrypto", "WebSocket"] }
+# Stored files on OPFS (NOC-853): the folder, file and sync access handles
+# of the worker's private file system. A stored file's parts go up through
+# XMLHttpRequest, whose upload events give them an idle timeout (NOC-1017).
+web-sys = { version = "=0.3.107", default-features = false, features = ["std", "AbortController", "AbortSignal", "AesGcmParams", "AesKeyGenParams", "BinaryType", "Crypto", "CryptoKey", "DomException", "Event", "EventTarget", "File", "FileSystemDirectoryHandle", "FileSystemFileHandle", "FileSystemGetDirectoryOptions", "FileSystemGetFileOptions", "FileSystemHandle", "FileSystemReadWriteOptions", "FileSystemRemoveOptions", "FileSystemSyncAccessHandle", "Headers", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "MessageEvent", "ReadableStream", "ReadableStreamDefaultReader", "Request", "RequestInit", "RequestRedirect", "Response", "StorageManager", "SubtleCrypto", "Url", "WebSocket", "WorkerGlobalScope", "WorkerNavigator", "XmlHttpRequest", "XmlHttpRequestEventTarget", "XmlHttpRequestUpload"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["sync", "macros"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -117,7 +120,7 @@ windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 # src/keys/secret_service/, on secret-service 6 and zbus 6 with the pure-Rust
 # crypto, so no system library is needed to build.
 secret-service = { version = "=6.0.0", features = ["crypto-rust"] }
-zbus = { version = "=6.9.0", default-features = false }
+zbus = { version = "=6.12.0", default-features = false }
 
 # The sync tests run the relay server on SQLite locally and talk to it as a
 # simulated member would. Natively only: they need sockets and threads.

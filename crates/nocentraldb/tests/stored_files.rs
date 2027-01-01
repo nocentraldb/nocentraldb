@@ -469,7 +469,7 @@ fn after_a_crash_a_file_still_unset_goes_and_one_marked_set_stays() {
 }
 
 #[test]
-fn an_object_that_holds_a_stored_file_is_neither_moved_nor_copied_yet() {
+fn an_object_that_holds_a_stored_file_moves_only_with_a_relay_and_is_not_copied_yet() {
     let db = open();
     let space = now(db.spaces().create()).unwrap();
     let other = now(db.spaces().create()).unwrap();
@@ -479,9 +479,9 @@ fn an_object_that_holds_a_stored_file_is_neither_moved_nor_copied_yet() {
         .ids[0];
     let read = now(space.get("tasks", task)).unwrap().unwrap();
 
+    // The relay copies the file first: a database without one cannot.
     let refused = now(space.move_objects(std::slice::from_ref(&read), &other)).unwrap_err();
-    assert_eq!(refused.code(), ErrorCode::NotAllowed, "{refused}");
-    assert!(refused.to_string().contains("stored file"), "{refused}");
+    assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused}");
     let after = now(space.get("tasks", task)).unwrap().unwrap();
     assert_eq!(after.moved_to(), None, "nothing was written");
 

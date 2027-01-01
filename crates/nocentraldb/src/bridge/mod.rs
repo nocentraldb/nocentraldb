@@ -25,8 +25,11 @@
 //! The calls of slice 1:
 //!
 //! - `open` `{"lock": text, "inMemory": bool, "name": text?, "relay":
-//!   text | true?}`: opens the database, in memory or, in the browser, at a name
-//!   on OPFS. Answers `{"sync": status}`, the first sync status (below).
+//!   text | true?, "connectAfter": u64?}`: opens the database, in memory or,
+//!   in the browser, at a name on OPFS. Answers `{"sync": status}`, the
+//!   first sync status (below). `connectAfter` is how many milliseconds
+//!   the sync waits before its first attempt, which a tab that took the
+//!   database over while its page was hidden asks for (NOC-1063).
 //!   A second `open` fails with `invalidValue`.
 //! - `close` `{}`: drops the database; any later call but `open` fails
 //!   with `closed`. Answers `null`.
@@ -201,6 +204,7 @@
 
 mod account;
 mod ad_hoc;
+mod adding;
 mod asks;
 mod causal;
 mod delete;
@@ -208,16 +212,22 @@ mod erase;
 mod erasures;
 mod events;
 mod failed;
+mod file_jobs;
+mod file_watches;
+mod files;
 mod find;
 mod fingerprint;
 mod members;
 mod moves;
+mod open;
+mod order;
 mod pairing;
 // The databases of a native host, such as the Tauri plugin (RFC 0020).
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod references;
 mod reports;
+mod start;
 // The editor binding's calls (NOC-461), built only with the compiler cfg
 // `ncdb_rich_text`.
 #[cfg(ncdb_rich_text)]
@@ -232,6 +242,7 @@ use events::{space_list, space_status, sync_status};
 use failed::{Failed, error_of, invalid, lower_camel};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{Databases, VERSION};
+pub use order::Answered;
 use values::read;
 use write::write;
 
@@ -242,7 +253,7 @@ use std::sync::{Arc, Mutex};
 pub use ncdb_core::cbor;
 use ncdb_core::cbor::{Key, Value};
 
-use crate::db::{Db, OpenOptions};
+use crate::db::Db;
 use crate::id::{ChangeId, ObjectId, SpaceId};
 use crate::members::Role;
 use crate::query::Cursor;
@@ -264,6 +275,10 @@ pub struct Bridge {
     /// worker (RFC 0009, "Queries and indexes").
     cursors: BTreeMap<u64, Cursor>,
     next_cursor: u64,
+    /// The stored files this session gave out, whose keys stay here.
+    files: files::Issued,
+    /// The readers of local stored files open in this session.
+    readers: files::Readers,
     /// The rich-text bindings open in the worker (NOC-461).
     #[cfg(ncdb_rich_text)]
     rich_text: rich_text::Bindings,
@@ -297,7 +312,9 @@ impl Bridge {
             home: None,
             events: None,
             cursors: BTreeMap::new(),
-            next_cursor: 0,
+            next_cursor: start::random_start(),
+            files: files::Issued::default(),
+            readers: files::Readers::default(),
             #[cfg(ncdb_rich_text)]
             rich_text: rich_text::Bindings::default(),
         }
@@ -305,8 +322,16 @@ impl Bridge {
 
     /// Answers one request, given and answered as CBOR.
     pub async fn handle(&mut self, request: &[u8]) -> Vec<u8> {
+        self.answer(request).await.bytes
+    }
+
+    /// Answers one request as [`Bridge::handle`] does, and says whether the
+    /// call may change a report the page reads at once (see
+    /// [`order::may_change_reports`]).
+    pub async fn answer(&mut self, request: &[u8]) -> Answered {
         let Ok(mut request) = cbor::decode(request) else {
-            return cbor::encode(&failure(0, "invalidValue", "the request is not CBOR"));
+            let bytes = cbor::encode(&failure(0, "invalidValue", "the request is not CBOR"));
+            return Answered::reading(bytes);
         };
         let id = match get(&request, "id") {
             Some(Value::Unsigned(id)) => *id,
@@ -318,14 +343,20 @@ impl Bridge {
             Value::Map(map) => map.remove(&Key::Text("args".into())),
             _ => None,
         };
-        let answer = match (get(&request, "call"), args) {
-            (Some(Value::Text(call)), Some(args)) if id > 0 => self.call(call, args).await,
-            _ => Err(invalid(crate::texts::bridge::NOT_AREQUEST)),
+        let (answer, changes) = match (get(&request, "call"), args) {
+            (Some(Value::Text(call)), Some(args)) if id > 0 => {
+                (self.call(call, args).await, order::may_change_reports(call))
+            }
+            _ => (Err(invalid(crate::texts::bridge::NOT_AREQUEST)), false),
         };
-        cbor::encode(&match answer {
+        let bytes = cbor::encode(&match answer {
             Ok(value) => entries([("id", Value::Unsigned(id)), ("ok", value)]),
             Err(failed) => failure_of(id, &failed),
-        })
+        });
+        Answered {
+            bytes,
+            may_change_reports: changes,
+        }
     }
 
     /// The fold events of the open database; `None` before `open`.
@@ -370,7 +401,23 @@ impl Bridge {
             "space.copyOf" => ad_hoc::copy_of(&db, args).await,
             "references.throughTraces" => references::through_traces(&db, args).await,
             "references.follow" => references::follow(&db, args).await,
-            name if name.starts_with("space.move") => moves::call(&db, name, args).await,
+            name if name.starts_with("space.move") => {
+                moves::call(&db, &self.files, name, args).await
+            }
+            name if name.starts_with("files.") => {
+                let watches = self.events.as_ref().map(|events| &events.files);
+                let jobs = self.events.as_ref().map(|events| &events.file_jobs);
+                files::call(
+                    &db,
+                    &self.files,
+                    &mut self.readers,
+                    watches,
+                    jobs,
+                    name,
+                    args,
+                )
+                .await
+            }
             "space.version" => causal::version(&db, args).await,
             "space.compare" => causal::compare(&db, args).await,
             "account.recoveryCode" => account::recovery_code(&db).await,
@@ -475,7 +522,7 @@ impl Bridge {
                     members::notice_of(space.leave().await?),
                 )]))
             }
-            "write" => write(&db, owned).await,
+            "write" => write(&db, owned, &self.files).await,
             #[cfg(ncdb_rich_text)]
             "richText.open" => self.rich_text.open(&db, args),
             #[cfg(ncdb_rich_text)]
@@ -492,7 +539,7 @@ impl Bridge {
                 let space = db.spaces().get(space_id(args)?).await?;
                 let collection = text(args, "collection")?;
                 let object = space.get(collection, object_id(args, "id")?).await?;
-                Ok(object.map_or(Value::Null, |object| read(&object)))
+                Ok(object.map_or(Value::Null, |object| read(&object, &self.files)))
             }
             other => Err(invalid(crate::texts::bridge::no_such_call(other))),
         }
@@ -504,8 +551,11 @@ impl Bridge {
         if let Some(db) = &self.db {
             self.rich_text.close_all(db);
         }
+        files::close(self);
         self.db = None;
         if let Some(events) = self.events.take() {
+            events.pairing.close();
+            events.file_jobs.close();
             events.feed.close();
         }
         self.cursors.clear();
@@ -544,6 +594,8 @@ impl Bridge {
             asks,
             session: self.session,
             pairing: pairing::Pairing::default(),
+            files: file_watches::Watches::new(self.files.clone()),
+            file_jobs: file_jobs::Jobs::default(),
         });
         let (identity, origin) = (account::identity(&db), account::origin(&db));
         ncdb_core::open_marks::mark("bridge.open");
@@ -560,44 +612,6 @@ impl Bridge {
             ("richText", Value::Bool(cfg!(ncdb_rich_text))),
         ])
     }
-
-    /// Opens a database of this session alone: in memory, or in the
-    /// browser at a name on OPFS.
-    async fn open_alone(&mut self, args: &Value) -> Result<(Db, asks::Asks), Failed> {
-        let mut options = OpenOptions::new(text(args, "lock")?);
-        match (get(args, "inMemory"), get(args, "name")) {
-            (Some(Value::Bool(true)), None) => options = options.in_memory(),
-            #[cfg(target_arch = "wasm32")]
-            (None | Some(Value::Bool(false)), Some(Value::Text(name))) => {
-                options = options.browser(name)
-            }
-            _ => {
-                return Err(invalid(crate::texts::bridge::OPEN_TAKES_IN_MEMORY_OR_NAME));
-            }
-        }
-        let asks = asks::Asks::default();
-        // A page opens every database the bridge opens (NOC-757).
-        options.page = true;
-        match get(args, "relay") {
-            Some(Value::Text(relay)) => options = options.relay(relay),
-            Some(Value::Bool(true)) => {
-                options.relay = Some(crate::relay::Relay::given(asks.relay()));
-                asks.hold(self.session, asks::RELAY);
-            }
-            _ => {}
-        }
-        if let Some(Value::Bool(true)) = get(args, "pairing") {
-            options = options.pairing();
-        }
-        if let Some(Value::Text(words)) = get(args, "recover") {
-            options = options.recover(words);
-        }
-        if let Some(Value::Bool(true)) = get(args, "admission") {
-            options.admission = Some(asks.fetch());
-            asks.hold(self.session, asks::ADMISSION);
-        }
-        Ok((Db::open(options).await?, asks))
-    }
 }
 
 fn role_name(role: Role) -> &'static str {
@@ -605,6 +619,15 @@ fn role_name(role: Role) -> &'static str {
         Role::Reader => "reader",
         Role::Writer => "writer",
         Role::Admin => "admin",
+    }
+}
+
+/// `options` with the recovery words `open` names as `"recover"`, if any:
+/// kept in this file, which the owner reviews (scripts/lib/owner-reserved.mjs).
+fn recovering(options: crate::db::OpenOptions, args: &Value) -> crate::db::OpenOptions {
+    match get(args, "recover") {
+        Some(Value::Text(words)) => options.recover(words),
+        _ => options,
     }
 }
 

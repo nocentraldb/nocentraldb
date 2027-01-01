@@ -12,8 +12,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
@@ -25,10 +23,11 @@ use tokio::sync::oneshot;
 
 use crate::db::{Inner, lock};
 use crate::error::{Error, ErrorCode};
-use crate::handle::Shared;
 use crate::id::SpaceId;
-use crate::stored_file::{Added, DbFiles, File, FileState, SpaceFiles};
+use crate::stored_file::{Added, File, FileState, SpaceFiles};
 use crate::sync::time::Instant;
+
+mod events;
 
 /// How many load events the database keeps for the followers of
 /// `db.files().subscribe()` that have not read them yet.
@@ -54,6 +53,20 @@ pub(crate) struct Loads {
     pub(crate) wanted: BTreeMap<Key, Wanted>,
     /// The URLs `save` waits for.
     pub(crate) urls: Vec<UrlWanted>,
+    /// The copies a move waits for.
+    pub(crate) copies: Vec<crate::file_copies::CopyWanted>,
+    /// The asks of the adds above a browser's cache limit, which the
+    /// session serves (`file_adds`).
+    pub(crate) adds: Vec<crate::file_adds::AddWanted>,
+    /// What a test sets for the copies: whether the session holds them,
+    /// the relay's code it answers in the relay's place, and how many it
+    /// asked for.
+    #[cfg(test)]
+    pub(crate) copy_test: crate::file_copies::CopyTest,
+    /// What a test sets for a push: whether it stops once its stored files
+    /// went up, before any change, and how many it stopped (NOC-1097).
+    #[cfg(test)]
+    pub(crate) push_test: PushTest,
     /// The downloads running beside the session.
     pub(crate) running: BTreeSet<Key>,
     /// The downloads running: the file's bytes so far and its size.
@@ -66,6 +79,9 @@ pub(crate) struct Loads {
     retry: BTreeMap<Key, (Instant, Duration)>,
     /// Which stored files the database keeps.
     pub(crate) policy: crate::FilePolicy,
+    /// The largest stored file the database keeps, in a browser
+    /// (`OpenOptions::file_cache_limit`).
+    pub(crate) cache_limit: Option<u64>,
     /// How many times the session asked `file-fetch` for each file, which
     /// a test counts.
     #[cfg(test)]
@@ -107,7 +123,8 @@ pub(crate) struct UrlWanted {
     pub(crate) reply: oneshot::Sender<Result<(String, u64), Failure>>,
 }
 
-/// A load that finished or failed, from [`DbFiles::subscribe`].
+/// A load that finished or failed, from
+/// [`crate::stored_file::DbFiles::subscribe`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileEvent {
@@ -121,17 +138,24 @@ pub struct FileEvent {
 
 impl Loads {
     /// What the member knows on opening: the files this handle added.
-    pub(crate) fn new(added: Added, policy: crate::FilePolicy) -> Loads {
+    pub(crate) fn new(added: Added, policy: crate::FilePolicy, cache_limit: Option<u64>) -> Loads {
         Loads {
             added,
             quota: BTreeSet::new(),
             wanted: BTreeMap::new(),
             urls: Vec::new(),
+            copies: Vec::new(),
+            adds: Vec::new(),
+            #[cfg(test)]
+            copy_test: Default::default(),
+            #[cfg(test)]
+            push_test: Default::default(),
             running: BTreeSet::new(),
             fetching: BTreeMap::new(),
             missing: BTreeSet::new(),
             retry: BTreeMap::new(),
             policy,
+            cache_limit,
             #[cfg(test)]
             fetched: BTreeMap::new(),
             look: Look {
@@ -311,11 +335,14 @@ impl Loads {
                 continue;
             }
             let object = crate::object::Object::read(inner, at.space, &at.collection, at.object);
+            // A file above a browser's cache limit is skipped, and refused
+            // by nothing (RFC 0022, "Large files in a browser").
+            let limit = inner.loads.cache_limit.unwrap_or(u64::MAX);
             let file = object
                 .ok()
                 .flatten()
                 .and_then(|object| object.get::<File>(&at.field).ok().flatten())
-                .filter(|file| file.file_id() == at.file);
+                .filter(|file| file.file_id() == at.file && file.size() <= limit);
             if let Some(file) = file {
                 inner.loads.wanted.insert(
                     key,
@@ -375,8 +402,11 @@ pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState
         .files
         .as_ref()
         .and_then(|store| store.local(space, file.file_id()).ok());
-    // A file that is whole here is whole.
-    if local == Some(Local::Here) {
+    // A file that is whole here, with its row, is whole: the row is what
+    // the store holds, and a file without one was being let go (pm,
+    // 2026-12-29, NOC-853).
+    let recorded = matches!(inner.view.stored_file(space, file.file_id()), Ok(Some(_)));
+    if local == Some(Local::Here) && recorded {
         return FileState::Here;
     }
     if let Some(author) = inner.loads.added.damaged_author(key) {
@@ -397,17 +427,6 @@ pub(crate) fn state(inner: &Inner, space: CoreSpaceId, file: &File) -> FileState
 }
 
 impl crate::sync::Same for FileState {
-    fn same(&self, other: &Self) -> bool {
-        self == other
-    }
-}
-
-/// How many load events the database recorded, which
-/// [`DbFiles::subscribe`] follows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Count(u64);
-
-impl crate::sync::Same for Count {
     fn same(&self, other: &Self) -> bool {
         self == other
     }
@@ -449,7 +468,7 @@ fn connected(inner: &Inner) -> Result<(), Error> {
 
 fn not_written(error: std::io::Error) -> Error {
     Error::new(
-        ErrorCode::StorageFailed,
+        crate::stored_file::io_code(&error),
         crate::texts::error::stored_file_not_written(error),
     )
 }
@@ -465,11 +484,23 @@ impl SpaceFiles<'_> {
     /// without a relay answers `Unavailable` for a file it does not hold.
     pub async fn keep(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let wait = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             if state(&inner, space, file) == FileState::Here {
                 return Ok(());
+            }
+            // Above a browser's cache limit, the file is opened with `save`.
+            if let Some(limit) = inner.loads.cache_limit.filter(|limit| file.size() > *limit) {
+                return Err(Error::new(
+                    ErrorCode::NotCacheable,
+                    crate::texts::error::stored_file_not_cacheable(limit, file.size()),
+                ));
             }
             relay(&inner)?;
             let (sender, receiver) = oneshot::channel();
@@ -489,6 +520,8 @@ impl SpaceFiles<'_> {
             crate::sync::wake(&inner);
             receiver
         };
+        // The load prepares the file's handles itself.
+        prepared.release();
         match wait.await {
             Ok(result) => result.map_err(failed),
             Err(_) => Err(closed()),
@@ -502,6 +535,18 @@ impl SpaceFiles<'_> {
     /// hold is no error.
     pub async fn release(&self, file: &File) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
+        let released = self.release_prepared(space, file);
+        // The file goes from OPFS before the release answers.
+        prepared.settle().await?;
+        released
+    }
+
+    fn release_prepared(&self, space: CoreSpaceId, file: &File) -> Result<(), Error> {
         let mut inner = lock(self.space.inner());
         crate::stored_file::held_here_with_store(&mut inner, space, file)?;
         let record = inner
@@ -534,11 +579,17 @@ impl SpaceFiles<'_> {
     /// way `sink` may hold the chunks before.
     pub async fn save(&self, file: &File, mut sink: impl Write) -> Result<(), Error> {
         let space = self.space.id().0;
+        let prepared = crate::stored_file::prepare(
+            self.space.inner(),
+            crate::stored_file::names_of(space, file.file_id()),
+        )
+        .await?;
         let local = {
             let mut inner = lock(self.space.inner());
             crate::stored_file::held_here_with_store(&mut inner, space, file)?;
             state(&inner, space, file) == FileState::Here
         };
+        prepared.release();
         if local {
             let mut reader = self.reader(file).await?;
             std::io::copy(&mut reader, &mut sink).map_err(|error| match error.kind() {
@@ -616,58 +667,28 @@ impl SpaceFiles<'_> {
     }
 }
 
-impl DbFiles<'_> {
-    /// Reports each load of a stored file that finishes or fails from now
-    /// on, in every space, with the file's new state. Dropping the stream
-    /// stops it.
-    pub fn subscribe(&self) -> impl Stream<Item = FileEvent> + Unpin + use<> {
-        let inner = self.db.inner.clone();
-        let next = lock(&inner).loads.next();
-        let counts = crate::sync::follow(&inner, |inner: &Inner| Count(inner.loads.next()));
-        Events {
-            inner,
-            counts: Box::pin(counts),
-            next,
-            ready: VecDeque::new(),
-        }
-    }
-}
-
-/// The stream of [`DbFiles::subscribe`].
-struct Events<C> {
-    inner: Shared,
-    counts: Pin<Box<C>>,
-    next: u64,
-    ready: VecDeque<FileEvent>,
-}
-
-impl<C: Stream<Item = Count>> Stream for Events<C> {
-    type Item = FileEvent;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<FileEvent>> {
-        loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Poll::Ready(Some(event));
-            }
-            match self.counts.as_mut().poll_next(cx) {
-                Poll::Ready(Some(_)) => {
-                    let inner = lock(&self.inner);
-                    let loads = &inner.loads;
-                    let from = self.next.max(loads.first);
-                    let new: Vec<FileEvent> = loads
-                        .events
-                        .iter()
-                        .skip(usize::try_from(from - loads.first).unwrap_or(usize::MAX))
-                        .cloned()
-                        .collect();
-                    let next = loads.next();
-                    drop(inner);
-                    self.next = next;
-                    self.ready.extend(new);
-                }
-                Poll::Ready(None) => return Poll::Ready(None),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-    }
+/// What a test sets for a push (NOC-1097): `stop_after_files` ends a push
+/// once its stored files went up, before any change, as a connection
+/// that ends there would; `stopped` counts the pushes it ended;
+/// `fails_for` lets those files fail on their own; `rate_limited`
+/// answers every upload request as a relay that asks to slow down; and
+/// `asked` counts the upload requests.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct PushTest {
+    pub(crate) stop_after_files: bool,
+    pub(crate) stopped: u32,
+    /// The files that fail on the way on their own, in the test's place.
+    pub(crate) fails_for: BTreeSet<ncdb_core::sealed_file::FileId>,
+    /// Whether the relay answers every upload request with `rate_limited`,
+    /// in the test's place.
+    pub(crate) rate_limited: bool,
+    /// How many upload requests the session asked.
+    pub(crate) asked: u32,
+    /// How long an add above the cache limit goes on failing, in the
+    /// two minutes' place (`stored_file::large`).
+    pub(crate) large_add_failing: Option<std::time::Duration>,
+    /// The lifetime the part URLs of every upload answer read as, and how
+    /// long ago they read as issued, in the URLs' place (NOC-1106).
+    pub(crate) aged_urls: Option<(std::time::Duration, std::time::Duration)>,
 }

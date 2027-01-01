@@ -15,7 +15,7 @@ mod tests;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nocentraldb::bridge::{Bridge, Events};
+use nocentraldb::bridge::{Answered, Bridge, Events};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -42,7 +42,37 @@ impl Core {
     /// the bridge is free; a request that arrives while another is
     /// answered is refused rather than run at once.
     pub async fn answer(&self, request: Vec<u8>) -> Vec<u8> {
-        answer(self.bridge.clone(), request).await
+        answer(self.bridge.clone(), request).await.bytes
+    }
+
+    /// The answer to `request`, as [`Core::answer`] gives it, after giving
+    /// `deliver` each fold event that waited when it came (NOC-1102), and
+    /// then, for a call that may change one, the reports it changed
+    /// (NOC-1098; the bridge's `order` module names the calls that
+    /// cannot): a change folded before a call reaches the page before an
+    /// answer that knows it, and a write resolves with the counts that hold
+    /// it. The events are taken from the database's queue, which the
+    /// forward loop takes from too, so none is delivered twice; the other
+    /// events the call causes follow its answer through that loop.
+    pub async fn answer_after_events(
+        &self,
+        request: Vec<u8>,
+        mut deliver: impl FnMut(&[u8]),
+    ) -> Vec<u8> {
+        if let Some(events) = self.events() {
+            for bytes in events.take() {
+                deliver(&bytes);
+            }
+        }
+        let answered = answer(self.bridge.clone(), request).await;
+        if answered.may_change_reports
+            && let Some(events) = self.events()
+        {
+            for bytes in events.take_reports() {
+                deliver(&bytes);
+            }
+        }
+        answered.bytes
     }
 
     /// The fold events of the open database; `None` while none is open.
@@ -64,14 +94,17 @@ impl Core {
     }
 }
 
-async fn answer(bridge: Rc<RefCell<Option<Bridge>>>, request: Vec<u8>) -> Vec<u8> {
+async fn answer(bridge: Rc<RefCell<Option<Bridge>>>, request: Vec<u8>) -> Answered {
     #[cfg(all(feature = "test-trap", target_arch = "wasm32"))]
     test_trap::trap_on_marker(&request);
     let taken = bridge.borrow_mut().take();
     let Some(mut held) = taken else {
-        return busy(&request);
+        return Answered {
+            bytes: busy(&request),
+            may_change_reports: false,
+        };
     };
-    let answer = held.handle(&request).await;
+    let answer = held.answer(&request).await;
     *bridge.borrow_mut() = Some(held);
     answer
 }
@@ -167,14 +200,17 @@ impl Core {
     /// fold events to the listener.
     #[cfg(target_arch = "wasm32")]
     pub fn handle(&self, request: Vec<u8>) -> js_sys::Promise {
-        let bridge = self.bridge.clone();
         let core = Core {
             bridge: self.bridge.clone(),
             events: self.events.clone(),
             listener: self.listener.clone(),
         };
         wasm_bindgen_futures::future_to_promise(async move {
-            let bytes = answer(bridge, request).await;
+            // The events that waited go to the listener first (NOC-1102).
+            let listener = core.listener.clone();
+            let bytes = core
+                .answer_after_events(request, |bytes| deliver(&listener, bytes))
+                .await;
             if let Some(events) = core.new_events() {
                 wasm_bindgen_futures::spawn_local(forward(events, core.listener.clone()));
             }
@@ -204,12 +240,15 @@ impl Core {
 /// Gives the events of one database to the listener until it closes.
 #[cfg(target_arch = "wasm32")]
 async fn forward(events: Events, listener: Rc<RefCell<Option<js_sys::Function>>>) {
-    forward::forward(events, |bytes| {
-        if let Some(listener) = listener.borrow().as_ref() {
-            let bytes = js_sys::Uint8Array::from(bytes);
-            // A listener that throws loses this event, not the next ones.
-            let _ = listener.call1(&wasm_bindgen::JsValue::NULL, &bytes);
-        }
-    })
-    .await;
+    forward::forward(events, |bytes| deliver(&listener, bytes)).await;
+}
+
+/// Gives one event to the listener, if there is one.
+#[cfg(target_arch = "wasm32")]
+fn deliver(listener: &Rc<RefCell<Option<js_sys::Function>>>, bytes: &[u8]) {
+    if let Some(listener) = listener.borrow().as_ref() {
+        let bytes = js_sys::Uint8Array::from(bytes);
+        // A listener that throws loses this event, not the next ones.
+        let _ = listener.call1(&wasm_bindgen::JsValue::NULL, &bytes);
+    }
 }

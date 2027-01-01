@@ -42,8 +42,19 @@ pub struct OpenOptions {
     /// Tauri app, through the bridge: its reconnects wait at most 5 s
     /// (Carsten, 2026-12-02, NOC-757).
     pub(crate) page: bool,
+    /// How long the sync waits before its first attempt to reach the
+    /// relay: a tab that took the database over while its page was hidden
+    /// asks for it, so that one which gives the database up again soon
+    /// opens no connection (NOC-1063). The network returning ends the
+    /// wait at once.
+    pub(crate) connect_after: Option<std::time::Duration>,
     /// Which stored files the database keeps (RFC 0022, "On a member").
     pub(crate) files: FilePolicy,
+    /// The largest stored file the database keeps, in bytes: a browser's
+    /// `fileCacheLimit`, which the bridge sets (RFC 0022, "Large files in
+    /// a browser"; NOC-1084). `None` natively and in a Tauri app, where a
+    /// member keeps any file. No public name: the option is the browser's.
+    pub(crate) file_cache_limit: Option<u64>,
 }
 
 /// Which stored files a database keeps (RFC 0022, "On a member";
@@ -79,12 +90,14 @@ impl OpenOptions {
             recover: None,
             plugins: Vec::new(),
             page: false,
+            connect_after: None,
             joins_account: false,
             sub_agent: false,
             #[cfg(target_arch = "wasm32")]
             browser: None,
             admission: None,
             files: FilePolicy::OnDemand,
+            file_cache_limit: None,
         }
     }
 

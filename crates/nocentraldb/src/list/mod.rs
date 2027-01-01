@@ -116,7 +116,7 @@ impl Spaces<'_> {
 /// open (NOC-706): the relay answered `not_member` or `removed_member` for
 /// it, or the copy folded the member's removal.
 fn list(inner: &Inner) -> Vec<SpaceInfo> {
-    let member = inner.member.key().id();
+    let member = inner.member.id();
     let account = crate::account::id();
     inner
         .spaces

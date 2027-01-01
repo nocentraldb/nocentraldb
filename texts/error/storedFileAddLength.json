@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileAddLength",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "the stored file's bytes do not match the size its add began with, so nothing was written",
+  "when": "space.files.add in a browser, of a file above the cache limit, when more or fewer bytes arrive than its size (RFC 0022, \"Large files in a browser\")."
+}

@@ -34,7 +34,8 @@ const listOf = (first: boolean, second: boolean, caughtUp: boolean): List => ({
 const NONE: List = { spaces: [], caughtUp: false };
 
 /** A fake core whose account's spaces are `list()`, and whose `send` raises a core event. */
-const fake = (list: () => List) => {
+const fake = (list: () => List, failFollows = 0) => {
+  let failing = failFollows;
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: string[] = [];
   const core: Core = {
@@ -45,6 +46,13 @@ const fake = (list: () => List) => {
         return encode({
           id,
           ok: { sync: { connection: "connected" }, identity: "ab".repeat(32) },
+        });
+      }
+      if (call === "account.followSpaces" && failing > 0) {
+        failing -= 1;
+        return encode({
+          id,
+          error: { code: "storageFailed", message: "the follow failed" },
         });
       }
       if (call === "account.spaces" || call === "account.followSpaces") {
@@ -99,6 +107,33 @@ test("held turns true as each space arrives", async () => {
   stop();
 });
 
+test("a follow that failed is asked again by the next subscribe (NOC-1102)", async () => {
+  const { core, calls } = fake(() => listOf(true, true, true), 1);
+  const db = await connect(core, { model, lock, relay });
+  const first: List[] = [];
+  db.account.spaces().subscribe((list) => first.push(list));
+  await tick();
+  const second: List[] = [];
+  db.account.spaces().subscribe((list) => second.push(list));
+  await tick();
+  expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(2);
+  expect(first).toEqual([listOf(true, true, true)]);
+  expect(second).toEqual([listOf(true, true, true)]);
+});
+
+test("after a follow that failed, a takeover follows again for the listeners (NOC-1102)", async () => {
+  const { core, calls, send } = fake(() => listOf(true, true, true), 1);
+  const db = await connect(core, { model, lock, relay });
+  const heard: List[] = [];
+  db.account.spaces().subscribe((list) => heard.push(list));
+  await tick();
+  expect(heard).toEqual([]);
+  send({ event: "reopened", sync: { connection: "connected" } });
+  await tick();
+  expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(2);
+  expect(heard).toEqual([listOf(true, true, true)]);
+});
+
 test("caughtUp turns true once the account space has caught up", async () => {
   const { core, send } = fake(() => NONE);
   const db = await connect(core, { model, lock, relay });
@@ -132,4 +167,21 @@ test("a later subscriber gets the newest list at once, and a stopped one hears n
     listOf(true, false, true),
   ]);
   expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(1);
+});
+
+test("a takeover that finds the same list does not call the subscribers again, a new list does (NOC-1063)", async () => {
+  let list = listOf(true, false, true);
+  const { core, calls, send } = fake(() => list);
+  const db = await connect(core, { model, lock, relay });
+  const seen: List[] = [];
+  db.account.spaces().subscribe((given) => seen.push(given));
+  await tick();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await tick();
+  expect(calls.filter((c) => c === "account.followSpaces")).toHaveLength(2);
+  expect(seen).toEqual([listOf(true, false, true)]);
+  list = listOf(true, true, true);
+  send({ event: "reopened", sync: { connection: "none" } });
+  await tick();
+  expect(seen).toEqual([listOf(true, false, true), listOf(true, true, true)]);
 });

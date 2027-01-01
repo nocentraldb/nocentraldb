@@ -328,6 +328,12 @@ jobs:
 
       - run: pnpm gates:other
 
+      # Users may have Node.js 24, and everything above runs on the newer
+      # Node .prototools pins. The script pins the 24 it installs, and fails
+      # if another Node would run the tests (NOC-1092).
+      - name: The ncdb and SDK tests on Node 24
+        run: bash scripts/test-on-node-24.sh
+
       # Only a push to main saves, once its part of the gate passed, and only
       # on a miss: an exact hit already holds this key (NOC-877).
       - name: Save the Cargo registry and target

@@ -8,7 +8,13 @@
 //! opened it, in milliseconds since the Unix epoch, `NULL` until then, and
 //! `unset`, 1 from `space.files.add` on this device until a write sets the
 //! file (NOC-853), so that every handle of the database, and an open after
-//! a crash, knows which files no write names.
+//! a crash, knows which files no write names; and, only while the file is
+//! unset, its `reference`, which holds its key, and `added_at`, when it was
+//! added (NOC-1075), so that another session, or a core that took a
+//! browser's database over, finds the file a page added, and a browser
+//! deletes it 24 hours after it was added. The write that sets the file
+//! clears both, so a personal file's key does not stay where a shred
+//! cannot reach it.
 //! `space.files.info` reads the last opening, `db.files.localSize` the
 //! sizes, and the SDK uploads the files the relay has not committed. When
 //! a file was last opened never leaves the device.
@@ -100,13 +106,82 @@ impl View {
         Ok(written == 1)
     }
 
-    /// Notes that a write set the stored file.
+    /// Notes that a write set the stored file, and forgets its reference
+    /// and when it was added.
     pub fn note_stored_file_set(&mut self, space: SpaceId, id: FileId) -> Result<(), Error> {
         self.conn.execute(
-            "UPDATE stored_files SET unset = 0 WHERE space_id = ?1 AND file_id = ?2",
+            "UPDATE stored_files SET unset = 0, reference = NULL, added_at = NULL
+             WHERE space_id = ?1 AND file_id = ?2",
             params![space.0, id.0],
         )?;
         Ok(())
+    }
+
+    /// Keeps the encoded `reference` of the stored file, which holds its
+    /// key, and `added_at`, in milliseconds since the Unix epoch, while no
+    /// write has set it; a file that is not unset keeps none.
+    pub fn note_stored_file_reference(
+        &mut self,
+        space: SpaceId,
+        id: FileId,
+        reference: &[u8],
+        added_at: u64,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE stored_files SET reference = ?3, added_at = ?4
+             WHERE space_id = ?1 AND file_id = ?2 AND unset = 1",
+            params![space.0, id.0, reference, integer(added_at)?],
+        )?;
+        Ok(())
+    }
+
+    /// The encoded reference of the stored file of `space` that this
+    /// device added and no write set yet, when it keeps one.
+    pub fn unset_stored_file_reference(
+        &self,
+        space: SpaceId,
+        id: FileId,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let reference: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row(
+                "SELECT reference FROM stored_files
+                 WHERE space_id = ?1 AND file_id = ?2 AND unset = 1",
+                params![space.0, id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(reference.flatten())
+    }
+
+    /// Every stored file this device added and no write set yet, with when
+    /// it was added, `None` for a file of a version that kept no time.
+    pub fn unset_stored_files_added(&self) -> Result<Vec<(SpaceId, FileId, Option<u64>)>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT space_id, file_id, added_at FROM stored_files
+             WHERE unset = 1 ORDER BY space_id, file_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (space, id, at) = row?;
+            let (Ok(space), Ok(id)) = (<[u8; 16]>::try_from(space), <[u8; 32]>::try_from(id))
+            else {
+                continue;
+            };
+            out.push((
+                SpaceId(space),
+                FileId(id),
+                at.and_then(|at| u64::try_from(at).ok()),
+            ));
+        }
+        Ok(out)
     }
 
     /// Whether `space.files.add` sealed the stored file on this device and

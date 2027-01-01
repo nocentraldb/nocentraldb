@@ -145,6 +145,7 @@
 /crates/nocentraldb/src/bridge/native.rs @cabcookie
 /crates/nocentraldb/src/db.rs @cabcookie
 /crates/nocentraldb/src/delete.rs @cabcookie
+/crates/nocentraldb/src/elsewhere.rs @cabcookie
 /crates/nocentraldb/src/encode.rs @cabcookie
 /crates/nocentraldb/src/erase.rs @cabcookie
 /crates/nocentraldb/src/erasures.rs @cabcookie
@@ -154,12 +155,15 @@
 /crates/nocentraldb/src/pairing_agent.rs @cabcookie
 /crates/nocentraldb/src/pairing_owed.rs @cabcookie
 /crates/nocentraldb/src/pairing_recovery.rs @cabcookie
+/crates/nocentraldb/src/person_key_entry.rs @cabcookie
 /crates/nocentraldb/src/personal.rs @cabcookie
 /crates/nocentraldb/src/space.rs @cabcookie
+/crates/nocentraldb/src/space_state.rs @cabcookie
 /crates/nocentraldb/src/split.rs @cabcookie
 /crates/nocentraldb/src/status/mod.rs @cabcookie
 /crates/nocentraldb/src/file_loads.rs @cabcookie
 /crates/nocentraldb/src/stored_file.rs @cabcookie
+/crates/nocentraldb/src/stored_file/large.rs @cabcookie
 /crates/nocentraldb/src/stored_file/reader.rs @cabcookie
 /crates/nocentraldb/src/stored_file/store.rs @cabcookie
 /crates/nocentraldb/src/stored_file/store_lock.rs @cabcookie

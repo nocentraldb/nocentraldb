@@ -321,6 +321,15 @@ impl Value {
         Some(Value(repr))
     }
 
+    /// The value with each stored file it holds as the store `holder`
+    /// holds it, which a move copied it into (NOC-954).
+    pub(crate) fn held_by(self, holder: crate::stored_file::Holder) -> Value {
+        match self.0 {
+            Repr::StoredFile(file) => Value(Repr::StoredFile(Box::new(file.held_by(holder)))),
+            other => Value(other),
+        }
+    }
+
     /// The value a basic field of `kind` holds: a day or a point in time
     /// for those kinds (RFC 0005, "Days and points in time"), otherwise as
     /// [`Value::from_cbor`] reads it. `None` for a value the SDK cannot read

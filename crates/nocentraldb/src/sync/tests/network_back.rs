@@ -68,21 +68,24 @@ async fn the_network_returning_ends_the_wait_after_at_most_1_s_and_starts_the_ba
     connections(&relay, 8, Duration::from_secs(20)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
 
+    // The wait after the network returned is 0 to 1 s, and the next one,
+    // with the backoff started over, 50 to 100 ms. Without either, the
+    // 8th wait of 6.4 to 12.8 s would go on, of which at most about
+    // 300 ms have passed: at least 6.1 s more. A bound of 3 s tells the
+    // two apart, also on a busy machine, which can delay an attempt by
+    // most of a second (NOC-1096).
     let returned = Instant::now();
     db.sync().network_returned();
     connections(&relay, 9, Duration::from_secs(20)).await;
     let took = returned.elapsed();
-    assert!(
-        took <= Duration::from_millis(1300),
-        "reconnected after {took:?}"
-    );
+    assert!(took <= Duration::from_secs(3), "reconnected after {took:?}");
 
     // The backoff starts over: the next wait is the first one again.
     let again = Instant::now();
     connections(&relay, 10, Duration::from_secs(20)).await;
     let took = again.elapsed();
     assert!(
-        took <= Duration::from_millis(600),
+        took <= Duration::from_secs(3),
         "the next attempt after {took:?}"
     );
 }

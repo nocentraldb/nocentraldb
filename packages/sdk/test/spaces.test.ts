@@ -22,7 +22,8 @@ const LEFT = {
   text: "This member keeps its copy of everything it received before now. Until an admin rotates the space key, the others write under a key it still holds.",
 };
 
-const fake = (list: unknown[] = ONE) => {
+const fake = (list: unknown[] = ONE, failFollows = 0) => {
+  let failing = failFollows;
   let listener: ((event: Uint8Array) => void) | undefined;
   const calls: { call: string; args: Record<string, unknown> }[] = [];
   const core: Core = {
@@ -33,6 +34,13 @@ const fake = (list: unknown[] = ONE) => {
         args: Record<string, unknown>;
       };
       calls.push({ call, args });
+      if (call === "spaces.follow" && failing > 0) {
+        failing -= 1;
+        return encode({
+          id,
+          error: { code: "storageFailed", message: "the follow failed" },
+        });
+      }
       switch (call) {
         case "spaces.list":
         case "spaces.follow":
@@ -105,6 +113,35 @@ test("db.spaces.subscribe gives the joining entry, then the opened one (NOC-659)
   ]);
 });
 
+test("a follow that failed is asked again by the next db.spaces.subscribe (NOC-1102)", async () => {
+  const { core, calls } = fake(ONE, 1);
+  const db = await connect(core, { model, lock });
+  const first: unknown[] = [];
+  db.spaces.subscribe((all) => first.push(all));
+  await settle();
+  expect(first).toEqual([]);
+
+  const second: unknown[] = [];
+  db.spaces.subscribe((all) => second.push(all));
+  await settle();
+  expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(2);
+  expect(first).toEqual([ONE]);
+  expect(second).toEqual([ONE]);
+});
+
+test("after a follow that failed, a takeover follows again for the listeners (NOC-1102)", async () => {
+  const { core, calls, send } = fake(ONE, 1);
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  db.spaces.subscribe((all) => seen.push(all));
+  await settle();
+  expect(seen).toEqual([]);
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(2);
+  expect(seen).toEqual([ONE]);
+});
+
 test("db.spaces.subscribe gives the list, then each new list the core sends", async () => {
   const { core, calls, send } = fake();
   const db = await connect(core, { model, lock });
@@ -158,6 +195,88 @@ test("after another tab took the database over, the list is followed again", asy
   send({ event: "reopened", sync: { connection: "none" } });
   await settle();
   expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(2);
+});
+
+test("a takeover that finds the same list does not call the subscribers again (NOC-1063)", async () => {
+  const { core, calls, send } = fake();
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  db.spaces.subscribe((all) => seen.push(all));
+  await settle();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(calls.filter(({ call }) => call === "spaces.follow")).toHaveLength(3);
+  expect(seen).toEqual([ONE]);
+});
+
+test("a takeover that finds a new list calls the subscribers with it (NOC-1063)", async () => {
+  const two = [
+    ...ONE,
+    { id: OTHER, role: "writer", joining: false, model: "ours" },
+  ];
+  let list: unknown[] = ONE;
+  const { core, send } = fake();
+  const call = core.call;
+  core.call = async (bytes) => {
+    const { id, call: name } = decode(bytes) as { id: number; call: string };
+    if (name === "spaces.follow") return encode({ id, ok: list });
+    return call(bytes);
+  };
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  db.spaces.subscribe((all) => seen.push(all));
+  await settle();
+  list = two;
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(seen).toEqual([ONE, two]);
+});
+
+test("every subscriber gets the list once, also one that subscribed while the first follow was open (NOC-1063)", async () => {
+  const { core, send } = fake();
+  const db = await connect(core, { model, lock });
+  const first: unknown[] = [];
+  const second: unknown[] = [];
+  db.spaces.subscribe((all) => first.push(all));
+  db.spaces.subscribe((all) => second.push(all));
+  await settle();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  const late: unknown[] = [];
+  db.spaces.subscribe((all) => late.push(all));
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(first).toEqual([ONE]);
+  expect(second).toEqual([ONE]);
+  expect(late).toEqual([ONE]);
+});
+
+test("a subscriber that stopped and subscribed again gets the list again (NOC-1063)", async () => {
+  const { core } = fake();
+  const db = await connect(core, { model, lock });
+  const seen: unknown[] = [];
+  const listener = (all: unknown) => seen.push(all);
+  const stop = db.spaces.subscribe(listener);
+  await settle();
+  stop();
+  db.spaces.subscribe(listener);
+  expect(seen).toEqual([ONE, ONE]);
+});
+
+test("a subscriber that changes the list it was given is not called again by a takeover that finds the same list (NOC-1063)", async () => {
+  const { core, send } = fake();
+  const db = await connect(core, { model, lock });
+  let calls = 0;
+  db.spaces.subscribe((all) => {
+    calls += 1;
+    (all as unknown as { extra?: number }[]).push({ extra: 1 });
+  });
+  await settle();
+  send({ event: "reopened", sync: { connection: "none" } });
+  await settle();
+  expect(calls).toBe(1);
 });
 
 test("space.leave asks the core to leave the space and gives its notice", async () => {

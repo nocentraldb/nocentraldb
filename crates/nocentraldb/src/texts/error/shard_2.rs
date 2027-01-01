@@ -14,6 +14,18 @@ pub(crate) fn version_of_another_space(space: impl std::fmt::Display, this: impl
     format!("a version of space {space} does not compare in space {this}; compare versions in the space that gave them")
 }
 
+/// `opfsListedLater` (storageFailed): The browser's store of stored files asked
+/// for a listing in a synchronous step, which only the asynchronous tidying
+/// does (NOC-853): a fault of the SDK.
+pub(crate) const OPFS_LISTED_LATER: &str =
+    "a browser lists its stored files only asynchronously";
+
+/// `storedFileAddLength` (invalidValue): space.files.add in a browser, of a
+/// file above the cache limit, when more or fewer bytes arrive than its size
+/// (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_ADD_LENGTH: &str =
+    "the stored file's bytes do not match the size its add began with, so nothing was written";
+
 /// `richTextVersionOfAnotherField` (invalidValue): An anchored edit,
 /// nc.richText.edit or RichTextEdit, written into another field or object than
 /// the one its version was read from (NOC-464).
@@ -26,6 +38,14 @@ pub(crate) fn rich_text_version_of_another_field(field: impl std::fmt::Display, 
 /// certificate does not verify, or certifies another member.
 pub(crate) const CERTIFICATE_DOES_NOT_HOLD: &str =
     "the invitation's certificate does not hold";
+
+/// `moveFilesOffline` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file while the database is not connected to its
+/// relay: the relay copies each file into the new space's store before the move
+/// is written (RFC 0022, "Moving and copying an object"; pm, 2026-12-22,
+/// NOC-954).
+pub(crate) const MOVE_FILES_OFFLINE: &str =
+    "the relay cannot be reached, and a move of an object that holds a stored file has the relay copy the file first";
 
 /// `lockInvalid` (modelRefused): Opening, when the lock breaks the rules RFC
 /// 0005 gives a lock: the lock's refusals follow, one core.refusal* text after
@@ -138,6 +158,13 @@ pub(crate) fn edge_end_updated(collection: impl std::fmt::Display, end: impl std
     format!("{collection}.{end} is an end of the edge, which never changes: an edge to another target is another edge; create it, and delete this one")
 }
 
+/// `storedFileNotCacheable` (notCacheable): space.files.keep in a browser, of a
+/// stored file above the cache limit that the device does not hold (RFC 0022,
+/// "Large files in a browser").
+pub(crate) fn stored_file_not_cacheable(limit: impl std::fmt::Display, size: impl std::fmt::Display) -> String {
+    format!("this browser keeps stored files of at most {limit} bytes (fileCacheLimit), and this one holds {size}; open it with space.files.save")
+}
+
 /// `answerOfAnotherAccount` (invalidCertificate): PairingRequest::completed and
 /// PairingWait::completed (request.completed, wait.completed) when the answer
 /// that came through the relay carries another recovery key than the identity
@@ -192,6 +219,12 @@ pub(crate) const KEY_RECORD_FORMAT: &str =
 pub(crate) const KEY_RECORD_DOES_NOT_OPEN: &str =
     "the key record of the database does not open under its wrapping key";
 
+/// `opfsHeldElsewhere` (storageFailed): A stored-file call in a browser whose
+/// file another worker still holds after about two seconds of asking again, as
+/// a tab that just closed may in WebKit (NOC-853).
+pub(crate) const OPFS_HELD_ELSEWHERE: &str =
+    "another tab still holds a stored file of this database; try again";
+
 /// `noSuchIndexQueried` (notFound): A query of an index the model does not
 /// declare.
 pub(crate) const NO_SUCH_INDEX_QUERIED: &str =
@@ -205,11 +238,16 @@ pub(crate) fn reference_not_stale(field: impl std::fmt::Display, id: impl std::f
 }
 
 /// `storedFilesUnavailable` (storageUnavailable): A call of space.files() or
-/// db.files() on a database that has no store for stored files: a browser
-/// database, until the browser's store is built (RFC 0022, "On a member";
-/// NOC-853).
+/// db.files() on a database that has no store for stored files (RFC 0022, "On a
+/// member"; NOC-853); every database a native app or a browser opens has one.
 pub(crate) const STORED_FILES_UNAVAILABLE: &str =
     "this database keeps no stored files yet";
+
+/// `opfsGivenUp` (storageFailed): A stored-file call in a browser that was
+/// still preparing a file when its database was closed or another tab took it
+/// over; the new core opens the file (NOC-853).
+pub(crate) const OPFS_GIVEN_UP: &str =
+    "the database was given up while this call used a stored file; open the database again";
 
 /// `fileTooLarge` (fileTooLarge): InlineFile::new, and a write (space.write)
 /// that sets an inline file's field (nc.file({ inline: true })), when the file
@@ -223,6 +261,12 @@ pub(crate) fn file_too_large(limit: impl std::fmt::Display, size: impl std::fmt:
 pub(crate) fn no_such_collection(collection: impl std::fmt::Display) -> String {
     format!("the model has no collection {collection}")
 }
+
+/// `moveFilesNeedRelay` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file in a database opened without a relay (RFC
+/// 0022, "Moving and copying an object"; pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_NEED_RELAY: &str =
+    "this database syncs with no relay, and a move of an object that holds a stored file has the relay copy the file first";
 
 /// `pairingLapsed` (pairingExpired): PairingRequest::completed and
 /// PairingWait::completed (request.completed, wait.completed) when the request

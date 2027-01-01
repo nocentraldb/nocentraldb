@@ -134,6 +134,124 @@ pub fn fields_before_move(
     fields
 }
 
+/// Why [`rich_text_before_move`] cannot vouch for the document a
+/// rich-text field held when its object moved: a move back writes no
+/// update for the field only when it can (NOC-581), and is refused
+/// otherwise.
+#[cfg(ncdb_rich_text)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsure {
+    /// The object is not moved, or the field is no rich-text field.
+    NotMoved,
+    /// An operation on the field in the move's causal past parks, in the
+    /// copy or in this fold.
+    Parked,
+    /// An operation there gives an item id other content than an earlier
+    /// one did (RFC 0013, "The same id twice").
+    Twice,
+    /// A rejected change is in the move's causal past.
+    Rejected,
+}
+
+/// The state of the rich-text field `name` of `object` in `collection`
+/// that the causal past of the object's winning move holds: the document
+/// the move saw and re-created in the new space (RFC 0016, "Moving back,
+/// and moving again"; NOC-562). Its operations fold in stamp order from an
+/// empty field, as the view folds the field again in that order. Anything
+/// this fold could hold differently from the copy is [`Unsure`]: an
+/// operation on the field that parks, in the copy or here, one that gives
+/// an item id other content, and a rejected change in that past, whose
+/// rich-text operations the copy keeps as placeholders.
+#[cfg(ncdb_rich_text)]
+pub fn rich_text_before_move(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+    model: &Model,
+    collection: &str,
+    object: ObjectId,
+    name: &str,
+) -> Result<crate::rich_text::State, Unsure> {
+    use crate::rich_text::Fit;
+    let Some(Field::RichText(field_type)) = model.field(collection, name) else {
+        return Err(Unsure::NotMoved);
+    };
+    let (folded, dependencies) = folded(log, checks, frames);
+    let Some(state) = objects_of(&folded).remove(&object) else {
+        return Err(Unsure::NotMoved);
+    };
+    if state.moved_to().is_none() {
+        return Err(Unsure::NotMoved);
+    }
+    let winner = state.moving().value.expect("a moved object has a move").id;
+    let past = causal_past(winner.change, &dependencies);
+    for id in log.ids() {
+        if past.contains(&id) && matches!(log.state(id), Some(crate::log::State::Rejected(_))) {
+            return Err(Unsure::Rejected);
+        }
+    }
+    let on_field = |operation: &Operation| {
+        operation.object == object
+            && operation.collection == collection
+            && operation.field.as_deref() == Some(name)
+    };
+    if parked_on(log, checks, frames, &on_field)
+        .iter()
+        .any(|change| past.contains(change))
+    {
+        return Err(Unsure::Parked);
+    }
+    let mut edits: Vec<&LaterEdit> = folded
+        .iter()
+        .filter(|edit| past.contains(&edit.id.change) && on_field(&edit.operation))
+        .collect();
+    edits.sort_by_key(|e| (e.stamp, e.author, e.id));
+    let mut document = crate::rich_text::State::default();
+    for edit in edits {
+        let decoded = field_type
+            .decode(&edit.operation, edit.origin())
+            .map_err(|_| Unsure::Parked)?;
+        if field_type.fit(&document, &decoded) != Fit::Fits {
+            return Err(Unsure::Twice);
+        }
+        field_type
+            .try_apply(&mut document, &decoded)
+            .map_err(|_| Unsure::Parked)?;
+    }
+    Ok(document)
+}
+
+/// The changes of `log` that hold a parked operation `on` takes.
+#[cfg(ncdb_rich_text)]
+fn parked_on(
+    log: &Log,
+    checks: &impl Checks,
+    frames: &mut impl Frames,
+    on: &impl Fn(&Operation) -> bool,
+) -> BTreeSet<ChangeId> {
+    let mut changes = BTreeSet::new();
+    for (id, parked) in log.folded_sealed() {
+        if parked.is_empty() {
+            continue;
+        }
+        let Some(change) = log.change(id, frames) else {
+            continue;
+        };
+        let Ok(payload) = checks.open_folded(&change) else {
+            changes.insert(id);
+            continue;
+        };
+        let positions: BTreeSet<u64> = parked.iter().map(|p| p.position).collect();
+        if (0..)
+            .zip(&payload.operations)
+            .any(|(position, operation)| positions.contains(&position) && on(operation))
+        {
+            changes.insert(id);
+        }
+    }
+    changes
+}
+
 /// Merges `edit` into `state`; an operation that parks changes nothing.
 fn apply<T: Encoding>(field_type: &T, state: &mut T::State, edit: &LaterEdit) {
     if let Ok(op) = field_type.decode(&edit.operation, edit.origin()) {

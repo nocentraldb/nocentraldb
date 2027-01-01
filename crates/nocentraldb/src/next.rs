@@ -40,7 +40,15 @@ pub(crate) struct Next {
 /// change in its payload. A change the log holds but did not fold is no
 /// head: a rejected or parked sealed change cannot be read, so the changes
 /// it depends on are not known.
+///
+/// The caller holds the write lock, in `crate::elsewhere::writing`, from
+/// before it reads this until its change is committed, so that no other
+/// handle of the database takes the same sequence meanwhile (NOC-1080).
 pub(crate) fn next(view: &mut View, space: SpaceId, checks: &SealChecks, me: MemberId) -> Next {
+    debug_assert!(
+        view.in_batch(),
+        "the member's next change is taken under the write lock"
+    );
     let generation = checks.resolved().current_generation();
     match view.tips(space, checks) {
         Some(tips) => Next {

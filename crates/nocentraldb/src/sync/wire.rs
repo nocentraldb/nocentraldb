@@ -12,7 +12,8 @@ mod files;
 pub(crate) mod pairing;
 mod person_keys;
 
-pub(crate) use files::{file_commit, file_fetch, file_upload};
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use files::{file_commit, file_copy, file_fetch, file_upload};
 use person_keys::record;
 pub(crate) use person_keys::{Record, person_keys, put_person_keys};
 
@@ -337,6 +338,10 @@ pub(crate) enum Answer {
     FileCommitted {
         req: u64,
     },
+    /// The answer to `file-copy`: the store of the space `to` holds it.
+    FileCopied {
+        req: u64,
+    },
     /// An upload URL for a large change, and the id its push names.
     Upload {
         req: u64,
@@ -431,6 +436,32 @@ pub(crate) enum Answer {
 }
 
 impl Answer {
+    /// The message's type, as a log line names it (NOC-1060).
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Answer::Challenge { .. } => "challenge",
+            Answer::Welcome { .. } => "welcome",
+            Answer::Pushed { .. } => "pushed",
+            Answer::Entries { .. } => "entries",
+            Answer::FileUpload { .. } => "file-upload",
+            Answer::FileFetch { .. } => "file-fetch",
+            Answer::FileCommitted { .. } => "file-commit",
+            Answer::FileCopied { .. } => "file-copy",
+            Answer::Upload { .. } => "upload",
+            Answer::Added { .. } => "added",
+            Answer::Error { .. } => "error",
+            Answer::Keys { .. } => "keys",
+            Answer::PersonKeys { .. } => "person-keys",
+            Answer::Mailbox { .. } => "mailbox",
+            Answer::PairingPosted { .. } => "pairing-posted",
+            Answer::PairingRequest { .. } => "pairing-request",
+            Answer::PairingChallenge { .. } => "pairing-challenge",
+            Answer::PairingReply { .. } => "pairing-reply",
+            Answer::PairingClosed { .. } => "pairing-closed",
+            Answer::Other { .. } => "another type",
+        }
+    }
+
     /// The request id it answers.
     pub(crate) fn req(&self) -> Option<u64> {
         match self {
@@ -440,6 +471,7 @@ impl Answer {
             | Answer::Upload { req, .. }
             | Answer::FileUpload { req, .. }
             | Answer::FileCommitted { req }
+            | Answer::FileCopied { req }
             | Answer::FileFetch { req, .. }
             | Answer::Mailbox { req, .. }
             | Answer::PairingPosted { req, .. } => Some(*req),
@@ -586,6 +618,9 @@ pub(crate) fn decode(message: &[u8]) -> Result<Answer, Unreadable> {
             size: uint(field(m, 4)?)?,
         },
         "file-commit" => Answer::FileCommitted {
+            req: req.ok_or(Unreadable)?,
+        },
+        "file-copy" => Answer::FileCopied {
             req: req.ok_or(Unreadable)?,
         },
         "upload" => Answer::Upload {

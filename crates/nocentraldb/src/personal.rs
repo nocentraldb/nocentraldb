@@ -104,18 +104,43 @@ pub(crate) fn held_person(
     collection: &str,
     object: CoreObjectId,
 ) -> Result<Option<Person>, Error> {
-    let row = view.get(space, collection, object).map_err(storage)?;
-    Ok(row
-        .and_then(|mut row| row.fields.remove(PERSON_FIELD))
+    Ok(load_row(view, space, collection, object)?.and_then(|row| person_of(&row)))
+}
+
+/// The person of `row`'s object, from its `$person` field, which the view
+/// loaded with the row: a read of the object takes it from there rather
+/// than load the row again (NOC-1104).
+pub(crate) fn person_of(row: &ncdb_core::view::Row) -> Option<Person> {
+    row.fields
+        .get(PERSON_FIELD)
         .and_then(|state| match state {
-            FieldState::Basic(state) => PersonField.read(&state).value,
+            FieldState::Basic(state) => PersonField.read(state).value,
             FieldState::Set(_) | FieldState::Plugin(_) => None,
             // `$person` is a basic field; a rich-text state never holds it.
             #[cfg(ncdb_rich_text)]
             FieldState::RichText(_) => None,
         })
         .filter(|entry| entry.known)
-        .and_then(|entry| Person::from_value(&entry.value)))
+        .and_then(|entry| Person::from_value(&entry.value))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many rows this thread loaded from the view to read objects, for
+    /// the test that counts what a read costs (NOC-1104).
+    pub(crate) static ROWS_LOADED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The row of `object`, as the view keeps it, loaded to read the object.
+pub(crate) fn load_row(
+    view: &View,
+    space: CoreSpaceId,
+    collection: &str,
+    object: CoreObjectId,
+) -> Result<Option<ncdb_core::view::Row>, Error> {
+    #[cfg(test)]
+    ROWS_LOADED.with(|loaded| loaded.set(loaded.get() + 1));
+    view.get(space, collection, object).map_err(storage)
 }
 
 /// The person keys of `state` the view opens personal fields with: those

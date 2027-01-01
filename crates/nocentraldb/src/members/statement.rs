@@ -42,13 +42,18 @@ pub(crate) fn carry(
     inner: &mut Inner,
     statement: &AccountKeyStatement,
 ) -> Result<Vec<SpaceId>, Error> {
+    crate::elsewhere::writing(inner, |inner| carry_locked(inner, statement))
+}
+
+/// [`carry`] under the write lock (NOC-1080).
+fn carry_locked(inner: &mut Inner, statement: &AccountKeyStatement) -> Result<Vec<SpaceId>, Error> {
     if !statement.verify() {
         return Err(Error::new(
             ErrorCode::InvalidValue,
             crate::texts::error::STATEMENT_DOES_NOT_VERIFY,
         ));
     }
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     let held: Vec<_> = inner.spaces.keys().copied().collect();
     let mut written = Vec::new();
     for id in held {

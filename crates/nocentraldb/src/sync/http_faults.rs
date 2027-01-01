@@ -20,6 +20,8 @@ pub(crate) enum Mode {
     Fail,
     /// The next `n` puts fail, then they go through.
     FailNext(usize),
+    /// The next `n` puts carry a wrong checksum, for the storage to refuse.
+    BadChecksum(usize),
 }
 
 /// What a download from a port does.
@@ -43,6 +45,8 @@ struct Port {
     get: Option<Get>,
     held: usize,
     puts: Vec<(String, bool)>,
+    /// The status of each put the storage refused.
+    refused: Vec<u16>,
     gets: Vec<u64>,
 }
 
@@ -54,10 +58,17 @@ fn ports() -> std::sync::MutexGuard<'static, BTreeMap<u16, Port>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The port a URL names, or its scheme's: 443 for `https`, 80 for
+/// `http`, as a deployed storage's URLs name none.
 fn port(url: &str) -> Option<u16> {
-    let rest = url.split_once("://")?.1;
+    let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split('/').next()?;
-    authority.rsplit_once(':')?.1.parse().ok()
+    match authority.rsplit_once(':') {
+        Some((_, port)) => port.parse().ok(),
+        None if scheme == "https" => Some(443),
+        None if scheme == "http" => Some(80),
+        None => None,
+    }
 }
 
 /// Sets what puts to `port` do from now on.
@@ -95,7 +106,8 @@ pub(crate) async fn before(url: &str) -> Option<Result<(), Failed>> {
                     entry.puts.push((url.to_owned(), false));
                     return Some(Err(Failed::Status(500)));
                 }
-                Some(Mode::FailNext(n)) if n > 0 && !counted => {
+                // A put held until then fails too: it is among the next.
+                Some(Mode::FailNext(n)) if n > 0 => {
                     entry.mode = Some(Mode::FailNext(n - 1));
                     entry.puts.push((url.to_owned(), false));
                     return Some(Err(Failed::Status(500)));
@@ -104,6 +116,36 @@ pub(crate) async fn before(url: &str) -> Option<Result<(), Failed>> {
             }
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The status of each put to `port` the storage refused.
+pub(crate) fn refused(port: u16) -> Vec<u16> {
+    ports()
+        .get(&port)
+        .map_or_else(Vec::new, |p| p.refused.clone())
+}
+
+/// Whether the put to `url` carries a wrong checksum.
+pub(crate) fn bad_checksum(url: &str) -> bool {
+    let Some(port) = port(url) else {
+        return false;
+    };
+    let mut ports = ports();
+    let entry = ports.entry(port).or_default();
+    match entry.mode {
+        Some(Mode::BadChecksum(n)) if n > 0 => {
+            entry.mode = Some(Mode::BadChecksum(n - 1));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Records the status of the put to `url` the storage refused.
+pub(crate) fn record_refused(url: &str, status: u16) {
+    if let Some(port) = port(url) {
+        ports().entry(port).or_default().refused.push(status);
     }
 }
 

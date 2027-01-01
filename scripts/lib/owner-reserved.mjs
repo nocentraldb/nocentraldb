@@ -59,6 +59,7 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/bridge/native.rs",
   "crates/nocentraldb/src/db.rs",
   "crates/nocentraldb/src/delete.rs",
+  "crates/nocentraldb/src/elsewhere.rs",
   "crates/nocentraldb/src/encode.rs",
   "crates/nocentraldb/src/erase.rs",
   "crates/nocentraldb/src/erasures.rs",
@@ -68,12 +69,15 @@ export const KEY_AND_CRYPTO = [
   "crates/nocentraldb/src/pairing_agent.rs",
   "crates/nocentraldb/src/pairing_owed.rs",
   "crates/nocentraldb/src/pairing_recovery.rs",
+  "crates/nocentraldb/src/person_key_entry.rs",
   "crates/nocentraldb/src/personal.rs",
   "crates/nocentraldb/src/space.rs",
+  "crates/nocentraldb/src/space_state.rs",
   "crates/nocentraldb/src/split.rs",
   "crates/nocentraldb/src/status/mod.rs",
   "crates/nocentraldb/src/file_loads.rs",
   "crates/nocentraldb/src/stored_file.rs",
+  "crates/nocentraldb/src/stored_file/large.rs",
   "crates/nocentraldb/src/stored_file/reader.rs",
   "crates/nocentraldb/src/stored_file/store.rs",
   "crates/nocentraldb/src/stored_file/store_lock.rs",
@@ -117,6 +121,8 @@ export const CRYPTO_EXCEPTIONS = {
     "draws a connection id, a public id",
   "crates/nocentraldb/src/sync/merge.rs":
     "draws a random delay before a rotation; the delay spreads members apart, not a secret",
+  "crates/nocentraldb/src/bridge/start.rs":
+    "draws a random first number for the bridge's handles, cursors and later answers; a handle is public, not a secret",
   "crates/nocentraldb/src/sync/run.rs":
     "draws a random fraction for a retry's backoff; it spreads reconnects, not a secret",
   "crates/ncdb-core/src/texts/change.rs":

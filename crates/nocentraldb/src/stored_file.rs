@@ -8,14 +8,26 @@
 //! [`FileState`] at once, [`SpaceFiles::reader`] opens its bytes, and
 //! [`SpaceFiles::info`] and [`DbFiles::local_size`] serve the app's cache.
 
+/// Adds above a browser's cache limit, which only the bridge makes.
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) mod large;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod opfs;
+mod prepared;
 mod reader;
 mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod store_lock;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "stored_file/unset_reference_tests.rs"]
+mod unset_reference_tests;
 
+pub(crate) use prepared::{Prepared, names_of, prepare};
 pub use reader::FileReader;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use store::AnyStorage;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use store::give_up;
 pub(crate) use store::{Added, Store, open_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use store_lock::PartLock;
@@ -45,7 +57,7 @@ use crate::error::{Error, ErrorCode};
 use crate::space::Space;
 
 /// The largest stored file, 1 GiB (RFC 0022, "At the relay").
-const LARGEST: u64 = 1 << 30;
+pub(crate) const LARGEST: u64 = 1 << 30;
 
 /// How much of the app's reader [`SpaceFiles::add`] seals at a time.
 const READ: usize = 64 * 1024;
@@ -129,6 +141,13 @@ impl File {
         self.holder
     }
 
+    /// The file as the store `holder` holds it: after a move copied it
+    /// there (NOC-954).
+    pub(crate) fn held_by(mut self, holder: Holder) -> File {
+        self.holder = holder;
+        self
+    }
+
     /// The file id.
     pub(crate) fn file_id(&self) -> FileId {
         self.file_id
@@ -168,7 +187,7 @@ impl Holder {
     pub(crate) fn of(inner: &Inner, space: ncdb_core::ids::SpaceId) -> Holder {
         Holder {
             space,
-            member: inner.member.key().id().0,
+            member: inner.member.id().0,
         }
     }
 }
@@ -178,7 +197,7 @@ impl Holder {
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FileMeta {
-    size: u64,
+    pub(crate) size: u64,
     name: Option<String>,
     media_type: Option<String>,
 }
@@ -310,13 +329,25 @@ pub(crate) fn remove(
     Ok(())
 }
 
-/// The error a store's failure gives the app.
-fn store_error(error: StoreError) -> Error {
+/// `storageFull` for a write the disk or the quota had no room for,
+/// `storageFailed` for any other failure of the file system.
+pub(crate) fn io_code(error: &io::Error) -> ErrorCode {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ErrorCode::StorageFull,
+        _ => ErrorCode::StorageFailed,
+    }
+}
+
+/// The error a store's failure gives the app: `storageFull` when the disk
+/// or the quota is full, as for the database (RFC 0009).
+pub(crate) fn store_error(error: StoreError) -> Error {
     let code = match &error {
         StoreError::TooLarge => ErrorCode::FileTooLarge,
         StoreError::Length => ErrorCode::InvalidValue,
         StoreError::NotLocal => ErrorCode::FileNotLocal,
         StoreError::Damaged(_) => ErrorCode::FileDamaged,
+        StoreError::Io(error) => io_code(error),
+        StoreError::View(error) if error.is_full() => ErrorCode::StorageFull,
         _ => ErrorCode::StorageFailed,
     };
     Error::new(code, error.to_string())
@@ -362,23 +393,38 @@ impl SpaceFiles<'_> {
             ));
         }
         let space = self.space.id().0;
+        let mut prepared = prepare(self.space.inner(), Vec::new()).await?;
         let mut add = {
             let mut inner = lock(self.space.inner());
             let (store, _) = store(&mut inner)?;
             store.add(space, meta.size).map_err(store_error)?
         };
+        // The file being added, made at once so that its bytes go through
+        // its handle in a browser.
+        let adding = add.name().to_owned();
+        prepared.also(vec![adding.clone()]).await?;
+        if let Err(error) = prepared.create(&adding).await {
+            let mut inner = lock(self.space.inner());
+            if let Ok((store, _)) = store(&mut inner) {
+                let _ = add.abort(store);
+            }
+            return Err(error);
+        }
         let mut buf = vec![0; READ];
         loop {
             let read = match reader.read(&mut buf) {
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    let mut inner = lock(self.space.inner());
-                    if let Ok((store, _)) = store(&mut inner) {
-                        // A file abort leaves behind goes on the next first
-                        // open.
-                        let _ = add.abort(store);
+                    {
+                        let mut inner = lock(self.space.inner());
+                        if let Ok((store, _)) = store(&mut inner) {
+                            // A file abort leaves behind goes on the next
+                            // tidying.
+                            let _ = add.abort(store);
+                        }
                     }
+                    let _ = prepared.settle().await;
                     return Err(Error::new(
                         ErrorCode::InvalidValue,
                         crate::texts::error::stored_file_unreadable(error),
@@ -388,35 +434,85 @@ impl SpaceFiles<'_> {
             if read == 0 {
                 break;
             }
-            let mut inner = lock(self.space.inner());
-            let (store, _) = store(&mut inner)?;
-            if let Err(error) = add.push(store, &buf[..read]) {
-                let _ = add.abort(store);
+            let pushed = {
+                let mut inner = lock(self.space.inner());
+                let (store, _) = store(&mut inner)?;
+                add.push(store, &buf[..read])
+            };
+            if let Err(error) = pushed {
+                {
+                    let mut inner = lock(self.space.inner());
+                    if let Ok((store, _)) = store(&mut inner) {
+                        let _ = add.abort(store);
+                    }
+                }
+                let _ = prepared.settle().await;
                 return Err(store_error(error));
             }
         }
-        let mut inner = lock(self.space.inner());
-        let (store, view) = store(&mut inner)?;
-        let (id, key) = add.finish(store, view).map_err(store_error)?;
-        inner.loads.added.insert(space, id);
+        // In the same locked step as the finish that writes the file's row:
+        // the row keeps the file's reference and when it was added, so that
+        // another session of the database finds it and a browser's tidying
+        // knows its age (NOC-1075), and the file is held from the tidying
+        // until its rename is done.
         let media_type = meta
             .media_type
             .unwrap_or_else(|| DEFAULT_MEDIA_TYPE.to_owned());
-        Ok(File::from_reference(
-            FileReference {
-                id,
-                key,
-                size: meta.size,
-                media_type,
-                name: meta.name,
-            },
-            Holder::of(&inner, space),
-        ))
+        let name = meta.name;
+        let (finished, held) = {
+            let mut inner = lock(self.space.inner());
+            let holder = Holder::of(&inner, space);
+            let Inner { files, view, .. } = &mut *inner;
+            let store = files.as_mut().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::StorageUnavailable,
+                    crate::texts::error::STORED_FILES_UNAVAILABLE,
+                )
+            })?;
+            let finished = add
+                .finish(store, view)
+                .map_err(store_error)
+                .and_then(|(id, key)| {
+                    let file = File::from_reference(
+                        FileReference {
+                            id,
+                            key,
+                            size: meta.size,
+                            media_type,
+                            name,
+                        },
+                        holder,
+                    );
+                    view.note_stored_file_reference(
+                        space,
+                        id,
+                        &file.reference().encode(),
+                        crate::clock::now_millis(),
+                    )
+                    .map_err(crate::error::storage)?;
+                    Ok(file)
+                });
+            let held = finished
+                .as_ref()
+                .ok()
+                .map(|file| store.hold(space, file.file_id));
+            (finished, held)
+        };
+        // The rename to the file's name happens before the add answers.
+        prepared.settle().await?;
+        drop(held);
+        let file = finished?;
+        lock(self.space.inner())
+            .loads
+            .added
+            .insert(space, file.file_id);
+        Ok(file)
     }
 
     /// The file's state on this member, at once and without the network.
     pub async fn open(&self, file: &File) -> Result<FileState, Error> {
         let space = self.space.id().0;
+        let _prepared = prepare(self.space.inner(), names_of(space, file.file_id)).await?;
         let mut inner = lock(self.space.inner());
         held_here_with_store(&mut inner, space, file)?;
         Ok(crate::file_loads::state(&inner, space, file))
@@ -428,6 +524,8 @@ impl SpaceFiles<'_> {
     /// `FileDamaged`.
     pub async fn reader(&self, file: &File) -> Result<FileReader, Error> {
         let space = self.space.id().0;
+        // The reader holds its file's handle for as long as it reads.
+        let prepared = prepare(self.space.inner(), names_of(space, file.file_id)).await?;
         let sealed = {
             let mut inner = lock(self.space.inner());
             held_here(&inner, space, file)?;
@@ -444,7 +542,7 @@ impl SpaceFiles<'_> {
                 .map_err(crate::error::storage)?;
             sealed
         };
-        FileReader::new(self.space.inner().clone(), space, file, sealed)
+        FileReader::new(self.space.inner().clone(), space, file, sealed, prepared)
     }
 
     /// The file's size, whether this device holds it whole, and when this
@@ -500,6 +598,21 @@ mod tests {
     use ncdb_core::sealed_file::FileId;
 
     use super::File;
+    use crate::error::ErrorCode;
+    use ncdb_core::file_store::StoreError;
+
+    /// Only a full disk or quota tells the app to free space (RFC 0009,
+    /// `storageFull`): a full store gives it as the database does.
+    #[test]
+    fn a_full_disk_or_quota_in_the_store_is_storage_full() {
+        use std::io::{Error, ErrorKind};
+        for kind in [ErrorKind::StorageFull, ErrorKind::QuotaExceeded] {
+            let error = super::store_error(StoreError::Io(Error::from(kind)));
+            assert_eq!(error.code(), ErrorCode::StorageFull, "{kind:?}");
+        }
+        let broken = super::store_error(StoreError::Io(Error::from(ErrorKind::Other)));
+        assert_eq!(broken.code(), ErrorCode::StorageFailed);
+    }
 
     #[test]
     fn a_reference_with_an_empty_name_reads_as_a_file_without_a_name() {

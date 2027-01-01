@@ -35,6 +35,8 @@ fn a_batch_that_is_not_received_whole_changes_nothing() {
 
     let refused = {
         let mut inner = admin.lock();
+        // Under the write lock, as a write (NOC-1080).
+        inner.view.begin_batch().unwrap();
         let member = inner.member.key();
         let crate::db::Inner {
             view,

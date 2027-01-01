@@ -19,23 +19,29 @@ use super::super::run::{FIRST, LONGEST};
 use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::{apply, large, wire};
-use super::{End, Session, lost, with};
+use super::{End, Session, with};
 use crate::texts::part::UPLOAD_FAILED;
 use wire::Answer;
 
 /// The spaces whose upload S3 refused: when each pushes again, if it is
-/// not already due, and the wait that led there.
-#[derive(Default)]
-pub(super) struct Retries(BTreeMap<SpaceId, (Option<Instant>, Duration)>);
+/// not already due, and the wait that led there. The copies a move waits
+/// for wait the same way, each by its file and spaces (NOC-954).
+pub(super) struct Retries<K = SpaceId>(BTreeMap<K, (Option<Instant>, Duration)>);
 
-impl Retries {
+impl<K> Default for Retries<K> {
+    fn default() -> Self {
+        Retries(BTreeMap::new())
+    }
+}
+
+impl<K: Ord + Copy> Retries<K> {
     /// Whether `space` waits to push again.
-    pub(super) fn waiting(&self, space: SpaceId, now: Instant) -> bool {
+    pub(super) fn waiting(&self, space: K, now: Instant) -> bool {
         matches!(self.0.get(&space), Some((Some(at), _)) if *at > now)
     }
 
     /// The spaces whose wait ended; each is due once.
-    pub(super) fn due(&mut self, now: Instant) -> Vec<SpaceId> {
+    pub(super) fn due(&mut self, now: Instant) -> Vec<K> {
         let mut due = Vec::new();
         for (space, (at, _)) in &mut self.0 {
             if at.is_some_and(|at| at <= now) {
@@ -47,18 +53,24 @@ impl Retries {
     }
 
     /// The stored files of `space` went up: it waits no more.
-    pub(super) fn cleared(&mut self, space: SpaceId) {
+    pub(super) fn cleared(&mut self, space: K) {
         self.0.remove(&space);
     }
 
     /// `space` waits at least `wait` from now, as the relay asked.
-    pub(super) fn at_least(&mut self, space: SpaceId, wait: Duration) {
+    pub(super) fn at_least(&mut self, space: K, wait: Duration) {
         let at = Instant::now() + wait;
         if let Some((due, _)) = self.0.get_mut(&space)
             && due.is_none_or(|due| due < at)
         {
             *due = Some(at);
         }
+    }
+
+    /// The wait that led to `space`'s last refusal, which doubles with
+    /// each refusal in a row.
+    pub(super) fn wait(&self, space: K) -> Option<Duration> {
+        self.0.get(&space).map(|(_, wait)| *wait)
     }
 
     /// When the next wait ends.
@@ -69,7 +81,7 @@ impl Retries {
     /// S3 refused the upload of `space`, or a stored file of it failed on
     /// the way (`files`, in a map of its own): it waits twice as long as
     /// before.
-    pub(super) fn refused(&mut self, space: SpaceId) {
+    pub(super) fn refused(&mut self, space: K) {
         let wait = self
             .0
             .get(&space)
@@ -136,14 +148,14 @@ impl<T: Transport> Session<'_, T> {
                     })?;
                     Ok(Uploaded::Failed)
                 }
-                Err(_) => Err(lost()),
+                Err(failed) => Err(self.ended("upload", format!("{failed:?}"))),
             },
             Answer::Error { code, .. } if REFUSED.contains(&code.as_str()) => {
                 let refused = vec![wire::Pushed::Rejected(code)];
                 with(self.db, |inner| {
                     apply::pushed(inner, space, &[change], refused)
                 })?
-                .map_err(|_| lost())?;
+                .map_err(|error| self.ended("upload", error))?;
                 Ok(Uploaded::Refused)
             }
             answer => self.answer(space, answer).map(|()| Uploaded::Stopped),

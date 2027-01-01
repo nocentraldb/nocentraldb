@@ -82,10 +82,13 @@ mod db;
 mod delete;
 mod durability;
 mod edge;
+mod elsewhere;
 mod encode;
 mod erase;
 mod erasures;
 mod error;
+mod file_adds;
+mod file_copies;
 mod file_loads;
 mod handle;
 mod id;
@@ -98,14 +101,17 @@ mod members;
 mod move_back;
 mod moves;
 mod moving;
+mod moving_files;
 mod next;
 mod object;
 mod options;
 mod pairing;
+mod person_key_entry;
 mod personal;
 mod query;
 mod references;
 mod relay;
+mod space_state;
 mod stored_file;
 // What the TypeScript SDK's rich-text editor binding asks through the
 // bridge (NOC-461), and the rich-text update a move or an ad-hoc copy
@@ -172,6 +178,11 @@ pub struct GettingStarted;
 #[doc = include_str!("../../../docs/bulk-import.md")]
 pub struct BulkImport;
 
+// The Rust snippets of docs/pairing.md, compiled the same way (NOC-1036).
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pairing.md")]
+pub struct PairingGuide;
+
 // The Rust code of the landing page's code section, compiled the same way, so
 // the page cannot drift from the SDK either.
 #[cfg(doctest)]
@@ -203,6 +214,8 @@ mod fold_feed_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod handle_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod moving_files_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod moving_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod older_lock_tests;
@@ -212,6 +225,8 @@ mod page_limit_tests;
 mod personal_reopen_tests;
 #[cfg(test)]
 mod personal_write_tests;
+#[cfg(test)]
+mod read_cost_tests;
 #[cfg(all(test, ncdb_rich_text))]
 mod references_rich_text_tests;
 #[cfg(test)]

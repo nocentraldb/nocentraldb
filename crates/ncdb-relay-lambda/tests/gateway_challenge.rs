@@ -47,13 +47,27 @@ fn positions(message: &ncdb_core::cbor::Value, key: u64) -> Vec<u64> {
     }
 }
 
+/// Waits until the relay has handled all that `client` sent before. The
+/// gateway answers `follow-mailbox` with `ok` before it replays the open
+/// requests (RFC 0019, "In the protocol"; NOC-807), so a request posted
+/// right after the `ok` could reach the follower twice, live and replayed,
+/// in either order. The stand-in for API Gateway hands a connection's
+/// messages to the handler one at a time, so the `pong` comes once the
+/// follow, with its replay, has ended (NOC-1015).
+async fn settled(client: &mut Client, req: u64) {
+    client.send(&message("ping", Some(req), &[])).await;
+    assert_eq!(client.recv().await, message("pong", Some(req), &[]));
+}
+
 /// The phone and the laptop follow, and the new device posted a request
-/// that both received: its id.
+/// that both received once: its id.
 async fn posted(addr: std::net::SocketAddr) -> (Client, Client, Client, Vec<u8>) {
     let (mut phone, _) = Client::member(addr, PHONE).await;
     follows(&mut phone, 1, PHONE).await;
+    settled(&mut phone, 90).await;
     let (mut laptop, _) = Client::member(addr, LAPTOP).await;
     follows(&mut laptop, 1, LAPTOP).await;
+    settled(&mut laptop, 90).await;
     let (mut new, _) = Client::member(addr, NEW).await;
     let (id, _) = post(&mut new, &request(1, 5), 1).await;
     assert_eq!(kind(&phone.recv().await), "pairing-request");

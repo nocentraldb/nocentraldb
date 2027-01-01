@@ -33,7 +33,7 @@ fn admission_key() -> SigningKey {
 
 /// A relay server that lists no account and takes the admissions of the
 /// admission key; its address.
-async fn admitting(dir: &TempDir) -> SocketAddr {
+pub(super) async fn admitting(dir: &TempDir) -> SocketAddr {
     let store = SqliteStore::open(&dir.database()).expect("the relay's database opens");
     let mut config = Config::new(BTreeSet::new());
     config.admission_keys = BTreeSet::from([admission_key().verifying_key().to_bytes()]);
@@ -306,6 +306,21 @@ async fn a_genesis_whose_admission_failed_goes_up_again_on_the_next_connection()
         let db = open(&url, move |options| options.admission(fetch)).await;
         refused_then_admitted(&db, &calls, code).await;
     }
+}
+
+/// An admission of `identity` for `spaces` spaces, for an hour, with a
+/// file limit of 1 GiB, so its spaces hold stored files.
+pub(super) fn sign_files(identity: &str, spaces: u64) -> String {
+    let admission: Admission = sign(identity).parse().unwrap();
+    Admission::sign_with_file_bytes(
+        &admission_key(),
+        admission.relay_id,
+        admission.identity,
+        admission.until,
+        spaces,
+        1 << 30,
+    )
+    .to_string()
 }
 
 /// An admission of `identity` for `spaces` spaces, for an hour.

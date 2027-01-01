@@ -154,7 +154,7 @@ pub(crate) fn put_done(
 /// descends. A shred has already removed the records of the key it
 /// destroyed.
 pub(crate) fn again(inner: &mut Inner) -> Result<(), ncdb_core::view::Error> {
-    let me = inner.member.key().id().0;
+    let me = inner.member.id().0;
     let Inner {
         view, spaces, sync, ..
     } = inner;
@@ -207,6 +207,13 @@ pub(crate) fn restore(
         accept(state, space, &from_stored(record));
     }
     crate::personal::refresh(view, space, state)
+}
+
+/// Takes the key of a record of `space` the device keeps, when it passes
+/// [`accept`]'s checks: a record another handle of the database kept
+/// (`crate::elsewhere`; NOC-1080).
+pub(crate) fn accept_kept(state: &mut SpaceState, space: SpaceId, record: PersonKeyRecord) {
+    accept(state, space, &from_stored(record));
 }
 
 fn stored(record: &Record) -> PersonKeyRecord {

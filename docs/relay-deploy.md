@@ -76,7 +76,7 @@ With it, a pull request that touches a path in `.github/CODEOWNERS` merges only 
 
 The first deploy runs when a change to the relay reaches `main` after you finished section 1. Before that, the `deploy` job finds no `AWS_DEPLOY_ROLE_ARN` in `aws-prod`, skips every step with a notice and stays green, and nothing is deployed; the merge that brings this runbook is such a run. To deploy once the setup is done, re-run the latest `relay-deploy` run on `main`, or merge the next change to the relay.
 
-1. Watch the workflow `relay-deploy`. Its `deploy` job waits for your approval in the environment `aws-prod`, shows `cdk diff`, then deploys.
+1. Watch the workflow `relay-deploy`. Its `deploy` job waits for your approval in the environment `aws-prod`, shows `cdk diff`, then deploys. A newer run cancels the older runs whose deploy still waits for your approval or queues behind one that waits, so the newest change is the one that asks you; it never cancels a deploy that runs (NOC-1107).
 2. Confirm the SNS subscription mail that AWS sends to `ALARM_EMAIL`. Until you confirm it, the alarms send nothing.
 3. The stack's output `Url` is the relay's URL, `wss://<api id>.execute-api.eu-central-1.amazonaws.com/prod`. It is also in the CloudFormation console, under the stack `NoCentralDbRelay-prod`.
 

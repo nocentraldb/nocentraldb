@@ -51,6 +51,8 @@ mod http;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod http_faults;
 mod large;
+#[cfg(any(test, feature = "bridge"))]
+pub(crate) mod large_put;
 mod look_again;
 mod merge;
 mod pages;
@@ -60,6 +62,7 @@ pub(crate) mod person_keys;
 mod person_keys_tests;
 #[cfg(test)]
 mod person_keys_wire_tests;
+mod push_order;
 mod run;
 mod session;
 mod status;
@@ -68,6 +71,7 @@ pub(crate) mod time;
 mod time_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod tls;
+mod trace;
 mod transport;
 pub(crate) mod wire;
 
@@ -83,12 +87,15 @@ pub(crate) use finalize::set_finalize_after;
 pub(crate) use http::get_from as get_file;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use merge::set_merge_delay;
+pub(crate) use person_keys::accept_kept as accept_kept_person_key;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use person_keys::put as put_person_keys;
 pub(crate) use person_keys::put_one as put_person_key;
 pub(crate) use person_keys::restore as restore_person_keys;
 pub(crate) use run::start;
 pub(crate) use run::{FIRST as FIRST_WAIT, LONGEST as LONGEST_WAIT};
+#[cfg(test)]
+pub(crate) use status::WATCH_READS;
 pub(crate) use status::{Notify, Same, follow};
 #[cfg(any(test, feature = "bridge"))]
 pub(crate) use status::{Watch, watch};
@@ -304,6 +311,12 @@ pub(crate) struct SyncState {
     /// the ping does not start a sync round the test waits for.
     #[cfg(test)]
     pub(crate) idle: Option<std::time::Duration>,
+    /// The lines the loop wrote, or would have written, to stderr
+    /// (`trace`; NOC-1060), without their prefix.
+    #[cfg(test)]
+    pub(crate) trace: Vec<String>,
+    /// The number of this database's sync loop in the process (`trace`).
+    pub(crate) loop_id: u64,
     /// How long this device holds a provisional shred before an admin of
     /// the performer's account finalizes it: 7 days, which the tests
     /// change (`finalize`; RFC 0008, "A provisional erasure in a space
@@ -375,6 +388,9 @@ impl SyncState {
             largest_received: 0,
             #[cfg(test)]
             idle: None,
+            #[cfg(test)]
+            trace: Vec::new(),
+            loop_id: 0,
             finalize_after: FINALIZE_AFTER,
             too_early_retry: TOO_EARLY_RETRY,
             account_key_wait: ACCOUNT_KEY_WAIT,
@@ -442,6 +458,11 @@ pub(crate) fn refusal_code(code: &str) -> String {
 /// Tells the sync thread, if there is one, and the followers of the sync
 /// status that the database wrote.
 pub(crate) fn wake(inner: &Inner) {
+    // A write wakes syncing once it is committed (NOC-1080).
+    if inner.writing {
+        inner.wake_after_commit.set(true);
+        return;
+    }
     if let Some(sync) = &inner.sync {
         sync.wake.send_replace(());
     }

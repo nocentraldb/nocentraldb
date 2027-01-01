@@ -72,7 +72,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Installs proto, then moon, node and pnpm as pinned in .prototools.
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      # moonrepo renamed its GitHub organisation to titon on 2026-12-28, and
+      # GitHub does not redirect an action of a renamed organisation: the
+      # same commit, v0.6.5 under titon. proto loads its plugins from titon's
+      # namespace on ghcr.io, where moonrepo's stopped serving (NOC-1068).
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+        env:
+          PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
         with:
           auto-install: true
 
@@ -105,6 +111,13 @@ jobs:
         run: |
           cargo test --locked -p tauri-plugin-nocentraldb
           cargo test --locked -p nocentraldb --features bridge --lib bridge::tests::shared
+
+      # The native file store's directory tests rename files as an add
+      # does, which Windows handles otherwise than Linux (NOC-1085,
+      # NOC-1087). `pnpm gates` runs them on Linux.
+      - name: The native file store's directory tests
+        if: runner.os != 'Linux'
+        run: cargo test --locked -p ncdb-core --test file_store_directory
 
       - name: The test app in the platform's WebView, with its keystore
         run: node crates/tauri-plugin-nocentraldb/tests/app/run.mjs

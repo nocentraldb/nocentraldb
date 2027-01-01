@@ -2,6 +2,6 @@
   "id": "error.moveStoredFileLater",
   "kind": "error",
   "code": "notAllowed",
-  "text": "the object {id} holds a stored file, and an object with stored files cannot be moved or copied to another space yet",
-  "when": "Space::move_objects (space.move) and Spaces::create_ad_hoc, when an object holds a stored file: the relay's copy of the file comes with NOC-954 (RFC 0022, \"Moving and copying an object\"; pm, 2026-12-20, NOC-853)."
+  "text": "the object {id} holds a stored file, and an object with stored files cannot be copied to another space yet",
+  "when": "Spaces::create_ad_hoc, when an object holds a stored file: copying its files into an ad-hoc space comes with NOC-1018 (RFC 0022, \"Moving and copying an object\"; pm, 2026-12-22, NOC-954)."
 }

@@ -2,6 +2,6 @@
   "id": "error.databaseHeld",
   "kind": "error",
   "code": "storageFailed",
-  "text": "the database cannot be opened: another tab holds it, or {error}",
-  "when": "nc.open in a browser, when OPFS refuses the database: most often another tab holds it; the reason follows."
+  "text": "the database cannot be opened or deleted: if another tab holds it, close that tab; if another database of this origin is open, close that database first, since the browser keeps one database of an origin on OPFS at a time. The browser said: {error}",
+  "when": "nc.open and nc.deleteDatabase in a browser, when OPFS refuses the database and the SDK cannot tell that another database of the origin holds it (NOC-1032); the browser's reason follows."
 }

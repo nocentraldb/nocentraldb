@@ -37,6 +37,14 @@ pub(crate) fn value_does_not_fit_because(field: impl std::fmt::Display, collecti
 pub(crate) const TAKE_BACK_NOT_PENDING: &str =
     "the shred is not a provisional erasure of this space that can still be taken back";
 
+/// `moveFilesNotAdmitted` (unavailable): Space::move_objects (space.move) of an
+/// object that holds a stored file, when the relay refused the genesis of
+/// either space and its admission failed (RFC 0015, "In the SDK"): the copy
+/// would wait for the whole connection, so the move ends at once, unwritten
+/// (pm, 2026-12-29, NOC-954).
+pub(crate) const MOVE_FILES_NOT_ADMITTED: &str =
+    "the relay did not admit the space the objects move from or to, so it cannot copy their stored files";
+
 /// `noIndexedDb` (keyStoreUnavailable): nc.open in a browser context without
 /// IndexedDB, where the member's keys live.
 pub(crate) const NO_INDEXED_DB: &str =
@@ -99,12 +107,19 @@ pub(crate) const PAIRING_REQUEST_OPEN: &str =
 pub(crate) const RECOVERY_ONTO_WAITING_WITH_SPACES: &str =
     "the database waiting to be paired was added to spaces already: complete its pairing, or recover the account onto a new database";
 
-/// `moveStoredFileLater` (notAllowed): Space::move_objects (space.move) and
-/// Spaces::create_ad_hoc, when an object holds a stored file: the relay's copy
-/// of the file comes with NOC-954 (RFC 0022, "Moving and copying an object";
-/// pm, 2026-12-20, NOC-853).
+/// `moveStoredFileLater` (notAllowed): Spaces::create_ad_hoc, when an object
+/// holds a stored file: copying its files into an ad-hoc space comes with
+/// NOC-1018 (RFC 0022, "Moving and copying an object"; pm, 2026-12-22,
+/// NOC-954).
 pub(crate) fn move_stored_file_later(id: impl std::fmt::Display) -> String {
-    format!("the object {id} holds a stored file, and an object with stored files cannot be moved or copied to another space yet")
+    format!("the object {id} holds a stored file, and an object with stored files cannot be copied to another space yet")
+}
+
+/// `opfsNameWithoutSpace` (storageFailed): The browser's store of stored files
+/// given a name without its space, which the core never gives (NOC-853): a
+/// fault of the SDK.
+pub(crate) fn opfs_name_without_space(name: impl std::fmt::Display) -> String {
+    format!("the stored file name {name} names no space")
 }
 
 /// `carryOverUnreadable` (notAllowed): space.moves().carry_over
@@ -131,6 +146,14 @@ pub(crate) const RECOVERY_ONTO_EXISTING: &str =
 /// otherwise; the core's error follows.
 pub(crate) fn view_failed(error: impl std::fmt::Display) -> String {
     format!("the local view failed: {error}")
+}
+
+/// `moveFileLost` (unavailable): Space::move_objects (space.move) of an object
+/// whose stored file never went up, because this device no longer holds it
+/// whole or the relay lost its upload; nothing of the move is written (pm,
+/// 2026-12-22, NOC-954).
+pub(crate) fn move_file_lost(id: impl std::fmt::Display) -> String {
+    format!("the stored file {id} is lost on this device or to the relay, so the relay cannot copy it into the space the object moves to")
 }
 
 /// `storedFileClosed` (unavailable): space.files().keep or space.files().save,
@@ -185,6 +208,13 @@ pub(crate) const NO_PERSISTENT_STORAGE: &str =
 pub(crate) const NO_SUCH_ACCOUNT_MEMBER: &str =
     "the account space records no such member of the account";
 
+/// `moveFilesChanged` (unavailable): Space::move_objects (space.move), when an
+/// object gets a stored file the relay has not copied while the copies run,
+/// twice: the move copies the new files once more, then gives up; nothing of
+/// the move is written (pm, 2026-12-22, NOC-954).
+pub(crate) const MOVE_FILES_CHANGED: &str =
+    "the stored files of the objects changed again while the relay copied them; move them again";
+
 /// `notAnId` (invalidValue): Parsing an id from text (SpaceId, ObjectId,
 /// ChangeId, MemberId) when the text is not that many lowercase hex digits.
 pub(crate) fn not_an_id(name: impl std::fmt::Display, len: impl std::fmt::Display) -> String {
@@ -236,11 +266,32 @@ pub(crate) fn move_of_another_space(id: impl std::fmt::Display, space: impl std:
     format!("the object {id} is in the space {space}; a move takes only objects of the space it is called on")
 }
 
+/// `storedFileNotAdmitted` (unavailable): space.files.add in a browser, of a
+/// file above the cache limit, in a space the relay refused on this connection,
+/// as for an admission it did not take (RFC 0022, "Large files in a browser";
+/// NOC-1084).
+pub(crate) const STORED_FILE_NOT_ADMITTED: &str =
+    "the relay did not admit this space, so the stored file cannot go up; nothing was written";
+
+/// `storedFileAddEnded` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a part or the end of an add above the cache limit that
+/// already failed or ended (NOC-1084).
+pub(crate) const STORED_FILE_ADD_ENDED: &str =
+    "this add of a stored file has ended; add the file again";
+
 /// `pairingNotWaiting` (pairingExpired): Account::pair_through_relay
 /// (db.account.pairThroughRelay) when the scanned device waits for no answer
 /// from this account.
 pub(crate) const PAIRING_NOT_WAITING: &str =
     "the scanned device is not waiting for an answer from this account; scan the code it shows now, or start pairing again on it";
+
+/// `storedFileChanged` (invalidValue): space.files.add in a browser, of a file
+/// above the cache limit, when the Blob gives other bytes in the second reading
+/// than in the first, as when the file changed on disk (RFC 0022, "Large files
+/// in a browser"; NOC-1084).
+pub(crate) fn stored_file_changed(part: impl std::fmt::Display) -> String {
+    format!("part {part} of the stored file changed between the two readings of its add, so nothing was written; add the file again")
+}
 
 /// `pairingRequestsNeedAccountKey` (notAllowed): Account::pairing_requests
 /// (db.account.pairingRequests) on a database that holds no account key: one
@@ -331,6 +382,18 @@ pub(crate) fn anchored_edit_refused(field: impl std::fmt::Display, collection: i
     format!("the rich-text field {field} of {collection} is not edited: {reason}")
 }
 
+/// `moveFileNotCopied` (fileQuota | notAllowed | fileTooLarge | unavailable):
+/// Space::move_objects (space.move), when the relay refuses the copy of a
+/// stored file, or its upload: fileQuota for the new space's quota, notAllowed
+/// when the member may not read the old space or write the new one,
+/// fileTooLarge for a file the relay refused as too large, and unavailable for
+/// a code that keeps failing on the way or that a copy asked again would meet
+/// again; nothing of the move is written (RFC 0022, "Moving and copying an
+/// object"; pm, 2026-12-22, NOC-954).
+pub(crate) fn move_file_not_copied(id: impl std::fmt::Display, code: impl std::fmt::Display) -> String {
+    format!("the relay did not copy the stored file {id} into the space the object moves to: {code}")
+}
+
 /// `equalityPrefix` (invalidValue): A query that does not give one value per
 /// field of the index's equality prefix.
 pub(crate) const EQUALITY_PREFIX: &str =
@@ -338,11 +401,14 @@ pub(crate) const EQUALITY_PREFIX: &str =
 
 /// `moveRichTextBackLater` (notAllowed): Space::move_objects (space.move) when
 /// an object with a written rich-text field moves into a space whose copy
-/// already holds the object, such as a move back: re-creating the document
-/// there would show its text twice, so it is refused until a move back writes
-/// only the difference (Carsten, 2026-11-27, NOC-560; NOC-581).
+/// already holds the object: a live copy, as after two moves at once, or a
+/// trace, as in a move back, whose document read otherwise when the object
+/// left, or which the SDK cannot compare with certainty. Re-creating the
+/// document there would show its text twice, so it is refused until a move back
+/// writes only the difference; a move back of an unchanged document writes none
+/// (Carsten, 2026-11-27, NOC-560; NOC-581).
 pub(crate) fn move_rich_text_back_later(id: impl std::fmt::Display, name: impl std::fmt::Display) -> String {
-    format!("the object {id} has a written rich-text field {name}, and the space it moves to already holds the object, so its document cannot be moved there yet")
+    format!("the object {id} has a rich-text field {name} whose document changed since it left the space it moves to, or that space already holds the object, so its document cannot be moved there yet")
 }
 
 /// `storedFileNotWritten` (storageFailed): space.files().save, when the app's

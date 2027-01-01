@@ -198,7 +198,7 @@ impl Object {
         collection: &str,
         object: CoreObjectId,
     ) -> Result<Option<Object>, Error> {
-        let Some(row) = inner.view.get(space, collection, object).map_err(storage)? else {
+        let Some(row) = crate::personal::load_row(&inner.view, space, collection, object)? else {
             return Ok(None);
         };
         let in_collection = row.object.collection().value.map(|entry| entry.value)
@@ -243,8 +243,7 @@ impl Object {
             })
             .chain(unregistered(&inner.model, collection))
             .collect();
-        let person = crate::personal::held_person(&inner.view, space, collection, object)?
-            .map(|person| person.person);
+        let person = crate::personal::person_of(&row).map(|person| person.person);
         Ok(Some(Object {
             id: ObjectId(object),
             space: SpaceId(space),

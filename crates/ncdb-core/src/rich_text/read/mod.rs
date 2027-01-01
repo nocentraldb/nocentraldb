@@ -3,6 +3,7 @@
 //! conversion. The core renders it on read, from the state, so every
 //! member renders the same state the same way (C7).
 
+pub(crate) mod embed;
 mod markdown;
 mod mention;
 mod node;

@@ -46,6 +46,15 @@ export const PARTS = {
   "gates-core-wasm": "pnpm gates:core-wasm",
   "gates-other": "pnpm gates:other",
 };
+/** The one step after a part of the gate that is no part of it (NOC-1092). */
+export const NODE_24 = "bash scripts/test-on-node-24.sh";
+/** What each of these jobs runs last: its part, then what follows it. */
+export const LAST_RUNS = Object.fromEntries(
+  Object.entries(PARTS).map(([job, script]) => [
+    job,
+    job === "gates-other" ? [script, NODE_24] : [script],
+  ]),
+);
 export const WORK_JOBS = Object.keys(PARTS);
 export const [FIRST] = WORK_JOBS;
 /** The first job, whose `if:` decides whether a pull request runs (NOC-782). */

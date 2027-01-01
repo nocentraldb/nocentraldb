@@ -1,0 +1,7 @@
+{
+  "id": "error.moveFilesNeedRelay",
+  "kind": "error",
+  "code": "unavailable",
+  "text": "this database syncs with no relay, and a move of an object that holds a stored file has the relay copy the file first",
+  "when": "Space::move_objects (space.move) of an object that holds a stored file in a database opened without a relay (RFC 0022, \"Moving and copying an object\"; pm, 2026-12-22, NOC-954)."
+}

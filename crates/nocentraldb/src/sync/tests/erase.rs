@@ -41,6 +41,12 @@ pub(super) async fn of_second_account(who: Who, url: &str) -> Db {
     .expect("the personal lock opens")
 }
 
+/// [`add`], for a test without a runtime: every call of the SDK finishes
+/// on the device.
+pub(super) fn add_now(space: &Space, db: &Db, role: Role) {
+    now(add(space, db, role));
+}
+
 /// Adds `db`'s member to `space` with `role`, confirming its account.
 pub(super) async fn add(space: &Space, db: &Db, role: Role) {
     let invitation = db.invitation().await;

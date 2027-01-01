@@ -47,9 +47,11 @@ console.log(ids);
 
 `fromMarkdown` writes only into a field that holds no content; on one that does, the write is refused with `richTextNotEmpty`, since replacing a document others edit would overwrite their edits.
 
+A file embedded in the text, an `ncFile` node that names an object and its file field, reads as `![alt](ncdb:<space id>/<object id>/<field>)`, for an image and for any other file alike, and `fromMarkdown` writes that form back as the node; what the note shows of the file, a preview or a link, is the app's ([RFC 0022, "How rich text shows a file"](rfc/0022-files-and-images.md#how-rich-text-shows-a-file)).
+
 ## An editor
 
-`space.richText` opens a binding on the field: a `Y.Doc` the SDK keeps in step with what other members write, and writes as one change at each pause in typing. `ncEditor` from `@nocentraldb/tiptap` builds a TipTap editor on it, checks the editor's extensions against the vocabulary, and rebuilds the editor when a new kind of node arrives; its `NcMention` shows the name your app's `label` gives ([RFC 0013, "An editor: the binding"](rfc/0013-rich-text.md#an-editor-the-binding)). The app installs `yjs`, an optional peer dependency of the SDK.
+`space.richText` opens a binding on the field: a `Y.Doc` the SDK keeps in step with what other members write, and writes as one change at each pause in typing. `ncEditor` from `@nocentraldb/tiptap` builds a TipTap editor on it, checks the editor's extensions against the vocabulary, and rebuilds the editor when a new kind of node arrives; its `NcMention` shows the name your app's `label` gives ([RFC 0013, "An editor: the binding"](rfc/0013-rich-text.md#an-editor-the-binding)). `NcFile` embeds a file: it shows what your app's `render` gives for the object and field an embed names, such as a preview or a link, and the alt text until then; a pasted or dropped file goes to your app's `place`, which creates the file's object where your app chooses and answers `{ space, id, field }`, and the editor embeds it where the file was pasted or dropped, or nothing when `place` answers nothing. When `place` fails the editor embeds nothing and your app tells the person; an editor closed or rebuilt before `place` answers embeds nothing either, and the object stays without an embed ([RFC 0022, "How rich text shows a file"](rfc/0022-files-and-images.md#how-rich-text-shows-a-file)). A field whose editor uses it lists `ncFile` in its vocabulary. The app installs `yjs`, an optional peer dependency of the SDK.
 
 ### Tell the person what the editor can do
 

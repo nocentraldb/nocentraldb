@@ -36,6 +36,8 @@ pub(super) const PERSON: [u8; 16] = [0x9e; 16];
 pub(super) fn person_key(admin: &Db, space: &Space, committed: &PersonKey, wrapped: &PersonKey) {
     let id = space.id().0;
     let mut inner = lock(&admin.inner);
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -58,6 +60,7 @@ pub(super) fn person_key(admin: &Db, space: &Space, committed: &PersonKey, wrapp
         &ControlBody::new(crate::members::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     let record = crate::sync::Record {
         person_key: PERSON,
         generation,
@@ -182,7 +185,9 @@ fn waiting_puts(db: &Db, space: CoreSpaceId) -> String {
         .and_then(|sync| sync.puts.get(&space))
         .map(|records| records.iter().map(|record| record.generation).collect())
         .unwrap_or_default();
-    let log = inner.view.log(space).expect("the space's log");
+    let Some(log) = inner.view.log(space) else {
+        return format!("waiting to put: generations {waiting:?}; no log of the space yet");
+    };
     let entries: Vec<(u64, bool)> = log
         .after(
             ncdb_core::log::Position::START,
@@ -278,6 +283,8 @@ pub(super) const SIGNER: Who = 4;
 pub(super) fn write(admin: &Db, space: &Space, entry: Entry) -> CoreChangeId {
     let id = space.id().0;
     let mut inner = lock(&admin.inner);
+    // Under the write lock, as a write (NOC-1080).
+    inner.view.begin_batch().unwrap();
     let member = inner.member.key();
     let crate::db::Inner { view, spaces, .. } = &mut *inner;
     let state = spaces.get_mut(&id).expect("the admin holds the space");
@@ -291,6 +298,7 @@ pub(super) fn write(admin: &Db, space: &Space, entry: Entry) -> CoreChangeId {
         &ControlBody::new(crate::members::control_heads(view, id), entry),
     );
     crate::space::fold(view, &mut state.checks, &change).unwrap();
+    inner.view.end_batch().unwrap();
     crate::sync::wake(&inner);
     change.id()
 }
@@ -381,11 +389,16 @@ async fn a_member_drops_the_person_key_as_soon_as_it_folds_its_shred() {
 }
 
 /// The acknowledgements `db`'s own member wrote in `space`, in its order:
-/// the shred each names, and whether it says "deleted".
+/// the shred each names, and whether it says "deleted". None while `db`
+/// does not hold the space yet.
 pub(super) fn acknowledgements(db: &Db, space: CoreSpaceId) -> Vec<(CoreChangeId, bool)> {
     let inner = lock(&db.inner);
     let me = inner.member.key().id();
-    let log = inner.view.log(space).expect("the space's log");
+    // A member that does not hold the space yet wrote nothing in it: the
+    // caller's `eventually` asks again (NOC-1054).
+    let Some(log) = inner.view.log(space) else {
+        return Vec::new();
+    };
     let mut own: Vec<_> = log
         .after(
             ncdb_core::log::Position::START,
@@ -413,6 +426,18 @@ pub(super) fn acknowledgements(db: &Db, space: CoreSpaceId) -> Vec<(CoreChangeId
     own.into_iter()
         .map(|(_, shred, deleted)| (shred, deleted))
         .collect()
+}
+
+/// A member that does not hold the space yet has written no
+/// acknowledgement in it: the helper says so, and the `eventually` that
+/// asks it asks again, instead of panicking (NOC-1054).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_without_the_space_has_no_acknowledgements_yet() {
+    let relay = LocalRelay::start().await;
+    let (_admin, _member, project) = shared(&relay).await;
+    let outsider = open(GUEST, &relay.url()).await;
+
+    assert_eq!(acknowledgements(&outsider, project.id().0), vec![]);
 }
 
 /// RFC 0008, "Acknowledgement" (NOC-238): a member that folds a shred

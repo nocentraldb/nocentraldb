@@ -122,7 +122,9 @@ struct Platform(Arc<CredentialStore>);
 
 impl Platform {
     fn entry(&self, user: &str) -> Result<keyring_core::Entry, Error> {
-        self.0.build(SERVICE, user, None).map_err(failed)
+        self.0
+            .build(SERVICE, user, None)
+            .map_err(|error| failed(error, Access::Read))
     }
 }
 
@@ -137,13 +139,15 @@ impl SecretStore for Platform {
     }
 
     fn set(&self, user: &str, record: &[u8]) -> Result<(), Error> {
-        self.entry(user)?.set_secret(record).map_err(failed)
+        self.entry(user)?
+            .set_secret(record)
+            .map_err(|error| failed(error, Access::Write))
     }
 
     fn delete(&self, user: &str) -> Result<(), Error> {
         match self.entry(user)?.delete_credential() {
             Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-            Err(error) => Err(failed(error)),
+            Err(error) => Err(failed(error, Access::Remove)),
         }
     }
 }
@@ -170,17 +174,29 @@ fn read_failed(user: &str, unlocked_before: bool, error: KeyringError) -> Error 
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (user, unlocked_before);
-    failed(error)
+    failed(error, Access::Read)
+}
+
+/// What a call did to the keystore's entry when it failed, which a failed
+/// call's message says on macOS, with the keychain's status (NOC-1081).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Access {
+    /// A read of the entry, or the lookup before any access.
+    Read,
+    /// A write of the entry.
+    Write,
+    /// A removal of the entry.
+    Remove,
 }
 
 /// A keystore that refuses: `KeyStoreUnavailable` when it cannot be reached
 /// or refuses access, `StorageFailed` otherwise. The message carries the
 /// kind of the failure, never a secret: an entry's bytes are left out.
-fn failed(error: KeyringError) -> Error {
+fn failed(error: KeyringError, access: Access) -> Error {
     match error {
         KeyringError::PlatformFailure(_)
         | KeyringError::NoStorageAccess(_)
-        | KeyringError::NoDefaultStore => unavailable(error),
+        | KeyringError::NoDefaultStore => unavailable(error, access),
         KeyringError::BadEncoding(_) | KeyringError::BadDataFormat(..) => Error::new(
             ErrorCode::StorageFailed,
             crate::texts::error::KEYSTORE_ENTRY_UNREADABLE,
@@ -218,25 +234,55 @@ pub(crate) fn refused(user: &str, refusal: Refusal, error: KeyringError) -> Erro
             ErrorCode::KeyStoreAccessDenied,
             crate::texts::error::keystore_access_denied(user),
         ),
-        _ => unavailable(error),
+        _ => unavailable(error, Access::Read),
     }
 }
 
-/// `KeyStoreUnavailable`, whose message names `key_file` (RFC 0009, "Open
-/// and close").
-pub(crate) fn unavailable(error: KeyringError) -> Error {
+/// `KeyStoreUnavailable` for a call that did `access`, whose message names
+/// `key_file` (RFC 0009, "Open and close").
+pub(crate) fn unavailable(error: KeyringError, access: Access) -> Error {
+    let status = status(&error);
     Error::new(
         ErrorCode::KeyStoreUnavailable,
-        crate::texts::error::keystore_unreachable(kind(&error)),
+        crate::texts::error::keystore_unreachable(kind(&error, access, status)),
     )
 }
 
-/// What failed, without anything the error holds.
-fn kind(error: &KeyringError) -> &'static str {
-    match error {
-        KeyringError::PlatformFailure(_) => crate::texts::part::KEYSTORE_PLATFORM_FAILED,
-        KeyringError::NoStorageAccess(_) => crate::texts::part::KEYSTORE_ACCESS_REFUSED,
-        KeyringError::NoDefaultStore => crate::texts::part::KEYSTORE_NONE,
-        _ => crate::texts::part::KEYSTORE_OTHER_FAILURE,
+/// `KeyStoreUnavailable` for a keystore that could not be opened, before
+/// any access to an entry: its message names no access and no status.
+pub(crate) fn unreachable(error: KeyringError) -> Error {
+    Error::new(
+        ErrorCode::KeyStoreUnavailable,
+        crate::texts::error::keystore_unreachable(kind(&error, Access::Read, None)),
+    )
+}
+
+/// The status code the macOS keychain reported for a failure; none
+/// elsewhere.
+#[cfg(target_os = "macos")]
+fn status(error: &KeyringError) -> Option<i32> {
+    super::keychain::code(error)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn status(_: &KeyringError) -> Option<i32> {
+    None
+}
+
+/// What failed, without anything the error holds: for a platform failure
+/// with the keychain's `status`, also whether it was a read, a write or a
+/// removal, and the status (NOC-1081).
+pub(crate) fn kind(error: &KeyringError, access: Access, status: Option<i32>) -> String {
+    use crate::texts::part;
+    match (error, status) {
+        (KeyringError::PlatformFailure(_), Some(status)) => match access {
+            Access::Read => part::keystore_read_failed_with_status(status),
+            Access::Write => part::keystore_write_failed_with_status(status),
+            Access::Remove => part::keystore_remove_failed_with_status(status),
+        },
+        (KeyringError::PlatformFailure(_), None) => part::KEYSTORE_PLATFORM_FAILED.to_owned(),
+        (KeyringError::NoStorageAccess(_), _) => part::KEYSTORE_ACCESS_REFUSED.to_owned(),
+        (KeyringError::NoDefaultStore, _) => part::KEYSTORE_NONE.to_owned(),
+        _ => part::KEYSTORE_OTHER_FAILURE.to_owned(),
     }
 }

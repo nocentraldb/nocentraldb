@@ -14,6 +14,11 @@ pub(crate) const WRITE_TAKES_OPS: &str =
 pub(crate) const NOT_AREFERENCE: &str =
     "a reference is a map of space and id, the target's space id and object id";
 
+/// `bridgeAddBeginTakesSize` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addBegin without the size of the file to add.
+pub(crate) const ADD_BEGIN_TAKES_SIZE: &str =
+    "files.addBegin takes the file's size in bytes";
+
 /// `bridgeRecoverOpenDatabase` (invalidValue): The Tauri plugin, on open with
 /// recover of a database another page of the app holds open.
 pub(crate) fn recover_open_database(name: impl std::fmt::Display) -> String {
@@ -112,6 +117,28 @@ pub(crate) const EDITS_IS_ALIST: &str =
 pub(crate) const RECOVERY_ANSWERS: &str =
     "confirming the recovery code takes two of its words, at two different positions from 1 to 12";
 
+/// `bridgeStoredFileNotGivenOut` (invalidValue): The bridge, on a request from
+/// the TypeScript SDK: a stored file no field of the space refers to any
+/// longer, such as a value a later write replaced or an object that moved to
+/// another space, that files.add did not return in this session, and that no
+/// row of the device's stored_files keeps as added and not yet set (NOC-1075).
+pub(crate) fn stored_file_not_given_out(id: impl std::fmt::Display) -> String {
+    format!("this database holds no reference to the stored file {id} in this space: read it again")
+}
+
+/// `bridgeFileCacheLimitIsBytes` (invalidValue): The bridge, on a request from
+/// the TypeScript SDK: open given a fileCacheLimit that is not a whole number
+/// of bytes.
+pub(crate) const FILE_CACHE_LIMIT_IS_BYTES: &str =
+    "fileCacheLimit is a whole number of bytes, or left out";
+
+/// `bridgeNoSuchReader` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.readerNext or files.readerClose naming a reader that
+/// files.readerOpen did not answer, or that is closed or read to its end.
+pub(crate) fn no_such_reader(reader: impl std::fmt::Display) -> String {
+    format!("no file reader is open under {reader}")
+}
+
 /// `bridgeCopyIsAList` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: spaces.createAdHoc given a copy that is not such a list.
 pub(crate) const COPY_IS_ALIST: &str =
@@ -179,6 +206,12 @@ pub(crate) const NOT_AROLE: &str =
 /// TypeScript SDK: a call given a space that is not a space id.
 pub(crate) const NOT_ASPACE_ID: &str =
     "not a space id";
+
+/// `bridgeAddTakesBytes` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.add given arguments without the file's bytes, or with
+/// a name or a type that is not a text.
+pub(crate) const ADD_TAKES_BYTES: &str =
+    "files.add takes bytes, a byte string, and optionally name and type, each a text";
 
 /// `bridgeNotARequest` (invalidValue): The bridge, on a request from the
 /// TypeScript SDK: a request that is not a map with a positive id, a call and
@@ -256,12 +289,31 @@ pub(crate) fn other_lock(name: impl std::fmt::Display) -> String {
     format!("the database {name} is open in this app with another model.lock.json: every page that opens it gives the same lock")
 }
 
+/// `bridgeFilesIsAll` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: open given a files option other than "all".
+pub(crate) const FILES_IS_ALL: &str =
+    "files is \"all\" or left out";
+
+/// `bridgeNotAStoredFile` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: a write into an nc.file() field, or a files call, given a
+/// value that is neither a stored file as the bridge gives it out nor null.
+pub(crate) const NOT_ASTORED_FILE: &str =
+    "a stored file is the map files.add answered or a read gave, with $file and space, or null";
+
 /// `bridgeNotAPairingRequestId` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: account.acceptPairing or account.declinePairing
 /// (request.accept, request.decline) with a request id that is not 32
 /// hexadecimal digits.
 pub(crate) const NOT_APAIRING_REQUEST_ID: &str =
     "a pairing request id is 32 hexadecimal digits";
+
+/// `bridgeNoSuchAddition` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addPart or files.add naming an addition that
+/// files.addBegin did not answer for the space, or that files.add already
+/// sealed.
+pub(crate) fn no_such_addition(adding: impl std::fmt::Display) -> String {
+    format!("no file addition is open under {adding} in this space")
+}
 
 /// `bridgeAddTakesInvitations` (invalidValue): The bridge, on a request from
 /// the TypeScript SDK: members.add without its invitations.
@@ -272,6 +324,13 @@ pub(crate) const ADD_TAKES_INVITATIONS: &str =
 /// TypeScript SDK: a write op the bridge does not have.
 pub(crate) fn no_such_op(op: impl std::fmt::Display) -> String {
     format!("no op {op}")
+}
+
+/// `bridgePartBeyondSize` (invalidValue): The bridge, on a request from the
+/// TypeScript SDK: files.addPart with bytes that would make the addition longer
+/// than the size files.addBegin named.
+pub(crate) fn part_beyond_size(size: impl std::fmt::Display) -> String {
+    format!("this part goes beyond the {size} bytes files.addBegin named")
 }
 
 /// `bridgeOpenTakesAName` (invalidValue): The Tauri plugin, on open from a

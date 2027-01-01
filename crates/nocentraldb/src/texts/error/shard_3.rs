@@ -160,6 +160,13 @@ pub(crate) fn io_failed(what: impl std::fmt::Display, error: impl std::fmt::Disp
     format!("{what}: {error}")
 }
 
+/// `opfsNotPrepared` (storageFailed): A stored-file call in a browser that
+/// reaches a file its preparation did not open: a fault of the SDK, which its
+/// tests catch (NOC-853).
+pub(crate) fn opfs_not_prepared(name: impl std::fmt::Display) -> String {
+    format!("the stored file {name} was not prepared for this call")
+}
+
 /// `pairingAnswered` (pairingExpired): PairingRequest::challenged
 /// (request.challenged) when the request was answered before the new device
 /// learned the positions, and the calls of IncomingPairing (request.challenge,
@@ -187,10 +194,30 @@ pub(crate) fn no_such_index(name: impl std::fmt::Display, collection: impl std::
     format!("the model declares no index {name} of {collection}")
 }
 
+/// `storedFileAddClosed` (unavailable): space.files.add in a browser, of a file
+/// above the cache limit, when the database closes while the add waits for the
+/// relay (RFC 0022, "Large files in a browser").
+pub(crate) const STORED_FILE_ADD_CLOSED: &str =
+    "the database closed before the stored file went up, so nothing was written";
+
 /// `noAccountSpace` (notFound): Renewing the account key, on removing a lost
 /// member, on a device that holds no account space.
 pub(crate) const NO_ACCOUNT_SPACE: &str =
     "this database holds no account space";
+
+/// `opfsNoMove` (storageFailed): A stored-file call in a browser whose private
+/// file system has no FileSystemHandle.move, which an add and a download need
+/// to give a file its name (NOC-853).
+pub(crate) const OPFS_NO_MOVE: &str =
+    "this browser cannot rename a file in its private storage";
+
+/// `moveFileUploadStuck` (unavailable): Space::move_objects (space.move) of an
+/// object whose stored file has not gone up, when its upload fails on the way
+/// several times in a row with nothing going up: the move ends unwritten, as a
+/// copy that keeps failing does (pm, 2026-12-29, NOC-954).
+pub(crate) fn move_file_upload_stuck(id: impl std::fmt::Display) -> String {
+    format!("the upload of the stored file {id} made no progress after several tries, so the relay cannot copy it into the space the objects move to")
+}
 
 /// `databaseName` (invalidValue): nc.open in a browser, when the database name
 /// is empty, longer than 64 characters or has another character than a-z, 0-9,

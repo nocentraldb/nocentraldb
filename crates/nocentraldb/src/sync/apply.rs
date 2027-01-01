@@ -199,7 +199,7 @@ pub(super) fn entries(
     let mut gap = false;
     // What other folds of the space touched before is not sync's.
     inner.view.take_touched(space);
-    inner.view.begin_batch()?;
+    crate::elsewhere::begin(inner)?;
     let result = (|| -> Result<(), ViewError> {
         for entry in entries {
             if entry.position <= cursor {
@@ -280,7 +280,7 @@ pub(super) fn controls(
 ) -> Result<(), ViewError> {
     inner.view.take_touched(space);
     let mut folded = false;
-    inner.view.begin_batch()?;
+    crate::elsewhere::begin(inner)?;
     let result = (|| -> Result<(), ViewError> {
         for entry in entries {
             folded |= fold(inner, space, &entry.frame)?;
@@ -379,7 +379,7 @@ pub(super) fn pushed(
     ids: &[ChangeId],
     results: Vec<Pushed>,
 ) -> Result<Option<String>, ViewError> {
-    let opened = inner.view.begin_batch()?;
+    let opened = crate::elsewhere::begin(inner)?;
     let result = record_pushed(inner, space, ids, results);
     if !opened {
         return result;
@@ -491,7 +491,7 @@ pub(super) fn caught_up(inner: &mut Inner, space: SpaceId) {
 /// counts as changes are written, received, confirmed and refused, and
 /// reads them back when it opens (NOC-147), so this decodes nothing.
 pub(super) fn own_counts(inner: &Inner) -> (u64, u64) {
-    let me = inner.member.key().id();
+    let me = inner.member.id();
     inner
         .spaces
         .keys()

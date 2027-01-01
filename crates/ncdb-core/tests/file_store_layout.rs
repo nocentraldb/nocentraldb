@@ -4,7 +4,9 @@
 //! lowercase hex, holding its sealed bytes as the relay holds them, and a
 //! download in progress under the same name with `.part` appended. A file
 //! being added, whose id is known only once it is sealed, lies at
-//! `<space id>/<16 random bytes>.adding` until then.
+//! `<space id>/<16 random bytes>.adding` until then. In a browser the
+//! files lie in OPFS under `.nocentraldb-files/<database name>`, by the
+//! same names (pm, 2026-12-29, NOC-853).
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -25,6 +27,19 @@ fn the_files_lie_in_a_directory_beside_the_database() {
     assert_eq!(
         layout::directory(Path::new("/data/app/notes.sqlite")),
         PathBuf::from("/data/app/notes.sqlite-files")
+    );
+}
+
+#[test]
+fn in_a_browser_the_files_lie_in_a_hidden_folder_of_the_database_s_name() {
+    assert_eq!(layout::BROWSER_ROOT, ".nocentraldb-files");
+    assert_eq!(
+        layout::browser_directory("default"),
+        ".nocentraldb-files/default"
+    );
+    assert_eq!(
+        layout::browser_directory("notes_2-a"),
+        ".nocentraldb-files/notes_2-a"
     );
 }
 

@@ -1,0 +1,7 @@
+{
+  "id": "error.storedFileAddEnded",
+  "kind": "error",
+  "code": "invalidValue",
+  "text": "this add of a stored file has ended; add the file again",
+  "when": "The bridge, on a request from the TypeScript SDK: a part or the end of an add above the cache limit that already failed or ended (NOC-1084)."
+}

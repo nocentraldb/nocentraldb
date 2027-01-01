@@ -82,6 +82,29 @@ pub(crate) struct Pairing {
     requests: Arc<Mutex<BTreeMap<u64, Arc<Held>>>>,
     /// The open requests of the mailbox, while the SDK follows them.
     followed: Arc<Mutex<Option<Followed>>>,
+    /// Set when the session closes its database: the calls that wait for
+    /// the other side end then, and with them the handles of the database
+    /// they hold (NOC-1060).
+    closed: Arc<Closed>,
+}
+
+/// Whether the session closed its database, and the calls that wait for
+/// it.
+#[derive(Default)]
+struct Closed {
+    flag: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl Closed {
+    /// Resolves once the session closed its database.
+    async fn wait(&self) {
+        let notified = self.notify.notified();
+        if self.flag.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        notified.await;
+    }
 }
 
 /// A request or a wait this database posted.
@@ -103,10 +126,15 @@ impl Held {
         }
     }
 
-    async fn completed(&self) -> Result<Vec<crate::members::Notice>, crate::Error> {
+    /// The pairing's notices once a device of the account answered, or
+    /// `None` when `stop` resolves while the request is still open.
+    async fn completed_unless(
+        &self,
+        stop: impl Future<Output = ()>,
+    ) -> Option<Result<Vec<crate::members::Notice>, crate::Error>> {
         match self {
-            Held::Request(request) => request.completed().await,
-            Held::Wait(wait) => wait.completed().await,
+            Held::Request(request) => request.completed_unless(stop).await,
+            Held::Wait(wait) => wait.completed_unless(stop).await,
         }
     }
 
@@ -118,13 +146,23 @@ impl Held {
     }
 }
 
-/// The calls that run on their own: the next number, and the results not
-/// taken yet.
-#[derive(Default)]
+/// The calls that run on their own: the last number, and the results not
+/// taken yet. The numbers start at random in each core, so a request handle
+/// of another core names no request of this one (NOC-1076).
 struct Later {
     next: u64,
     done: Vec<(u64, Result<Value, Failed>)>,
     waker: Option<Waker>,
+}
+
+impl Default for Later {
+    fn default() -> Self {
+        Later {
+            next: super::start::random_start(),
+            done: Vec::new(),
+            waker: None,
+        }
+    }
 }
 
 /// The open requests, followed.
@@ -141,12 +179,60 @@ fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Pairing {
-    /// Starts the call `make` gives with its number, and answers `{"later":
-    /// n}`.
+    /// The session closes its database: the calls that wait for the other
+    /// side end, and the requests and waits it posted and the open requests
+    /// it follows are let go, each with the handle of the database it
+    /// holds. A request stays open at the relay until it lapses. A call
+    /// that acts, such as `acceptPairing` or `pairThroughRelay`, runs to
+    /// its end, and so does a `pairingCompleted` whose answer arrived.
+    pub(super) fn close(&self) {
+        self.closed
+            .flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.closed.notify.notify_waiters();
+        guard(&self.requests).clear();
+        guard(&self.followed).take();
+    }
+
+    /// Starts the call `make` gives with its number, which runs to its end
+    /// also when the session closes its database, and answers `{"later":
+    /// n}`. A call that acts takes it: once the relay may have taken its
+    /// message, its work finishes, as the add of a device the relay
+    /// answered for must (NOC-1060).
     fn start<F, Fut>(&self, make: F) -> Value
     where
         F: FnOnce(u64) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Value, Failed>> + 'static,
+    {
+        self.started(move |n, _| async move { Some(make(n).await) })
+    }
+
+    /// Starts the call `make` gives with its number, which ends when the
+    /// session closes its database, and answers `{"later": n}`. A call that
+    /// only waits for the other side takes it: it holds the database, which
+    /// would otherwise stay open, and keep syncing, until the request
+    /// lapses 10 minutes later (NOC-1060).
+    fn start_waiting<F, Fut>(&self, make: F) -> Value
+    where
+        F: FnOnce(u64) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, Failed>> + 'static,
+    {
+        self.started(move |n, closed| async move {
+            tokio::select! {
+                result = make(n) => Some(result),
+                () = closed.wait() => None,
+            }
+        })
+    }
+
+    /// Starts the call `make` gives with its number and the signal of the
+    /// session's close, and answers `{"later": n}`. A call that gives
+    /// `None` ended at the close: the session took its database's events
+    /// with it, so no result is left for anyone.
+    fn started<F, Fut>(&self, make: F) -> Value
+    where
+        F: FnOnce(u64, Arc<Closed>) -> Fut + Send + 'static,
+        Fut: Future<Output = Option<Result<Value, Failed>>> + 'static,
     {
         let n = {
             let mut later = guard(&self.later);
@@ -162,7 +248,12 @@ impl Pairing {
             }
         };
         let finished = finish.clone();
-        let started = mailbox::spawn(move || async move { finished(make(n).await) });
+        let closed = self.closed.clone();
+        let started = mailbox::spawn(move || async move {
+            if let Some(result) = make(n, closed).await {
+                finished(result);
+            }
+        });
         if !started {
             finish(Err(invalid(crate::texts::bridge::PAIRING_NOT_STARTED)));
         }
@@ -287,7 +378,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.requestPairing" => {
             let identity = text(args, "identity")?.to_owned();
             let requests = pairing.requests.clone();
-            Ok(pairing.start(move |n| async move {
+            Ok(pairing.start_waiting(move |n| async move {
                 let request = db.account().request_pairing(&identity).await?;
                 let until = request.until().as_millis().max(0) as u64;
                 guard(&requests).insert(n, Arc::new(Held::Request(request)));
@@ -300,7 +391,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         "account.waitForPairing" => {
             let identity = text(args, "identity")?.to_owned();
             let requests = pairing.requests.clone();
-            Ok(pairing.start(move |n| async move {
+            Ok(pairing.start_waiting(move |n| async move {
                 let wait = db.account().wait_for_pairing(&identity).await?;
                 let until = wait.until().as_millis().max(0) as u64;
                 guard(&requests).insert(n, Arc::new(Held::Wait(wait)));
@@ -327,7 +418,7 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         }
         "account.pairingChallenged" => {
             let request = handle(pairing, args)?;
-            Ok(pairing.start(move |_| async move {
+            Ok(pairing.start_waiting(move |_| async move {
                 let challenge = request.challenged().await?;
                 let words = challenge.words().map(|word| Value::Text(word.into()));
                 Ok(entries([
@@ -347,16 +438,21 @@ pub(super) fn call(db: &Db, pairing: &Pairing, name: &str, args: &Value) -> Resu
         }
         "account.pairingCompleted" => {
             let request = handle(pairing, args)?;
-            Ok(pairing.start(move |_| async move {
-                let notices = request.completed().await?;
-                Ok(entries([
+            // It ends at the close only while the request is open: an
+            // answer that arrived completes the pairing (NOC-1060).
+            Ok(pairing.started(move |_, closed| async move {
+                let notices = match request.completed_unless(closed.wait()).await? {
+                    Ok(notices) => notices,
+                    Err(error) => return Some(Err(error.into())),
+                };
+                Some(Ok(entries([
                     (
                         "notices",
                         Value::Array(notices.into_iter().map(notice_of).collect()),
                     ),
                     ("identity", identity(&db)),
                     ("origin", origin(&db)),
-                ]))
+                ])))
             }))
         }
         "account.withdrawPairing" => {

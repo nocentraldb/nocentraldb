@@ -5,7 +5,7 @@
 // it at once. Internal: the package's entry does not reach it.
 
 import type { Cbor } from "./cbor.ts";
-import { notify } from "./reports.ts";
+import { listenersOf } from "./same.ts";
 
 type Ask = (call: string, args: Record<string, unknown>) => Promise<Cbor>;
 
@@ -33,17 +33,19 @@ const listOf = (raw: unknown): AccountSpaceList => {
 
 /** The account's spaces of one database. */
 export const accountSpacesOf = (ask: Ask) => {
-  const listeners = new Set<(list: AccountSpaceList) => void>();
+  const listeners = listenersOf<AccountSpaceList>();
   let newest: AccountSpaceList | undefined;
   let following = false;
 
   const changed = (raw: unknown) => {
     newest = listOf(raw);
-    notify(listeners, newest);
+    listeners.deliver(newest);
   };
   const follow = () =>
     ask("account.followSpaces", {}).then(changed, () => {
-      // A closed database answers nothing more; its listeners are gone.
+      // A failed follow, or a closed database: the next subscribe asks
+      // again (NOC-1102). A closed database's listeners are gone.
+      following = false;
     });
 
   return {
@@ -57,7 +59,7 @@ export const accountSpacesOf = (ask: Ask) => {
           following = true;
           void follow();
         } else if (newest !== undefined) {
-          notify(new Set([listener]), newest);
+          listeners.deliverTo(listener, newest);
         }
         return () => {
           listeners.delete(listener);
@@ -68,7 +70,12 @@ export const accountSpacesOf = (ask: Ask) => {
     changed,
     /** Another tab took the database over (NOC-177): its core follows no list yet. */
     reopened() {
-      if (following) void follow();
+      // While a listener is left, also after a follow that failed; and as
+      // before while the page followed (NOC-1102).
+      if (following || listeners.size() > 0) {
+        following = true;
+        void follow();
+      }
     },
   };
 };

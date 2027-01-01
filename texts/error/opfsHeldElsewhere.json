@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsHeldElsewhere",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "another tab still holds a stored file of this database; try again",
+  "when": "A stored-file call in a browser whose file another worker still holds after about two seconds of asking again, as a tab that just closed may in WebKit (NOC-853)."
+}

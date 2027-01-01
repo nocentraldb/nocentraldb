@@ -1,0 +1,7 @@
+{
+  "id": "error.opfsFolderUnavailable",
+  "kind": "error",
+  "code": "storageFailed",
+  "text": "the folder of this database's stored files could not be opened in the browser's storage",
+  "when": "A stored-file call in a browser whose private file system (OPFS) gives no folder for the database's stored files, .nocentraldb-files/<name> (RFC 0022, \"On a member\"; NOC-853)."
+}

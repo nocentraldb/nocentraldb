@@ -161,6 +161,8 @@ fn space_status_answers_rfc_0009s_values_for_a_new_space() {
             ("missingPersonKeys", Value::Unsigned(0)),
             ("provisionalErasures", empty),
             ("onlyMember", Value::Bool(true)),
+            ("filesWaiting", Value::Unsigned(0)),
+            ("fileQuota", Value::Bool(false)),
         ])
     );
 }

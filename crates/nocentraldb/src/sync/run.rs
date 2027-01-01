@@ -54,9 +54,10 @@ fn longest(page: bool) -> Duration {
 }
 
 /// Starts syncing the database `inner` with `relay`; `page` says whether
-/// a page opened it (`OpenOptions::page`). Natively, the app's last
+/// a page opened it (`OpenOptions::page`), and `after` how long the first
+/// attempt waits (`OpenOptions::connect_after`). Natively, the app's last
 /// handle stops the thread and waits for it to end (`crate::handle`).
-pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
+pub(crate) fn start(inner: &Shared, relay: Relay, page: bool, after: Option<Duration>) {
     let (wake, receiver) = watch::channel(());
     let (back, returned) = watch::channel(());
     let (pause, paused) = watch::channel(false);
@@ -70,7 +71,9 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
         let mut inner = lock(inner);
         let mut sync = SyncState::new(wake, back, pause);
         sync.longest = longest;
+        sync.loop_id = super::trace::next_loop();
         inner.sync = Some(sync);
+        super::trace::held(&mut inner, "started");
         // The person-key records no relay took yet, also those of before
         // a reopen, wait to be put (NOC-547). Records that cannot be read
         // are left out; the status names their keys as missing elsewhere.
@@ -88,8 +91,10 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
         ncdb_core::open_marks::mark("sync.cursors");
     }
     let db = Arc::downgrade(&**inner);
+    #[cfg(not(target_arch = "wasm32"))]
+    let id = lock(inner).sync.as_ref().map_or(0, |sync| sync.loop_id);
     #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest));
+    wasm_bindgen_futures::spawn_local(run(db, relay, signals, longest, after));
     #[cfg(not(target_arch = "wasm32"))]
     {
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -103,12 +108,13 @@ pub(crate) fn start(inner: &Shared, relay: Relay, page: bool) {
                     // A stop drops the loop where it waits, which is never
                     // while it holds the database: each step takes it and
                     // lets go of it without waiting in between.
-                    runtime.block_on(async {
+                    let why = runtime.block_on(async {
                         tokio::select! {
-                            () = run(db, relay, signals, longest) => {}
-                            _ = stopped => {}
+                            () = run(db, relay, signals, longest, after) => "the database is gone",
+                            _ = stopped => "the database closed",
                         }
                     });
+                    super::trace::write(&format!("loop {id} stopped: {why}"));
                     // Work the runtime still runs, such as a name lookup
                     // on its blocking pool, holds nothing of the database
                     // and is not waited for.
@@ -136,6 +142,9 @@ fn set(inner: &Mutex<Inner>, connection: Connection, error: Option<String>) {
             sync.error = error;
         }
     }
+    // Nor does a move wait for a copy of its stored files (NOC-954).
+    crate::file_copies::end_all(&mut inner);
+    crate::file_adds::end_all(&mut inner);
     inner.status.notify();
 }
 
@@ -147,12 +156,32 @@ struct Signals {
     pause: watch::Receiver<bool>,
 }
 
-async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Duration) {
+async fn run(
+    db: Weak<Mutex<Inner>>,
+    relay: Relay,
+    signals: Signals,
+    longest: Duration,
+    after: Option<Duration>,
+) {
     let Signals {
         mut wake,
         mut back,
         mut pause,
     } = signals;
+    if let Some(after) = after {
+        // A tab that took the database over while its page was hidden
+        // gives it up again once its calls are answered, usually long
+        // before this (NOC-1063). The network returning, which the SDK
+        // also reports when the page becomes visible, ends the wait, as a
+        // pause does; the loop then waits for a resume as always.
+        let Some(inner) = db.upgrade() else { return };
+        set(&inner, Connection::Connecting, None);
+        drop(inner);
+        super::trace::of(&db, "connect after");
+        if let Slept::Dropped = sleep(after, &db, &mut wake, &mut back, &mut pause).await {
+            return;
+        }
+    }
     let mut delay = FIRST;
     loop {
         if !resumed(&db, &mut pause).await {
@@ -161,6 +190,7 @@ async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Du
         let Some(inner) = db.upgrade() else { return };
         set(&inner, Connection::Connecting, None);
         drop(inner);
+        super::trace::of(&db, "connect");
         let end = tokio::select! {
             end = attempt(&db, &relay, &mut wake) => end,
             () = halted(&db, &mut pause) => End::Paused,
@@ -168,6 +198,7 @@ async fn run(db: Weak<Mutex<Inner>>, relay: Relay, signals: Signals, longest: Du
         let (progress, retry_after) = match end {
             End::Dropped => return,
             End::Paused => {
+                super::trace::of(&db, "paused");
                 delay = FIRST;
                 continue;
             }
@@ -317,3 +348,7 @@ fn fraction() -> f64 {
         Err(_) => 1.0,
     }
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;
