@@ -31,9 +31,7 @@ const TRANSFER: Duration = Duration::from_secs(5 * 60);
 /// socket took it, and the system wakes a writer only once about a third
 /// of the socket's buffer drained, megabytes on some systems, so on a slow
 /// line events come far apart while bytes still move. Five minutes, as a
-/// part had in all before, and as each step of a native part has
-/// (`session::files::part_time::PART_IDLE`, NOC-1106). The tests shorten
-/// it.
+/// part had in all before. The tests shorten it.
 pub(super) const PART_IDLE: Duration = if cfg!(test) {
     Duration::from_millis(200)
 } else {

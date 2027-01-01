@@ -14,8 +14,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-use super::session::files::part_time::PART_IDLE;
-
 /// The largest frame the relay accepts: 16 MiB (RFC 0007, "Large
 /// changes").
 pub(crate) const MAX_FRAME: u64 = 16 * 1024 * 1024;
@@ -31,17 +29,16 @@ const TRANSFER: Duration = if cfg!(test) {
     Duration::from_secs(5 * 60)
 };
 
-/// The longest a step of a stored file's download, and the connecting of
-/// a part's put, may go without progress: a slow line keeps going as long
-/// as bytes move, however long the whole transfer takes (pm, 2026-12-21,
-/// NOC-853). A part's own steps get [`PART_IDLE`]. The tests shorten it.
+/// The longest a part of a stored file may go without progress: a slow
+/// line keeps going as long as bytes move, however long the whole part
+/// takes (pm, 2026-12-21, NOC-853). The tests shorten it.
 const IDLE: Duration = if cfg!(test) {
     Duration::from_secs(5)
 } else {
     Duration::from_secs(30)
 };
 
-/// How many bytes of a part go out between two checks of [`PART_IDLE`].
+/// How many bytes of a part go out between two checks of [`IDLE`].
 const STEP: usize = 64 * 1024;
 
 /// Why a request failed. A failure never carries the URL, which holds a
@@ -101,9 +98,7 @@ pub(crate) async fn put(url: &str, body: &[u8]) -> Result<(), Failed> {
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
 /// 0007, "How stored files go to S3").
 /// `time` is for a client that sees no upload progress, as a browser; here
-/// each step of the put has its own idle timeout, and it is not read:
-/// [`IDLE`] to connect, [`PART_IDLE`] for each write, the flush and the
-/// answer (NOC-1106).
+/// each step of the put has its own idle timeout, and it is not read.
 pub(crate) async fn put_part(
     url: &str,
     part: &[u8],
@@ -124,11 +119,7 @@ pub(crate) async fn put_part(
     let went = async {
         // A checksum is base64, which holds no line break.
         let header = format!("x-amz-checksum-sha256: {checksum}\r\n");
-        let idle = Idle {
-            connect: IDLE,
-            then: PART_IDLE,
-        };
-        let (status, ..) = exchange("PUT", url, part, &header, Some(idle)).await?;
+        let (status, ..) = exchange("PUT", url, part, &header, Some(IDLE)).await?;
         match status {
             200..=299 => Ok(()),
             status => Err(Failed::Status(status)),
@@ -207,8 +198,7 @@ pub(crate) async fn get_from(
         0 => String::new(),
         from => format!("Range: bytes={from}-\r\n"),
     };
-    let (status, length, mut stream, body) =
-        exchange("GET", url, &[], &range, Some(Idle::all(IDLE))).await?;
+    let (status, length, mut stream, body) = exchange("GET", url, &[], &range, Some(IDLE)).await?;
     match (status, from) {
         (200, 0) | (206, _) => {}
         (status, _) => return Err(Failed::Status(status)),
@@ -332,38 +322,19 @@ async fn connect(target: &Target<'_>) -> Result<Box<dyn Stream>, Failed> {
     Ok(Box::new(tls))
 }
 
-/// How long each step of a request may go without moving a byte: the
-/// connecting, with TLS, and every step after it.
-#[derive(Clone, Copy)]
-struct Idle {
-    connect: Duration,
-    then: Duration,
-}
-
-impl Idle {
-    /// `idle` for every step.
-    fn all(idle: Duration) -> Idle {
-        Idle {
-            connect: idle,
-            then: idle,
-        }
-    }
-}
-
 /// Sends one request and reads its response head: the status, the
 /// `Content-Length`, the stream, and the bytes of the body already read.
-/// With `idle`, each step that moves no byte for its time fails the
+/// With `idle`, each step that moves no byte for that long fails the
 /// request.
 async fn exchange(
     method: &str,
     url: &str,
     body: &[u8],
     extra: &str,
-    idle: Option<Idle>,
+    idle: Option<Duration>,
 ) -> Result<(u16, Option<u64>, Box<dyn Stream>, Vec<u8>), Failed> {
     let target = split(url)?;
-    let mut stream = step(idle.map(|idle| idle.connect), connect(&target)).await?;
-    let idle = idle.map(|idle| idle.then);
+    let mut stream = step(idle, connect(&target)).await?;
     let head = head(method, &target, body.len(), extra);
     step(idle, async {
         stream
@@ -456,10 +427,6 @@ fn parse(head: &str) -> Result<(u16, Option<u64>), Failed> {
     }
     Ok((status, length))
 }
-
-#[cfg(test)]
-#[path = "http_part_tests.rs"]
-mod part_tests;
 
 #[cfg(test)]
 mod tests {
