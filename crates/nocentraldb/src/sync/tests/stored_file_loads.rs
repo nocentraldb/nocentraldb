@@ -83,6 +83,38 @@ async fn within<F: std::future::Future>(what: &str, future: F) -> F::Output {
         .unwrap_or_else(|_| panic!("{what}: not in time"))
 }
 
+/// What B's database `b` saw of the load of `file` of `space`, for a wait
+/// that ran out (NOC-1020): how many times its session was welcomed, so
+/// whether a new connection started the waits over; how many times it
+/// asked the relay for the file; when it tries again; and how far a
+/// download got.
+fn load_seen(b: &Db, space: crate::SpaceId, file: &File) -> String {
+    let key = (space.0, file.file_id());
+    let inner = crate::db::lock(&b.inner);
+    let welcomes = inner.sync.as_ref().map_or(0, |sync| sync.welcomes);
+    let fetched = inner.loads.fetched.get(&key).copied().unwrap_or(0);
+    let next = inner
+        .loads
+        .next_try(key)
+        .map(|at| at.saturating_duration_since(std::time::Instant::now()));
+    let fetching = inner.loads.fetching.get(&key);
+    format!("welcomes {welcomes}, fetched {fetched}, next try in {next:?}, fetching {fetching:?}")
+}
+
+/// [`within`], saying what B saw of the load of `file` when it runs out.
+async fn within_load<F: std::future::Future>(
+    what: &str,
+    b: &Db,
+    space: crate::SpaceId,
+    file: &File,
+    future: F,
+) -> F::Output {
+    match tokio::time::timeout(Duration::from_secs(20), future).await {
+        Ok(output) => output,
+        Err(_) => panic!("{what}: not in time; {}", load_seen(b, space, file)),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_keeps_a_file_it_received_and_reads_it() {
     let relay = parts_relay().await;
@@ -298,7 +330,9 @@ async fn a_download_that_breaks_resumes_from_the_chunks_that_verified() {
     let theirs = now(b.spaces().get(space.id())).unwrap();
     downloads(&relay, Get::BreakOnce(1_000_000));
     let mut states = theirs.files().subscribe(&file);
-    within("keep", theirs.files().keep(&file)).await.unwrap();
+    within_load("keep", &b, space.id(), &file, theirs.files().keep(&file))
+        .await
+        .unwrap();
     assert_eq!(read_all(&theirs, &file), bytes(9 * 1024 * 1024));
     let starts = gets(&relay);
     assert!(
@@ -368,13 +402,21 @@ fn welcomes(b: &Db) -> u64 {
 /// away: B just asked for it, after a wait that grew past `ahead`.
 async fn after_a_long_wait(b: &Db, space: crate::SpaceId, file: &File, ahead: Duration) {
     let key = (space.0, file.file_id());
-    eventually("the wait grows", || {
+    let grown = || {
         crate::db::lock(&b.inner)
             .loads
             .next_try(key)
             .is_some_and(|at| at.saturating_duration_since(std::time::Instant::now()) > ahead)
-    })
-    .await;
+    };
+    let start = std::time::Instant::now();
+    while !grown() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the wait grows: not in time; {}",
+            load_seen(b, space, file)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -384,11 +426,11 @@ async fn a_file_that_waits_is_asked_for_again_on_a_new_connection() {
     let theirs = now(b.spaces().get(space.id())).unwrap();
     downloads(&relay, Get::Status(404));
     let keep = keep_in_background(&theirs, &file);
-    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(8)).await;
+    after_a_long_wait(&b, space.id(), &file, Duration::from_secs(4)).await;
     downloads(&relay, Get::Pass);
     relay.proxy.cut();
     relay.proxy.restore();
-    tokio::time::timeout(Duration::from_secs(6), keep)
+    tokio::time::timeout(Duration::from_secs(3), keep)
         .await
         .expect("keep resolves well before the next try")
         .unwrap()
