@@ -205,7 +205,9 @@ async fn a_move_of_a_file_half_up_waits_for_its_last_wave() {
         .get::<File>("original")
         .unwrap()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(30), theirs.files().keep(&file))
+    // Five parts of 8 MiB take B about 10 s of CPU to fetch and open in a
+    // debug build, and far longer on a busy runner.
+    tokio::time::timeout(Duration::from_secs(120), theirs.files().keep(&file))
         .await
         .expect("keep ends in time")
         .unwrap();
