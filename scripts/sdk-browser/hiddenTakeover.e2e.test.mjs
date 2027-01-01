@@ -19,6 +19,14 @@
 // visibilitychange event fires, as frozen.e2e.test.mjs does, since
 // Playwright cannot hide a page itself.
 //
+// Hiding the page changes the space's status by itself: the tab gives the
+// database up, and with it the connection, so the status listener is
+// called with `initialSyncComplete: false`, and that view reads once more.
+// That call is part of the hide, not of the hidden tab's work, so the test
+// waits for it before it starts to count (NOC-1108). On a slow runner it
+// came later than the fixed 500 ms the test waited before, and was counted
+// as a listener call while hidden.
+//
 // Not part of `pnpm gates`, which runs without browsers: the task
 // `repo:sdk-browser` and the workflow browser-view.yml run it.
 import assert from "node:assert/strict";
@@ -123,14 +131,23 @@ test(`a hidden ${engine} tab whose listeners read settles after one call, and co
         // Each takeover opens the database in a core again, and says so
         // to the other tabs: the test counts these from beside them.
         window.takeovers = 0;
+        // Whether a takeover holds the database now: "owner" until its tab
+        // says it is "gone".
+        window.held = false;
         new BroadcastChannel("nocentraldb/hidden").onmessage = (message) => {
-          if (message.data?.kind === "owner") window.takeovers += 1;
+          if (message.data?.kind === "owner") {
+            window.takeovers += 1;
+            window.held = true;
+          }
+          if (message.data?.kind === "gone") window.held = false;
         };
         // An app's views: each one reads the database again whenever its
         // subscription calls it, as a live query's wrapper does.
         window.reads = 0;
+        window.pending = 0;
         const reads = () => {
           window.reads += 1;
+          window.pending += 1;
           void window.db.spaces
             .list()
             .then(() =>
@@ -138,7 +155,10 @@ test(`a hidden ${engine} tab whose listeners read settles after one call, and co
                 window.model.tasks.indexes.byStatusPriority.equal("open"),
               ),
             )
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => {
+              window.pending -= 1;
+            });
         };
         // A page of 10 of 30 tasks: it has a cursor.
         window.db.subscribe(
@@ -147,6 +167,15 @@ test(`a hidden ${engine} tab whose listeners read settles after one call, and co
         );
         project.status.subscribe(reads);
         window.db.spaces.subscribe(reads);
+        // Resolves once the status says the tab no longer syncs, as hiding
+        // the page makes it: after every listener of that change ran.
+        window.gaveUp = new Promise((resolve) => {
+          project.status.subscribe((status) => {
+            if (window.hiding && status.initialSyncComplete === false) {
+              setTimeout(resolve, 0);
+            }
+          });
+        });
       },
       { lock, MODEL, url: proxy.url },
     );
@@ -161,8 +190,33 @@ test(`a hidden ${engine} tab whose listeners read settles after one call, and co
     );
     assert.equal(proxy.connections(), 1, "a visible tab holds one connection");
 
+    await tab.evaluate(() => {
+      window.hiding = true;
+    });
     await visibility(tab, "hidden");
-    await sleep(500);
+    const gaveUp = await tab.evaluate(() =>
+      Promise.race([
+        window.gaveUp.then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 10000)),
+      ]),
+    );
+    assert.ok(
+      gaveUp,
+      "the hidden tab gave the database up: its status said so within 10 s",
+    );
+    // The view that status call woke reads once, which takes the database
+    // over; the hide is over once that read ended and the tab gave the
+    // database up again.
+    await eventually(
+      () =>
+        tab.evaluate(
+          () =>
+            (window.pending === 0 && !window.held) ||
+            `${window.pending} reads pending, held: ${window.held}`,
+        ),
+      "the reads the hide woke ended, and the hidden tab gave the database up again",
+      10000,
+    );
     const before = {
       takeovers: await tab.evaluate(() => window.takeovers),
       reads: await tab.evaluate(() => window.reads),
