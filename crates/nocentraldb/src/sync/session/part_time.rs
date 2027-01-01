@@ -2,9 +2,9 @@
 //! may start. A later part of a round whose presigned URL has too little
 //! left, counted on the monotonic clock from when the URLs came, waits for
 //! the next round, which asks for fresh URLs (NOC-1017; natively too,
-//! NOC-1106). Where the client sees no upload progress, a part also gets
-//! the time its URL has left ([`time_for`]); natively each step of a put
-//! has its own idle timeout instead (`PART_IDLE`).
+//! NOC-1106). Once started, a part goes on as long as it makes progress,
+//! natively and in a browser; [`time_for`], the time a part would have
+//! where a put had one time for the whole request, no client reads now.
 
 use std::time::Duration;
 
@@ -23,11 +23,12 @@ pub(super) const UNKNOWN: Duration = Duration::from_secs(5 * 60);
 /// The longest a part of a stored file may go without progress once it
 /// is connected, natively: each of its writes, its flush and the wait for
 /// its answer (NOC-1106). Five minutes, as a browser's part has between
-/// two of its upload events (NOC-1017). The system takes the
-/// first megabytes of a part into the socket's buffer at once and wakes a
-/// writer only once about a third of it drained, and the answer comes only
-/// after the rest drained, so on a slow line a step waits minutes while
-/// bytes still move (pm, 2026-12-31). The tests shorten it, above the
+/// two of its upload events (`http_browser::PART_IDLE`, NOC-1017); a
+/// constant of its own, since the tests shorten the two differently. The
+/// system takes the first megabytes of a part into the socket's buffer at
+/// once and wakes a writer only once about a third of it drained, and the
+/// answer comes only after the rest drained, so on a slow line a step waits
+/// minutes while bytes still move (pm, 2026-12-31). The tests shorten it, above the
 /// short idle of every other request.
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::sync) const PART_IDLE: Duration = if cfg!(test) {
