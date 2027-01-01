@@ -15,8 +15,6 @@
 //! new place. They are sealed, and only the storage server that gets them
 //! anyway can send the redirect.
 
-use std::time::Duration;
-
 use js_sys::{Reflect, Uint8Array};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use wasm_bindgen::closure::Closure;
