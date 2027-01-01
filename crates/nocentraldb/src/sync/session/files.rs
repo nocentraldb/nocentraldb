@@ -154,10 +154,11 @@ struct Upload {
     stuck: u32,
 }
 
-/// One part to put, with when its URL came.
+/// One part to put, with when its URL came and how long it is valid.
 struct Job {
     file: usize,
     n: u64,
+    valid: Option<std::time::Duration>,
     url: String,
     checksum: String,
     issued: Instant,
@@ -260,10 +261,11 @@ impl<T: Transport> Session<'_, T> {
             let mut done = Vec::new();
             'files: for upload in uploads {
                 #[cfg(test)]
-                let (fails, rate_limited) = with(self.db, |inner| {
+                let (fails, rate_limited, aged_urls) = with(self.db, |inner| {
                     let test = &mut inner.loads.push_test;
                     test.asked += 1;
-                    (test.fails_for.contains(&upload.id), test.rate_limited)
+                    let fails = test.fails_for.contains(&upload.id);
+                    (fails, test.rate_limited, test.aged_urls)
                 })?;
                 #[cfg(test)]
                 if fails {
@@ -283,6 +285,12 @@ impl<T: Transport> Session<'_, T> {
                 let answer = self.ask(req).await?;
                 // A part's URL ages from when the answer came (NOC-1017).
                 let issued = Instant::now();
+                // A URL valid for `valid` and issued `aged` ago has what
+                // one valid for the difference has from now.
+                #[cfg(test)]
+                let lifetime = aged_urls.map(|(valid, aged)| valid.saturating_sub(aged));
+                #[cfg(not(test))]
+                let lifetime = None;
                 match answer {
                     Answer::FileUpload { stored: true, .. } => done.push(upload),
                     Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
@@ -309,6 +317,7 @@ impl<T: Transport> Session<'_, T> {
                             jobs.push(Job {
                                 file,
                                 n,
+                                valid: lifetime.or_else(|| part_time::valid_for(&url)),
                                 url,
                                 checksum,
                                 issued,
@@ -546,16 +555,11 @@ fn read_part(
     })
 }
 
-/// Whether a part's URL ages: in a browser a later part of a round whose
-/// URL has too little left is not started, since the URL may run out while
-/// the parts before it go up (`part_time`, NOC-1017). Once started, a part
-/// goes on as long as it makes progress, as natively. Natively a part
-/// starts as before.
-const AGES: bool = cfg!(target_arch = "wasm32");
-
 /// Puts every part of `jobs`, at most `at_once` at a time, reading each
-/// part only when its put begins. Where URLs age ([`AGES`]), a later part
-/// whose URL has too little time left goes to the next round, unread.
+/// part only when its put begins. A later part whose URL has too little
+/// time left goes to the next round, unread (`part_time`): the URL may run
+/// out while the parts before it go up, on a slow line for minutes
+/// (NOC-1017, NOC-1106).
 async fn put_all(
     db: Weak<Mutex<Inner>>,
     space: SpaceId,
@@ -575,9 +579,9 @@ async fn put_all(
         loop {
             while running.len() < at_once {
                 let Some(job) = queue.next() else { break };
-                let valid = part_time::valid_for(&job.url);
+                let valid = job.valid;
                 let aged = job.issued.elapsed();
-                if AGES && !part_time::may_start(valid, aged, !started) {
+                if !part_time::may_start(valid, aged, !started) {
                     puts.push(Put {
                         file: job.file,
                         n: job.n,

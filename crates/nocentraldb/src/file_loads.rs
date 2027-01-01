@@ -688,4 +688,7 @@ pub(crate) struct PushTest {
     /// How long an add above the cache limit goes on failing, in the
     /// two minutes' place (`stored_file::large`).
     pub(crate) large_add_failing: Option<std::time::Duration>,
+    /// The lifetime the part URLs of every upload answer read as, and how
+    /// long ago they read as issued, in the URLs' place (NOC-1106).
+    pub(crate) aged_urls: Option<(std::time::Duration, std::time::Duration)>,
 }
