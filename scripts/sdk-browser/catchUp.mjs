@@ -13,8 +13,9 @@
 // piece of work on the same machine in the same run, which catch-up time
 // can be set in relation to.
 //
-// measure-catchup.mjs prints it; long/catchUp.e2e.test.mjs keeps 5,000
-// changes within a minute. The pairing follows richTextTwoDevices.e2e.test.mjs.
+// measure-catchup.mjs prints it; long/catchUp.e2e.test.mjs judges it
+// against the writes (catchUpLimit.mjs). The pairing follows
+// richTextTwoDevices.e2e.test.mjs.
 import { readFileSync } from "node:fs";
 import { LOCK } from "./build.mjs";
 import { startRelay } from "./relay.mjs";
