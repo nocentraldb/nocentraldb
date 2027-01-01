@@ -35,6 +35,13 @@ import { startServer } from "./server.mjs";
 let browser;
 let old;
 
+/**
+ * How long one test may take: a step that never ends fails the test, and
+ * the job goes on, rather than waiting for its own limit (NOC-1056). A
+ * test takes about 3 s.
+ */
+const TIMEOUT = 120_000;
+
 before(async () => {
   if (process.env.SDK_BROWSER_PREBUILT === "1") prebuilt();
   else build();
@@ -142,128 +149,142 @@ const writeOn06 = async (contexts, urls, errors, onMain = false) => {
     return invitation;
   }, lock);
   const relay = await startRelay(["--allow-invitation", invitation]);
-  const phone = await page(contexts.phone, urls.phone, errors);
-  await phone.evaluate(
-    async ({ lock, url }) => {
-      const { nc, model } = window;
-      window.db = await nc.open({
-        model,
-        lock,
-        name: "phone",
-        pairing: "request",
-        relay: url,
-      });
-    },
-    { lock, url: relay.url },
-  );
-  const asked = await phone.evaluate(async () =>
-    String(await window.db.invitation()),
-  );
-  const written = await laptop.evaluate(
-    async ({ lock, url, asked }) => {
-      const { nc, model } = window;
-      const db = await nc.open({ model, lock, name: "laptop", relay: url });
-      window.db = db;
-      const space = await db.spaces.create();
-      const project = (await space.create(model.projects, { name: "Upgrade" }))
-        .ids[0];
-      const task1 = (
-        await space.create(model.tasks, {
-          title: "Write on 0.6",
-          status: "open",
-          priority: 1,
-          project,
-        })
-      ).ids[0];
-      const { answer } = await db.account.pair({
-        kind: "device",
-        invitation: nc.invitation(asked),
-      });
-      return {
-        answer: String(answer),
-        space: space.id,
-        project,
-        task1,
-        identity: db.account.identity,
-        laptop: db.member,
-      };
-    },
-    { lock, url: relay.url, asked },
-  );
-  const phoneMember = await phone.evaluate(async (written) => {
-    const { nc, db } = window;
-    await db.account.completePairing(nc.pairingAnswer(written.answer));
-    await window.until("the phone reads the task", () =>
-      window.task(db, written.space, written.task1),
-    );
-    await window.until(
-      "the relay confirmed the phone's changes",
-      () => db.sync.current().unconfirmed === 0,
-    );
-    const member = db.member;
-    await db.close();
-    return member;
-  }, written);
-  await laptop.evaluate(async () => {
-    const { db } = window;
-    await window.until(
-      "the relay confirmed the laptop's changes",
-      () => db.sync.current().unconfirmed === 0,
-    );
-    await db.close();
-  });
-  // Offline, the phone marks the task done and adds one: the pending change.
-  const pending = await phone.evaluate(
-    async ({ lock, written }) => {
-      const { nc, model } = window;
-      const db = await nc.open({
-        model,
-        lock,
-        name: "phone",
-        pairing: "request",
-      });
-      const space = await db.spaces.get(written.space);
-      const before = db.sync.current().unconfirmed;
-      let id;
-      await space.write((tx) => {
-        tx.update(model.tasks, written.task1, { status: "done" });
-        id = tx.create(model.tasks, {
-          title: "Written offline on 0.6",
-          status: "open",
-          priority: 2,
+  // A failure from here on stops the relay: the caller never gets it
+  // (NOC-1056).
+  try {
+    const phone = await page(contexts.phone, urls.phone, errors);
+    await phone.evaluate(
+      async ({ lock, url }) => {
+        const { nc, model } = window;
+        window.db = await nc.open({
+          model,
+          lock,
+          name: "phone",
+          pairing: "request",
+          relay: url,
         });
-      });
-      const unconfirmed = db.sync.current().unconfirmed;
+      },
+      { lock, url: relay.url },
+    );
+    const asked = await phone.evaluate(async () =>
+      String(await window.db.invitation()),
+    );
+    const written = await laptop.evaluate(
+      async ({ lock, url, asked }) => {
+        const { nc, model } = window;
+        const db = await nc.open({ model, lock, name: "laptop", relay: url });
+        window.db = db;
+        const space = await db.spaces.create();
+        const project = (
+          await space.create(model.projects, { name: "Upgrade" })
+        ).ids[0];
+        const task1 = (
+          await space.create(model.tasks, {
+            title: "Write on 0.6",
+            status: "open",
+            priority: 1,
+            project,
+          })
+        ).ids[0];
+        const { answer } = await db.account.pair({
+          kind: "device",
+          invitation: nc.invitation(asked),
+        });
+        return {
+          answer: String(answer),
+          space: space.id,
+          project,
+          task1,
+          identity: db.account.identity,
+          laptop: db.member,
+        };
+      },
+      { lock, url: relay.url, asked },
+    );
+    const phoneMember = await phone.evaluate(async (written) => {
+      const { nc, db } = window;
+      await db.account.completePairing(nc.pairingAnswer(written.answer));
+      await window.until("the phone reads the task", () =>
+        window.task(db, written.space, written.task1),
+      );
+      await window.until(
+        "the relay confirmed the phone's changes",
+        () => db.sync.current().unconfirmed === 0,
+      );
+      const member = db.member;
       await db.close();
-      return { id, unconfirmed, added: unconfirmed - before };
-    },
-    { lock, written },
-  );
-  assert.equal(pending.added, 1, "the write waits on the phone as one change");
-  if (!onMain) {
-    assert.equal(pending.unconfirmed, 1, "one change waits on the phone");
-  } else {
-    // NOC-1043: on main, the phone writes its own records into the account
+      return member;
+    }, written);
+    await laptop.evaluate(async () => {
+      const { db } = window;
+      await window.until(
+        "the relay confirmed the laptop's changes",
+        () => db.sync.current().unconfirmed === 0,
+      );
+      await db.close();
+    });
+    // Offline, the phone marks the task done and adds one: the pending change.
+    const pending = await phone.evaluate(
+      async ({ lock, written }) => {
+        const { nc, model } = window;
+        const db = await nc.open({
+          model,
+          lock,
+          name: "phone",
+          pairing: "request",
+        });
+        const space = await db.spaces.get(written.space);
+        const before = db.sync.current().unconfirmed;
+        let id;
+        await space.write((tx) => {
+          tx.update(model.tasks, written.task1, { status: "done" });
+          id = tx.create(model.tasks, {
+            title: "Written offline on 0.6",
+            status: "open",
+            priority: 2,
+          });
+        });
+        const unconfirmed = db.sync.current().unconfirmed;
+        await db.close();
+        return { id, unconfirmed, added: unconfirmed - before };
+      },
+      { lock, written },
+    );
+    assert.equal(
+      pending.added,
+      1,
+      "the write waits on the phone as one change",
+    );
+    // NOC-1043, NOC-1056: the phone writes its own records into the account
     // space once that space reaches it, which can come after the app space's
     // task is readable and its changes confirmed (RFC 0010, "Which spaces a
     // new device joins"). Closed in that window, the phone keeps those
-    // records unconfirmed beside its offline write. 0.6.0-beta.4 synced a
-    // space added while it waited only after its next wait, so its phone
-    // never wrote them before the close.
+    // records unconfirmed beside its offline write. 0.6.0-beta.4 does too,
+    // more rarely.
     assert.ok(
       [1, 2].includes(pending.unconfirmed),
       `the offline write, and the account records if the close came first: ${pending.unconfirmed}`,
     );
+    await laptop.close();
+    await phone.close();
+    return {
+      relay,
+      written: {
+        ...written,
+        phone: phoneMember,
+        pending: pending.id,
+        phoneUnconfirmed: pending.unconfirmed,
+      },
+    };
+  } catch (error) {
+    relay.stop();
+    throw error;
   }
-  await laptop.close();
-  await phone.close();
-  return {
-    relay,
-    written: { ...written, phone: phoneMember, pending: pending.id },
-  };
 };
 
-test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and syncs the pending change", async () => {
+test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and syncs the pending change", {
+  timeout: TIMEOUT,
+}, async () => {
   const errors = [];
   // One context per device, as on two machines: each keeps its own OPFS.
   const contexts = {
@@ -273,6 +294,7 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
   const server06 = await startServer({ port: 0, dist: old });
   const port = Number(new URL(server06.url).port);
   let relay;
+  let closed06 = false;
   try {
     const wrote = await writeOn06(
       contexts,
@@ -282,6 +304,7 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
     relay = wrote.relay;
     const { written } = wrote;
     await server06.close();
+    closed06 = true;
 
     // The same origin now serves main's build.
     const server = await startServer({ port, dist: undefined });
@@ -336,7 +359,7 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
               pending: onPhone
                 ? { title: "Written offline on 0.6", status: "open" }
                 : null,
-              unconfirmed: onPhone ? 1 : 0,
+              unconfirmed: onPhone ? written.phoneUnconfirmed : 0,
               rebuild: null,
             },
             `${device}, ${time} open on main`,
@@ -408,6 +431,7 @@ test("main's build opens what 0.6.0-beta.4 wrote in OPFS, keeps the pairing and 
     }
   } finally {
     relay?.stop();
+    if (!closed06) await server06.close();
     await contexts.laptop.close();
     await contexts.phone.close();
   }
@@ -642,10 +666,14 @@ const additive = async (version) => {
   assert.deepEqual(errors, []);
 };
 
-test("main's build opens what 0.6.0-beta.4 wrote with an additive lock N+1, and the note syncs to a phone still on 0.6.0-beta.4 and lock N", async () => {
+test("main's build opens what 0.6.0-beta.4 wrote with an additive lock N+1, and the note syncs to a phone still on 0.6.0-beta.4 and lock N", {
+  timeout: TIMEOUT,
+}, async () => {
   await additive("0.6.0-beta.4");
 });
 
-test("main's build opens what it wrote with lock N with an additive lock N+1, and the note syncs to a phone still on lock N", async () => {
+test("main's build opens what it wrote with lock N with an additive lock N+1, and the note syncs to a phone still on lock N", {
+  timeout: TIMEOUT,
+}, async () => {
   await additive(null);
 });
