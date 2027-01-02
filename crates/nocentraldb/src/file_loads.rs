@@ -670,4 +670,6 @@ pub(crate) struct PushTest {
     /// The lifetime the part URLs of every upload answer read as, and how
     /// long ago they read as issued, in the URLs' place (NOC-1106).
     pub(crate) aged_urls: Option<(std::time::Duration, std::time::Duration)>,
+    /// The space of each wave of parts, in order (NOC-1110).
+    pub(crate) waves: Vec<ncdb_core::ids::SpaceId>,
 }

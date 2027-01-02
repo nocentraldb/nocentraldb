@@ -2,6 +2,7 @@
 // one origin (storedFilesTabs.e2e.test.mjs, storedFilesTabsRelay.e2e.test.mjs):
 // the page server and the browser, the test lock with a stored file, a tab
 // with the database open, and files added, opened and compared by digest.
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before } from "node:test";
 import { build, LOCK, prebuilt } from "./build.mjs";
