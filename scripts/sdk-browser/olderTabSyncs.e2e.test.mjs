@@ -204,7 +204,7 @@ test("a newer tab reads a field an older tab parked while it synced", async () =
       },
       { space: paired.space, id },
     );
-    console.log(`tab A parks: ${JSON.stringify(parked)}`);
+    assert.deepEqual(parked, { unknownField: 1 }, "tab A parks the note");
     await hide(a.tab);
     await released(a.tab, "phone");
 
@@ -224,8 +224,8 @@ test("a newer tab reads a field an older tab parked while it synced", async () =
       },
       { lock: lockN1, MODEL: model(true), space: paired.space, id },
     );
-    console.log(`tab B reads: ${JSON.stringify(note)}`);
     assert.equal(note.note, "a field lock N does not know");
+    assert.deepEqual(note.parked, {}, "nothing stays parked");
     assert.deepEqual(laptop.errors, []);
     assert.deepEqual(a.errors, []);
     assert.deepEqual(b.errors, []);
