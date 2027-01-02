@@ -82,3 +82,48 @@ fn a_reopen_with_checks_reads_the_log_once() {
     let loads = marks.iter().filter(|mark| **mark == "log.load").count();
     assert_eq!(loads, 1, "the open read the log {loads} times: {marks:?}");
 }
+
+/// A change of member 1 that creates the task `n` and writes a field the
+/// lock does not have, which the fold parks as an unknown field.
+fn created_with_unknown_field(n: u8) -> Vec<u8> {
+    let object = ObjectId([n; 16]);
+    let write = Write {
+        id: OperationId {
+            change: ChangeId([0; 32]),
+            position: 0,
+        },
+        author: member(0),
+        stamp: Hlc(0),
+        value: Value::Text("later".into()),
+        replaces: BTreeSet::new(),
+    };
+    let unknown = field_op::encode(
+        &BasicValue { kind: Kind::Text },
+        &write,
+        object,
+        TASK,
+        "nickname",
+    );
+    let operations = vec![field_op::create(object, TASK), title(object, "t"), unknown];
+    let payload = Payload::new(Hlc(u64::from(n)), BTreeSet::new(), operations).encode();
+    frame(sealed_header(1, u64::from(n), 0, payload), GOOD)
+}
+
+/// An operation parked as unknown that the model does not know either is
+/// looked at again only by the first open after it arrived (NOC-1122):
+/// later opens read the log once, as before.
+#[test]
+fn a_field_the_model_does_not_know_is_not_looked_at_again_on_every_open() {
+    let db = TempDb::new("open-reads-log-once-unknown");
+    {
+        let mut view = View::open_with(&db.0, &lock(), |_| checks()).unwrap();
+        let mut control = checks();
+        view.receive(&created_with_unknown_field(1), &mut control)
+            .unwrap();
+    }
+    drop(View::open_with(&db.0, &lock(), |_| checks()).unwrap());
+
+    let (_view, marks) = recorded(|| View::open_with(&db.0, &lock(), |_| checks()).unwrap());
+    let loads = marks.iter().filter(|mark| **mark == "log.load").count();
+    assert_eq!(loads, 1, "the open read the log {loads} times: {marks:?}");
+}

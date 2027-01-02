@@ -31,6 +31,7 @@ mod fold_statements;
 mod from_lock;
 mod joined;
 mod kept;
+mod known;
 mod lift;
 mod log_table;
 mod logs;
@@ -347,6 +348,8 @@ impl View {
             crate::open_marks::mark("view.upgrade");
             lift::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
             crate::open_marks::mark("view.lift");
+            known::run(&tx, &serving, || log_table::load(&tx), checks.as_mut())?;
+            crate::open_marks::mark("view.known");
         }
         // What a core that does not know `file_references` folded.
         file_references::catch_up(&tx, &serving)?;

@@ -20,7 +20,7 @@ async fn other_member(relay: &LocalRelay) -> Db {
 }
 
 /// Adds `joining` to `space` as a writer, and waits until it holds it.
-async fn add(space: &Space, joining: &Db) -> Space {
+pub(super) async fn add(space: &Space, joining: &Db) -> Space {
     let invitation = joining.invitation().await;
     let options = AddMember {
         role: Role::Writer,
