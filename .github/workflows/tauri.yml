@@ -76,7 +76,7 @@ jobs:
       # GitHub does not redirect an action of a renamed organisation: the
       # same commit, v0.6.5 under titon. proto loads its plugins from titon's
       # namespace on ghcr.io, where moonrepo's stopped serving (NOC-1068).
-      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@c4aa12fe097d6e6170213db1e7dbe63ab1e23955 # v0.6.6
         env:
           PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
         with:
