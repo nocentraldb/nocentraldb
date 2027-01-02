@@ -94,8 +94,11 @@ impl Setup {
         let url = self._relay.url();
         let older = open_at(&self.dir, Some(&url), LOCK).await;
         // After an open with the newer lock, the older lock rebuilds the
-        // view in the background (NOC-156); a change folded while that
-        // runs folds by the tables that still serve, the newer lock's.
+        // view in the background (NOC-156). The newer handle's open below
+        // drops the staging tables of a rebuild still running, which then
+        // stops until the older handle's next open, and the older handle
+        // folds by the tables that still serve, the newer lock's: the note
+        // would not park.
         eventually("the older handle's rebuild ends", || {
             older.view().current().rebuild.is_none()
         })
