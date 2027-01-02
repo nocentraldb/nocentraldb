@@ -68,17 +68,46 @@ harness = { path = "crates/harness" }
 };
 const ORDER = ["plugin", "core", "sdk", "cli"];
 
+// What cargo prints under "Caused by:" for each failed upload the tests use.
+const ANSWERS = {
+  500: "the remote server responded with an error (status 500 Internal Server Error): Internal Server Error",
+  "uploaded-500":
+    "the remote server responded with an error (status 500 Internal Server Error): Internal Server Error",
+  503: "failed to get a 200 OK response, got 503\nheaders:\n\tHTTP/2 503\nbody:\nService Unavailable",
+  reset:
+    "[56] Failure when receiving data from the peer (Recv failure: Connection reset by peer)",
+  timeout:
+    "[28] Timeout was reached (Operation timed out after 30000 milliseconds)",
+  403: "the remote server responded with an error (status 403 Forbidden): this token may not publish core",
+  400: "the remote server responded with an error (status 400 Bad Request): crate version `0.2.0-beta.1` is already uploaded",
+};
+
 // A stand-in for cargo: it logs every call, with its working directory, as a
 // JSON line to $FAKE_CARGO_LOG. `package` fails when $FAKE_CARGO_PACKAGE is
 // "error"; `publish` fails when $FAKE_CARGO_PUBLISH names the crate after -p.
+// $FAKE_CARGO_PLAN (JSON, crate -> answers) gives a crate's publishes their
+// answers in turn, as cargo prints them (ANSWERS); once a crate's answers
+// run out it publishes. "uploaded-500" first adds the version to the file
+// $FAKE_INDEX_HELD, which the stand-in index serves: the upload went
+// through and crates.io still answered 500.
 const FAKE_CARGO = `#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
-appendFileSync(process.env.FAKE_CARGO_LOG, JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
+const log = process.env.FAKE_CARGO_LOG;
+const before = existsSync(log) ? readFileSync(log, "utf8").trim().split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+appendFileSync(log, JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
 if (args[0] === "package") process.exit(process.env.FAKE_CARGO_PACKAGE === "error" ? 101 : 0);
 if (args[0] === "publish") {
   const name = args[args.indexOf("-p") + 1];
-  process.exit(process.env.FAKE_CARGO_PUBLISH === name ? 101 : 0);
+  if (process.env.FAKE_CARGO_PUBLISH === name) process.exit(101);
+  const plan = JSON.parse(process.env.FAKE_CARGO_PLAN || "{}")[name] || [];
+  const tries = before.filter((c) => c.args[0] === "publish" && c.args.at(-1) === name).length;
+  const answer = plan[tries];
+  if (answer === undefined) process.exit(0);
+  const answers = ${JSON.stringify(ANSWERS)};
+  if (answer === "uploaded-500") appendFileSync(process.env.FAKE_INDEX_HELD, JSON.stringify({ name, vers: process.env.FAKE_VERSION }) + "\\n");
+  process.stderr.write("    Uploading " + name + "\\nerror: failed to publish " + name + " to registry at https://crates.io\\n\\nCaused by:\\n  " + answers[answer] + "\\n");
+  process.exit(101);
 }
 process.exit(3);
 `;
@@ -94,9 +123,11 @@ const indexPath = (name) => {
 /**
  * A stand-in for the crates.io sparse index: `held` maps a crate name to the
  * versions it holds; a name missing from it answers 404, and a name in
- * `broken` answers 500. Records every requested path.
+ * `broken` answers 500. It also serves the versions the file `heldFile`
+ * lists, one JSON line each, which the stand-in cargo adds to. Records every
+ * requested path.
  */
-const index = async (t, held = {}, broken = []) => {
+const index = async (t, held = {}, broken = [], heldFile = null) => {
   const requests = [];
   const paths = new Map(
     Object.entries(held).map(([name, versions]) => [
@@ -109,10 +140,22 @@ const index = async (t, held = {}, broken = []) => {
   const fail = new Set(broken.map(indexPath));
   const server = createServer((req, res) => {
     requests.push(req.url);
+    const late =
+      heldFile && existsSync(heldFile)
+        ? readFileSync(heldFile, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+            .filter((entry) => indexPath(entry.name) === req.url)
+            .map((entry) =>
+              JSON.stringify({ ...entry, deps: [], yanked: false }),
+            )
+        : [];
+    const lines = [paths.get(req.url), ...late].filter(Boolean);
     if (fail.has(req.url)) {
       res.writeHead(500).end("boom");
-    } else if (paths.has(req.url)) {
-      res.writeHead(200).end(`${paths.get(req.url)}\n`);
+    } else if (lines.length > 0) {
+      res.writeHead(200).end(`${lines.join("\n")}\n`);
     } else res.writeHead(404).end("not found");
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -121,10 +164,11 @@ const index = async (t, held = {}, broken = []) => {
 };
 
 /** Runs the script in `dir` with the stand-in cargo and index; returns the result and cargo's calls. */
-const run = async (t, dir, args, { held, broken, env = {} } = {}) => {
-  const idx = await index(t, held, broken);
+const run = async (t, dir, args, { held, broken, plan, env = {} } = {}) => {
   const bin = mkdtempSync(join(tmpdir(), "release-crates-bin-"));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const heldFile = join(bin, "held.jsonl");
+  const idx = await index(t, held, broken, heldFile);
   const cargo = join(bin, "cargo.mjs");
   writeFileSync(cargo, FAKE_CARGO);
   chmodSync(cargo, 0o755);
@@ -136,6 +180,10 @@ const run = async (t, dir, args, { held, broken, env = {} } = {}) => {
       CRATES_PUBLISH_CARGO: cargo,
       CRATES_PUBLISH_INDEX: idx.url,
       FAKE_CARGO_LOG: log,
+      FAKE_CARGO_PLAN: JSON.stringify(plan ?? {}),
+      FAKE_INDEX_HELD: heldFile,
+      FAKE_VERSION: VERSION,
+      CRATES_PUBLISH_PAUSES: "0.01,0.02,0.03",
       ...env,
     },
   });
@@ -376,4 +424,156 @@ test("a release version publishes as a beta does", async (t) => {
     publishes(r.calls).map((c) => c.args.at(-1)),
     ORDER,
   );
+});
+
+// NOC-1115: crates.io answered one upload of 0.7.0-beta.6 with a 500, and
+// the job stopped after three of seven crates.
+const tries = (calls, name) =>
+  publishes(calls).filter((c) => c.args.at(-1) === name).length;
+
+test("a server error or a broken connection is tried again, with a pause, and the run goes on", async (t) => {
+  for (const answers of [
+    ["500"],
+    ["503"],
+    ["reset"],
+    ["timeout"],
+    ["500", "reset", "503"],
+  ]) {
+    const dir = tree(t, FIXTURE);
+    const r = await run(t, dir, ["--version", VERSION], {
+      plan: { core: answers },
+    });
+    assert.equal(r.status, 0, `${answers}: ${r.stderr}`);
+    assert.equal(tries(r.calls, "core"), answers.length + 1, `${answers}`);
+    assert.deepEqual(
+      [...new Set(publishes(r.calls).map((c) => c.args.at(-1)))],
+      ORDER,
+    );
+    for (let n = 2; n <= answers.length + 1; n++)
+      assert.match(
+        r.stderr,
+        new RegExp(
+          `^crates-publish: try ${n} of 4 for core@${VERSION.replace(/\./g, "\\.")} in 0\\.0\\d s: `,
+          "m",
+        ),
+        `${answers}`,
+      );
+    assert.match(
+      r.stdout,
+      new RegExp(`^published core@${VERSION.replace(/\./g, "\\.")}$`, "m"),
+    );
+  }
+});
+
+test("before a retry the index is asked, and an upload that went through is not published again", async (t) => {
+  const dir = tree(t, FIXTURE);
+  const r = await run(t, dir, ["--version", VERSION], {
+    plan: { core: ["uploaded-500"] },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(tries(r.calls, "core"), 1);
+  assert.equal(r.requests.filter((path) => path === "/co/re/core").length, 2);
+  assert.match(
+    r.stdout,
+    new RegExp(
+      `^published core@${VERSION.replace(/\./g, "\\.")}: crates\\.io holds it in spite of the error$`,
+      "m",
+    ),
+  );
+  assert.deepEqual(
+    publishes(r.calls).map((c) => c.args.at(-1)),
+    ORDER,
+  );
+});
+
+test("any other failure ends the run at once, with no retry", async (t) => {
+  for (const answer of ["403", "400"]) {
+    const dir = tree(t, FIXTURE);
+    const r = await run(t, dir, ["--version", VERSION], {
+      plan: { core: [answer] },
+    });
+    assert.equal(r.status, 1, answer);
+    assert.equal(tries(r.calls, "core"), 1, answer);
+    assert.doesNotMatch(r.stderr, /try 2/, answer);
+    assert.match(
+      r.stderr,
+      new RegExp(
+        `crates-publish: cargo publish of core@${VERSION} failed$`,
+        "m",
+      ),
+    );
+    assert.deepEqual(
+      publishes(r.calls).map((c) => c.args.at(-1)),
+      ["plugin", "core"],
+      answer,
+    );
+  }
+});
+
+test("a server error after a retry that fails otherwise ends the run there", async (t) => {
+  const dir = tree(t, FIXTURE);
+  const r = await run(t, dir, ["--version", VERSION], {
+    plan: { core: ["500", "403"] },
+  });
+  assert.equal(r.status, 1);
+  assert.equal(tries(r.calls, "core"), 2);
+  assert.deepEqual(
+    publishes(r.calls).map((c) => c.args.at(-1)),
+    ["plugin", "core", "core"],
+  );
+});
+
+test("a crate that keeps failing with server errors ends the run after its last try", async (t) => {
+  const dir = tree(t, FIXTURE);
+  const r = await run(t, dir, ["--version", VERSION], {
+    plan: { core: ["500", "500", "500", "500", "500"] },
+  });
+  assert.equal(r.status, 1);
+  assert.equal(tries(r.calls, "core"), 4);
+  assert.match(
+    r.stderr,
+    new RegExp(
+      `crates-publish: cargo publish of core@${VERSION} failed after 4 tries$`,
+      "m",
+    ),
+  );
+  assert.deepEqual(
+    publishes(r.calls).map((c) => c.args.at(-1)),
+    ["plugin", "core", "core", "core", "core"],
+  );
+});
+
+test("the pauses of a whole run stay within twice one crate's: past that budget, a server error ends the run", async (t) => {
+  // Pauses 0.01, 0.02 and 0.03 s: one crate may pause 0.06 s, the run 0.12 s.
+  // plugin and core use all three retries (0.06 s each), so the budget is
+  // spent and sdk's first server error ends the run.
+  const dir = tree(t, FIXTURE);
+  const r = await run(t, dir, ["--version", VERSION], {
+    plan: {
+      plugin: ["500", "500", "500"],
+      core: ["500", "500", "500"],
+      sdk: ["500"],
+    },
+  });
+  assert.equal(r.status, 1);
+  assert.equal(tries(r.calls, "sdk"), 1);
+  assert.match(
+    r.stderr,
+    new RegExp(
+      `crates-publish: cargo publish of sdk@${VERSION} failed: the run has paused 0\\.12 s of 0\\.12 s already$`,
+      "m",
+    ),
+  );
+});
+
+test("the default pauses stay well inside the job's time limit", () => {
+  const text = readFileSync(script, "utf8");
+  const pauses = text
+    .match(/CRATES_PUBLISH_PAUSES \|\| "([\d.,]+)"/)[1]
+    .split(",")
+    .map(Number);
+  const budget = 2 * pauses.reduce((a, b) => a + b, 0);
+  // publish-crates has 45 minutes, its crates.io token 30.
+  assert.ok(budget <= 10 * 60, `the run may pause ${budget} s`);
+  assert.ok(pauses.length >= 2);
 });
