@@ -8,38 +8,56 @@
 //! folds every such operation its model knows, as a migration does, and
 //! leaves parked what it does not know.
 //!
-//! So that an ordinary open reads no log, `meta` records how far this was
-//! done for each model: under `known_log_` and the model's hash, the
-//! highest local position of `log` the last open with checks and that
-//! model looked at. An open looks only at the changes after it; with a
-//! model that has no such key, as in a view from before NOC-1122, at every
-//! change, so a database an older handle hurt heals on its first open by
-//! this core. One key per model keeps two programs with different locks,
-//! which open the database in turn, from looking at every change each
-//! time.
+//! So that an ordinary open reads no log, `meta` records, for each model,
+//! what the last open with checks and that model left parked as unknown:
+//! under `known_` and the model's hash, a digest of every such operation,
+//! by space, change and position in the change, with its reason. An open
+//! that finds the same set has nothing to do. Any other set, and a model
+//! with no such key, as in a view from before NOC-1122, it looks at
+//! whole, so a database an older handle hurt heals on its first open by
+//! this core. A digest of what is parked, and not a position in the log,
+//! since a change folded late keeps its old position: one that waited for
+//! a key or a membership while this model looked, and parks a field when
+//! it folds later, is seen all the same. One key per model keeps two
+//! programs with different locks, which open the database in turn, from
+//! looking again each time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params};
+use sha2::{Digest, Sha256};
 
 use super::migrate::{fold_parked, unknown};
 use super::model::Model;
 use super::schema::{hex, meta};
 use super::{Error, log_table};
-use crate::ids::SpaceId;
+use crate::ids::{ChangeId, SpaceId};
 use crate::log::Log;
 use crate::receive::Checks;
 
-/// The `meta` key of the highest local position an open with `model`
-/// looked at.
+/// The `meta` key of what an open with `model` left parked as unknown.
 fn key(model: &Model) -> String {
-    format!("known_log_{}", hex(&model.hash()))
+    format!("known_{}", hex(&model.hash()))
 }
 
-/// Folds the operations parked as unknown in the changes after the
-/// position `meta` records for `model`, or in every change when it
-/// records none, and records how far it looked. Without `checks`, it
-/// changes nothing, so that an open with checks looks later.
+/// A digest of the operations parked as unknown, in the order `parked`
+/// gives them.
+fn digest(parked: &[log_table::UnknownParked]) -> String {
+    let mut hasher = Sha256::new();
+    for (space, change, position, reason) in parked {
+        hasher.update(space.0);
+        hasher.update(change.0);
+        hasher.update(position.to_be_bytes());
+        hasher.update(reason.as_bytes());
+        hasher.update([0]);
+    }
+    hex(&hasher.finalize())
+}
+
+/// Folds the operations parked as unknown, when what is parked differs
+/// from what the last open with `model` left, and records what it leaves.
+/// Without `checks`, it changes nothing, so that an open with checks
+/// looks later.
 pub(super) fn run<C: Checks>(
     conn: &Connection,
     model: &Model,
@@ -49,17 +67,18 @@ pub(super) fn run<C: Checks>(
     if checks.is_none() {
         return Ok(());
     }
-    let highest: i64 = conn.query_row(
-        "SELECT coalesce(max(local_position), 0) FROM log",
-        [],
-        |row| row.get(0),
-    )?;
     let key = key(model);
-    let after = meta(conn, &key)?
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(0);
-    let waiting = log_table::parked_unknown_after(conn, after)?;
-    if !waiting.is_empty() {
+    let recorded = meta(conn, &key)?;
+    let parked = log_table::parked_unknown(conn)?;
+    let mut now = digest(&parked);
+    if recorded.as_deref() == Some(now.as_str()) {
+        return Ok(());
+    }
+    if !parked.is_empty() {
+        let waiting: BTreeSet<(SpaceId, ChangeId)> = parked
+            .iter()
+            .map(|(space, change, _, _)| (*space, *change))
+            .collect();
         let mut logs: BTreeMap<SpaceId, Log> = load()?
             .into_iter()
             .filter(|(space, _)| waiting.iter().any(|(s, _)| s == space))
@@ -75,16 +94,17 @@ pub(super) fn run<C: Checks>(
         )?;
         // The operations folded now went past Derive.
         super::derive::fill_all(conn, model)?;
+        now = digest(&log_table::parked_unknown(conn)?);
     }
     // Written only when it moved: a write moves `data_version`, and every
     // other handle of the database would read its logs again (NOC-1080).
-    if after == highest {
+    if recorded.as_deref() == Some(now.as_str()) {
         return Ok(());
     }
     conn.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
          ON CONFLICT DO UPDATE SET value = excluded.value",
-        params![key, highest.to_string()],
+        params![key, now],
     )?;
     Ok(())
 }

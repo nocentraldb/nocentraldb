@@ -6,7 +6,7 @@
 //! sealed change, the log in memory releases its bytes, and reads the
 //! change back from here when a pass needs it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -378,33 +378,32 @@ pub(super) fn parks_any(conn: &Connection, reason: OperationParkReason) -> Resul
     Ok(found.is_some())
 }
 
-/// The changes after local position `after` that hold an operation
-/// parked as unknown: an unknown collection, field or type, which a model
-/// that knows more may fold ([`super::known`]; NOC-1122).
-pub(super) fn parked_unknown_after(
-    conn: &Connection,
-    after: i64,
-) -> Result<BTreeSet<(SpaceId, ChangeId)>, Error> {
+/// An operation parked as unknown: its space, its change, its position
+/// in the change and the name of its reason.
+pub(super) type UnknownParked = (SpaceId, ChangeId, i64, String);
+
+/// Every operation parked as unknown: an unknown collection, field or
+/// type, which a model that knows more may fold ([`super::known`];
+/// NOC-1122), ordered by space, change and position.
+pub(super) fn parked_unknown(conn: &Connection) -> Result<Vec<UnknownParked>, Error> {
     let mut statement = conn.prepare(
-        "SELECT DISTINCT parked.space_id, parked.change_id FROM parked
-         JOIN log ON log.space_id = parked.space_id AND log.change_id = parked.change_id
-         WHERE log.local_position > ?1 AND parked.reason IN (?2, ?3, ?4)",
+        "SELECT space_id, change_id, position, reason FROM parked
+         WHERE reason IN (?1, ?2, ?3) ORDER BY space_id, change_id, position",
     )?;
     let mut rows = statement.query(rusqlite::params![
-        after,
         name(&OPERATION, OperationParkReason::UnknownCollection),
         name(&OPERATION, OperationParkReason::UnknownField),
         name(&OPERATION, OperationParkReason::UnknownType),
     ])?;
-    let mut changes = BTreeSet::new();
+    let mut parked = Vec::new();
     while let Some(row) = rows.next()? {
         let id: Vec<u8> = row.get(1)?;
         let id: [u8; 32] = id
             .try_into()
             .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
-        changes.insert((SpaceId(row.get(0)?), ChangeId(id)));
+        parked.push((SpaceId(row.get(0)?), ChangeId(id), row.get(2)?, row.get(3)?));
     }
-    Ok(changes)
+    Ok(parked)
 }
 
 /// The statement of [`parked`]: `load` prepares it once and runs it for
