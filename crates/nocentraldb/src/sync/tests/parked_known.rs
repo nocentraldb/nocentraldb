@@ -93,6 +93,13 @@ impl Setup {
     async fn parked_beside(&self, title: &str) -> crate::ObjectId {
         let url = self._relay.url();
         let older = open_at(&self.dir, Some(&url), LOCK).await;
+        // After an open with the newer lock, the older lock rebuilds the
+        // view in the background (NOC-156); a change folded while that
+        // runs folds by the tables that still serve, the newer lock's.
+        eventually("the older handle's rebuild ends", || {
+            older.view().current().rebuild.is_none()
+        })
+        .await;
         let newer = open_at(&self.dir, None, &with_note()).await;
         let id = self
             .theirs
@@ -184,7 +191,9 @@ async fn a_note_parked_by_a_late_fold_at_an_old_position_is_folded_by_the_next_o
             .prepare("SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2")
             .unwrap();
         let parked = rows
-            .query_map(rusqlite::params![space, change], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map(rusqlite::params![space, change], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
@@ -219,5 +228,8 @@ async fn a_note_parked_by_a_late_fold_at_an_old_position_is_folded_by_the_next_o
     }
 
     let newer = open_at(&setup.dir, None, &with_note()).await;
-    assert_eq!(note(&handle(&newer, setup.space.0), id).await.as_deref(), Some("late"));
+    assert_eq!(
+        note(&handle(&newer, setup.space.0), id).await.as_deref(),
+        Some("late")
+    );
 }
