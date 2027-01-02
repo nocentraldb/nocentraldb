@@ -22,7 +22,7 @@ use super::log_table::StoredFrames;
 use super::model::{Field, Index, Model};
 use super::{Error, log_table, schema};
 use crate::field_op::Origin;
-use crate::ids::SpaceId;
+use crate::ids::{ChangeId, SpaceId};
 use crate::log::{Log, OperationParkReason, ParkedOperation, State};
 use crate::receive::{Checks, Fold, fold_checked};
 use crate::unfold::{fold_revived, leaves_placeholders, refold_displaced, refold_placed};
@@ -141,7 +141,7 @@ pub(super) fn run<C: Checks>(
         return Ok(());
     }
     let place = additions.keeps_placeholders();
-    fold_parked(conn, model, &mut logs, checks, unknown, place)?;
+    fold_parked(conn, model, &mut logs, checks, unknown, place, None)?;
     // The operations folded now went past Derive.
     super::derive::fill_all(conn, model)
 }
@@ -153,6 +153,7 @@ pub(super) fn run<C: Checks>(
 /// changes rejected as not a member, which the fold never opened. An operation that still
 /// does not fold stays parked, for the reason it gives now. A take-back
 /// among them folds its object's fields again (RFC 0016; `super::trace`).
+/// With `only`, it looks at no other change than those (NOC-1122).
 pub(super) fn fold_parked<C: Checks>(
     conn: &Connection,
     model: &Model,
@@ -160,12 +161,14 @@ pub(super) fn fold_parked<C: Checks>(
     checks: Option<impl FnMut(SpaceId) -> C>,
     retry: fn(OperationParkReason) -> bool,
     place: bool,
+    only: Option<&BTreeSet<(SpaceId, ChangeId)>>,
 ) -> Result<(), Error> {
     let mut checks = checks;
     for (space, log) in logs.iter_mut() {
         let waiting: Vec<_> = log
             .folded_sealed()
             .into_iter()
+            .filter(|(id, _)| only.is_none_or(|only| only.contains(&(*space, *id))))
             .filter(|(_, parked)| parked.iter().any(|operation| retry(operation.reason)))
             .collect();
         // A change rejected as not a member was never folded, so a field
@@ -243,7 +246,7 @@ pub(super) fn fold_parked<C: Checks>(
 /// collection or field, or had no code for its field's type, which an
 /// additive change, or a plugin registered at the next open, may now
 /// know (RFC 0011, "A type that is not registered").
-fn unknown(reason: OperationParkReason) -> bool {
+pub(super) fn unknown(reason: OperationParkReason) -> bool {
     matches!(
         reason,
         OperationParkReason::UnknownCollection
