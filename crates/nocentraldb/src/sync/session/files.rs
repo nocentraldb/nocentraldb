@@ -24,16 +24,13 @@
 //! session, and still counts as waiting.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::pin::Pin;
-use std::sync::{Mutex, Weak};
-use std::task::Poll;
 
 use base64::Engine;
 use ncdb_core::ids::SpaceId;
 use ncdb_core::sealed_file::{FileId, PART};
 use sha2::{Digest, Sha256};
 
-use super::super::http::{self, Failed};
+use super::super::http::Failed;
 use super::super::time::Instant;
 use super::super::transport::Transport;
 use super::super::wire::{self, Answer};
@@ -43,9 +40,10 @@ use super::upload::Retries;
 #[path = "part_time.rs"]
 pub(in crate::sync) mod part_time;
 use super::{End, Session, with};
-use crate::db::Inner;
 
 mod before_push;
+mod put;
+use put::{prepared, put_all, read_part};
 
 /// How many parts go up at once, across the files of a push (RFC 0009,
 /// "Files": "in parallel, a few parts at a time"): at 8 MiB a part, 32 MiB
@@ -76,6 +74,31 @@ pub(super) struct FileUploads {
     pub(super) copies: Retries<(SpaceId, SpaceId, FileId)>,
     /// Whether this session served the loads of stored files once.
     pub(super) loads_seen: bool,
+    /// Each space whose files go up wave by wave, and what its waves so far
+    /// did (NOC-1110).
+    passes: BTreeMap<SpaceId, Pass>,
+    /// The spaces whose next wave is due once the session loop had its
+    /// turn.
+    pub(super) more: BTreeSet<SpaceId>,
+}
+
+/// What the waves of a space's files did so far, until each of its files
+/// went up, waits on a refusal, or fails (NOC-1110).
+#[derive(Default)]
+struct Pass {
+    /// Each file's parts that went up, and the waves in a row in which
+    /// none of its parts did.
+    files: BTreeMap<FileId, (BTreeSet<u64>, u32)>,
+    /// The files that failed on the way: they wait for the space's next
+    /// try, and the others still go up.
+    failing: BTreeSet<FileId>,
+    /// The files the relay refused in this pass: they are not asked for
+    /// again until the space's next pass.
+    refused: BTreeSet<FileId>,
+    /// Whether the relay refused one of them for the quota.
+    quota: bool,
+    /// The longest wait the relay asked for.
+    wait: Option<u64>,
 }
 
 impl Default for FileUploads {
@@ -88,6 +111,8 @@ impl Default for FileUploads {
             retries: Retries::default(),
             copies: Retries::default(),
             loads_seen: false,
+            passes: BTreeMap::new(),
+            more: BTreeSet::new(),
         }
     }
 }
@@ -105,6 +130,10 @@ pub(super) enum Files {
     /// not up yet go up, the others wait (RFC 0022, "Without a relay";
     /// NOC-1097).
     Blocked,
+    /// One wave of parts went up and more of the space's files wait: as
+    /// `Blocked`, but the next wave is due once the session loop read what
+    /// arrived and let other spaces push (NOC-1110).
+    Wave,
 }
 
 /// What the relay's code says about one file.
@@ -143,14 +172,14 @@ fn code(code: &str) -> Code {
     }
 }
 
-/// One file on the way up in this call.
+/// One file on the way up in this wave.
 struct Upload {
     id: FileId,
     size: u64,
     hashes: Vec<[u8; 32]>,
-    /// The parts that went up in this call.
+    /// The parts that went up in this pass.
     up: BTreeSet<u64>,
-    /// Rounds in a row in which none of its parts went up.
+    /// Waves in a row in which none of its parts went up.
     stuck: u32,
 }
 
@@ -218,195 +247,215 @@ fn tally(puts: Vec<Put>) -> Tally {
 }
 
 impl<T: Transport> Session<'_, T> {
-    /// Uploads and commits every stored file of `space` that waits, before
-    /// the space pushes, and says whether its changes may go up.
+    /// Uploads and commits the stored files of `space` that wait, one wave
+    /// at a time, before the space pushes, and says whether its changes may
+    /// go up. A wave asks for files only until it has as many parts as go
+    /// up at once, puts those, and leaves the rest for the next wave, which
+    /// comes once the session loop had its turn (NOC-1110).
     pub(super) async fn upload_files(&mut self, space: SpaceId) -> Result<Files, End> {
         let waiting = with(self.db, |inner| crate::stored_file::waiting(inner, space))?
             .map_err(|error| self.ended("files", error))?;
+        let mut pass = self.files.passes.remove(&space).unwrap_or_default();
         let files: Vec<FileId> = waiting
             .iter()
             .copied()
             .filter(|id| !self.files.given_up.contains(&(space, *id)))
+            .filter(|id| !pass.failing.contains(id) && !pass.refused.contains(id))
             .collect();
-        self.files.refused.retain(|(at, _), _| *at != space);
-        let mut uploads = Vec::with_capacity(files.len());
-        for id in files {
-            match self.hashes(space, id).await? {
-                Some((size, hashes)) => uploads.push(Upload {
-                    id,
-                    size,
-                    hashes,
-                    up: BTreeSet::new(),
-                    stuck: 0,
-                }),
-                // A file the store no longer holds whole has nothing to
-                // upload.
-                None => {
-                    self.files.given_up.insert((space, id));
-                }
-            }
-        }
-        let mut quota = false;
         // A file that fails on the way waits, and the others still go up:
         // the file of a later change must not hold back an earlier one's.
         // A code about the relay or the connection, not about one file,
         // such as `rate_limited` or `unavailable`, ends the asking: the
         // parts already handed out still go up, and the other files wait.
-        let mut failed = false;
         let mut stop = false;
-        let mut wait = None;
-        while !uploads.is_empty() && !stop {
-            let mut jobs = Vec::new();
-            let mut asked = Vec::with_capacity(uploads.len());
-            let mut done = Vec::new();
-            'files: for upload in uploads {
-                #[cfg(test)]
-                let (fails, rate_limited, aged_urls) = with(self.db, |inner| {
-                    let test = &mut inner.loads.push_test;
-                    test.asked += 1;
-                    let fails = test.fails_for.contains(&upload.id);
-                    (fails, test.rate_limited, test.aged_urls)
-                })?;
-                #[cfg(test)]
-                if fails {
-                    failed = true;
-                    continue;
-                }
-                #[cfg(test)]
-                if rate_limited {
-                    (failed, stop) = (true, true);
-                    wait = wait.max(Some(1));
-                    break 'files;
-                }
-                let req = self.req();
-                let message =
-                    wire::file_upload(req, space, upload.id.0, upload.size, &upload.hashes);
-                self.send(message).await?;
-                let answer = self.ask(req).await?;
-                // A part's URL ages from when the answer came (NOC-1017).
-                let issued = Instant::now();
-                // A URL valid for `valid` and issued `aged` ago has what
-                // one valid for the difference has from now.
-                #[cfg(test)]
-                let lifetime = aged_urls.map(|(valid, aged)| valid.saturating_sub(aged));
-                #[cfg(not(test))]
-                let lifetime = None;
-                match answer {
-                    Answer::FileUpload { stored: true, .. } => done.push(upload),
-                    Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
-                    Answer::FileUpload { parts, .. } => {
-                        // A part that went up in this call and is asked
-                        // for again, after a takeover of the upload or
-                        // its sweep, would repeat without end: the space
-                        // waits instead, and the file is kept.
-                        if parts.iter().any(|(n, _)| upload.up.contains(n)) {
-                            failed = true;
-                            continue;
-                        }
-                        let file = asked.len();
-                        for (n, url) in parts {
-                            // A part the file does not have.
-                            let Some(hash) =
-                                usize::try_from(n).ok().and_then(|n| upload.hashes.get(n))
-                            else {
-                                jobs.retain(|job: &Job| job.file != file);
-                                failed = true;
-                                continue 'files;
-                            };
-                            let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
-                            jobs.push(Job {
-                                file,
-                                n,
-                                valid: lifetime.or_else(|| part_time::valid_for(&url)),
-                                url,
-                                checksum,
-                                issued,
-                            });
-                        }
-                        asked.push(upload);
-                    }
-                    Answer::Error {
-                        code: c,
-                        retry_after,
-                        ..
-                    } => match code(&c) {
-                        Code::Refused { quota: q } => {
-                            quota |= q;
-                            self.files.refused.insert((space, upload.id), c);
-                        }
-                        Code::GiveUp => {
-                            self.files.given_up.insert((space, upload.id));
-                        }
-                        Code::NoSpace => return Ok(Files::NoSpace),
-                        Code::Later => {
-                            (failed, stop) = (true, true);
-                            wait = wait.max(retry_after);
-                            break 'files;
-                        }
-                    },
-                    answer => {
-                        self.answer(space, answer)?;
-                        (failed, stop) = (true, true);
-                        break 'files;
-                    }
-                }
+        // Whether a file waits that this wave did not ask for.
+        let mut unasked = false;
+        let mut jobs = Vec::new();
+        let mut asked: Vec<Upload> = Vec::new();
+        let mut done = Vec::new();
+        'files: for id in files {
+            if jobs.len() >= self.files.at_once {
+                unasked = true;
+                break;
             }
-            for upload in done {
-                if stop {
-                    break;
-                }
-                match self.commit(space, upload.id).await? {
-                    None => {}
-                    Some(Code::Refused { quota: q }) => quota |= q,
-                    Some(Code::GiveUp) => {
-                        self.files.given_up.insert((space, upload.id));
-                    }
-                    Some(Code::NoSpace) => return Ok(Files::NoSpace),
-                    Some(Code::Later) => (failed, stop) = (true, true),
-                }
-            }
-            let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
-            let Tally {
+            let Some((size, hashes)) = self.hashes(space, id).await? else {
+                // A file the store no longer holds whole has nothing to
+                // upload.
+                self.files.given_up.insert((space, id));
+                continue;
+            };
+            let (up, stuck) = pass.files.get(&id).cloned().unwrap_or_default();
+            let upload = Upload {
+                id,
+                size,
+                hashes,
                 up,
-                went_up,
-                failed: failed_parts,
-                gone,
-                slow,
-            } = tally(puts);
-            for (file, n) in up {
-                asked[file].up.insert(n);
+                stuck,
+            };
+            self.files.refused.remove(&(space, id));
+            #[cfg(test)]
+            let (fails, rate_limited, aged_urls) = with(self.db, |inner| {
+                let test = &mut inner.loads.push_test;
+                test.asked += 1;
+                let fails = test.fails_for.contains(&upload.id);
+                (fails, test.rate_limited, test.aged_urls)
+            })?;
+            #[cfg(test)]
+            if fails {
+                pass.failing.insert(id);
+                continue;
             }
-            // A slow line: one part at a time from now on.
-            if slow {
-                self.files.at_once = 1;
+            #[cfg(test)]
+            if rate_limited {
+                stop = true;
+                pass.wait = pass.wait.max(Some(1));
+                break 'files;
             }
-            uploads = Vec::with_capacity(asked.len());
-            for (file, mut upload) in asked.into_iter().enumerate() {
-                // A file whose part the store no longer holds is lost
-                // here, as one it no longer holds whole.
-                if gone.contains(&file) {
-                    self.files.given_up.insert((space, upload.id));
-                    continue;
-                }
-                if went_up.contains(&file) {
-                    upload.stuck = 0;
-                } else if failed_parts.contains(&file) {
-                    upload.stuck += 1;
-                    if upload.stuck >= ROUNDS {
-                        failed = true;
+            let req = self.req();
+            let message = wire::file_upload(req, space, upload.id.0, upload.size, &upload.hashes);
+            self.send(message).await?;
+            let answer = self.ask(req).await?;
+            // A part's URL ages from when the answer came (NOC-1017).
+            let issued = Instant::now();
+            // A URL valid for `valid` and issued `aged` ago has what one
+            // valid for the difference has from now.
+            #[cfg(test)]
+            let lifetime = aged_urls.map(|(valid, aged)| valid.saturating_sub(aged));
+            #[cfg(not(test))]
+            let lifetime = None;
+            match answer {
+                Answer::FileUpload { stored: true, .. } => done.push(upload),
+                Answer::FileUpload { parts, .. } if parts.is_empty() => done.push(upload),
+                Answer::FileUpload { parts, .. } => {
+                    // A part that went up in this pass and is asked for
+                    // again, after a takeover of the upload or its sweep,
+                    // would repeat without end: the space waits instead,
+                    // and the file is kept.
+                    if parts.iter().any(|(n, _)| upload.up.contains(n)) {
+                        pass.failing.insert(id);
                         continue;
                     }
+                    let file = asked.len();
+                    for (n, url) in parts {
+                        // A part the file does not have.
+                        let Some(hash) = usize::try_from(n).ok().and_then(|n| upload.hashes.get(n))
+                        else {
+                            jobs.retain(|job: &Job| job.file != file);
+                            pass.failing.insert(id);
+                            continue 'files;
+                        };
+                        let checksum = base64::engine::general_purpose::STANDARD.encode(hash);
+                        jobs.push(Job {
+                            file,
+                            n,
+                            valid: lifetime.or_else(|| part_time::valid_for(&url)),
+                            url,
+                            checksum,
+                            issued,
+                        });
+                    }
+                    asked.push(upload);
                 }
-                uploads.push(upload);
+                Answer::Error {
+                    code: c,
+                    retry_after,
+                    ..
+                } => match code(&c) {
+                    Code::Refused { quota: q } => {
+                        pass.quota |= q;
+                        pass.refused.insert(upload.id);
+                        self.files.refused.insert((space, upload.id), c);
+                    }
+                    Code::GiveUp => {
+                        self.files.given_up.insert((space, upload.id));
+                    }
+                    Code::NoSpace => return Ok(Files::NoSpace),
+                    Code::Later => {
+                        stop = true;
+                        pass.wait = pass.wait.max(retry_after);
+                        break 'files;
+                    }
+                },
+                answer => {
+                    self.answer(space, answer)?;
+                    stop = true;
+                    break 'files;
+                }
             }
         }
-        if failed {
-            self.later(space, wait);
+        for upload in done {
+            if stop {
+                break;
+            }
+            pass.files.remove(&upload.id);
+            match self.commit(space, upload.id).await? {
+                None => {}
+                Some(Code::Refused { quota: q }) => {
+                    pass.quota |= q;
+                    pass.refused.insert(upload.id);
+                }
+                Some(Code::GiveUp) => {
+                    self.files.given_up.insert((space, upload.id));
+                }
+                Some(Code::NoSpace) => return Ok(Files::NoSpace),
+                Some(Code::Later) => stop = true,
+            }
+        }
+        // A wave puts as many parts as go up at once; a file's other parts
+        // are asked for again in the next wave.
+        jobs.truncate(self.files.at_once);
+        #[cfg(test)]
+        if !jobs.is_empty() {
+            with(self.db, |inner| inner.loads.push_test.waves.push(space))?;
+        }
+        let puts = put_all(self.db.clone(), space, &asked, jobs, self.files.at_once).await?;
+        let Tally {
+            up,
+            went_up,
+            failed: failed_parts,
+            gone,
+            slow,
+        } = tally(puts);
+        for (file, n) in up {
+            asked[file].up.insert(n);
+        }
+        // A slow line: one part at a time from now on.
+        if slow {
+            self.files.at_once = 1;
+        }
+        let mut going = false;
+        for (file, mut upload) in asked.into_iter().enumerate() {
+            // A file whose part the store no longer holds is lost here, as
+            // one it no longer holds whole.
+            if gone.contains(&file) {
+                self.files.given_up.insert((space, upload.id));
+                pass.files.remove(&upload.id);
+                continue;
+            }
+            if went_up.contains(&file) {
+                upload.stuck = 0;
+            } else if failed_parts.contains(&file) {
+                upload.stuck += 1;
+                if upload.stuck >= ROUNDS {
+                    pass.failing.insert(upload.id);
+                    continue;
+                }
+            }
+            going = true;
+            pass.files.insert(upload.id, (upload.up, upload.stuck));
+        }
+        if !stop && (going || unasked) {
+            self.files.passes.insert(space, pass);
+            self.files.more.insert(space);
+            return Ok(Files::Wave);
+        }
+        if stop || !pass.failing.is_empty() {
+            self.later(space, pass.wait);
             return Ok(Files::Blocked);
         }
         // Every file of the space went up, or waits on a refusal: the
         // quota is reported while a file waits on it.
-        with(self.db, |inner| match quota {
+        with(self.db, |inner| match pass.quota {
             true => inner.loads.quota.insert(space),
             false => inner.loads.quota.remove(&space),
         })?;
@@ -524,122 +573,6 @@ impl<T: Transport> Session<'_, T> {
             .hashes
             .insert((space, id), (size, hashes.clone()));
         Ok(Some((size, hashes)))
-    }
-}
-
-/// The store prepared for reading the files `ids` of `space`; a file
-/// whose handle cannot be opened now reads as not held.
-async fn prepared(
-    db: &Weak<Mutex<Inner>>,
-    ids: &[FileId],
-    space: SpaceId,
-) -> Result<Option<crate::stored_file::Prepared>, End> {
-    let inner = db.upgrade().ok_or(End::Dropped)?;
-    let names = ids
-        .iter()
-        .flat_map(|id| crate::stored_file::names_of(space, *id))
-        .collect();
-    Ok(crate::stored_file::prepare(&inner, names).await.ok())
-}
-
-/// Part `n` of the file `id` of `space`, read under the database's lock,
-/// or `None` when the store does not hold it.
-fn read_part(
-    db: &Weak<Mutex<Inner>>,
-    space: SpaceId,
-    id: FileId,
-    n: u64,
-) -> Result<Option<Vec<u8>>, End> {
-    with(db, |inner| {
-        inner.files.as_ref()?.read_part(space, id, n).ok()
-    })
-}
-
-/// Puts every part of `jobs`, at most `at_once` at a time, reading each
-/// part only when its put begins. A later part whose URL has too little
-/// time left goes to the next round, unread (`part_time`): the URL may run
-/// out while the parts before it go up, on a slow line for minutes
-/// (NOC-1017, NOC-1106).
-async fn put_all(
-    db: Weak<Mutex<Inner>>,
-    space: SpaceId,
-    uploads: &[Upload],
-    jobs: Vec<Job>,
-    at_once: usize,
-) -> Result<Vec<Put>, End> {
-    // In a browser the files' handles stay open while their parts go up.
-    let ids: Vec<FileId> = uploads.iter().map(|upload| upload.id).collect();
-    let _prepared = prepared(&db, &ids, space).await?;
-    let mut queue = jobs.into_iter();
-    let mut running = Vec::new();
-    let mut puts = Vec::new();
-    let mut ended = None;
-    let mut started = false;
-    std::future::poll_fn(|cx| {
-        loop {
-            while running.len() < at_once {
-                let Some(job) = queue.next() else { break };
-                let valid = job.valid;
-                let aged = job.issued.elapsed();
-                if !part_time::may_start(valid, aged, !started) {
-                    puts.push(Put {
-                        file: job.file,
-                        n: job.n,
-                        went: Went::Aged,
-                    });
-                    continue;
-                }
-                let time = part_time::time_for(valid, aged);
-                match read_part(&db, space, uploads[job.file].id, job.n) {
-                    Ok(Some(part)) => {
-                        started = true;
-                        running.push(Box::pin(put(job, part, time)));
-                    }
-                    Ok(None) => puts.push(Put {
-                        file: job.file,
-                        n: job.n,
-                        went: Went::Gone,
-                    }),
-                    Err(end) => {
-                        ended = Some(end);
-                        return Poll::Ready(());
-                    }
-                }
-            }
-            let before = running.len();
-            running.retain_mut(|put: &mut Pin<Box<_>>| match put.as_mut().poll(cx) {
-                Poll::Ready(done) => {
-                    puts.push(done);
-                    false
-                }
-                Poll::Pending => true,
-            });
-            if running.is_empty() && queue.len() == 0 {
-                return Poll::Ready(());
-            }
-            if running.len() == before {
-                return Poll::Pending;
-            }
-        }
-    })
-    .await;
-    match ended {
-        Some(end) => Err(end),
-        None => Ok(puts),
-    }
-}
-
-/// Puts one part, which may take `time` where a put has one time for the
-/// whole request.
-async fn put(job: Job, part: Vec<u8>, time: std::time::Duration) -> Put {
-    let went = match http::put_part(&job.url, &part, &job.checksum, time).await {
-        Ok(()) => Went::Up,
-        Err(failed) => Went::Failed(failed),
-    };
-    Put {
-        file: job.file,
-        n: job.n,
-        went,
     }
 }
 
