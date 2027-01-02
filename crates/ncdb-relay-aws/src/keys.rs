@@ -105,6 +105,38 @@ pub async fn person_keys(aws: &Aws, space: SpaceId) -> Result<Vec<PersonKeyRecor
     Ok(records)
 }
 
+/// The spaces that hold person-key records, after `after`, at most
+/// `limit`, in space id order. A scan returns partition keys in no order,
+/// so it reads the whole table's `space` attribute, consistently, and
+/// pages the distinct spaces itself: a restore runs it once per run.
+pub async fn person_key_spaces(
+    aws: &Aws,
+    after: Option<SpaceId>,
+    limit: u32,
+) -> Result<Vec<SpaceId>, StoreError> {
+    let mut pages = aws
+        .db
+        .scan()
+        .table_name(&aws.names.person_keys)
+        .projection_expression("#space")
+        .expression_attribute_names("#space", attr::SPACE)
+        .consistent_read(true)
+        .into_paginator()
+        .send();
+    let mut spaces = BTreeSet::new();
+    while let Some(page) = pages.next().await {
+        let page = page.map_err(failed("scan person-key spaces"))?;
+        for item in page.items() {
+            spaces.insert(SpaceId(get_id(item, "person_keys", attr::SPACE)?));
+        }
+    }
+    Ok(spaces
+        .into_iter()
+        .filter(|space| after.is_none_or(|after| *space > after))
+        .take(limit as usize)
+        .collect())
+}
+
 /// At most `limit` records of `space` after `after`, in id order: a
 /// consistent `Query` on the table's sort key that starts after `after`
 /// and reads no further than `limit` items, so a page of `person-keys`

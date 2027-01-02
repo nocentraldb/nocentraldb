@@ -9,10 +9,23 @@
 use std::collections::BTreeSet;
 
 use ncdb_core::ids::SpaceId;
+use ncdb_core::membership::Resolved;
 
 use crate::Relay;
 use crate::error::ErrorCode;
 use crate::store::{PersonKeyId, RelayStore};
+
+/// The person keys a resolved space's state names as destroyed, whose
+/// records the relay deletes: when it accepts a control change, and when
+/// a restore ends. A provisional shred keeps the record until an accepted
+/// finalize (RFC 0008, "A shred is final when accepted").
+pub(crate) fn destroyed(resolved: &Resolved) -> BTreeSet<[u8; 16]> {
+    resolved
+        .person_keys()
+        .filter(|(_, key)| key.destroyed())
+        .map(|(id, _)| id)
+        .collect()
+}
 
 impl<S: RelayStore> Relay<S> {
     /// Deletes the stored records of `shredded`, the person keys the

@@ -40,6 +40,7 @@ mod guest;
 mod large;
 pub mod pairing;
 mod replace;
+mod restore;
 mod statement;
 pub use admission::*;
 pub use challenge::*;
@@ -48,6 +49,7 @@ pub use guest::*;
 pub use large::*;
 pub use pairing::*;
 pub use replace::*;
+pub use restore::*;
 pub use statement::*;
 
 use crate::store::{
@@ -120,6 +122,7 @@ macro_rules! conformance_suite {
             a_person_key_put_on_a_moved_record_stores_nothing,
             concurrent_person_key_puts_on_one_generation_store_one,
             the_epoch_is_shared_and_a_new_one_differs,
+            the_spaces_with_person_key_records_are_listed_in_pages,
             control_entries_are_read_alone,
             control_entries_are_read_up_to_a_position,
             a_bounded_read_stops_before_its_byte_budget,

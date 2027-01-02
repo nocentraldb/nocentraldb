@@ -164,6 +164,14 @@ impl<S: RelayStore> RelayStore for Counting<S> {
         Ok(records)
     }
 
+    async fn person_key_spaces(
+        &self,
+        after: Option<SpaceId>,
+        limit: u32,
+    ) -> Result<Vec<SpaceId>, StoreError> {
+        self.inner.person_key_spaces(after, limit).await
+    }
+
     // `person_keys_after` is the trait's default, read through
     // `person_keys`, so a test sees a backend written before pages.
 

@@ -407,6 +407,17 @@ pub trait RelayStore: Send + Sync {
         space: SpaceId,
     ) -> impl Future<Output = Result<Vec<PersonKeyRecord>, StoreError>> + Send;
 
+    /// The spaces that hold at least one person-key record, in space id
+    /// order, each once: those after `after`, at most `limit`. A restore
+    /// re-applies the shreds of these spaces' logs, since only a stored
+    /// record can survive a shred (RFC 0007, "Restores and the relay
+    /// epoch"; NOC-890).
+    fn person_key_spaces(
+        &self,
+        after: Option<SpaceId>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<SpaceId>, StoreError>> + Send;
+
     /// At most `limit` of the space's person-key records, in person-key id
     /// order, after `after` or from the first: one page of `person-keys`
     /// (RFC 0007, "Pages of person-key records"; NOC-1025). A backend

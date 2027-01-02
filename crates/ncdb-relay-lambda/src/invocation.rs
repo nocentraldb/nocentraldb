@@ -12,6 +12,8 @@
 //!   bounded run of the backfill of the control-only index and its control
 //!   numbers (NOC-660, NOC-833 Q1), and the operator invokes it again until
 //!   its end line says the backfill is done (`docs/relay-deploy.md`).
+//!   Its event [`END_RESTORE_INPUT`], with at most an `"after"`, ends a
+//!   restore of the relay in bounded runs (NOC-890; `end_restore.rs`).
 //!
 //! A WebSocket event never reaches the sweep or the backfill: API
 //! Gateway's events always carry `requestContext`, and a member's message
@@ -30,12 +32,20 @@ use crate::connections::{ConnectionApi, Connections};
 use crate::event::Event;
 use crate::handler::{FileUrls, Handler, Urls};
 
+mod end_restore;
+
 /// The schedule's event, which the stack sets as its input.
 pub const SWEEP_INPUT: &str = r#"{"ncdb-relay":"sweep-orphans"}"#;
 
 /// The operator's event, which runs one bounded run of the backfill of the
 /// control-only index and its control numbers (NOC-660, NOC-833 Q1).
 pub const INDEX_INPUT: &str = r#"{"ncdb-relay":"index-controls"}"#;
+
+/// The operator's event that ends a restore (RFC 0007, "Restores and the
+/// relay epoch"; NOC-890, NOC-1006). A run that stops before the end names
+/// the space it stopped after, and the operator continues with this event
+/// and that `"after"`.
+pub const END_RESTORE_INPUT: &str = r#"{"ncdb-relay":"end-restore"}"#;
 
 /// How old an orphan frame must be before the sweep deletes it: a day, in
 /// milliseconds.
@@ -149,6 +159,8 @@ pub enum Invocation {
     SweepOrphans,
     /// The operator's event, for the backfill of the control-only index.
     IndexControls,
+    /// The operator's event that ends a restore, continuing after a space.
+    EndRestore(Option<ncdb_core::ids::SpaceId>),
 }
 
 /// Why an invocation's event is neither.
@@ -171,6 +183,9 @@ impl Invocation {
         let index: Value = serde_json::from_str(INDEX_INPUT).map_err(|_| Refused::Unknown)?;
         if payload == index {
             return Ok(Invocation::IndexControls);
+        }
+        if let Some(after) = end_restore::read(&payload) {
+            return Ok(Invocation::EndRestore(after));
         }
         if !payload.get("requestContext").is_some_and(Value::is_object) {
             return Err(Refused::Unknown);
@@ -246,6 +261,9 @@ where
             failed
         }
         Ok(Invocation::IndexControls) => index_controls(sweep, now, deadline, log).await,
+        Ok(Invocation::EndRestore(after)) => {
+            end_restore::run(handler.relay(), after, now, deadline, log).await
+        }
         Err(refused) => {
             log(&format!("{{\"refused\":\"{refused:?}\"}}"));
             false
