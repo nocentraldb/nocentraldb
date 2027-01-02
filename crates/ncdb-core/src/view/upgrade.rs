@@ -49,7 +49,7 @@ pub(super) fn run<C: Checks>(
     if waits && checks.is_none() {
         return Ok(());
     }
-    fold_parked(conn, model, &mut logs, checks, newly_known, false)?;
+    fold_parked(conn, model, &mut logs, checks, newly_known, false, None)?;
     super::derive::fill_all(conn, model)?;
     conn.execute(
         "INSERT INTO meta (key, value) VALUES ('operations', ?1)

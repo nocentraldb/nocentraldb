@@ -71,6 +71,7 @@ mod pairing_one_scan;
 mod pairing_replaced;
 mod pairing_requests_list;
 mod pairing_syncing;
+mod parked_known;
 mod pause;
 mod stored_file_aged_urls;
 mod stored_file_all;
