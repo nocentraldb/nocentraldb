@@ -65,7 +65,7 @@ async fn a_part_whose_answer_comes_later_than_the_short_idle_goes_up() {
     let part = vec![7u8; 3 * STEP + 5];
     let url = answering_after(part.len(), IDLE + Duration::from_secs(2)).await;
     assert_eq!(
-        put_part(&url, &part, CHECKSUM, Duration::ZERO).await,
+        put_part(&url, &part, CHECKSUM).await,
         Ok(()),
         "the answer of a part may come after the short idle"
     );
@@ -91,7 +91,7 @@ async fn a_part_without_an_answer_fails_after_the_long_idle() {
     let url = silent().await;
     let started = Instant::now();
     assert_eq!(
-        put_part(&url, &[7u8; 3], CHECKSUM, Duration::ZERO).await,
+        put_part(&url, &[7u8; 3], CHECKSUM).await,
         Err(Failed::Network)
     );
     let took = started.elapsed();

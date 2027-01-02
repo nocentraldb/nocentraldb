@@ -15,8 +15,6 @@
 //! new place. They are sealed, and only the storage server that gets them
 //! anyway can send the redirect.
 
-use std::time::Duration;
-
 use js_sys::{Reflect, Uint8Array};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use wasm_bindgen::closure::Closure;
@@ -40,16 +38,10 @@ enum Heard {
 
 /// `PUT url` with a part of a stored file and its SHA-256 in base64 as
 /// `x-amz-checksum-sha256`, which the part's presigned URL signs (RFC
-/// 0007, "How stored files go to S3"). `time` is for a client with one
-/// time for the whole request; a part here has [`PART_IDLE`] for each
-/// step instead, and it is not read.
-pub(crate) async fn put_part(
-    url: &str,
-    part: &[u8],
-    checksum: &str,
-    time: Duration,
-) -> Result<(), Failed> {
-    let _ = time;
+/// 0007, "How stored files go to S3"). It goes on as long as it makes
+/// progress: [`PART_IDLE`] between two upload events, and from the last one
+/// to the answer.
+pub(crate) async fn put_part(url: &str, part: &[u8], checksum: &str) -> Result<(), Failed> {
     http_only(url)?;
     let offline = Offline::new();
     let (tx, mut rx) = unbounded_channel();

@@ -1,8 +1,8 @@
-//! The time of a part on its way up in a browser (NOC-1017).
+//! On which URL a part may start (NOC-1017, NOC-1106).
 
 use std::time::Duration;
 
-use super::{LEAST, MARGIN, SHORTEST, UNKNOWN, may_start, time_for, valid_for};
+use super::{LEAST, may_start, valid_for};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -27,18 +27,6 @@ fn a_presigned_url_is_valid_for_its_expires_and_another_for_an_unknown_time() {
         None,
         "only the parameter itself"
     );
-}
-
-#[test]
-fn a_part_gets_what_its_url_has_left_less_the_margin_and_never_less_than_the_shortest() {
-    assert_eq!(time_for(Some(mins(15)), Duration::ZERO), mins(15) - MARGIN);
-    assert_eq!(time_for(Some(mins(15)), mins(10)), mins(5) - MARGIN);
-    assert_eq!(
-        time_for(Some(mins(15)), mins(20)),
-        SHORTEST,
-        "an expired URL"
-    );
-    assert_eq!(time_for(None, mins(3)), UNKNOWN);
 }
 
 #[test]
