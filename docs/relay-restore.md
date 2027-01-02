@@ -95,7 +95,7 @@ Point-in-time recovery keeps 35 days of every table. It never restores over an e
      )
      ```
 
-     Each line names a file whose members read it as `waiting` until it is uploaded again. A later `T` brings more of them back.
+     Each line names a file whose members read it as `waiting` until it is uploaded again. The earlier `T` lies, the more of them there are.
 5. **Put each copy back under its table's name,** one table at a time. From the first delete on, `T` is fixed. A copy has no point-in-time recovery, so it goes back through an on-demand backup of it. Deleting the original leaves DynamoDB's system backup of it, which you can restore for 35 days.
 
    ```sh
@@ -136,11 +136,12 @@ Point-in-time recovery keeps 35 days of every table. It never restores over an e
    aws events enable-rule --name "$RULE"
    ```
 
-8. **Keep the copies until the members have synced,** then delete the copies `ncdb-prod-<name>-at-t` and their on-demand backups. Until then they hold the tables as they were at `T`, which helps if a question about the restore comes up. Until you delete them, the copies and the backups add their storage to the bill: about as much again as the tables themselves.
+8. **Keep the copies until the members have synced,** then delete the copies `ncdb-prod-<name>-at-t` and their on-demand backups. Until then they hold the tables as they were at `T`, which helps if a question about the restore comes up. They also keep the person-key records that `end-restore` deleted from the tables, wrapped under space keys as in any backup, so keep them no longer than that. Until you delete them, the copies and the backups add their storage to the bill: about as much again as the tables themselves.
 
 ## What it does not do
 
 - Until a member that holds a shred appended after `T` reconnects, the relay serves the person-key record that shred deleted. The record is wrapped under a space key, so only members of the space can open it.
 - The backups keep a shredded person-key record, wrapped, for up to 35 days ([relay-data-sheet.md](relay-data-sheet.md), "Backups").
+- The copies and their backups from step 8 keep shredded person-key records, wrapped, until you delete them.
 - Nothing in the relay refuses requests during a restore; keeping it closed is the operator's step.
 - A frame missing from S3 and a stored file committed after `T` are not put back by any tool yet (above, step 4).
