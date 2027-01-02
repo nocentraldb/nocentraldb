@@ -155,3 +155,69 @@ async fn a_note_parked_after_an_open_that_folded_the_last_one_is_folded_by_the_n
     assert_eq!(note(&in_newer, first).await.as_deref(), Some("first"));
     assert_eq!(note(&in_newer, second).await.as_deref(), Some("second"));
 }
+
+/// The database file at `dir`.
+fn file(dir: &TempDir) -> rusqlite::Connection {
+    rusqlite::Connection::open(dir.0.join("data").join("nocentraldb.sqlite")).unwrap()
+}
+
+/// A change that the older handle folds late, keeping its old position in
+/// the log: while it waited, rejected for a key or a membership that had
+/// not arrived, an open with the newer lock found nothing parked as
+/// unknown. Set up here by putting the change back as the wait left it
+/// for that open, and folded again afterwards, as the older handle's late
+/// fold leaves it: the next open with the newer lock still folds the note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_parked_by_a_late_fold_at_an_old_position_is_folded_by_the_next_open() {
+    let setup = Setup::new().await;
+    let id = setup.parked_beside("late").await;
+    let (space, change, parked): (Vec<u8>, Vec<u8>, Vec<(i64, String)>) = {
+        let conn = file(&setup.dir);
+        let (space, change): (Vec<u8>, Vec<u8>) = conn
+            .query_row(
+                "SELECT space_id, change_id FROM parked WHERE reason = 'unknown_field'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let mut rows = conn
+            .prepare("SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2")
+            .unwrap();
+        let parked = rows
+            .query_map(rusqlite::params![space, change], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        conn.execute(
+            "DELETE FROM parked WHERE space_id = ?1 AND change_id = ?2",
+            rusqlite::params![space, change],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE log SET state = 'rejected', reason = 'no_key' WHERE space_id = ?1 AND change_id = ?2",
+            rusqlite::params![space, change],
+        )
+        .unwrap();
+        (space, change, parked)
+    };
+    // The newer lock opens while the change waits: nothing is parked.
+    drop(open_at(&setup.dir, None, &with_note()).await);
+    {
+        let conn = file(&setup.dir);
+        conn.execute(
+            "UPDATE log SET state = 'folded', reason = NULL WHERE space_id = ?1 AND change_id = ?2",
+            rusqlite::params![space, change],
+        )
+        .unwrap();
+        for (position, reason) in &parked {
+            conn.execute(
+                "INSERT INTO parked (space_id, change_id, position, reason) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![space, change, position, reason],
+            )
+            .unwrap();
+        }
+    }
+
+    let newer = open_at(&setup.dir, None, &with_note()).await;
+    assert_eq!(note(&handle(&newer, setup.space.0), id).await.as_deref(), Some("late"));
+}
