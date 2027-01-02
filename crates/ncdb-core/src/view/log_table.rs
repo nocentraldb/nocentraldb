@@ -378,6 +378,34 @@ pub(super) fn parks_any(conn: &Connection, reason: OperationParkReason) -> Resul
     Ok(found.is_some())
 }
 
+/// An operation parked as unknown: its space, its change, its position
+/// in the change and the name of its reason.
+pub(super) type UnknownParked = (SpaceId, ChangeId, i64, String);
+
+/// Every operation parked as unknown: an unknown collection, field or
+/// type, which a model that knows more may fold ([`super::known`];
+/// NOC-1122), ordered by space, change and position.
+pub(super) fn parked_unknown(conn: &Connection) -> Result<Vec<UnknownParked>, Error> {
+    let mut statement = conn.prepare(
+        "SELECT space_id, change_id, position, reason FROM parked
+         WHERE reason IN (?1, ?2, ?3) ORDER BY space_id, change_id, position",
+    )?;
+    let mut rows = statement.query(rusqlite::params![
+        name(&OPERATION, OperationParkReason::UnknownCollection),
+        name(&OPERATION, OperationParkReason::UnknownField),
+        name(&OPERATION, OperationParkReason::UnknownType),
+    ])?;
+    let mut parked = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: Vec<u8> = row.get(1)?;
+        let id: [u8; 32] = id
+            .try_into()
+            .map_err(|_| Error::Corrupt(texts::UNREADABLE_LOG_FRAME))?;
+        parked.push((SpaceId(row.get(0)?), ChangeId(id), row.get(2)?, row.get(3)?));
+    }
+    Ok(parked)
+}
+
 /// The statement of [`parked`]: `load` prepares it once and runs it for
 /// each folded change.
 const PARKED: &str = "SELECT position, reason FROM parked WHERE space_id = ?1 AND change_id = ?2
